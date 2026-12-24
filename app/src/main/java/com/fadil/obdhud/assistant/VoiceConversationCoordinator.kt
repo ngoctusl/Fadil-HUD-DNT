@@ -97,8 +97,9 @@ class VoiceConversationCoordinator(
                 return
             }
 
-            // Nếu bật "Chỉ trả lời giọng đã đặt tên" -> im lặng với người lạ
-            if (prefs.onlyReplyNamedVoices && voiceprintStore.hasAnyNamedProfile()) {
+            // Nếu bật "Chỉ trả lời giọng đã đặt tên" -> chỉ lọc câu nói nền, vẫn LUÔN trả lời nếu gọi tên xe hoặc đang trò chuyện
+            val directCallOrFollowUp = containsWakeWord(spoken) || (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS
+            if (prefs.onlyReplyNamedVoices && voiceprintStore.hasAnyNamedProfile() && !directCallOrFollowUp) {
                 return
             }
         }
@@ -147,6 +148,10 @@ class VoiceConversationCoordinator(
 
         val speakerName = profile?.takeIf { it.isNamed }?.name
         lastAssistantReplyMs = now
+        // Hiện nhanh câu vừa nghe được trên HUD để người lái biết xe đã bắt chuẩn tiếng
+        if (hasWake || inFollowUpWindow) {
+            onUiUpdate("🎙️ Đã nghe", "“$cleanedText”", 2_500L)
+        }
         // Nếu đã gọi tên hoặc đang trong mạch trò chuyện 25s -> luôn trả lời trực tiếp, không bị lọc bỏ im lặng
         val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow
         onRouteToAssistant(cleanedText, speakerName, treatAsAutoAmbient)

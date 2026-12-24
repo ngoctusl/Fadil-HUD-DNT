@@ -382,11 +382,20 @@ class AlwaysOnVoiceWatcher(
                     0f
                 }
                 emitMicLevel(visualVoiceLvl)
+                // Khuếch đại mềm (Software AGC) riêng cho bản sao speechBuf khi người lái ngồi xa mic đầu màn hình
+                if (!musicActive && rms in 45f..700f) {
+                    val softGain = (1200f / rms).coerceIn(1.2f, 3.2f)
+                    for (i in 0 until read) {
+                        speechBuf[i] = (speechBuf[i] * softGain).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    }
+                }
+
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
 
                 val isHumanVoice = if (sileroProb != null) {
-                    val vadThresh = if (musicActive) 0.56f else 0.44f
-                    sileroProb >= vadThresh && rms >= (if (musicActive) 480f else 210f)
+                    val vadThresh = if (musicActive) 0.52f else 0.34f
+                    sileroProb >= vadThresh && rms >= (if (musicActive) 380f else 85f)
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
@@ -429,36 +438,31 @@ class AlwaysOnVoiceWatcher(
                     silenceFrames++
                 }
 
-                // Nếu chưa có Zipformer offline ASR -> fallback sang Android SpeechRecognizer khi đủ ~450ms giọng nói
-                if (!zipformerAsr.isReady && speechFrames >= 14 && utterancePos >= chunkSamples * 12) {
+                // Nếu chưa có Zipformer offline ASR -> fallback nhanh (~224ms) sang Android SpeechRecognizer để không hụt đầu câu
+                if (!zipformerAsr.isReady && speechFrames >= 7 && utterancePos >= chunkSamples * 8) {
                     val now = System.currentTimeMillis()
                     if (now - lastTriggerMs >= TRIGGER_COOLDOWN_MS) {
                         val sample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, utterancePos, camPlus)
                         resetCapture()
-                        if (sample != null) {
-                            val match = voiceprintStore.matchOrAutoEnroll(
+                        val match = if (sample != null) {
+                            voiceprintStore.matchOrAutoEnroll(
                                 embedding = sample.embedding,
                                 pitchHz = sample.pitchHz,
                                 autoLearnNewVoices = prefs.autoLearnNewVoices
                             )
-                            val profile = match.profile
-                            val hasNamed = voiceprintStore.hasAnyNamedProfile()
-                            val allowed = when {
-                                profile != null && !profile.allowReply -> false
-                                prefs.onlyReplyNamedVoices && hasNamed -> profile != null && profile.isNamed && profile.allowReply
-                                else -> profile == null || profile.allowReply
-                            }
-                            if (allowed) {
-                                releaseRecorder()
-                                sileroVad.resetState()
-                                lastTriggerMs = now
-                                pausedForActiveVoice = true
-                                val speakerName = profile?.takeIf { it.isNamed }?.name
-                                val newlyEnrolled = if (match.newlyAutoEnrolled && profile != null) profile.name else null
-                                onLegacySpeakerDetected(speakerName, newlyEnrolled)
-                            } else {
-                                lastTriggerMs = now
-                            }
+                        } else null
+                        val profile = match?.profile
+                        val allowed = profile == null || profile.allowReply
+                        if (allowed) {
+                            releaseRecorder()
+                            sileroVad.resetState()
+                            lastTriggerMs = now
+                            pausedForActiveVoice = true
+                            val speakerName = profile?.takeIf { it.isNamed }?.name
+                            val newlyEnrolled = if (match?.newlyAutoEnrolled == true && profile != null) profile.name else null
+                            onLegacySpeakerDetected(speakerName, newlyEnrolled)
+                        } else {
+                            lastTriggerMs = now
                         }
                     } else {
                         resetCapture()
@@ -483,31 +487,42 @@ class AlwaysOnVoiceWatcher(
                         continue
                     }
 
-                    // Trích vân giọng CAM++ 192D & nhận dạng câu thoại Tiếng Việt trên CÙNG 1 đoạn âm thanh trọn câu
+                    // Nhận dạng câu thoại Tiếng Việt TRƯỚC; chuẩn hóa biên độ mềm để giọng ngồi ghế lái xa mic vẫn bắt cực rõ
                     reportMicState(MicVisualState.ACTIVE_MIC)
                     emitMicLevel(0f, force = true)
-                    val sample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
-                    if (sample == null) {
-                        reportMicState(MicVisualState.STANDBY)
-                        continue
-                    }
+                    normalizeUtteranceInPlace(utteranceBuf, capturedLen)
                     val spokenText = zipformerAsr.transcribe(utteranceBuf, capturedLen)?.trim().orEmpty()
                     if (spokenText.length < 2) {
                         reportMicState(MicVisualState.STANDBY)
                         continue
                     }
-
-                    // Khớp giọng nói (nếu đang bật chế độ tò mò hỏi Chủ xe đặt tên thì KHÔNG tự tạo "Giọng nói #N" trước)
-                    val shouldAutoCreateUnnamed = prefs.autoLearnNewVoices &&
-                        !(prefs.curiousStrangerNamingEnabled && voiceprintStore.hasOwner())
-                    val match = voiceprintStore.matchOrAutoEnroll(
-                        embedding = sample.embedding,
-                        pitchHz = sample.pitchHz,
-                        autoLearnNewVoices = shouldAutoCreateUnnamed
+                    val extractedSample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
+                    val effectiveSample = extractedSample ?: SpeakerVoiceprintEngine.VoiceprintSample(
+                        embedding = FloatArray(192),
+                        pitchHz = 0f,
+                        voicedFrames = voicedTotal,
+                        isNeural = false
                     )
 
+                    // Khớp giọng nói (nếu tách được vân giọng thực tế)
+                    val shouldAutoCreateUnnamed = prefs.autoLearnNewVoices &&
+                        !(prefs.curiousStrangerNamingEnabled && voiceprintStore.hasOwner())
+                    val match = if (extractedSample != null) {
+                        voiceprintStore.matchOrAutoEnroll(
+                            embedding = extractedSample.embedding,
+                            pitchHz = extractedSample.pitchHz,
+                            autoLearnNewVoices = shouldAutoCreateUnnamed
+                        )
+                    } else {
+                        SpeakerVoiceprintStore.MatchResult(
+                            profile = voiceprintStore.getOwnerProfile(),
+                            score = 0f,
+                            newlyAutoEnrolled = false
+                        )
+                    }
+
                     lastTriggerMs = now
-                    onUnifiedUtterance(spokenText, sample, match)
+                    onUnifiedUtterance(spokenText, effectiveSample, match)
                     if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
                         reportMicState(MicVisualState.STANDBY)
                     }
@@ -535,6 +550,24 @@ class AlwaysOnVoiceWatcher(
             }
         }
         return pos
+    }
+
+    /**
+     * Chuẩn hóa biên độ mềm cho trọn câu thu được (chống giọng xa mic quá nhỏ làm Zipformer bỏ sót).
+     */
+    private fun normalizeUtteranceInPlace(buf: ShortArray, len: Int) {
+        var peak = 0
+        for (i in 0 until len) {
+            val a = kotlin.math.abs(buf[i].toInt())
+            if (a > peak) peak = a
+        }
+        if (peak in 350..14000) {
+            val gain = (20000f / peak).coerceIn(1.1f, 4.5f)
+            for (i in 0 until len) {
+                buf[i] = (buf[i] * gain).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
     }
 
     private fun computeRms(buf: ShortArray, len: Int): Float {

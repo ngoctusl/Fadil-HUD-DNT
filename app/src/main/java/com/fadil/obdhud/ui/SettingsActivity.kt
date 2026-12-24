@@ -300,7 +300,7 @@ class SettingsActivity : AppCompatActivity() {
                     ttsSpinnerInitialized = true
                     return
                 }
-                val preset = TtsVoicePreset.entries.getOrElse(position) { TtsVoicePreset.SOFT_FEMALE }
+                val preset = TtsVoicePreset.entries.getOrElse(position) { TtsVoicePreset.SWEET_YOUNG }
                 val rProg = ((preset.defaultRate * 100f).toInt() - 70).coerceIn(0, 70)
                 val pProg = ((preset.defaultPitch * 100f).toInt() - 75).coerceIn(0, 60)
                 binding.sbTtsRate.progress = rProg
@@ -865,7 +865,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun persistTtsControls() {
         prefs.ttsVoicePreset = TtsVoicePreset.entries.getOrElse(binding.spTtsVoiceStyle.selectedItemPosition) {
-            TtsVoicePreset.SOFT_FEMALE
+            TtsVoicePreset.SWEET_YOUNG
         }
         prefs.ttsSpeechRate = (70 + binding.sbTtsRate.progress) / 100f
         prefs.ttsPitch = (75 + binding.sbTtsPitch.progress) / 100f

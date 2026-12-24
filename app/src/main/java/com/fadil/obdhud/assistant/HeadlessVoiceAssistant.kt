@@ -135,8 +135,8 @@ class HeadlessVoiceAssistant(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
             if (!isOnline()) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -210,6 +210,14 @@ class HeadlessVoiceAssistant(
                 onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
                 onManualMicStateChanged(null)
+                if (error == SpeechRecognizer.ERROR_CLIENT ||
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                    error == SpeechRecognizer.ERROR_AUDIO ||
+                    error == SpeechRecognizer.ERROR_SERVER
+                ) {
+                    runCatching { speechRecognizer?.destroy() }
+                    speechRecognizer = null
+                }
                 if (hasCommittedTurn) return
                 if (lastPartialText.length >= 2) {
                     val committed = lastPartialText
@@ -340,12 +348,35 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        // Nếu ở chế độ tự nghe nền (không gọi tên) và câu quá ngắn/vụn vặt -> im lặng để tránh chen ngang
+        // Nhận diện câu hỏi, câu trò chuyện hoặc yêu cầu tự nhiên dành cho xe để không bị bỏ sót im lặng
         val lowSpoken = spoken.lowercase()
-        val looksLikeRealQuestion = lowSpoken.length >= 8 && listOf(
+        val wordCount = lowSpoken.split(Regex("""\s+""")).count { it.length >= 2 }
+        val looksLikeRealQuestion = (lowSpoken.length >= 5 && wordCount >= 2) && listOf(
             "?", "là gì", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
-            "ai là", "có nên", "thời tiết", "giá vàng", "tin tức", "gemini", "tra mạng", "kể", "hỏi"
+            "ai là", "có nên", "thời tiết", "giá vàng", "tin tức", "gemini", "tra mạng", "kể", "hỏi",
+            "em ơi", "xe ơi", "fadil", "mấy giờ", "hôm nay", "chào", "cảm ơn", "xin lỗi",
+            "mệt", "buồn", "chán", "đói", "nóng", "lạnh", "ngộp", "bí", "mở", "bật", "tắt",
+            "kiểm tra", "xem", "nhiệt độ", "xăng", "ắc quy", "lốp", "đường", "đi đâu", "giúp"
         ).any { lowSpoken.contains(it) }
+
+        // Nếu nghe nền mà khớp ý định trò chuyện/hỏi -> thử lại bộ não offline ở mức tự nhiên trước khi bỏ qua
+        if (isAutoTriggeredTurn && looksLikeRealQuestion) {
+            val naturalReply = OfflineVietnameseBrain.tryReply(
+                context = context,
+                rawText = spoken,
+                telemetry = telemetry,
+                tripStats = trip,
+                speakerOverride = currentSpeakerName,
+                requireHighConfidence = false
+            )
+            if (!naturalReply.isNullOrBlank()) {
+                val showDuration = (naturalReply.length * 65L).coerceIn(5_500L, 11_000L)
+                val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
+                onVoiceUiUpdate("🚘 Fadil$spkBadge", naturalReply, false, showDuration)
+                onSpeak(naturalReply, false)
+                return
+            }
+        }
         if (isAutoTriggeredTurn && !looksLikeRealQuestion) {
             onVoiceUiClear()
             return
@@ -397,6 +428,6 @@ class HeadlessVoiceAssistant(
     }
 
     companion object {
-        private const val PARTIAL_FAST_COMMIT_MS = 650L
+        private const val PARTIAL_FAST_COMMIT_MS = 900L
     }
 }

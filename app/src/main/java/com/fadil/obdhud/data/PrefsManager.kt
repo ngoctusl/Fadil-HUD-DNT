@@ -226,7 +226,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_AUTO_LEARN_VOICES, value).apply()
 
     var onlyReplyNamedVoices: Boolean
-        get() = prefs.getBoolean(KEY_ONLY_REPLY_NAMED_VOICES, true)
+        get() = prefs.getBoolean(KEY_ONLY_REPLY_NAMED_VOICES, false)
         set(value) = prefs.edit().putBoolean(KEY_ONLY_REPLY_NAMED_VOICES, value).apply()
 
     var wakeWordOnlyMode: Boolean
@@ -256,7 +256,7 @@ class PrefsManager(context: Context) {
     }
 
     var curiousStrangerNamingEnabled: Boolean
-        get() = prefs.getBoolean(KEY_CURIOUS_STRANGER_NAMING, true)
+        get() = prefs.getBoolean(KEY_CURIOUS_STRANGER_NAMING, false)
         set(value) = prefs.edit().putBoolean(KEY_CURIOUS_STRANGER_NAMING, value).apply()
 
     var bargeInPriorityListenEnabled: Boolean
@@ -330,18 +330,46 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
 
+    private fun ensureTtsDefaultMigrated() {
+        if (!prefs.getBoolean("tts_preset_v3311_migrated", false)) {
+            val cur = prefs.getString("tts_voice_preset", null)
+            if (cur == null || cur == "SOFT_FEMALE") {
+                prefs.edit()
+                    .putString("tts_voice_preset", TtsVoicePreset.SWEET_YOUNG.name)
+                    .putFloat("tts_speech_rate", TtsVoicePreset.SWEET_YOUNG.defaultRate)
+                    .putFloat("tts_pitch", TtsVoicePreset.SWEET_YOUNG.defaultPitch)
+                    .putBoolean("tts_preset_v3311_migrated", true)
+                    .apply()
+            } else {
+                prefs.edit().putBoolean("tts_preset_v3311_migrated", true).apply()
+            }
+        }
+    }
+
     var ttsVoicePreset: TtsVoicePreset
-        get() = runCatching {
-            TtsVoicePreset.valueOf(prefs.getString("tts_voice_preset", TtsVoicePreset.SOFT_FEMALE.name)!!)
-        }.getOrDefault(TtsVoicePreset.SOFT_FEMALE)
-        set(value) = prefs.edit().putString("tts_voice_preset", value.name).apply()
+        get() {
+            ensureTtsDefaultMigrated()
+            return runCatching {
+                TtsVoicePreset.valueOf(prefs.getString("tts_voice_preset", TtsVoicePreset.SWEET_YOUNG.name)!!)
+            }.getOrDefault(TtsVoicePreset.SWEET_YOUNG)
+        }
+        set(value) = prefs.edit()
+            .putString("tts_voice_preset", value.name)
+            .putBoolean("tts_preset_v3311_migrated", true)
+            .apply()
 
     var ttsSpeechRate: Float
-        get() = prefs.getFloat("tts_speech_rate", TtsVoicePreset.SOFT_FEMALE.defaultRate).coerceIn(0.70f, 1.40f)
+        get() {
+            ensureTtsDefaultMigrated()
+            return prefs.getFloat("tts_speech_rate", TtsVoicePreset.SWEET_YOUNG.defaultRate).coerceIn(0.70f, 1.40f)
+        }
         set(value) = prefs.edit().putFloat("tts_speech_rate", value.coerceIn(0.70f, 1.40f)).apply()
 
     var ttsPitch: Float
-        get() = prefs.getFloat("tts_pitch", TtsVoicePreset.SOFT_FEMALE.defaultPitch).coerceIn(0.75f, 1.35f)
+        get() {
+            ensureTtsDefaultMigrated()
+            return prefs.getFloat("tts_pitch", TtsVoicePreset.SWEET_YOUNG.defaultPitch).coerceIn(0.75f, 1.35f)
+        }
         set(value) = prefs.edit().putFloat("tts_pitch", value.coerceIn(0.75f, 1.35f)).apply()
 
     var ttsSoftPausesEnabled: Boolean

@@ -1043,6 +1043,11 @@ class TtsAlertEngine(
      * ưu tiên bản offline cục bộ để phản hồi tức thì không trễ mạng.
      */
     private fun selectVietnameseVoiceForPreset(engine: TextToSpeech, preset: TtsVoicePreset) {
+        if (preset == TtsVoicePreset.ORIGINAL_DEFAULT) {
+            runCatching { engine.setLanguage(Locale("vi", "VN")) }
+            runCatching { engine.defaultVoice?.let { engine.voice = it } }
+            return
+        }
         val voices = runCatching { engine.voices }.getOrNull() ?: return
         val viVoices = voices.filter { v ->
             val lang = v.locale?.language?.lowercase(Locale.ROOT) ?: ""
@@ -1061,12 +1066,6 @@ class TtsAlertEngine(
             } else {
                 if (isMale) score -= 1000
                 when (preset) {
-                    TtsVoicePreset.SOFT_FEMALE -> when {
-                        n.contains("-gft") -> score += 320
-                        n.contains("-vic") -> score += 260
-                        n.contains("-vie") -> score += 220
-                        n.contains("female") || n.contains("-nu") -> score += 160
-                    }
                     TtsVoicePreset.SWEET_YOUNG -> when {
                         n.contains("-vic") -> score += 320
                         n.contains("-gft") -> score += 280
