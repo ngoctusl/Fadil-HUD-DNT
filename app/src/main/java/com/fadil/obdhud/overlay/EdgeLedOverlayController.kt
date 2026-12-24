@@ -48,7 +48,8 @@ class EdgeLedOverlayController(
                 mode = prefs.edgeLedMode,
                 thicknessDp = prefs.edgeLedThicknessDp,
                 brightnessPct = prefs.edgeLedBrightnessPct,
-                nightDimEnabled = prefs.nightDimmingEnabled
+                nightDimEnabled = prefs.nightDimmingEnabled,
+                driveMood = prefs.driveMood
             )
             updateTelemetry(
                 alertLevel = lastData.alertLevel,
@@ -85,9 +86,14 @@ class EdgeLedOverlayController(
         runCatching {
             windowManager.addView(view, params)
             ledView = view
+            view.triggerWelcomeSweep(2400L)
             syncVisualizerState()
         }
         return ledView != null
+    }
+
+    fun triggerWelcomeSweep() {
+        ledView?.triggerWelcomeSweep(2400L)
     }
 
     fun hide() {

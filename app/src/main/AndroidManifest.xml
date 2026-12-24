@@ -23,6 +23,7 @@
     <!-- Mạng cho Wi-Fi ELM327 (TCP Socket) & AI giải thích mã lỗi (tùy chọn khi có 4G) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Cửa sổ nổi đè lên Vietmap Live / Google Maps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -41,6 +42,19 @@
     <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="false" />
+
+    <queries>
+        <package android:name="com.zing.mp3" />
+        <package android:name="vn.vietmap.live" />
+        <package android:name="vn.vietmap.s2" />
+        <package android:name="vn.vietmap.s1" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="app.revanced.android.youtube" />
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -68,6 +82,22 @@
             android:label="@string/settings_title"
             android:parentActivityName=".ui.MainActivity"
             android:screenOrientation="sensorLandscape" />
+
+        <activity
+            android:name=".assistant.GeminiWebViewActivity"
+            android:exported="true"
+            android:label="Trợ lý Co-Pilot DNT"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".service.ObdForegroundService"

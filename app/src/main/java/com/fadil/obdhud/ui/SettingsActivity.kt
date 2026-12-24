@@ -48,6 +48,7 @@ class SettingsActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         updatePermissionStatusTexts()
+        startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,9 +78,7 @@ class SettingsActivity : AppCompatActivity() {
         val ledModes = EdgeLedMode.entries.map { it.labelVi }
         binding.spEdgeLedMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ledModes)
 
-        val aiProviders = listOf("GEMINI", "GROQ")
-        binding.spAiProvider.adapter =
-            ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, aiProviders)
+
     }
 
     private fun loadValues() {
@@ -127,6 +126,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
         binding.etDriverName.setText(prefs.driverName)
+        binding.etCustomGreeting.setText(prefs.customGreetingTemplate)
         binding.swRolloffReminder.isChecked = prefs.rolloffReminderEnabled
         binding.swBodySensorProbe.isChecked = prefs.bodySensorProbeEnabled
         binding.swDownhillAlert.isChecked = prefs.downhillAlertEnabled
@@ -137,6 +137,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAcCutoffWarn.isChecked = prefs.acCutoffEarlyWarnEnabled
         binding.swFuelTrimWatch.isChecked = prefs.fuelTrimWatchEnabled
         binding.swFatigueReminder.isChecked = prefs.fatigueReminderEnabled
+        binding.swSpeedAutoVolume.isChecked = prefs.speedAutoVolumeEnabled
+        binding.swAutoNightMood.isChecked = prefs.autoNightMoodEnabled
+        binding.swReverseAutoHide.isChecked = prefs.reverseAutoHideEnabled
         binding.swCooldownAssist.isChecked = prefs.cooldownAssistEnabled
         binding.swIdlingAlert.isChecked = prefs.idlingAlertEnabled
         binding.etIdlingMin.setText(prefs.idlingAlertMinutes.toString())
@@ -166,9 +169,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.etCooldown.setText(prefs.alertCooldownSec.toString())
         binding.etHyst.setText(prefs.ectHysteresisC.toString())
 
-        // AI
-        binding.spAiProvider.setSelection(if (prefs.aiProvider == "GROQ") 1 else 0)
-        binding.etAiKey.setText(prefs.aiApiKey)
+
         binding.swAutoDownloadUpdate.isChecked = prefs.autoDownloadUpdate
     }
 
@@ -236,12 +237,23 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(shareIntent, "Chia sẻ nhật ký chuyến đi CSV"))
         }
 
+        binding.btnToggleAdvConn.setOnClickListener {
+            val show = binding.rowAdvConn.visibility != View.VISIBLE
+            binding.rowAdvConn.visibility = if (show) View.VISIBLE else View.GONE
+            binding.btnToggleAdvConn.text = if (show) "Ẩn tùy chọn nâng cao ▴" else "Tùy chọn Wi-Fi & Nâng cao ▾"
+        }
+        binding.btnToggleAdvAlert.setOnClickListener {
+            val show = binding.rowAdvAlert.visibility != View.VISIBLE
+            binding.rowAdvAlert.visibility = if (show) View.VISIBLE else View.GONE
+            binding.btnToggleAdvAlert.text = if (show) "Ẩn nâng cao ▴" else "Ngưỡng nâng cao ▾"
+        }
         binding.btnPickBtDevice.setOnClickListener { showPairedBluetoothPicker() }
         binding.btnTestTts.setOnClickListener {
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
         }
         binding.btnTestGreeting.setOnClickListener {
             prefs.driverName = binding.etDriverName.text.toString()
+            prefs.customGreetingTemplate = binding.etCustomGreeting.text.toString()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_GREETING))
         }
 
@@ -449,6 +461,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.rapidHeatAlertEnabled = binding.swRapidHeat.isChecked
         prefs.startupGreetingEnabled = binding.swStartupGreeting.isChecked
         prefs.driverName = binding.etDriverName.text.toString()
+        prefs.customGreetingTemplate = binding.etCustomGreeting.text.toString()
         prefs.rolloffReminderEnabled = binding.swRolloffReminder.isChecked
         prefs.bodySensorProbeEnabled = binding.swBodySensorProbe.isChecked
         prefs.downhillAlertEnabled = binding.swDownhillAlert.isChecked
@@ -459,6 +472,9 @@ class SettingsActivity : AppCompatActivity() {
         prefs.acCutoffEarlyWarnEnabled = binding.swAcCutoffWarn.isChecked
         prefs.fuelTrimWatchEnabled = binding.swFuelTrimWatch.isChecked
         prefs.fatigueReminderEnabled = binding.swFatigueReminder.isChecked
+        prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
+        prefs.autoNightMoodEnabled = binding.swAutoNightMood.isChecked
+        prefs.reverseAutoHideEnabled = binding.swReverseAutoHide.isChecked
         prefs.cooldownAssistEnabled = binding.swCooldownAssist.isChecked
         prefs.idlingAlertEnabled = binding.swIdlingAlert.isChecked
         prefs.idlingAlertMinutes = binding.etIdlingMin.text.toString().toIntOrNull() ?: 5
@@ -482,8 +498,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.alertCooldownSec = binding.etCooldown.text.toString().toIntOrNull() ?: 45
         prefs.ectHysteresisC = binding.etHyst.text.toString().toIntOrNull() ?: 3
 
-        prefs.aiProvider = binding.spAiProvider.selectedItem.toString()
-        prefs.aiApiKey = binding.etAiKey.text.toString()
+
         prefs.autoDownloadUpdate = binding.swAutoDownloadUpdate.isChecked
 
         startService(

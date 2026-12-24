@@ -26,18 +26,25 @@ import com.fadil.obdhud.R
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.CustomPidConfig
+import com.fadil.obdhud.assistant.GeminiWebViewActivity
+import com.fadil.obdhud.data.DateReminderHelper
+import com.fadil.obdhud.data.DriveMood
+import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.DtcItem
+import com.fadil.obdhud.dtc.DtcOfflineRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats
 import com.fadil.obdhud.databinding.ActivityMainBinding
-import com.fadil.obdhud.dtc.AiDtcExplainer
+import com.fadil.obdhud.data.EdgeLedMode
 import com.fadil.obdhud.service.ObdForegroundService
 import com.fadil.obdhud.updater.AppUpdater
 import com.fadil.obdhud.updater.UpdateDialogHelper
 import com.fadil.obdhud.updater.UpdatePhase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -48,7 +55,8 @@ class MainActivity : AppCompatActivity() {
     private var isBound = false
     private var collectJobs = mutableListOf<Job>()
     private var lastScannedDtcItems: List<DtcItem> = emptyList()
-    private var lastDtcText: String = "Bấm 'Quét lỗi' để đọc Mode 03 (lỗi đã lưu) và Mode 07 (lỗi chờ) hoàn toàn offline."
+    private val offlineDtcRepo by lazy { DtcOfflineRepository(this) }
+    private var lastDtcText: String = "Kho 247 mã lỗi & hướng dẫn xử lý offline (Fadil/GM/CVT). Bấm 'Quét lỗi' khi cắm Vgate hoặc 'Tra mã' để tra cứu ngay."
     private var showingAlertLogTab = false
     private var updatePromptShown = false
 
@@ -149,12 +157,15 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
+        binding.btnGarageReport.setOnClickListener { showGarageReportDialog() }
         binding.btnMonthlyReport.setOnClickListener {
             val report = obdService?.getMonthlyTripReport() ?: "Chưa kết nối dịch vụ OBD"
             AlertDialog.Builder(this)
-                .setTitle("Sổ thống kê chuyến đi & tiền xăng theo tháng")
+                .setTitle("Sổ chuyến đi & Chi phí xăng")
                 .setMessage(report)
                 .setPositiveButton("Đóng", null)
+                .setNeutralButton("⛽ Sổ xăng & VE") { _, _ -> showFuelLedgerDialog() }
+                .setNegativeButton("⛽ Ghi đổ xăng") { _, _ -> showAddFuelFillUpDialog() }
                 .show()
         }
 
@@ -176,9 +187,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnScanDtc.setOnClickListener { runDtcScan() }
+        binding.btnLookupDtc.setOnClickListener { showOfflineDtcLookupDialog() }
         binding.btnClearDtc.setOnClickListener { showClearDtcConfirmDialog() }
-        binding.btnAiExplain.setOnClickListener { runAiExplainDtc() }
         binding.btnCustomPid.setOnClickListener { showCustomPidDialog() }
+        binding.btnDriveMood.text = prefs.driveMood.shortLabel
+        binding.btnDriveMood.setOnClickListener {
+            val all = DriveMood.entries
+            val next = all[(all.indexOf(prefs.driveMood) + 1) % all.size]
+            prefs.applyDriveMood(next)
+            binding.btnDriveMood.text = next.shortLabel
+            startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_APPLY_MOOD))
+            startService(
+                Intent(this, ObdForegroundService::class.java)
+                    .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
+                    .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Fadil đã chuyển sang chế độ khoang lái ${next.labelVi} cho quý khách.")
+            )
+            Toast.makeText(this, "Đã chuyển chế độ: ${next.labelVi}", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnOpenCopilot.setOnClickListener {
+            startActivity(Intent(this, GeminiWebViewActivity::class.java))
+        }
         binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 
@@ -192,9 +220,14 @@ class MainActivity : AppCompatActivity() {
                 needed.add(Manifest.permission.BLUETOOTH_SCAN)
             }
         }
-        if (prefs.altitudeSlopeEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (true) {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        }
+        if (prefs.edgeLedEnabled && prefs.edgeLedMode == EdgeLedMode.MUSIC_REACTIVE) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.RECORD_AUDIO)
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -273,8 +306,21 @@ class MainActivity : AppCompatActivity() {
             voltColor
         )
 
-        binding.tvRiseRate.text = String.format(Locale.US, "dT/dt: %+.1f°C/phút", data.ectRiseRatePerMin)
-        binding.tvRpmVal.text = data.rpm?.toString() ?: "--"
+        if (data.isOxproStandalone) {
+            binding.tvConnState.text = "📡 OXPRO Thông minh (Offline)"
+            val cpuStr = data.headUnitTempC?.let { "CPU ${it}°C" } ?: "GPS"
+            val dirStr = data.headingVi.ifBlank { "--" }
+            val accStr = data.gpsAccuracyM?.let { "±${it}m" } ?: "--"
+            binding.tvRiseRate.text = "$cpuStr • Hướng: $dirStr • GPS $accStr"
+            binding.tvRpmVal.text = String.format(Locale.US, "%.2fg", data.gForce)
+            if (ect == null && data.headUnitTempC != null) {
+                val huColor = if (data.headUnitTempC >= 80) 0xFFEF4444.toInt() else 0xFF38BDF8.toInt()
+                binding.gaugeEct.setValue(data.headUnitTempC.toFloat(), "${data.headUnitTempC}", huColor)
+            }
+        } else {
+            binding.tvRiseRate.text = String.format(Locale.US, "dT/dt: %+.1f°C/phút", data.ectRiseRatePerMin)
+            binding.tvRpmVal.text = data.rpm?.toString() ?: "--"
+        }
         binding.tvSpeedVal.text = data.speedKmh?.let { "$it km/h" } ?: "--"
 
         val loadStr = data.engineLoadPct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--"
@@ -378,22 +424,54 @@ class MainActivity : AppCompatActivity() {
                 buildString {
                     if (res.storedCodes.isNotEmpty()) {
                         appendLine("=== LỖI ĐÃ LƯU (Mode 03) ===")
-                        res.storedCodes.forEach {
-                            appendLine("• ${it.code} [${it.severity}]: ${it.titleVi}")
-                            if (it.descriptionVi.isNotBlank()) appendLine("  ${it.descriptionVi}")
-                        }
+                        res.storedCodes.forEach { append(formatDtcItemOffline(it)) }
                     }
                     if (res.pendingCodes.isNotEmpty()) {
-                        appendLine("\n=== LỖI CHỜ (Mode 07) ===")
-                        res.pendingCodes.forEach {
-                            appendLine("• ${it.code} [${it.severity}]: ${it.titleVi}")
-                            if (it.descriptionVi.isNotBlank()) appendLine("  ${it.descriptionVi}")
-                        }
+                        appendLine("=== LỖI CHỜ (Mode 07) ===")
+                        res.pendingCodes.forEach { append(formatDtcItemOffline(it)) }
                     }
                 }.trim()
             }
             binding.tvDtcOutput.text = lastDtcText
         }
+    }
+
+    private fun formatDtcItemOffline(item: DtcItem): String = buildString {
+        appendLine("• ${item.code} [${item.severity}]: ${item.titleVi}")
+        if (item.canDriveVi.isNotBlank()) appendLine("  Khuyến cáo: ${item.canDriveVi}")
+        if (item.descriptionVi.isNotBlank()) appendLine("  Nguyên nhân: ${item.descriptionVi}")
+        if (item.actionVi.isNotBlank()) appendLine("  Cách xử lý: ${item.actionVi}")
+        appendLine()
+    }
+
+    private fun showOfflineDtcLookupDialog() {
+        val input = EditText(this).apply {
+            hint = "Nhập mã (VD: P0597, P0868, P1682) hoặc từ khóa (VD: quạt, CVT, ắc quy)"
+            setSingleLine(true)
+            setPadding(36, 28, 36, 28)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Tra cứu kho ${offlineDtcRepo.totalCount()} mã lỗi Offline")
+            .setMessage("Tra nhanh nguyên nhân & hướng dẫn xử lý cho VinFast Fadil (không cần mạng):")
+            .setView(input)
+            .setNegativeButton("Đóng", null)
+            .setPositiveButton("Tra cứu") { _, _ ->
+                val q = input.text?.toString()?.trim().orEmpty()
+                if (q.isBlank()) return@setPositiveButton
+                val found = offlineDtcRepo.search(q, limit = 15)
+                showingAlertLogTab = false
+                binding.rowDtcActions.visibility = View.VISIBLE
+                lastDtcText = if (found.isEmpty()) {
+                    "Không tìm thấy mã/từ khóa '$q' trong kho offline."
+                } else {
+                    buildString {
+                        appendLine("=== KẾT QUẢ TRA CỨU OFFLINE ('$q') ===")
+                        found.forEach { append(formatDtcItemOffline(it)) }
+                    }.trim()
+                }
+                binding.tvDtcOutput.text = lastDtcText
+            }
+            .show()
     }
 
     private fun showClearDtcConfirmDialog() {
@@ -411,27 +489,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .show()
-    }
-
-    private fun runAiExplainDtc() {
-        if (lastScannedDtcItems.isEmpty()) {
-            Toast.makeText(this, "Hãy bấm Quét lỗi trước", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val key = prefs.aiApiKey
-        if (key.isBlank()) {
-            Toast.makeText(this, "Vui lòng nhập Gemini/Groq API Key trong Cài đặt", Toast.LENGTH_LONG).show()
-            return
-        }
-        binding.tvDtcOutput.text = "Đang hỏi AI (${prefs.aiProvider}) giải thích mã lỗi..."
-        lifecycleScope.launch {
-            val res = AiDtcExplainer.explain(prefs.aiProvider, key, lastScannedDtcItems)
-            lastDtcText = res.fold(
-                onSuccess = { it },
-                onFailure = { "Không thể gọi AI (cần có sóng 4G): ${it.message}" }
-            )
-            binding.tvDtcOutput.text = lastDtcText
-        }
     }
 
     private fun showCustomPidDialog() {
@@ -511,5 +568,110 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+    }
+
+    private fun showGarageReportDialog() {
+        val data = obdService?.telemetry?.value
+        val stats = obdService?.tripStats?.value
+        val inspLeft = DateReminderHelper.daysRemaining(prefs.inspectionDueDate)
+        val insLeft = DateReminderHelper.daysRemaining(prefs.insuranceDueDate)
+        val oilSince = (prefs.totalOdoKm - prefs.lastOilChangeKm).coerceAtLeast(0f).toInt()
+        val cvtSince = (prefs.totalOdoKm - prefs.lastCvtChangeKm).coerceAtLeast(0f).toInt()
+        val report = buildString {
+            appendLine("Xe: VinFast Fadil 2019 (1.4L CVT)")
+            appendLine("Chế độ khoang lái: ${prefs.driveMood.labelVi}")
+            appendLine("Điểm sức khỏe hiện tại: ${data?.vehicleHealthScore ?: 100}/100")
+            appendLine("Đỉnh nhiệt độ nước làm mát: ${stats?.peakEctC?.let { "$it°C" } ?: "--"}")
+            appendLine("Điện áp thấp nhất khi đề nổ (Cranking): ${data?.crankingMinVoltV?.let { String.format(Locale.US, "%.2fV", it) } ?: "--"}")
+            appendLine("Độ lệch hòa khí (STFT / LTFT): ${data?.stftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"} / ${data?.ltftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"}")
+            appendLine("Số mã lỗi đã quét gần nhất: ${lastScannedDtcItems.size}")
+            appendLine("Dầu máy đã đi: $oilSince / ${prefs.oilIntervalKm} km")
+            appendLine("Dầu hộp số CVT đã đi: $cvtSince / ${prefs.cvtIntervalKm} km")
+            appendLine("Hạn đăng kiểm: ${inspLeft?.let { "còn $it ngày" } ?: "chưa đặt"} (${prefs.inspectionDueDate.ifBlank { "--" }})")
+            appendLine("Hạn bảo hiểm TNDS: ${insLeft?.let { "còn $it ngày" } ?: "chưa đặt"} (${prefs.insuranceDueDate.ifBlank { "--" }})")
+            val t60 = stats?.best0To60Sec?.let { String.format(Locale.US, "%.1fs", it) } ?: "--"
+            val t100 = stats?.best0To100Sec?.let { String.format(Locale.US, "%.1fs", it) } ?: "--"
+            appendLine("Tăng tốc tốt nhất chuyến này: 0-60: $t60 | 0-100: $t100")
+            val cpuStr = data?.headUnitTempC?.let { "${it}°C" } ?: "--"
+            val ramStr = data?.freeRamPct?.let { "${it}% trống" } ?: "--"
+            val gpsStr = data?.gpsAccuracyM?.let { "±${it}m" } ?: "--"
+            val peakG = String.format(Locale.US, "Phanh %.2fg / Cua %.2fg", data?.peakBrakeG ?: 0.0, data?.peakCornerG ?: 0.0)
+            appendLine("Màn hình OXPRO: CPU $cpuStr | RAM $ramStr | GPS $gpsStr")
+            appendLine("Đỉnh lực G (IMU): $peakG | Hướng: ${data?.headingVi?.ifBlank { "--" } ?: "--"}")
+            if (prefs.lastParkedLat != 0.0 || prefs.lastParkedLon != 0.0) {
+                val parkedAt = if (prefs.lastParkedTimeMs > 0L) {
+                    SimpleDateFormat("HH:mm dd/MM", Locale.getDefault()).format(Date(prefs.lastParkedTimeMs))
+                } else "--"
+                appendLine(String.format(Locale.US, "Vị trí đỗ xe gần nhất (%s): %.5f, %.5f", parkedAt, prefs.lastParkedLat, prefs.lastParkedLon))
+            }
+        }.trim()
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Báo cáo Khám xe cho Gara")
+            .setMessage(report)
+            .setPositiveButton("Đóng", null)
+        if (prefs.lastParkedLat != 0.0 || prefs.lastParkedLon != 0.0) {
+            builder.setNeutralButton("📍 Vị trí đỗ xe") { _, _ ->
+                val lat = prefs.lastParkedLat
+                val lon = prefs.lastParkedLon
+                val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon(Vị trí đỗ xe Fadil)")
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
+        }
+        builder.show()
+    }
+
+    private fun showFuelLedgerDialog() {
+        val ledger = FuelLedgerRepository(this)
+        AlertDialog.Builder(this)
+            .setTitle("⛽ Sổ chi phí xăng & Tự hiệu chỉnh VE")
+            .setMessage(ledger.formatLedgerReport(prefs))
+            .setPositiveButton("Đóng", null)
+            .setNeutralButton("⛽ Ghi đổ xăng mới") { _, _ -> showAddFuelFillUpDialog() }
+            .show()
+    }
+
+    private fun showAddFuelFillUpDialog() {
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(40, 20, 40, 10)
+        }
+        val etLiters = EditText(this).apply {
+            hint = "Số lít đã đổ (VD: 25.5)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val etVnd = EditText(this).apply {
+            hint = "Tổng tiền VNĐ (VD: 550000)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val etOdo = EditText(this).apply {
+            hint = "Số ODO hiện tại (km)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            if (prefs.totalOdoKm > 0f) setText(prefs.totalOdoKm.toInt().toString())
+        }
+        val etNote = EditText(this).apply {
+            hint = "Ghi chú (VD: RON95-III Petrolimex)"
+        }
+        box.addView(etLiters)
+        box.addView(etVnd)
+        box.addView(etOdo)
+        box.addView(etNote)
+
+        AlertDialog.Builder(this)
+            .setTitle("⛽ Ghi lần đổ xăng mới")
+            .setView(box)
+            .setPositiveButton("Lưu & Hiệu chỉnh VE") { _, _ ->
+                val liters = etLiters.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+                val vnd = etVnd.text.toString().replace(".", "").replace(",", "").toLongOrNull() ?: 0L
+                val odo = etOdo.text.toString().replace(',', '.').toDoubleOrNull() ?: prefs.totalOdoKm.toDouble()
+                if (liters <= 0.0 || vnd <= 0L) {
+                    Toast.makeText(this, "Quý khách vui lòng nhập số lít và số tiền hợp lệ", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val msg = FuelLedgerRepository(this).addFillUp(prefs, liters, vnd, odo, etNote.text.toString())
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                showFuelLedgerDialog()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 }

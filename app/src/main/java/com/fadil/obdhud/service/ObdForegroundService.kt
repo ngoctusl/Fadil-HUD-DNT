@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
@@ -14,10 +17,12 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.fadil.obdhud.R
 import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
+import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.data.DtcScanResult
 import com.fadil.obdhud.data.PrefsManager
@@ -33,6 +38,9 @@ import com.fadil.obdhud.obd.HiddenPidScanner
 import com.fadil.obdhud.obd.PidScanResult
 import com.fadil.obdhud.obd.TripCsvLogger
 import com.fadil.obdhud.obd.GpsElevationTracker
+import com.fadil.obdhud.obd.FytCanbusReverseDetector
+import com.fadil.obdhud.obd.HeadUnitSensorHub
+import com.fadil.obdhud.obd.SpeedAutoVolumeController
 import com.fadil.obdhud.obd.TripTracker
 import com.fadil.obdhud.overlay.EdgeLedOverlayController
 import com.fadil.obdhud.overlay.FloatingOverlayController
@@ -46,6 +54,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import java.util.Locale
 
 class ObdForegroundService : Service() {
@@ -69,6 +78,29 @@ class ObdForegroundService : Service() {
     private var lastPersistedTripKm = 0.0
     private lateinit var demoSimulator: DemoSimulator
     private lateinit var gpsTracker: GpsElevationTracker
+    private lateinit var speedAutoVol: SpeedAutoVolumeController
+    private lateinit var sensorHub: HeadUnitSensorHub
+    private lateinit var reverseDetector: FytCanbusReverseDetector
+    private var wasOverlayBeforeReverse = false
+    private var wasLedBeforeReverse = false
+    private var powerReceiverRegistered = false
+    private val powerSleepReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == Intent.ACTION_SCREEN_OFF || action == Intent.ACTION_POWER_DISCONNECTED || action == Intent.ACTION_SHUTDOWN) {
+                val lat = gpsTracker.lastLat
+                val lon = gpsTracker.lastLon
+                if (lat != null && lon != null) {
+                    prefs.lastParkedLat = lat
+                    prefs.lastParkedLon = lon
+                    prefs.lastParkedTimeMs = System.currentTimeMillis()
+                }
+                if (!demoSimulator.isRunning && _tripStats.value.distanceKm >= 0.5 && !tripSavedThisRun) {
+                    finalizeAndShowGoodbyeCard(_tripStats.value, minDistanceKm = 0.5)
+                }
+            }
+        }
+    }
     private var lastKnownDtcCount = 0
     private lateinit var tripHistoryRepo: TripHistoryRepository
     private var tripSavedThisRun = false
@@ -86,6 +118,7 @@ class ObdForegroundService : Service() {
         get() = elmManager.statusDetail
 
     private var lastNotificationUpdateMs = 0L
+    private var lastNightMoodCheckMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -100,12 +133,83 @@ class ObdForegroundService : Service() {
         elmManager = Elm327Manager(this, prefs) { raw -> processTelemetry(raw) }
         demoSimulator = DemoSimulator { raw -> processTelemetry(raw) }
         gpsTracker = GpsElevationTracker(this)
-        if (prefs.altitudeSlopeEnabled) gpsTracker.start()
+        speedAutoVol = SpeedAutoVolumeController(this, prefs)
+        sensorHub = HeadUnitSensorHub(this)
+        reverseDetector = FytCanbusReverseDetector(this) { inReverse ->
+            if (!prefs.reverseAutoHideEnabled) return@FytCanbusReverseDetector
+            if (inReverse) {
+                wasOverlayBeforeReverse = overlayController.isShowing
+                wasLedBeforeReverse = edgeLedController.isShowing
+                if (wasOverlayBeforeReverse) overlayController.hide()
+                if (wasLedBeforeReverse) edgeLedController.hide()
+            } else {
+                if (wasOverlayBeforeReverse) overlayController.show()
+                if (wasLedBeforeReverse && prefs.edgeLedEnabled) edgeLedController.show()
+                wasOverlayBeforeReverse = false
+                wasLedBeforeReverse = false
+            }
+        }
+        gpsTracker.start()
+        sensorHub.start()
+        reverseDetector.start()
+        applyAutoNightMoodIfEnabled()
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+                addAction(Intent.ACTION_SHUTDOWN)
+            }
+            ContextCompat.registerReceiver(this, powerSleepReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            powerReceiverRegistered = true
+        }
 
         createNotificationChannel()
         startForegroundSafe(buildNotification("Đang khởi động dịch vụ OBD2..."))
         AppUpdater.schedulePeriodicBackgroundCheck(this)
         AppUpdater.checkInBackgroundIfDue(this)
+
+        serviceScope.launch {
+            kotlinx.coroutines.delay(3000L)
+            ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
+        }
+
+        // Vòng lặp thông minh OXPRO (1 giây/lần) khi CHƯA cắm Vgate OBD2
+        serviceScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000L)
+                val tickNow = System.currentTimeMillis()
+                if (tickNow - lastNightMoodCheckMs >= 60_000L) {
+                    lastNightMoodCheckMs = tickNow
+                    mainHandler.post { applyAutoNightMoodIfEnabled() }
+                }
+                val obdLive = _effectiveConnState.value == ConnectionState.CONNECTED || demoSimulator.isRunning
+                if (!obdLive) {
+                    val now = System.currentTimeMillis()
+                    val hu = sensorHub.getSnapshot()
+                    val gpsSpd = if (now - gpsTracker.lastFixTimeMs <= 8000L) gpsTracker.currentSpeedKmh else 0
+                    val standaloneRaw = TelemetryData(
+                        speedKmh = gpsSpd,
+                        altitudeM = gpsTracker.currentAltitudeM,
+                        slopePct = gpsTracker.currentSlopePct,
+                        isOxproStandalone = true,
+                        headingVi = gpsTracker.currentHeadingVi,
+                        gpsAccuracyM = gpsTracker.currentAccuracyM,
+                        gForce = hu.currentGForce,
+                        peakBrakeG = hu.peakBrakeG,
+                        peakCornerG = hu.peakCornerG,
+                        headUnitTempC = hu.headUnitTempC,
+                        freeRamPct = hu.freeRamPct,
+                        wifiLevel = hu.wifiLevel,
+                        isOnline = hu.isOnline,
+                        hardBrakeEventMs = hu.hardBrakeEventMs,
+                        sharpCornerEventMs = hu.sharpCornerEventMs,
+                        roughRoadEventMs = hu.roughRoadEventMs,
+                        lastUpdatedMs = now
+                    )
+                    processTelemetry(standaloneRaw)
+                }
+            }
+        }
 
         serviceScope.launch {
             elmManager.connectionState.collect { state ->
@@ -124,12 +228,30 @@ class ObdForegroundService : Service() {
     private fun processTelemetry(rawTelemetry: TelemetryData) {
         val gpsAlt = if (prefs.altitudeSlopeEnabled) gpsTracker.currentAltitudeM else null
         val gpsSlope = if (prefs.altitudeSlopeEnabled) gpsTracker.currentSlopePct else null
+        val huSnap = if (rawTelemetry.isOxproStandalone) null else sensorHub.getSnapshot()
+        val mergedRaw = if (huSnap != null) {
+            rawTelemetry.copy(
+                headingVi = gpsTracker.currentHeadingVi,
+                gpsAccuracyM = gpsTracker.currentAccuracyM,
+                gForce = huSnap.currentGForce,
+                peakBrakeG = huSnap.peakBrakeG,
+                peakCornerG = huSnap.peakCornerG,
+                headUnitTempC = huSnap.headUnitTempC,
+                freeRamPct = huSnap.freeRamPct,
+                wifiLevel = huSnap.wifiLevel,
+                isOnline = huSnap.isOnline,
+                hardBrakeEventMs = huSnap.hardBrakeEventMs,
+                sharpCornerEventMs = huSnap.sharpCornerEventMs,
+                roughRoadEventMs = huSnap.roughRoadEventMs
+            )
+        } else rawTelemetry
         val (withTrend, trip) = tripTracker.onSample(
-            raw = rawTelemetry,
+            raw = mergedRaw,
             fuelPriceVndPerLiter = prefs.fuelPriceVndPerLiter,
             gpsAltitudeM = gpsAlt,
             gpsSlopePct = gpsSlope,
-            activeDtcCount = lastKnownDtcCount
+            activeDtcCount = lastKnownDtcCount,
+            fuelVeMultiplier = prefs.fuelVeMultiplier
         )
         val (alertLevel, alertText) = ttsEngine.evaluateAndAlert(withTrend)
         if (alertLevel != AlertLevel.NORMAL && alertText.isNotBlank()) {
@@ -138,6 +260,7 @@ class ObdForegroundService : Service() {
         val enriched = withTrend.copy(alertLevel = alertLevel, activeAlertText = alertText)
         _telemetry.value = enriched
         _tripStats.value = trip
+        speedAutoVol.onSpeedSample(enriched.speedKmh)
         csvLogger.appendSample(enriched, prefs.csvLoggingEnabled && !demoSimulator.isRunning)
         if (!demoSimulator.isRunning && trip.distanceKm - lastPersistedTripKm >= 0.5) {
             val delta = (trip.distanceKm - lastPersistedTripKm).toFloat()
@@ -178,10 +301,16 @@ class ObdForegroundService : Service() {
                 overlayController.hide()
                 mainHandler.postDelayed({ overlayController.show() }, 30_000L)
             }
+            ACTION_APPLY_MOOD -> {
+                overlayController.refreshPreferences()
+                edgeLedController.refreshPreferences()
+                edgeLedController.triggerWelcomeSweep()
+            }
             ACTION_REFRESH_PREFS -> {
                 overlayController.refreshPreferences()
                 edgeLedController.refreshPreferences()
-                if (prefs.altitudeSlopeEnabled) gpsTracker.start() else gpsTracker.stop()
+                gpsTracker.start()
+                applyAutoNightMoodIfEnabled()
             }
             ACTION_RECONNECT -> {
                 if (!demoSimulator.isRunning) elmManager.reconnectNow()
@@ -191,6 +320,10 @@ class ObdForegroundService : Service() {
             }
             ACTION_TEST_GREETING -> {
                 ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
+            }
+            ACTION_SPEAK_TEXT -> {
+                val msg = intent?.getStringExtra(EXTRA_SPEAK_TEXT).orEmpty()
+                if (msg.isNotBlank()) ttsEngine.speak(msg, force = true)
             }
             else -> {
                 if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
@@ -205,7 +338,25 @@ class ObdForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    private fun applyAutoNightMoodIfEnabled() {
+        if (!prefs.autoNightMoodEnabled) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val isNight = hour >= 18 || hour < 6
+        val targetMood = if (isNight) DriveMood.NIGHT_CALM else prefs.dayDriveMood
+        if (prefs.driveMood != targetMood) {
+            prefs.applyDriveMood(targetMood)
+            edgeLedController.applyPrefs()
+        }
+    }
+
     override fun onDestroy() {
+        speedAutoVol.restoreBaseline()
+        reverseDetector.stop()
+        sensorHub.stop()
+        if (powerReceiverRegistered) {
+            runCatching { unregisterReceiver(powerSleepReceiver) }
+            powerReceiverRegistered = false
+        }
         gpsTracker.stop()
         demoSimulator.stop()
         overlayController.hide()
@@ -237,6 +388,7 @@ class ObdForegroundService : Service() {
         } else {
             elmManager.stop()
             tripTracker.reset()
+        sensorHub.resetTripPeaks()
             ttsEngine.resetStates()
             _effectiveConnState.value = ConnectionState.DEMO
             demoSimulator.start()
@@ -265,9 +417,16 @@ class ObdForegroundService : Service() {
         }
     }
 
-    fun finalizeAndShowGoodbyeCard(stats: TripStats = _tripStats.value) {
-        if (stats.distanceKm < 1.0 || tripSavedThisRun) return
+    fun finalizeAndShowGoodbyeCard(stats: TripStats = _tripStats.value, minDistanceKm: Double = 1.0) {
+        if (stats.distanceKm < minDistanceKm || tripSavedThisRun) return
         tripSavedThisRun = true
+        val lat = gpsTracker.lastLat
+        val lon = gpsTracker.lastLon
+        if (lat != null && lon != null) {
+            prefs.lastParkedLat = lat
+            prefs.lastParkedLon = lon
+            prefs.lastParkedTimeMs = System.currentTimeMillis()
+        }
         val record = tripHistoryRepo.saveTrip(stats)
         if (prefs.tripGoodbyeCardEnabled) {
             val costStr = String.format(Locale.US, "%,d", record.fuelCostVnd).replace(',', '.')
@@ -419,6 +578,9 @@ class ObdForegroundService : Service() {
         const val ACTION_RECONNECT = "com.fadil.obdhud.ACTION_RECONNECT"
         const val ACTION_TEST_TTS = "com.fadil.obdhud.ACTION_TEST_TTS"
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
+        const val ACTION_SPEAK_TEXT = "com.fadil.obdhud.ACTION_SPEAK_TEXT"
+        const val EXTRA_SPEAK_TEXT = "extra_speak_text"
+        const val ACTION_APPLY_MOOD = "com.fadil.obdhud.ACTION_APPLY_MOOD"
         const val ACTION_SNOOZE_OVERLAY = "com.fadil.obdhud.ACTION_SNOOZE_OVERLAY"
     }
 }

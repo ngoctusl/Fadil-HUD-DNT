@@ -136,9 +136,89 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_STARTUP_GREETING, true)
         set(value) = prefs.edit().putBoolean(KEY_STARTUP_GREETING, value).apply()
 
+    var customGreetingTemplate: String
+        get() = prefs.getString(KEY_CUSTOM_GREETING_TEMPLATE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CUSTOM_GREETING_TEMPLATE, value.trim()).apply()
+
+    // --- Trợ lý giọng nói Co-Pilot & WebView Gemini Pro riêng ---
+    var geminiChatUrl: String
+        get() = prefs.getString(KEY_GEMINI_CHAT_URL, "https://gemini.google.com/app") ?: "https://gemini.google.com/app"
+        set(value) = prefs.edit().putString(KEY_GEMINI_CHAT_URL, value.trim()).apply()
+
+    var copilotAttachTelemetry: Boolean
+        get() = prefs.getBoolean(KEY_COPILOT_ATTACH_TELEMETRY, true)
+        set(value) = prefs.edit().putBoolean(KEY_COPILOT_ATTACH_TELEMETRY, value).apply()
+
+    // --- Chế độ khoang lái xe sang (DriveMood) ---
+    var driveMood: DriveMood
+        get() = runCatching {
+            DriveMood.valueOf(prefs.getString(KEY_DRIVE_MOOD, DriveMood.CHILL.name) ?: DriveMood.CHILL.name)
+        }.getOrDefault(DriveMood.CHILL)
+        set(value) = prefs.edit().putString(KEY_DRIVE_MOOD, value.name).apply()
+
+    var dayDriveMood: DriveMood
+        get() = runCatching {
+            DriveMood.valueOf(prefs.getString(KEY_DAY_DRIVE_MOOD, DriveMood.CHILL.name) ?: DriveMood.CHILL.name)
+        }.getOrDefault(DriveMood.CHILL)
+        set(value) = prefs.edit().putString(KEY_DAY_DRIVE_MOOD, value.name).apply()
+
+    var autoNightMoodEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_NIGHT_MOOD, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_NIGHT_MOOD, value).apply()
+
+    var reverseAutoHideEnabled: Boolean
+        get() = prefs.getBoolean(KEY_REVERSE_AUTO_HIDE, true)
+        set(value) = prefs.edit().putBoolean(KEY_REVERSE_AUTO_HIDE, value).apply()
+
+    var fuelVeMultiplier: Float
+        get() = prefs.getFloat(KEY_FUEL_VE_MULT, 1.0f).coerceIn(0.75f, 1.35f)
+        set(value) = prefs.edit().putFloat(KEY_FUEL_VE_MULT, value.coerceIn(0.75f, 1.35f)).apply()
+
+    var speedAutoVolumeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SPEED_AUTO_VOLUME, false)
+        set(value) = prefs.edit().putBoolean(KEY_SPEED_AUTO_VOLUME, value).apply()
+
+    var lastParkedLat: Double
+        get() = prefs.getString(KEY_PARKED_LAT, "0")?.toDoubleOrNull() ?: 0.0
+        set(value) = prefs.edit().putString(KEY_PARKED_LAT, value.toString()).apply()
+
+    var lastParkedLon: Double
+        get() = prefs.getString(KEY_PARKED_LON, "0")?.toDoubleOrNull() ?: 0.0
+        set(value) = prefs.edit().putString(KEY_PARKED_LON, value.toString()).apply()
+
+    var lastParkedTimeMs: Long
+        get() = prefs.getLong(KEY_PARKED_TIME_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_PARKED_TIME_MS, value).apply()
+
+    fun applyDriveMood(mood: DriveMood) {
+        driveMood = mood
+        if (mood != DriveMood.NIGHT_CALM) dayDriveMood = mood
+        when (mood) {
+            DriveMood.CHILL -> {
+                edgeLedEnabled = true
+                edgeLedMode = EdgeLedMode.MUSIC_REACTIVE
+                edgeLedBrightnessPct = 70
+            }
+            DriveMood.MOUNTAIN -> {
+                edgeLedEnabled = true
+                edgeLedMode = EdgeLedMode.ENGINE_AMBIENT
+                edgeLedBrightnessPct = 85
+                altitudeSlopeEnabled = true
+                showAltitudeSlope = true
+                downhillAlertEnabled = true
+                cooldownAssistEnabled = true
+            }
+            DriveMood.NIGHT_CALM -> {
+                edgeLedEnabled = true
+                edgeLedBrightnessPct = 35
+                nightDimmingEnabled = true
+            }
+        }
+    }
+
     var driverName: String
-        get() = prefs.getString(KEY_DRIVER_NAME, "bác tài") ?: "bác tài"
-        set(value) = prefs.edit().putString(KEY_DRIVER_NAME, value.trim().ifBlank { "bác tài" }).apply()
+        get() = prefs.getString(KEY_DRIVER_NAME, "quý khách") ?: "quý khách"
+        set(value) = prefs.edit().putString(KEY_DRIVER_NAME, value.trim().ifBlank { "quý khách" }).apply()
 
     var rolloffReminderEnabled: Boolean
         get() = prefs.getBoolean(KEY_ROLLOFF_REMINDER, true)
@@ -217,15 +297,6 @@ class PrefsManager(context: Context) {
                 .putString(KEY_CUSTOM_PID_UNIT, value.unit.trim())
                 .apply()
         }
-
-    // --- AI giải thích mã lỗi ---
-    var aiProvider: String
-        get() = prefs.getString(KEY_AI_PROVIDER, "GEMINI") ?: "GEMINI"
-        set(value) = prefs.edit().putString(KEY_AI_PROVIDER, value).apply()
-
-    var aiApiKey: String
-        get() = prefs.getString(KEY_AI_API_KEY, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_AI_API_KEY, value.trim()).apply()
 
 
     // --- Tính năng nâng cao v2.1.0 (Tất cả đều bật/tắt được) ---
@@ -395,6 +466,18 @@ class PrefsManager(context: Context) {
 
 
         private const val KEY_STARTUP_GREETING = "startup_greeting"
+        private const val KEY_CUSTOM_GREETING_TEMPLATE = "custom_greeting_template"
+        private const val KEY_GEMINI_CHAT_URL = "gemini_chat_url"
+        private const val KEY_COPILOT_ATTACH_TELEMETRY = "copilot_attach_telemetry"
+        private const val KEY_DRIVE_MOOD = "drive_mood"
+        private const val KEY_DAY_DRIVE_MOOD = "day_drive_mood"
+        private const val KEY_AUTO_NIGHT_MOOD = "auto_night_mood"
+        private const val KEY_SPEED_AUTO_VOLUME = "speed_auto_volume"
+        private const val KEY_REVERSE_AUTO_HIDE = "reverse_auto_hide"
+        private const val KEY_FUEL_VE_MULT = "fuel_ve_mult"
+        private const val KEY_PARKED_LAT = "parked_lat"
+        private const val KEY_PARKED_LON = "parked_lon"
+        private const val KEY_PARKED_TIME_MS = "parked_time_ms"
         private const val KEY_DRIVER_NAME = "driver_name"
         private const val KEY_ROLLOFF_REMINDER = "rolloff_reminder"
         private const val KEY_BODY_SENSOR_PROBE = "body_sensor_probe"
@@ -417,9 +500,6 @@ class PrefsManager(context: Context) {
         private const val KEY_CUSTOM_PID_CMD = "custom_pid_cmd"
         private const val KEY_CUSTOM_PID_FORMULA = "custom_pid_formula"
         private const val KEY_CUSTOM_PID_UNIT = "custom_pid_unit"
-
-        private const val KEY_AI_PROVIDER = "ai_provider"
-        private const val KEY_AI_API_KEY = "ai_api_key"
 
 
         private const val KEY_SMART_AUTO_HUD = "smart_auto_hud"

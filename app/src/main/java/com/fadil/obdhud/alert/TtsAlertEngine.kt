@@ -61,10 +61,15 @@ class TtsAlertEngine(
 
     // Trạng thái chào khởi động & nhắc an toàn đầu chuyến
     private var greetingSpokenThisTrip = false
+    private var lastGreetingSpokenMs = 0L
+    private var pendingStandaloneGreeting = false
+    private var pendingStandaloneData: TelemetryData? = null
     private var rolloffReminderSpokenThisTrip = false
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
     private var engineStoppedSinceMs = 0L
+    private var engineWasRunningThisTrip = false
+    private var lightsLeftOnWarned = false
     private var lastDownhillSpokenMs = 0L
     private var crankingWarnedThisTrip = false
     private var maintenanceWarnedThisTrip = false
@@ -79,6 +84,13 @@ class TtsAlertEngine(
     private var lastOverheatGuideMs = 0L
     private var lastCooldownAssistMs = 0L
     private var lastIdlingAlertMs = 0L
+    private var cvtSlipStartMs = 0L
+    private var lastCvtSlipWarnMs = 0L
+    private var lastColdRpmWarnMs = 0L
+    private var gpsDownhillStartMs = 0L
+    private var lastGpsDownhillWarnMs = 0L
+    private var lastImuCoachMs = 0L
+    private var lastHeadUnitOverheatMs = 0L
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
@@ -95,6 +107,10 @@ class TtsAlertEngine(
             override fun onError(utteranceId: String?) = abandonFocus()
             override fun onError(utteranceId: String?, errorCode: Int) = abandonFocus()
         })
+        if (isTtsReady && pendingStandaloneGreeting) {
+            pendingStandaloneGreeting = false
+            triggerStandaloneStartupGreetingIfNeeded(pendingStandaloneData)
+        }
     }
 
     fun buildGreetingMessage(data: TelemetryData? = null): String {
@@ -117,7 +133,64 @@ class TtsAlertEngine(
                 append(" Nước làm mát $ect độ C.")
             }
         }
-        return "Chào $period $name!$healthPart Nhớ kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay trước khi di chuyển. Chúc $name thượng lộ bình an!"
+        val custom = prefs.customGreetingTemplate.trim()
+        if (custom.isNotBlank()) {
+            return custom
+                .replace("{buoi}", period)
+                .replace("{ten}", name)
+                .replace("{xe}", healthPart.trim())
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+        return "Fadil kính chào $period $name!$healthPart Xin quý khách kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay trước khi di chuyển. Fadil kính chúc $name thượng lộ bình an!"
+    }
+
+    private fun buildMaintenanceAndDateReminders(): String {
+        val reminders = mutableListOf<String>()
+        if (prefs.dateCountdownEnabled) {
+            DateReminderHelper.buildDueVoiceReminder("đăng kiểm", prefs.inspectionDueDate)?.let { reminders.add(it) }
+            DateReminderHelper.buildDueVoiceReminder("bảo hiểm trách nhiệm dân sự", prefs.insuranceDueDate)?.let { reminders.add(it) }
+        }
+        if (prefs.maintenanceReminderEnabled) {
+            val oilDue = prefs.totalOdoKm - prefs.lastOilChangeKm
+            val cvtDue = prefs.totalOdoKm - prefs.lastCvtChangeKm
+            when {
+                oilDue >= prefs.oilIntervalKm -> {
+                    reminders.add("Xe đã chạy quá ${prefs.oilIntervalKm} ki-lô-mét từ lần thay dầu máy gần nhất.")
+                }
+                cvtDue >= prefs.cvtIntervalKm -> {
+                    reminders.add("Đã đến hạn kiểm tra và thay dầu hộp số CVT.")
+                }
+            }
+        }
+        return reminders.joinToString(" ")
+    }
+
+    /**
+     * Phát lời chào, lời chúc & nhắc nhở cơ bản (kèm hạn đăng kiểm / bảo hiểm / bảo dưỡng)
+     * ngay khi khởi động màn hình xe, kể cả khi chưa cắm hoặc chưa kết nối OBD2.
+     */
+    fun triggerStandaloneStartupGreetingIfNeeded(data: TelemetryData? = null) {
+        if (!prefs.startupGreetingEnabled) return
+        val now = System.currentTimeMillis()
+        if (greetingSpokenThisTrip || now - lastGreetingSpokenMs < 120_000L) return
+        if (!isTtsReady) {
+            pendingStandaloneGreeting = true
+            pendingStandaloneData = data
+            return
+        }
+        greetingSpokenThisTrip = true
+        lastGreetingSpokenMs = now
+        val greeting = buildGreetingMessage(data)
+        val reminderPart = if ((prefs.maintenanceReminderEnabled || prefs.dateCountdownEnabled) && !maintenanceWarnedThisTrip) {
+            val text = buildMaintenanceAndDateReminders()
+            if (text.isNotBlank()) maintenanceWarnedThisTrip = true
+            text
+        } else {
+            ""
+        }
+        val fullMsg = if (reminderPart.isNotBlank()) "$greeting $reminderPart" else greeting
+        speak(fullMsg)
     }
 
     fun evaluateAndAlert(data: TelemetryData): Pair<AlertLevel, String> {
@@ -141,15 +214,25 @@ class TtsAlertEngine(
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L
         fuelTrimAbnormalHits = 0
+        cvtSlipStartMs = 0L
                 maintenanceWarnedThisTrip = false
+            }
+            val vStop = data.voltageV
+            if (engineWasRunningThisTrip && !lightsLeftOnWarned && vStop != null && vStop in 5.0..12.1) {
+                lightsLeftOnWarned = true
+                val vStr = String.format(Locale.US, "%.1f", vStop).replace(".", " phẩy ")
+                speak("Fadil lưu ý, điện áp ắc quy đang tụt xuống $vStr vôn khi tắt máy. Quý khách vui lòng kiểm tra xem có quên tắt đèn xe không nhé.")
             }
         } else {
             engineStoppedSinceMs = 0L
+            engineWasRunningThisTrip = true
+            lightsLeftOnWarned = false
         }
 
-        // 0A. Lời chào + Lời chúc + Nhắc an toàn ngay khi đề nổ máy
-        if (prefs.startupGreetingEnabled && isEngineRunning && !greetingSpokenThisTrip) {
+        // 0A. Lời chào + Lời chúc + Nhắc an toàn ngay khi đề nổ máy (tránh lặp lại nếu vừa chào lúc mở màn)
+        if (prefs.startupGreetingEnabled && isEngineRunning && !greetingSpokenThisTrip && (now - lastGreetingSpokenMs >= 120_000L)) {
             greetingSpokenThisTrip = true
+            lastGreetingSpokenMs = now
             speak(buildGreetingMessage(data))
         }
 
@@ -158,7 +241,7 @@ class TtsAlertEngine(
             overallLevel = AlertLevel.DANGER
             activeMessages.add("Cửa đóng chưa chặt!")
             if (now - lastDoorSpokenMs >= 15_000L) {
-                speak("Nguy hiểm! Có cửa xe đóng chưa chặt, vui lòng dừng xe kiểm tra ngay.")
+                speak("Cảnh báo khẩn từ Fadil! Có cửa xe đóng chưa chặt, kính mời quý khách dừng xe kiểm tra ngay.")
                 lastDoorSpokenMs = now
             }
         }
@@ -168,14 +251,14 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Chưa thắt dây an toàn")
             if (now - lastSeatbeltSpokenMs >= 25_000L) {
-                speak("Cảnh báo, dây an toàn chưa được thắt. Vui lòng cài dây an toàn để đảm bảo an toàn.")
+                speak("Fadil nhắc nhẹ, dây an toàn chưa được thắt. Xin quý khách cài dây an toàn để đảm bảo an toàn hành trình.")
                 lastSeatbeltSpokenMs = now
             }
         } else if (prefs.rolloffReminderEnabled && !rolloffReminderSpokenThisTrip && speed >= 5 && data.seatbeltUnbuckled == null) {
             // Dự phòng thông minh khi adapter không có SW-CAN: nhắc nhẹ 1 lần duy nhất lúc xe vừa lăn bánh
             rolloffReminderSpokenThisTrip = true
             if (!prefs.startupGreetingEnabled) {
-                speak("Xe bắt đầu di chuyển. Nhớ thắt dây an toàn và kiểm tra cửa xe đã đóng chặt nhé!")
+                speak("Fadil bắt đầu lăn bánh. Xin quý khách nhớ thắt dây an toàn và kiểm tra cửa xe đã đóng chặt nhé.")
             }
         }
 
@@ -189,7 +272,7 @@ class TtsAlertEngine(
                 val cStr = String.format(Locale.US, "%.1f", crankV).replace(".", " phẩy ")
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                 activeMessages.add("Ắc quy đề yếu ${String.format(Locale.US, "%.1f", crankV)}V")
-                speak("Lưu ý, điện áp ắc quy lúc đề nổ tụt xuống $cStr vôn. Nên kiểm tra bình sớm để tránh khó đề giữa đường.")
+                speak("Fadil báo cáo, điện áp ắc quy lúc đề nổ tụt xuống $cStr vôn. Quý khách nên kiểm tra bình sớm để tránh khó đề giữa đường.")
             }
         }
 
@@ -223,7 +306,7 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Đổ đèo dài - cân nhắc số L")
             if (now - lastDownhillSpokenMs >= cooldownMs * 2) {
-                speak("Đang đổ dốc dài, bạn nên cân nhắc chuyển sang số L để phanh bằng động cơ, tránh quá nhiệt phanh.")
+                speak("Fadil lưu ý, xe đang đổ dốc dài. Quý khách nên cân nhắc chuyển sang số L để phanh bằng động cơ, tránh quá nhiệt phanh.")
                 lastDownhillSpokenMs = now
             }
         }
@@ -234,7 +317,7 @@ class TtsAlertEngine(
             if (ect < 50) startedCold = true
             if (prefs.warmupAlertEnabled && startedCold && !warmupAnnounced && ect >= 65 && isEngineRunning) {
                 warmupAnnounced = true
-                speak("Động cơ đã đủ ấm, có thể vận hành bình thường.")
+                speak("Fadil báo cáo, động cơ đã đủ ấm, quý khách có thể vận hành bình thường.")
             }
 
             val warnC = prefs.ectWarnTempC
@@ -259,10 +342,10 @@ class TtsAlertEngine(
                 activeMessages.add("Nước quá nóng ${ect}°C!")
                 if (prevState != AlertLevel.DANGER || now - lastEctSpokenMs >= cooldownMs) {
                     if (prefs.overheatGuideEnabled && now - lastOverheatGuideMs >= cooldownMs * 2) {
-                        speak("Nguy hiểm! Nước làm mát đạt $ect độ C. Hãy tắt điều hòa, bật sưởi cabin mức cao để tản nhiệt tạm, dừng xe an toàn và tuyệt đối không mở nắp két nước khi máy còn nóng.")
+                        speak("Cảnh báo khẩn từ Fadil! Nước làm mát đạt $ect độ C. Xin quý khách tắt điều hòa, bật sưởi cabin mức cao để tản nhiệt tạm, dừng xe an toàn và tuyệt đối không mở nắp két nước khi máy còn nóng.")
                         lastOverheatGuideMs = now
                     } else {
-                        speak("Nguy hiểm! Nhiệt độ nước làm mát đang là $ect độ C. Hãy giảm tải và dừng xe an toàn ngay.")
+                        speak("Cảnh báo khẩn từ Fadil! Nhiệt độ nước làm mát đang là $ect độ C. Xin quý khách giảm tải và dừng xe an toàn ngay.")
                     }
                     lastEctSpokenMs = now
                 }
@@ -270,7 +353,7 @@ class TtsAlertEngine(
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                 activeMessages.add("Nước cao ${ect}°C")
                 if (prevState == AlertLevel.NORMAL || now - lastEctSpokenMs >= cooldownMs) {
-                    speak("Cảnh báo, nhiệt độ nước làm mát đạt $ect độ C. Chú ý theo dõi khi leo dốc.")
+                    speak("Fadil cảnh báo, nhiệt độ nước làm mát đạt $ect độ C. Quý khách chú ý theo dõi khi leo dốc.")
                     lastEctSpokenMs = now
                 }
             } else if (prefs.rapidHeatAlertEnabled && ect >= 93 && data.ectRiseRatePerMin >= 6.0) {
@@ -424,13 +507,17 @@ class TtsAlertEngine(
                 }
             } else {
                 fuelTrimAbnormalHits = 0
+        cvtSlipStartMs = 0L
             }
         }
 
-        // 7. Nhắc nghỉ ngơi lái đường dài (mỗi 2 giờ liên tục để cả tài xế & hộp số CVT hạ nhiệt)
-        if (prefs.fatigueReminderEnabled && data.tripDurationSec >= 7200L && now - lastFatigueWarnMs >= 30 * 60_000L) {
+        // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)
+        val curHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val fatigueThresholdSec = if (curHour >= 22 || curHour < 5) 5400L else 7200L
+        if (prefs.fatigueReminderEnabled && data.tripDurationSec >= fatigueThresholdSec && speed >= 10 && now - lastFatigueWarnMs >= 30 * 60_000L) {
             lastFatigueWarnMs = now
-            speak("Bạn đã lái xe liên tục hơn 2 giờ. Hãy dừng nghỉ ít phút để lấy lại tỉnh táo và giúp động cơ, hộp số hạ nhiệt nhé.")
+            val mins = data.tripDurationSec / 60L
+            speak("Fadil nhắc nhẹ, quý khách đã lái xe liên tục $mins phút. Quý khách nên dừng nghỉ ít phút để giữ tỉnh táo và giúp xe hạ nhiệt nhé.")
         }
 
         // 8. Nhắc giải nhiệt trước khi tắt máy sau khi vừa leo dốc nóng (Cooldown Assist)
@@ -439,7 +526,7 @@ class TtsAlertEngine(
             val ectNow = data.coolantTempC ?: 96
             activeMessages.add("Chờ hạ nhiệt 30-60s (${ectNow}°C)")
             if (now - lastCooldownAssistMs >= 180_000L) {
-                speak("Động cơ vừa chạy nóng $ectNow độ C. Anh nên để máy nổ cầm chừng khoảng 30 đến 60 giây cho quạt hạ nhiệt trước khi tắt khóa.")
+                speak("Fadil lưu ý, động cơ vừa chạy nóng $ectNow độ C. Quý khách nên để máy nổ cầm chừng khoảng 30 đến 60 giây cho quạt hạ nhiệt trước khi tắt khóa.")
                 lastCooldownAssistMs = now
             }
         }
@@ -451,7 +538,7 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Nổ máy chờ ${idleMins} phút")
             if (now - lastIdlingAlertMs >= 300_000L) {
-                speak("Xe đã nổ máy đứng yên hơn $idleMins phút. Nên tắt máy nếu còn chờ lâu để tiết kiệm xăng và tránh nóng máy.")
+                speak("Fadil nhắc nhẹ, xe đã nổ máy đứng yên hơn $idleMins phút. Quý khách nên tắt máy nếu còn chờ lâu để tiết kiệm xăng và tránh nóng máy.")
                 lastIdlingAlertMs = now
             }
         }
@@ -459,6 +546,75 @@ class TtsAlertEngine(
         // 10. Chú thích độ cao vùng núi khi nước nóng
         if (prefs.altitudeSlopeEnabled && (data.altitudeM ?: 0) >= 800 && (ect ?: 0) >= prefs.ectWarnTempC) {
             activeMessages.add("Độ cao ${data.altitudeM}m")
+        }
+
+        // 11. Giám sát trượt dây đai CVT7 (JF015E) & bảo vệ máy nguội tua cao (v2.9.0)
+        val thrPct = data.throttlePct ?: 0.0
+        val rpmNow = rpm ?: 0
+        val suspectCvtSlip = speed >= 25 && rpmNow >= 3800 && thrPct < 55.0 && (rpmNow.toDouble() / speed.toDouble()) > 95.0
+        if (suspectCvtSlip) {
+            if (cvtSlipStartMs == 0L) cvtSlipStartMs = now
+            if (now - cvtSlipStartMs >= 4000L) {
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("Nghi trượt đai CVT (RPM cao)")
+                if (now - lastCvtSlipWarnMs >= 180_000L) {
+                    speak("Fadil cảnh báo, vòng tua đang cao bất thường so với tốc độ, nghi ngờ hộp số CVT trượt đai hoặc quá nóng. Quý khách nên nhả bớt ga cho dịu máy nhé.")
+                    lastCvtSlipWarnMs = now
+                }
+            }
+        } else {
+            cvtSlipStartMs = 0L
+        }
+
+        if (ect != null && ect < 60 && rpmNow >= 3200 && isEngineRunning) {
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Máy còn nguội (${ect}°C)")
+            if (now - lastColdRpmWarnMs >= 120_000L) {
+                speak("Fadil nhắc nhẹ, máy mới $ect độ C còn nguội. Quý khách nên đi nhẹ ga dưới 2500 vòng một chút để bảo vệ động cơ và dây đai CVT nhé.")
+                lastColdRpmWarnMs = now
+            }
+        }
+
+        // 12. Trí tuệ Offline màn OXPRO (chạy mượt cả khi CHƯA cắm OBD2 Vgate):
+        // 12A. Cảnh báo đổ dốc dài thuần GPS + IMU (khi chưa có OBD2)
+        val slopeNow = data.slopePct ?: 0.0
+        if (prefs.downhillAlertEnabled && data.isOxproStandalone && slopeNow <= -6.0 && speed >= 35) {
+            if (gpsDownhillStartMs == 0L) gpsDownhillStartMs = now
+            if (now - gpsDownhillStartMs >= 20_000L) {
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add(String.format(Locale.US, "Đổ dốc %.1f%% (Về số L)", slopeNow))
+                if (now - lastGpsDownhillWarnMs >= 180_000L) {
+                    val pctInt = kotlin.math.abs(slopeNow).toInt()
+                    speak("Fadil lưu ý, xe đang đổ dốc dài khoảng $pctInt phần trăm. Quý khách nhớ giữ khoảng cách, hạn chế rà phanh liên tục và về số thấp nếu cần nhé.")
+                    lastGpsDownhillWarnMs = now
+                }
+            }
+        } else {
+            gpsDownhillStartMs = 0L
+        }
+
+        // 12B. Huấn luyện lái êm bằng gia tốc kế IMU (phanh gấp / cua gắt)
+        if (speed >= 25 && now - lastImuCoachMs >= 180_000L) {
+            if (data.hardBrakeEventMs > 0L && now - data.hardBrakeEventMs <= 2000L) {
+                lastImuCoachMs = now
+                activeMessages.add("Phanh gấp (${String.format(Locale.US, "%.2fg", data.gForce)})")
+                speak("Fadil nhận thấy vừa có cú phanh khá gấp. Quý khách giữ khoảng cách an toàn phía trước để hành trình êm ái và tiết kiệm xăng nhé.")
+            } else if (data.sharpCornerEventMs > 0L && now - data.sharpCornerEventMs <= 2000L) {
+                lastImuCoachMs = now
+                activeMessages.add("Cua gắt (${String.format(Locale.US, "%.2fg", data.gForce)})")
+                speak("Fadil lưu ý, khúc cua vừa rồi lực ly tâm hơi lớn. Quý khách giảm nhẹ tốc độ trước khi vào cua cho êm ái nhé.")
+            }
+        }
+
+        // 12C. Bảo vệ màn hình OXPRO X360 chống quá nhiệt SoC mùa hè (>= 80°C)
+        val huTemp = data.headUnitTempC
+        if (huTemp != null && huTemp >= 80) {
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Màn OXPRO nóng ${huTemp}°C")
+            if (now - lastHeadUnitOverheatMs >= 600_000L) {
+                lastHeadUnitOverheatMs = now
+                speak("Fadil báo cáo, chip màn hình OXPRO đang nóng $huTemp độ C. Quý khách hướng nhẹ cửa gió điều hòa lên táp lô để làm mát màn hình nhé.")
+            }
         }
 
         if (data.isHeavyClimb && overallLevel == AlertLevel.NORMAL) {
@@ -491,6 +647,7 @@ class TtsAlertEngine(
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L
         fuelTrimAbnormalHits = 0
+        cvtSlipStartMs = 0L
     }
 
     private fun abandonFocus() {

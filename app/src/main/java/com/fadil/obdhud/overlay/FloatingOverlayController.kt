@@ -21,6 +21,7 @@ import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.HudStyle
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.assistant.GeminiWebViewActivity
 import com.fadil.obdhud.ui.MainActivity
 import java.util.Calendar
 import java.util.Locale
@@ -67,6 +68,13 @@ class FloatingOverlayController(
         tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
         tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
         tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
+        view.findViewById<TextView>(R.id.btnOverlayMic)?.setOnClickListener {
+            val intent = Intent(context, GeminiWebViewActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(GeminiWebViewActivity.EXTRA_AUTO_LISTEN, true)
+            }
+            runCatching { context.startActivity(intent) }
+        }
 
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
 
@@ -228,7 +236,15 @@ class FloatingOverlayController(
         if (isCollapsed) {
             expandedContainer?.visibility = View.GONE
             collapsedBubble?.visibility = View.VISIBLE
-            val ectStr = lastData.coolantTempC?.let { "${it}°" } ?: "--"
+            val ectStr = lastData.coolantTempC?.let { "${it}°" }
+                ?: if (lastData.isOxproStandalone) {
+                    val spd = lastData.speedKmh
+                    when {
+                        spd != null && spd > 0 -> "$spd"
+                        lastData.headUnitTempC != null -> "${lastData.headUnitTempC}°"
+                        else -> "GPS"
+                    }
+                } else "--" 
             collapsedBubble?.text = ectStr
             collapsedBubble?.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -256,10 +272,23 @@ class FloatingOverlayController(
                 tvHeaderStatus?.visibility = View.GONE
             } else {
                 tvHeaderStatus?.visibility = View.VISIBLE
-                tvHeaderStatus?.text = "$dot ${lastState.labelVi}"
+                tvHeaderStatus?.text = if (lastData.isOxproStandalone) "📡 OXPRO Thông minh (Offline)" else "$dot ${lastState.labelVi}"
             }
 
             val items = mutableListOf<String>()
+            if (lastData.isOxproStandalone) {
+                val spdStr = lastData.speedKmh?.let { "$it km/h" } ?: "-- km/h"
+                val headStr = if (lastData.headingVi.isNotBlank()) " ${lastData.headingVi}" else ""
+                items.add(if (isHorizontal) "📡 $spdStr$headStr" else "GPS: $spdStr$headStr")
+                if (lastData.altitudeM != null) {
+                    val slp = lastData.slopePct?.let { String.format(Locale.US, " %+.1f%%", it) } ?: ""
+                    items.add(if (isHorizontal) "▲${lastData.altitudeM}m$slp" else "Độ cao: ${lastData.altitudeM}m$slp")
+                }
+                items.add(if (isHorizontal) "Eco ${lastData.ecoScore}" else "Lái êm: Eco ${lastData.ecoScore} • G ${String.format(Locale.US, "%.2f", lastData.gForce)}")
+                lastData.headUnitTempC?.let {
+                    items.add(if (isHorizontal) "CPU ${it}°C" else "Màn OXPRO: ${it}°C")
+                }
+            } else {
             if (isHorizontal) items.add(dot)
             if (prefs.showEct) {
                 val ect = lastData.coolantTempC?.let { "${it}°C" } ?: "--°C"
@@ -308,6 +337,7 @@ class FloatingOverlayController(
                     String.format(Locale.US, "%.0f%s", it, lastData.customPidUnit)
                 } ?: "--"
                 items.add("${lastData.customPidLabel.take(8)}: $cVal")
+            }
             }
 
             tvMetricsBody?.text = if (items.isEmpty()) {

@@ -16,6 +16,7 @@ import kotlin.math.roundToLong
 class TripTracker {
 
     private var tripStartMs: Long = System.currentTimeMillis()
+    private var tripActiveStarted: Boolean = false
     private var lastSampleMs: Long = 0L
     private var distanceKm: Double = 0.0
     private var peakEct: Int? = null
@@ -41,11 +42,17 @@ class TripTracker {
     private var crankingMinVolt: Double? = null
     private var lastCapturedCrankingVolt: Double? = null
     private var lastSparklineMs: Long = 0L
+    private var sprintArmed: Boolean = false
+    private var sprintStartMs: Long = 0L
+    private var sprintHit60: Boolean = false
+    private var best0To60Sec: Double? = null
+    private var best0To100Sec: Double? = null
 
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     fun reset() {
         tripStartMs = System.currentTimeMillis()
+        tripActiveStarted = false
         lastSampleMs = 0L
         distanceKm = 0.0
         peakEct = null
@@ -64,6 +71,11 @@ class TripTracker {
         heavyClimbStartMs = 0L
         downhillStartMs = 0L
         lastSparklineMs = 0L
+        sprintArmed = false
+        sprintStartMs = 0L
+        sprintHit60 = false
+        best0To60Sec = null
+        best0To100Sec = null
     }
 
     fun recordAlertEvent(message: String) {
@@ -82,7 +94,8 @@ class TripTracker {
         fuelPriceVndPerLiter: Int = 21500,
         gpsAltitudeM: Int? = null,
         gpsSlopePct: Double? = null,
-        activeDtcCount: Int = 0
+        activeDtcCount: Int = 0,
+        fuelVeMultiplier: Float = 1.0f
     ): Pair<TelemetryData, TripStats> {
         val now = if (raw.lastUpdatedMs > 0L) raw.lastUpdatedMs else System.currentTimeMillis()
         if (lastSampleMs > 0L && now - lastSampleMs > 30 * 60 * 1000L) {
@@ -144,7 +157,16 @@ class TripTracker {
         }
         val isHeavyClimb = heavyClimbStartMs > 0L && (now - heavyClimbStartMs) >= 12_000L
 
-        val durationSec = ((now - tripStartMs) / 1000L).coerceAtLeast(1L)
+        val isActivelyDriving = (raw.rpm ?: 0) >= 450 || (raw.speedKmh ?: 0) >= 3 || distanceKm >= 0.05
+        if (!tripActiveStarted) {
+            if (isActivelyDriving) {
+                tripActiveStarted = true
+                tripStartMs = now
+            } else {
+                tripStartMs = now
+            }
+        }
+        val durationSec = if (tripActiveStarted) ((now - tripStartMs) / 1000L).coerceAtLeast(1L) else 0L
         val avgSpd = if (durationSec > 5L) distanceKm / (durationSec / 3600.0) else 0.0
 
         // Phát hiện sụt áp khi đề nổ (Cranking Voltage)
@@ -169,6 +191,34 @@ class TripTracker {
 
         // Phát hiện đổ đèo dài ở số D
         val spdNow = raw.speedKmh ?: 0
+        // Đồng hồ đo tăng tốc 0-60 & 0-100 km/h tự động (v2.9.0)
+        if (spdNow == 0 && (curRpm >= 450 || raw.isOxproStandalone)) {
+            sprintArmed = true
+            sprintStartMs = 0L
+            sprintHit60 = false
+        } else if (sprintArmed && sprintStartMs == 0L && spdNow in 2..20) {
+            sprintStartMs = now
+        } else if (sprintStartMs > 0L) {
+            val elapsedSec = (now - sprintStartMs) / 1000.0
+            if (elapsedSec > 25.0) {
+                sprintArmed = false
+                sprintStartMs = 0L
+            } else {
+                if (!sprintHit60 && spdNow >= 60 && elapsedSec in 2.0..20.0) {
+                    sprintHit60 = true
+                    if (best0To60Sec == null || elapsedSec < best0To60Sec!!) {
+                        best0To60Sec = elapsedSec
+                    }
+                }
+                if (spdNow >= 100 && elapsedSec in 5.0..25.0) {
+                    if (best0To100Sec == null || elapsedSec < best0To100Sec!!) {
+                        best0To100Sec = elapsedSec
+                    }
+                    sprintArmed = false
+                    sprintStartMs = 0L
+                }
+            }
+        }
         val thrNow = raw.throttlePct ?: 100.0
         val coastingDownhill = spdNow >= 35 && thrNow <= 3.0 && curRpm in 900..1999
         if (coastingDownhill) {
@@ -188,7 +238,8 @@ class TripTracker {
             val lph = if (isFuelCut) {
                 0.0
             } else {
-                val vePct = (78.0 + ((load ?: 35.0) * 0.08)).coerceIn(74.0, 86.0)
+                val baseVe = (78.0 + ((load ?: 35.0) * 0.08)).coerceIn(74.0, 86.0)
+                val vePct = (baseVe * fuelVeMultiplier.toDouble()).coerceIn(55.0, 115.0)
                 val imap = (curRpm.toDouble() * mapKpa.toDouble()) / (iatC.toDouble() + 273.15)
                 val mafGps = (imap / 120.0) * (vePct / 100.0) * 1.399 * (28.97 / 8.314)
                 ((mafGps * 3600.0) / (14.7 * 745.0)).coerceIn(0.3, 28.0)
@@ -204,7 +255,7 @@ class TripTracker {
         val tripFuelCostVnd = (tripFuelLiters * fuelPriceVndPerLiter.toDouble()).roundToLong()
 
         // Điểm lái mượt Eco Score (0..100)
-        if (dtSec > 0.0 && curRpm >= 450) {
+        if (dtSec > 0.0 && (curRpm >= 450 || (raw.isOxproStandalone && spdNow > 0))) {
             val prevSpd = prevSpeedKmh
             if (prevSpd != null) {
                 val accelMps2 = ((spdNow - prevSpd) / 3.6) / dtSec
@@ -212,6 +263,7 @@ class TripTracker {
                 if (accelMps2 < -3.8) ecoScoreFloat -= 1.5
             }
             if (curRpm > 3800) ecoScoreFloat -= 0.45 * dtSec
+            if (raw.gForce >= 0.55) ecoScoreFloat -= 0.8 * dtSec
             if (spdNow in 25..90 && curRpm in 1100..2700 && (load ?: 0.0) < 75.0) {
                 ecoScoreFloat += 0.08 * dtSec
             }
@@ -224,9 +276,9 @@ class TripTracker {
         val effSlopePct = raw.slopePct ?: gpsSlopePct
 
         // --- NHÓM 2.3: Theo dõi nổ máy đứng yên (Idling) ---
-        if (curRpm >= 450 && spdNow == 0) {
+        if ((curRpm >= 450 || (raw.isOxproStandalone && distanceKm >= 0.2)) && spdNow == 0) {
             if (idlingStartMs == 0L) idlingStartMs = now
-        } else if (spdNow >= 3 || curRpm < 300) {
+        } else if (spdNow >= 3 || (!raw.isOxproStandalone && curRpm < 300)) {
             idlingStartMs = 0L
         }
         val idlingDurationSec = if (idlingStartMs > 0L) (now - idlingStartMs) / 1000L else 0L
@@ -281,7 +333,9 @@ class TripTracker {
             tripFuelCostVnd = tripFuelCostVnd,
             ecoScore = ecoScoreFloat.toInt(),
             ectHistory = ectSparkline.toList(),
-            alertLog = alertLogs.toList()
+            alertLog = alertLogs.toList(),
+            best0To60Sec = best0To60Sec,
+            best0To100Sec = best0To100Sec
         )
         return enriched to stats
     }

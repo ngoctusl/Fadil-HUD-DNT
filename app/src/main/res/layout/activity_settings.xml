@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Cài đặt Fadil HUD - DNT (v2.6.0)"
+            android:text="Cài đặt Fadil HUD - DNT (v2.6.1)"
             android:textColor="@color/accent_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -85,7 +85,8 @@
                     <TextView android:id="@+id/tvSelectedBt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                <Button android:id="@+id/btnToggleAdvConn" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginTop="6dp" android:backgroundTint="#334155" android:text="Tùy chọn Wi-Fi &amp; Nâng cao ▾" android:textSize="12sp" />
+                <LinearLayout android:id="@+id/rowAdvConn" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:visibility="gone">
                     <EditText android:id="@+id/etWifiHost" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:layout_weight="1" android:hint="IP Wi-Fi (192.168.0.10)" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
                     <EditText android:id="@+id/etWifiPort" android:layout_width="130dp" android:layout_height="wrap_content" android:hint="Port (35000)" android:inputType="number" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
                     <EditText android:id="@+id/etPollDelay" android:layout_width="170dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:hint="Độ trễ poll (ms)" android:inputType="number" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
@@ -159,6 +160,20 @@
                     <Button android:id="@+id/btnTestGreeting" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Thử lời chào" android:textSize="12sp" />
                 </LinearLayout>
 
+                <EditText
+                    android:id="@+id/etCustomGreeting"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="4dp"
+                    android:hint="Tự sửa lời chào &amp; lời chúc (để trống = mặc định). Từ khóa: {buoi}, {ten}, {xe}"
+                    android:inputType="textMultiLine"
+                    android:maxLines="3"
+                    android:minLines="2"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="#94A3B8"
+                    android:textSize="13sp" />
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <Switch android:id="@+id/swRolloffReminder" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Nhắc dây an toàn khi lăn bánh" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swBodySensorProbe" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Đọc cảm biến dây an toàn &amp; cửa (BCM)" android:textColor="@color/text_primary" />
@@ -187,6 +202,12 @@
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động tăng âm lượng theo tốc độ" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swAutoNightMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự chuyển Lái đêm (18h-6h)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swReverseAutoHide" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự ẩn HUD/LED khi vào số lùi (Cam 360)" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swCooldownAssist" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Nhắc giải nhiệt trước khi tắt máy" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swIdlingAlert" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Cảnh báo nổ máy chờ lâu" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etIdlingMin" android:layout_width="90dp" android:layout_height="wrap_content" android:hint="Phút (5)" android:inputType="number" android:textColor="@color/text_primary" />
@@ -196,6 +217,9 @@
                     <EditText android:id="@+id/etEctWarn" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ECT Vàng (°C)" android:inputType="number" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etEctDanger" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ECT Đỏ (°C)" android:inputType="number" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etVoltRun" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Áp nổ máy (V)" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
+                    <Button android:id="@+id/btnToggleAdvAlert" android:layout_width="wrap_content" android:layout_height="38dp" android:backgroundTint="#334155" android:text="Ngưỡng nâng cao ▾" android:textSize="12sp" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/rowAdvAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:visibility="gone">
                     <EditText android:id="@+id/etVoltAcc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Áp ACC (V)" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etCooldown" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Cooldown (s)" android:inputType="number" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etHyst" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Hyst (°C)" android:inputType="number" android:textColor="@color/text_primary" />
@@ -249,13 +273,7 @@
                     <Button android:id="@+id/btnImportBackup" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Khôi phục cài đặt" android:textSize="12sp" />
                 </LinearLayout>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Tùy chọn AI giải thích mã lỗi khi có 4G (Free Tier)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                    <Spinner android:id="@+id/spAiProvider" android:layout_width="150dp" android:layout_height="wrap_content" android:background="@color/card_dark" android:padding="8dp" />
-                    <EditText android:id="@+id/etAiKey" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:hint="Dán Gemini API Key hoặc Groq API Key" android:inputType="textPassword" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
-                </LinearLayout>
-
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v2.6.0)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v3.1.0)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
                 <Switch android:id="@+id/swAutoDownloadUpdate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự động tải phiên bản mới" android:textColor="@color/text_primary" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tự tải sẵn bản cập nhật ở nền và nhắc bạn ấn nút Cập nhật để cài đặt" android:textColor="@color/text_secondary" android:textSize="12sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">

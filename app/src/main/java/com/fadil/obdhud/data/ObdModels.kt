@@ -35,6 +35,12 @@ enum class EdgeLedMode(val labelVi: String) {
     ALERT_ONLY("Chỉ sáng khi có cảnh báo")
 }
 
+enum class DriveMood(val labelVi: String, val shortLabel: String) {
+    CHILL("Thư giãn", "✨ Thư giãn"),
+    MOUNTAIN("Đổ đèo", "⛰️ Đổ đèo"),
+    NIGHT_CALM("Lái đêm", "🌃 Lái đêm")
+}
+
 enum class AlertLevel {
     NORMAL,
     WARNING,
@@ -76,6 +82,19 @@ data class TelemetryData(
     val vehicleHealthSummary: String = "Đang đánh giá...",
     val alertLevel: AlertLevel = AlertLevel.NORMAL,
     val activeAlertText: String = "",
+    val isOxproStandalone: Boolean = false,
+    val headingVi: String = "",
+    val gpsAccuracyM: Int? = null,
+    val gForce: Double = 0.0,
+    val peakBrakeG: Double = 0.0,
+    val peakCornerG: Double = 0.0,
+    val headUnitTempC: Int? = null,
+    val freeRamPct: Int? = null,
+    val wifiLevel: Int = -1,
+    val isOnline: Boolean = false,
+    val hardBrakeEventMs: Long = 0L,
+    val sharpCornerEventMs: Long = 0L,
+    val roughRoadEventMs: Long = 0L,
     val lastUpdatedMs: Long = 0L
 )
 
@@ -92,7 +111,9 @@ data class TripStats(
     val tripFuelCostVnd: Long = 0L,
     val ecoScore: Int = 100,
     val ectHistory: List<Int> = emptyList(),
-    val alertLog: List<String> = emptyList()
+    val alertLog: List<String> = emptyList(),
+    val best0To60Sec: Double? = null,
+    val best0To100Sec: Double? = null
 )
 
 data class CustomPidConfig(
@@ -109,7 +130,9 @@ data class DtcItem(
     val isPending: Boolean,
     val titleVi: String,
     val descriptionVi: String,
-    val severity: String
+    val severity: String,
+    val actionVi: String = "",
+    val canDriveVi: String = ""
 )
 
 data class DtcScanResult(

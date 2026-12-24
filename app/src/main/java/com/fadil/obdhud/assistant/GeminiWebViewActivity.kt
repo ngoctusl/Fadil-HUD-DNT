@@ -1,0 +1,429 @@
+package com.fadil.obdhud.assistant
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.databinding.ActivityGeminiCopilotBinding
+import com.fadil.obdhud.service.ObdForegroundService
+import org.json.JSONObject
+
+/**
+ * Trợ lý Co-Pilot 2 tầng:
+ * - Tầng 1: Nghe giọng nói tiếng Việt -> xử lý lệnh tức thì (Zing MP3, YouTube, Vietmap, nhạc, xe).
+ * - Tầng 2: Nếu là câu tâm sự/hỏi chuyện -> tự gửi vào cuộc trò chuyện Gemini Pro riêng trong WebView,
+ *   đọc lại câu trả lời bằng TTS tiếng Việt và tự thực thi thẻ [CMD:...] nếu Gemini yêu cầu mở app.
+ */
+class GeminiWebViewActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityGeminiCopilotBinding
+    private lateinit var prefs: PrefsManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var obdService: ObdForegroundService? = null
+    private var serviceBound = false
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListening = false
+    private var isWaitingGemini = false
+    private var lastResponseCountBeforeSend = 0
+    private var lastSeenReplyText = ""
+    private var stableTicks = 0
+    private var pollStartMs = 0L
+
+    private val audioPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startVoiceListening()
+        } else {
+            Toast.makeText(this, "Cần quyền Micro để nói chuyện với Trợ lý.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as? ObdForegroundService.LocalBinder ?: return
+            obdService = binder.getService()
+            serviceBound = true
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            obdService = null
+            serviceBound = false
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityGeminiCopilotBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        prefs = PrefsManager(this)
+
+        bindService(
+            Intent(this, ObdForegroundService::class.java),
+            serviceConnection,
+            Context.BIND_AUTO_CREATE
+        )
+
+        setupWebView()
+        setupButtons()
+
+        if (shouldAutoListen(intent)) {
+            mainHandler.postDelayed({ ensureMicAndListen() }, 350L)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (shouldAutoListen(intent)) {
+            mainHandler.postDelayed({ ensureMicAndListen() }, 250L)
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+        if (serviceBound) {
+            runCatching { unbindService(serviceConnection) }
+            serviceBound = false
+        }
+        CookieManager.getInstance().flush()
+        super.onDestroy()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(binding.webGeminiCopilot, true)
+
+        binding.webGeminiCopilot.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            // Bỏ chuỗi "; wv" để Google Sign-In hoạt động ổn định trên WebView
+            userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        }
+
+        binding.webGeminiCopilot.webChromeClient = WebChromeClient()
+        binding.webGeminiCopilot.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
+            }
+        }
+
+        val targetUrl = prefs.geminiChatUrl.ifBlank { DEFAULT_GEMINI_URL }
+        binding.webGeminiCopilot.loadUrl(targetUrl)
+    }
+
+    private fun setupButtons() {
+        binding.btnCopilotBack.setOnClickListener {
+            moveTaskToBack(true)
+        }
+        binding.btnCopilotMic.setOnClickListener {
+            if (isListening) {
+                stopVoiceListening()
+            } else {
+                ensureMicAndListen()
+            }
+        }
+        binding.btnCopilotSaveUrl.setOnClickListener {
+            val currentUrl = binding.webGeminiCopilot.url.orEmpty()
+            if (currentUrl.startsWith("https://gemini.google.com")) {
+                prefs.geminiChatUrl = currentUrl
+                Toast.makeText(this, "Đã lưu luồng chat Gemini Pro riêng!", Toast.LENGTH_SHORT).show()
+                binding.tvCopilotStatus.text = "Đã lưu link chat riêng"
+            } else {
+                Toast.makeText(this, "Hãy mở trang gemini.google.com trước khi lưu.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnCopilotTrain.setOnClickListener {
+            val prompt = LocalVoiceCommandRouter.buildCopilotTrainingPrompt(prefs.driverName)
+            sendPromptToGeminiWeb(prompt, speakReply = true)
+            binding.tvCopilotStatus.text = "Đã gửi luật Co-Pilot vào Gemini Pro..."
+        }
+    }
+
+    private fun ensureMicAndListen() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        startVoiceListening()
+    }
+
+    private fun startVoiceListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "Màn hình chưa có dịch vụ nhận giọng nói Google.", Toast.LENGTH_LONG).show()
+            return
+        }
+        stopVoiceListening()
+        isListening = true
+        binding.btnCopilotMic.text = "⏹️ Đang nghe..."
+        binding.tvCopilotStatus.text = "🎧 Đang nghe giọng nói tiếng Việt..."
+
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                binding.tvCopilotStatus.text = "⏳ Đang nhận diện..."
+            }
+            override fun onError(error: Int) {
+                isListening = false
+                binding.btnCopilotMic.text = "🎙️ Nói ngay"
+                binding.tvCopilotStatus.text = "Chưa nghe rõ (mã $error). Bấm 'Nói ngay' để thử lại."
+            }
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                binding.btnCopilotMic.text = "🎙️ Nói ngay"
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                if (spoken.isBlank()) {
+                    binding.tvCopilotStatus.text = "Chưa nghe thấy lời nói."
+                    return
+                }
+                handleSpokenInput(spoken)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!partial.isNullOrBlank()) {
+                    binding.tvCopilotTranscript.text = "Bạn: $partial"
+                }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        recognizer.startListening(intent)
+    }
+
+    private fun stopVoiceListening() {
+        isListening = false
+        binding.btnCopilotMic.text = "🎙️ Nói ngay"
+        runCatching { speechRecognizer?.stopListening() }
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+    }
+
+    private fun handleSpokenInput(spoken: String) {
+        binding.tvCopilotTranscript.text = "Bạn: $spoken"
+        val currentTelemetry = obdService?.telemetry?.value
+
+        // Tầng 1: Thử xử lý lệnh điều khiển cục bộ tức thì (thay Kiki)
+        val localRes = LocalVoiceCommandRouter.tryHandleLocalCommand(this, spoken, currentTelemetry)
+        if (localRes.handled) {
+            binding.tvCopilotStatus.text = "⚡ Thực hiện lệnh tức thì"
+            if (localRes.spokenReply.isNotBlank()) {
+                binding.tvCopilotTranscript.text = "Bạn: $spoken  →  ${localRes.spokenReply}"
+                speakViaService(localRes.spokenReply)
+            }
+            if (localRes.shouldAutoMinimize) {
+                mainHandler.postDelayed({ moveTaskToBack(true) }, 600L)
+            }
+            return
+        }
+
+        // Dừng hội thoại liên tục nếu người dùng nói kết thúc
+        val lowerSpoken = spoken.lowercase()
+        if (binding.swContinuousChat.isChecked && (lowerSpoken.contains("thôi nhé") || lowerSpoken.contains("tạm dừng") || lowerSpoken.contains("dừng lại") || lowerSpoken == "cảm ơn")) {
+            binding.swContinuousChat.isChecked = false
+            binding.tvCopilotStatus.text = "Đã kết thúc trò chuyện liên tục."
+            speakViaService("Vâng, chúc bạn lái xe an toàn nhé.")
+            return
+        }
+
+        // Kiểm tra mạng Wi-Fi tức thì (tránh treo 35s khi đi đèo mất sóng)
+        if (!isOnline()) {
+            binding.tvCopilotStatus.text = "Mất mạng Wi-Fi • Chỉ dùng lệnh offline"
+            speakViaService("Hiện không có mạng Wi-Fi để gọi Gemini Pro. Bạn vẫn có thể dùng lệnh mở nhạc, tăng giảm âm lượng hoặc hỏi tình trạng xe.")
+            return
+        }
+
+        // Tầng 2: Gửi sang luồng chat Gemini Pro riêng trong WebView kèm ngữ cảnh xe
+        val contextLine = if (prefs.copilotAttachTelemetry) {
+            LocalVoiceCommandRouter.buildVehicleContextLine(currentTelemetry)
+        } else {
+            ""
+        }
+        val finalPrompt = if (contextLine.isNotBlank()) "$contextLine $spoken" else spoken
+        binding.tvCopilotStatus.text = "✨ Đang hỏi Gemini Pro..."
+        sendPromptToGeminiWeb(finalPrompt, speakReply = true)
+    }
+
+    private fun sendPromptToGeminiWeb(prompt: String, speakReply: Boolean) {
+        val escaped = JSONObject.quote(prompt)
+        val js = """
+            (function() {
+                var responses = document.querySelectorAll('model-response, .model-response-text, message-content');
+                var prevCount = responses.length;
+                var input = document.querySelector('div.ql-editor[contenteditable="true"], rich-textarea div[contenteditable="true"], div[role="textbox"][contenteditable="true"], textarea');
+                if (!input) return JSON.stringify({ok: false, reason: 'no_input', count: prevCount});
+                input.focus();
+                if (input.tagName === 'TEXTAREA') {
+                    input.value = $escaped;
+                    input.dispatchEvent(new Event('input', {bubbles: true}));
+                } else {
+                    input.innerText = $escaped;
+                    input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText'}));
+                }
+                setTimeout(function() {
+                    var btn = document.querySelector('button.send-button, button[aria-label*="Send"], button[aria-label*="Gửi"], button[data-mat-icon-name="send"]');
+                    if (btn && !btn.disabled) {
+                        btn.click();
+                    } else {
+                        var ev = new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
+                        input.dispatchEvent(ev);
+                    }
+                }, 220);
+                return JSON.stringify({ok: true, count: prevCount});
+            })();
+        """.trimIndent()
+
+        binding.webGeminiCopilot.evaluateJavascript(js) { raw ->
+            val parsed = runCatching {
+                val unquoted = JSONObject("{\"v\":$raw}").getString("v")
+                JSONObject(unquoted)
+            }.getOrNull()
+            if (parsed == null || !parsed.optBoolean("ok", false)) {
+                binding.tvCopilotStatus.text = "Chưa thấy ô nhập Gemini. Hãy đăng nhập Gemini Pro bên dưới."
+                speakViaService("Chưa kết nối được ô chat Gemini Pro. Bạn kiểm tra đăng nhập trên màn hình nhé.")
+                return@evaluateJavascript
+            }
+            lastResponseCountBeforeSend = parsed.optInt("count", 0)
+            lastSeenReplyText = ""
+            stableTicks = 0
+            pollStartMs = System.currentTimeMillis()
+            isWaitingGemini = true
+            if (speakReply) {
+                mainHandler.postDelayed({ pollGeminiReply() }, 1200L)
+            }
+        }
+    }
+
+    private fun pollGeminiReply() {
+        if (!isWaitingGemini || isDestroyed) return
+        if (System.currentTimeMillis() - pollStartMs > 35_000L) {
+            isWaitingGemini = false
+            binding.tvCopilotStatus.text = "Gemini phản hồi quá lâu, thử lại nhé."
+            return
+        }
+        val js = """
+            (function() {
+                var nodes = document.querySelectorAll('model-response, .model-response-text, message-content');
+                var count = nodes.length;
+                var text = '';
+                if (count > 0) {
+                    text = (nodes[count - 1].innerText || '').trim();
+                }
+                var stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="Dừng"], .stop-icon');
+                var streaming = !!stopBtn;
+                return JSON.stringify({count: count, text: text, streaming: streaming});
+            })();
+        """.trimIndent()
+
+        binding.webGeminiCopilot.evaluateJavascript(js) { raw ->
+            val parsed = runCatching {
+                val unquoted = JSONObject("{\"v\":$raw}").getString("v")
+                JSONObject(unquoted)
+            }.getOrNull()
+            val count = parsed?.optInt("count", 0) ?: 0
+            val text = parsed?.optString("text", "").orEmpty()
+            val streaming = parsed?.optBoolean("streaming", false) ?: false
+
+            val hasNewReply = text.isNotBlank() && (count > lastResponseCountBeforeSend || text != lastSeenReplyText)
+            if (hasNewReply && !streaming && text == lastSeenReplyText) {
+                stableTicks++
+            } else {
+                if (text.isNotBlank()) lastSeenReplyText = text
+                stableTicks = 0
+            }
+
+            if (lastSeenReplyText.isNotBlank() && !streaming && stableTicks >= 2) {
+                isWaitingGemini = false
+                val (cleanReply, launchedApp) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(this, lastSeenReplyText)
+                binding.tvCopilotStatus.text = if (launchedApp) "✨ Đã trả lời & mở ứng dụng" else "🔊 Gemini Pro đã trả lời"
+                binding.tvCopilotTranscript.text = "Gemini: $cleanReply"
+                if (cleanReply.isNotBlank()) {
+                    speakViaService(cleanReply.take(450))
+                }
+                if (launchedApp) {
+                    mainHandler.postDelayed({ moveTaskToBack(true) }, 900L)
+                } else if (binding.swContinuousChat.isChecked) {
+                    val estSpeakMs = (cleanReply.length * 68L).coerceIn(2500L, 14000L)
+                    mainHandler.postDelayed({
+                        if (!isDestroyed && binding.swContinuousChat.isChecked && !isListening && !isWaitingGemini) {
+                            ensureMicAndListen()
+                        }
+                    }, estSpeakMs)
+                }
+            } else {
+                mainHandler.postDelayed({ pollGeminiReply() }, 700L)
+            }
+        }
+    }
+
+    private fun shouldAutoListen(intent: Intent?): Boolean {
+        if (intent == null) return false
+        return intent.getBooleanExtra(EXTRA_AUTO_LISTEN, false) ||
+            intent.action == Intent.ACTION_ASSIST ||
+            intent.action == Intent.ACTION_VOICE_ASSIST
+    }
+
+    private fun isOnline(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun speakViaService(text: String) {
+        if (text.isBlank()) return
+        startService(
+            Intent(this, ObdForegroundService::class.java)
+                .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
+                .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, text)
+        )
+    }
+
+    companion object {
+        const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
+        const val DEFAULT_GEMINI_URL = "https://gemini.google.com/app"
+    }
+}

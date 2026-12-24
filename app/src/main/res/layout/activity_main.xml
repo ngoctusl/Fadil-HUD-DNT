@@ -75,6 +75,24 @@
             android:textSize="13sp" />
 
         <Button
+            android:id="@+id/btnDriveMood"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginEnd="6dp"
+            android:backgroundTint="#B45309"
+            android:text="✨ Thư giãn"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnOpenCopilot"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginEnd="6dp"
+            android:backgroundTint="#4F46E5"
+            android:text="🎙️ Trợ lý"
+            android:textSize="13sp" />
+
+        <Button
             android:id="@+id/btnSettings"
             android:layout_width="wrap_content"
             android:layout_height="44dp"
@@ -311,6 +329,15 @@
                         android:textSize="12sp" />
 
                     <Button
+                        android:id="@+id/btnGarageReport"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="6dp"
+                        android:backgroundTint="#334155"
+                        android:text="Khám xe"
+                        android:textSize="12sp" />
+
+                    <Button
                         android:id="@+id/btnResetTrip"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
@@ -368,12 +395,13 @@
                     android:textSize="12sp" />
 
                 <Button
-                    android:id="@+id/btnAiExplain"
+                    android:id="@+id/btnLookupDtc"
                     android:layout_width="0dp"
                     android:layout_height="40dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
-                    android:text="Hỏi AI (4G)"
+                    android:backgroundTint="#0F766E"
+                    android:text="Tra mã"
                     android:textSize="12sp" />
 
                 <Button
@@ -397,7 +425,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:lineSpacingExtra="3dp"
-                    android:text="Bấm 'Quét lỗi' để đọc Mode 03 (lỗi đã lưu) và Mode 07 (lỗi chờ) hoàn toàn offline."
+                    android:text="Kho 247 mã lỗi &amp; hướng dẫn xử lý offline (Fadil/GM/CVT). Bấm 'Quét lỗi' khi cắm Vgate hoặc 'Tra mã' để tra cứu ngay."
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
             </ScrollView>

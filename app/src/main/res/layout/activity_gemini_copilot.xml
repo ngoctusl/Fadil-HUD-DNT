@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_dark"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <!-- Thanh điều khiển Trợ lý Co-Pilot -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_card_cockpit"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp">
+
+        <Button
+            android:id="@+id/btnCopilotBack"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:backgroundTint="#334155"
+            android:text="Ẩn / Về xe"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnCopilotMic"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:layout_marginEnd="8dp"
+            android:backgroundTint="#0EA5E9"
+            android:text="🎙️ Nói ngay"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvCopilotStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Sẵn sàng • Lệnh nhanh (Zing/Vietmap) hoặc tâm sự Gemini Pro"
+            android:textColor="@color/accent_cyan"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Switch
+            android:id="@+id/swContinuousChat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:text="🔁 Liên tục"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnCopilotTrain"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:backgroundTint="#4F46E5"
+            android:text="Gửi luật Co-Pilot"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnCopilotSaveUrl"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:backgroundTint="#0F766E"
+            android:text="Lưu chat này"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Dải hiển thị câu vừa nói & phản hồi mới nhất -->
+    <TextView
+        android:id="@+id/tvCopilotTranscript"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="#111C2D"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:text="Mẹo: Đăng nhập Gemini Pro 1 lần, mở 1 cuộc trò chuyện riêng rồi bấm 'Lưu chat này' và 'Gửi luật Co-Pilot'."
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+
+    <!-- Khung WebView đăng nhập trực tiếp Gemini Pro -->
+    <WebView
+        android:id="@+id/webGeminiCopilot"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1" />
+
+</LinearLayout>

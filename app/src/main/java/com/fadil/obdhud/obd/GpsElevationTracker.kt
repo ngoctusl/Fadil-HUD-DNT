@@ -10,10 +10,13 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 
 /**
- * Bộ đo Độ cao (m) và Độ dốc mặt đường (%) ngoại tuyến dựa trên GPS của đầu Android OXPRO X360.
- * Tự lọc nhiễu bằng EMA và chỉ tính độ dốc khi xe di chuyển >= 15m với sai số GPS <= 25m.
+ * Bộ thu dữ liệu GPS toàn diện từ đầu Android OXPRO X360 (100% offline):
+ * - Tốc độ thực GPS (km/h), La bàn 8 hướng tiếng Việt, Sai số GPS (m).
+ * - Độ cao (m), Độ dốc mặt đường (%) lọc nhiễu EMA.
+ * - Tọa độ Lat/Lon phục vụ tự động ghim vị trí đỗ xe.
  */
 class GpsElevationTracker(context: Context) {
 
@@ -21,12 +24,23 @@ class GpsElevationTracker(context: Context) {
     private val locationManager =
         appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
-    @Volatile
-    var currentAltitudeM: Int? = null
+    @Volatile var currentAltitudeM: Int? = null
         private set
-
-    @Volatile
-    var currentSlopePct: Double? = null
+    @Volatile var currentSlopePct: Double? = null
+        private set
+    @Volatile var currentSpeedKmh: Int? = null
+        private set
+    @Volatile var currentBearingDeg: Float? = null
+        private set
+    @Volatile var currentHeadingVi: String = ""
+        private set
+    @Volatile var currentAccuracyM: Int? = null
+        private set
+    @Volatile var lastLat: Double? = null
+        private set
+    @Volatile var lastLon: Double? = null
+        private set
+    @Volatile var lastFixTimeMs: Long = 0L
         private set
 
     private var smoothedAltM: Double? = null
@@ -36,8 +50,26 @@ class GpsElevationTracker(context: Context) {
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            val now = System.currentTimeMillis()
+            lastFixTimeMs = now
+            if (location.hasAccuracy()) {
+                currentAccuracyM = location.accuracy.roundToInt()
+            }
+            if (!location.hasAccuracy() || location.accuracy <= 45f) {
+                lastLat = location.latitude
+                lastLon = location.longitude
+            }
+            if (location.hasSpeed()) {
+                val kmh = (location.speed * 3.6f).roundToInt()
+                // Lọc trôi GPS khi xe đứng yên (< 2 km/h -> 0)
+                currentSpeedKmh = if (kmh < 2) 0 else kmh.coerceAtMost(220)
+            }
+            if (location.hasBearing() && (currentSpeedKmh ?: 0) >= 3) {
+                currentBearingDeg = location.bearing
+                currentHeadingVi = bearingToVietnamese(location.bearing)
+            }
             if (!location.hasAltitude()) return
-            if (location.hasAccuracy() && location.accuracy > 30f) return
+            if (location.hasAccuracy() && location.accuracy > 35f) return
 
             val rawAlt = location.altitude
             val alt = smoothedAltM?.let { it * 0.72 + rawAlt * 0.28 } ?: rawAlt
@@ -52,7 +84,7 @@ class GpsElevationTracker(context: Context) {
 
             val distM = prev.distanceTo(location).toDouble()
             if (distM >= 18.0) {
-                val dAlt = alt - (prev.altitude)
+                val dAlt = alt - prev.altitude
                 val rawGrade = (dAlt / distM * 100.0).coerceIn(-25.0, 25.0)
                 val grade = smoothedSlopePct?.let { it * 0.65 + rawGrade * 0.35 } ?: rawGrade
                 smoothedSlopePct = grade
@@ -84,11 +116,18 @@ class GpsElevationTracker(context: Context) {
         val lm = locationManager ?: return
         if (isListening || !hasLocationPermission()) return
         runCatching {
+            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { loc ->
+                if (!loc.hasAccuracy() || loc.accuracy <= 60f) {
+                    lastLat = loc.latitude
+                    lastLon = loc.longitude
+                    if (loc.hasAltitude()) currentAltitudeM = loc.altitude.toInt()
+                }
+            }
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    1500L,
-                    5f,
+                    1000L,
+                    0f,
                     listener,
                     Looper.getMainLooper()
                 )
@@ -108,5 +147,19 @@ class GpsElevationTracker(context: Context) {
         lastAnchorLoc = null
         smoothedSlopePct = null
         currentSlopePct = null
+    }
+
+    private fun bearingToVietnamese(deg: Float): String {
+        val norm = ((deg % 360f) + 360f) % 360f
+        return when {
+            norm < 22.5f || norm >= 337.5f -> "Bắc"
+            norm < 67.5f -> "Đông Bắc"
+            norm < 112.5f -> "Đông"
+            norm < 157.5f -> "Đông Nam"
+            norm < 202.5f -> "Nam"
+            norm < 247.5f -> "Tây Nam"
+            norm < 292.5f -> "Tây"
+            else -> "Tây Bắc"
+        }
     }
 }

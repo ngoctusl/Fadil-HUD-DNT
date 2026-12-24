@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.SweepGradient
 import android.view.View
 import com.fadil.obdhud.data.AlertLevel
+import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.EdgeLedMode
 import java.util.Calendar
 import kotlin.math.PI
@@ -24,6 +25,8 @@ class EdgeLedView(context: Context) : View(context) {
 
     private var alertLevel: AlertLevel = AlertLevel.NORMAL
     private var mode: EdgeLedMode = EdgeLedMode.MUSIC_REACTIVE
+    private var driveMood: DriveMood = DriveMood.CHILL
+    private var welcomeUntilMs: Long = 0L
     private var isHeavyClimb: Boolean = false
     private var coolantTempC: Int? = null
     private var rpm: Int = 0
@@ -91,12 +94,20 @@ class EdgeLedView(context: Context) : View(context) {
         mode: EdgeLedMode,
         thicknessDp: Int,
         brightnessPct: Int,
-        nightDimEnabled: Boolean
+        nightDimEnabled: Boolean,
+        driveMood: DriveMood = DriveMood.CHILL
     ) {
         this.mode = mode
         this.thicknessDp = thicknessDp.toFloat().coerceIn(3f, 12f)
         this.brightnessPct = brightnessPct.coerceIn(25, 100)
         this.nightDimEnabled = nightDimEnabled
+        this.driveMood = driveMood
+        updateAnimState()
+        invalidate()
+    }
+
+    fun triggerWelcomeSweep(durationMs: Long = 2400L) {
+        welcomeUntilMs = System.currentTimeMillis() + durationMs
         updateAnimState()
         invalidate()
     }
@@ -130,6 +141,7 @@ class EdgeLedView(context: Context) : View(context) {
 
     private fun shouldDrawAnything(): Boolean {
         if (alertLevel != AlertLevel.NORMAL) return true
+        if (System.currentTimeMillis() < welcomeUntilMs) return true
         return mode != EdgeLedMode.ALERT_ONLY
     }
 
@@ -177,7 +189,19 @@ class EdgeLedView(context: Context) : View(context) {
         val baseStrokePx = thicknessDp * density
         val cornerR = 14f * density
 
+        val isWelcome = System.currentTimeMillis() < welcomeUntilMs
         when {
+            isWelcome -> {
+                if (musicSweep == null || cachedSweepW != width || cachedSweepH != height) {
+                    cachedSweepW = width
+                    cachedSweepH = height
+                    musicSweep = SweepGradient(w / 2f, h / 2f, musicColors, null)
+                }
+                val sweep = musicSweep ?: return
+                matrix.setRotate((phaseDeg * 3.2f) % 360f, w / 2f, h / 2f)
+                sweep.setLocalMatrix(matrix)
+                drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * 1.35f, 0.92f)
+            }
             alertLevel == AlertLevel.DANGER -> {
                 val intensity = (0.55f + 0.45f * pulse01).coerceIn(0f, 1f)
                 drawSolidGlow(
@@ -194,6 +218,15 @@ class EdgeLedView(context: Context) : View(context) {
                     color = 0xFFF59E0B.toInt(),
                     strokePx = baseStrokePx * (1.0f + 0.2f * pulse01),
                     alphaFactor = intensity.coerceIn(0f, 1f)
+                )
+            }
+            driveMood == DriveMood.NIGHT_CALM -> {
+                val calmAlpha = (0.24f + 0.08f * pulse01).coerceIn(0.18f, 0.36f)
+                drawSolidGlow(
+                    canvas, w, h, cornerR,
+                    color = 0xFFD9480F.toInt(),
+                    strokePx = baseStrokePx * 0.85f,
+                    alphaFactor = calmAlpha
                 )
             }
             mode == EdgeLedMode.MUSIC_REACTIVE -> {

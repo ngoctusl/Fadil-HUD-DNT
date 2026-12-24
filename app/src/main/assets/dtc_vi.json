@@ -1,357 +1,1731 @@
 {
+  "B0012": {
+    "title": "Lỗi mạch túi khí người lái (Driver Frontal Airbag)",
+    "desc": "Đứt cáp còi (cuộn đồng hồ vô-lăng) hoặc lỏng giắc túi khí vô-lăng.",
+    "action": "Đèn túi khí sẽ sáng (túi khí có thể không bung khi va chạm). Vẫn lái được nhưng nên đi thay cáp còi/kiểm tra sớm để đảm bảo an toàn.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Cao"
+  },
+  "B0019": {
+    "title": "Lỗi mạch căng đai an toàn khẩn cấp (Pretensioner)",
+    "desc": "Lỏng giắc điện màu vàng dưới gầm ghế lái/phụ (rất hay gặp khi kéo ghế hoặc dọn nội thất).",
+    "action": "Kiểm tra giắc màu vàng dưới gầm ghế xem có bị lỏng không (chỉ kiểm tra khi đã tắt khóa điện). Về gara xóa lỗi.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "B0020": {
+    "title": "Lỗi mạch túi khí hành khách phía trước",
+    "desc": "Lỏng giắc túi khí ghế phụ hoặc lỗi mạch kết nối.",
+    "action": "Đưa xe về gara kiểm tra giắc và mạch túi khí để đảm bảo an toàn và đạt đăng kiểm.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Cao"
+  },
+  "B0083": {
+    "title": "Lỗi cảm biến va chạm phía trước bên trái",
+    "desc": "Đứt dây, oxy hóa giắc cảm biến va chạm sau cản trước hoặc hư hại sau va quẹt nhẹ.",
+    "action": "Kiểm tra giắc cảm biến vùng cản trước tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "B0084": {
+    "title": "Lỗi cảm biến va chạm phía trước bên phải",
+    "desc": "Lỏng giắc hoặc hỏng cảm biến va chạm phía trước bên phải.",
+    "action": "Kiểm tra dây và cảm biến va chạm cản trước tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "B1000": {
+    "title": "Lỗi bộ nhớ bên trong hộp điều khiển thân xe (BCM)",
+    "desc": "Sụt áp nguồn đột ngột khi đề máy hoặc lỗi phần mềm/phần cứng hộp BCM.",
+    "action": "Kiểm tra bình ắc quy; nếu các chức năng đèn/khóa cửa/gạt mưa vẫn bình thường thì theo dõi và kiểm tra tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "B1325": {
+    "title": "Điện áp nguồn cấp hộp điện thân xe quá thấp/cao (rất phổ biến trên GM/Fadil)",
+    "desc": "Bình ắc quy yếu tụt áp lúc đề máy, lỏng cọc bình hoặc máy phát sạc bất thường.",
+    "action": "Kiểm tra điện áp tụt khi đề máy (Cranking) trên app Fadil-HUD-DNT. Nếu dưới 9.5V khi đề thì bình ắc quy đã sắp hỏng, nên thay sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "B2960": {
+    "title": "Tín hiệu khóa chống trộm (Immobilizer) không hợp lệ",
+    "desc": "Chìa khóa từ bị nhiễu, rơi hỏng chip từ trong chìa hoặc lỗi vòng đọc ở ổ khóa.",
+    "action": "Thử dùng chìa khóa dự phòng để nổ máy. Nếu vẫn không nổ được cần gọi thợ khóa/hãng cài lại chìa.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Cao"
+  },
+  "B3055": {
+    "title": "Không nhận được tín hiệu chip từ chìa khóa (No Transponder)",
+    "desc": "Chìa khóa chưa có chip, hỏng chip từ hoặc lỗi ăng-ten vòng đọc quanh ổ khóa.",
+    "action": "Thử rút chìa ra cắm lại hoặc đổi sang chìa khóa dự phòng.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Cao"
+  },
+  "C0035": {
+    "title": "Lỗi cảm biến tốc độ bánh xe trước bên trái (ABS)",
+    "desc": "Bẩn bùn đất đầu cảm biến ABS, đứt dây cảm biến (hay gặp khi đi đường đá/chuột cắn) hoặc hỏng cảm biến.",
+    "action": "Đèn ABS và cân bằng điện tử sẽ sáng. Phanh thường vẫn ăn nhưng mất chống bó cứng ABS — lái chậm và giữ khoảng cách an toàn, về gara kiểm tra dây/thay cảm biến bánh trước trái.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "C0040": {
+    "title": "Lỗi cảm biến tốc độ bánh xe trước bên phải (ABS)",
+    "desc": "Đứt dây, bẩn hoặc hỏng cảm biến tốc độ ABS bánh trước phải.",
+    "action": "Phanh thường vẫn hoạt động nhưng mất ABS/ESC. Lái cẩn thận trên đường trơn, về gara kiểm tra bánh trước phải.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "C0045": {
+    "title": "Lỗi cảm biến tốc độ bánh xe sau bên trái (ABS)",
+    "desc": "Hỏng cảm biến tốc độ bánh sau trái, bẩn vòng từ moay-ơ hoặc đứt dây.",
+    "action": "Lái xe thận trọng hơn khi phanh gấp, đưa xe về gara vệ sinh hoặc thay cảm biến bánh sau trái.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "C0050": {
+    "title": "Lỗi cảm biến tốc độ bánh xe sau bên phải (ABS)",
+    "desc": "Hỏng cảm biến tốc độ bánh sau phải hoặc đứt dây dưới gầm.",
+    "action": "Lái thận trọng khi trời mưa/đường đèo trơn, về gara kiểm tra cảm biến bánh sau phải.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "C0110": {
+    "title": "Lỗi mạch mô-tơ bơm thủy lực ABS",
+    "desc": "Cháy cầu chì lớn của bơm ABS, kẹt chổi than mô-tơ bơm hoặc lỗi hộp ABS.",
+    "action": "Mất hệ thống phanh ABS/ESC (phanh cơ vẫn ăn). Kiểm tra cầu chì ABS khoang máy và mang xe đi kiểm tra sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "C0131": {
+    "title": "Lỗi mạch cảm biến áp suất dầu phanh ABS/ESC",
+    "desc": "Lỗi cảm biến áp suất trong cụm thủy lực ABS hoặc sụt áp nguồn.",
+    "action": "Kiểm tra mức dầu phanh trong khoang máy; lái xe nhẹ nhàng về gara kiểm tra hệ thống phanh.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "C0460": {
+    "title": "Lỗi cảm biến góc đánh lái (Steering Angle Sensor)",
+    "desc": "Mất cân chỉnh góc lái sau khi tháo vô-lăng/chỉnh thước lái, hoặc ắc quy vừa yếu/tháo cọc.",
+    "action": "Thử đánh hết lái sang trái rồi hết lái sang phải khi nổ máy tại chỗ để cảm biến tự học lại; nếu không hết thì cân lại góc lái tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "C0545": {
+    "title": "Lỗi cảm biến mô-men trợ lực lái điện (EPS)",
+    "desc": "Hỏng cảm biến lực đánh lái trên cột lái điện hoặc nguồn điện yếu.",
+    "action": "Vô-lăng có thể đột ngột trở nên rất nặng (mất trợ lực). Giữ chắc tay lái, tắt máy khởi động lại thử và đưa xe về gara kiểm tra cột lái.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "C0550": {
+    "title": "Lỗi bên trong hộp điều khiển ABS/ESC hoặc EPS",
+    "desc": "Sụt áp nguồn ắc quy nghiêm trọng hoặc lỗi phần cứng hộp điều khiển khung gầm.",
+    "action": "Kiểm tra điện áp ắc quy trước; nếu vẫn báo đèn đỏ cần mang xe đi kiểm tra hộp điều khiển ngay.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0010": {
+    "title": "Lỗi mạch van điều khiển trục cam nạp (VVT Bank 1)",
+    "desc": "Lỏng giắc, đứt dây hoặc kẹt/hỏng van điện từ VVT nạp (OCV); dầu máy quá bẩn lâu ngày không thay.",
+    "action": "Kiểm tra mức dầu máy và giắc cắm van VVT trên nắp máy. Nếu dầu quá đen nên thay dầu + vệ sinh lưới lọc van VVT tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0011": {
+    "title": "Góc cam nạp (VVT) sớm quá mức chuẩn",
+    "desc": "Dầu máy bẩn/thiếu áp suất, kẹt van VVT nạp hoặc lệch xích cam.",
+    "action": "Kiểm tra que thăm dầu máy ngay. Nếu thiếu dầu phải châm đúng loại 5W-30; đưa xe đi vệ sinh/thay van VVT nạp.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0012": {
+    "title": "Góc cam nạp (VVT) trễ quá mức chuẩn",
+    "desc": "Áp suất dầu bôi trơn yếu, van VVT nạp kẹt hoặc tắc đường dầu lên cam.",
+    "action": "Kiểm tra mức dầu máy. Hạn chế thốc ga, mang xe ra gara kiểm tra van OCV và áp suất dầu.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0013": {
+    "title": "Lỗi mạch van điều khiển trục cam xả (VVT Bank 1)",
+    "desc": "Đứt dây, lỏng giắc hoặc cuộn dây van VVT xả bị hỏng.",
+    "action": "Kiểm tra giắc cắm van VVT phía xả trên nắp quy-lát, vệ sinh tiếp điểm; nếu không hết cần thay van VVT xả.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0014": {
+    "title": "Góc cam xả (VVT) sớm quá mức chuẩn",
+    "desc": "Dầu động cơ bẩn gây kẹt van VVT xả hoặc lỗi cảm biến vị trí trục cam xả.",
+    "action": "Kiểm tra dầu máy có thiếu/quá hạn thay không. Tránh kéo vòng tua cao, đưa xe về gara vệ sinh van VVT xả.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0015": {
+    "title": "Góc cam xả (VVT) trễ quá mức chuẩn",
+    "desc": "Kẹt cơ khí van VVT xả, áp suất dầu thấp hoặc lệch cam xả.",
+    "action": "Kiểm tra mức dầu máy, chạy nhẹ nhàng về gara kiểm tra van VVT và xích cam.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0016": {
+    "title": "Lệch pha giữa trục cơ (CKP) và trục cam nạp (CMP)",
+    "desc": "Giãn/nhảy răng xích cam, hỏng bộ tăng xích cam hoặc cảm biến trục cơ/cam lỗi.",
+    "action": "Không kéo tua cao hay leo đèo gắt. Đưa xe đi kiểm tra dấu cam và xích cam sớm để tránh hư hại nặng động cơ.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0017": {
+    "title": "Lệch pha giữa trục cơ (CKP) và trục cam xả (CMP)",
+    "desc": "Xích cam giãn, kẹt bánh răng VVT xả hoặc lỗi cảm biến trục cam xả.",
+    "action": "Hạn chế nổ máy kéo dài nếu nghe tiếng gõ lạch cạch bất thường. Kiểm tra xích cam và cảm biến tại gara ngay.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0030": {
+    "title": "Lỗi mạch điều khiển sấy cảm biến Oxy số 1 (B1S1)",
+    "desc": "Cháy cầu chì sấy Oxy, đứt dây hoặc hỏng điện trở sấy trong cảm biến Oxy trước.",
+    "action": "Xe vẫn chạy được nhưng hơi hao xăng lúc máy nguội. Kiểm tra cầu chì khoang máy và giắc cảm biến Oxy trước.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0031": {
+    "title": "Mạch sấy cảm biến Oxy B1S1 điện áp thấp",
+    "desc": "Chập mass dây sấy hoặc đứt điện trở sấy cảm biến Oxy trước bầu xúc tác.",
+    "action": "Kiểm tra dây điện cảm biến Oxy trước có chạm ống xả không; thay cảm biến Oxy B1S1 khi về gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0032": {
+    "title": "Mạch sấy cảm biến Oxy B1S1 điện áp cao",
+    "desc": "Chập dương nguồn mạch sấy hoặc hỏng bên trong cảm biến Oxy trước.",
+    "action": "Kiểm tra cầu chì và giắc cảm biến Oxy trước, đưa xe về gara đo điện trở sấy.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0036": {
+    "title": "Lỗi mạch điều khiển sấy cảm biến Oxy số 2 (B1S2)",
+    "desc": "Đứt dây dưới gầm, lỏng giắc hoặc hỏng mạch sấy cảm biến Oxy sau bầu xúc tác.",
+    "action": "Không ảnh hưởng lớn tới khả năng chạy xe. Kiểm tra dây gầm tránh bị chuột cắn/quệt gầm, thay cảm biến khi tiện.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0037": {
+    "title": "Mạch sấy cảm biến Oxy B1S2 điện áp thấp",
+    "desc": "Chập mass dây cảm biến Oxy sau hoặc hỏng điện trở sấy.",
+    "action": "Vẫn chạy bình thường về gara để kiểm tra dây dẫn dưới gầm và thay cảm biến Oxy sau.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0038": {
+    "title": "Mạch sấy cảm biến Oxy B1S2 điện áp cao",
+    "desc": "Chập dương dây sấy cảm biến Oxy sau hoặc lỗi mạch ECU.",
+    "action": "Kiểm tra giắc cảm biến Oxy sau bầu xúc tác tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0053": {
+    "title": "Điện trở mạch sấy cảm biến Oxy B1S1 bất thường",
+    "desc": "Cảm biến Oxy trước đã lão hóa, điện trở sấy sai lệch chuẩn GM.",
+    "action": "Theo dõi mức ăn xăng, lên lịch thay cảm biến Oxy B1S1 chính hãng/chuẩn GM.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0054": {
+    "title": "Điện trở mạch sấy cảm biến Oxy B1S2 bất thường",
+    "desc": "Cảm biến Oxy sau bầu xúc tác xuống cấp hoặc tiếp xúc giắc kém.",
+    "action": "Vẫn đi bình thường, vệ sinh giắc hoặc thay cảm biến Oxy sau khi bảo dưỡng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
   "P0100": {
     "title": "Lỗi mạch cảm biến lưu lượng khí nạp (MAF)",
-    "desc": "Kiểm tra giắc cắm cảm biến MAF, lọc gió động cơ hoặc vệ sinh cảm biến.",
+    "desc": "Lỏng giắc cảm biến MAF trên ống lọc gió, đứt dây hoặc hỏng cảm biến.",
+    "action": "Tắt máy, kiểm tra giắc cắm trên cổ ống lọc gió xem có lỏng không. Vệ sinh cảm biến bằng dung dịch chuyên dụng MAF.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0101": {
     "title": "Tín hiệu cảm biến khí nạp (MAF) ngoài dải chuẩn",
-    "desc": "Lọc gió bẩn, rò rỉ ống hút gió sau MAF hoặc cảm biến MAF bám bụi.",
+    "desc": "Lọc gió động cơ quá bẩn, rách/tuột ống cao su hút gió sau MAF hoặc cảm biến MAF bám dầu bụi.",
+    "action": "Kiểm tra lọc gió và siết lại cổ dê ống hút gió. Vệ sinh MAF và họng ga; bệnh khá phổ biến sau 3-4 vạn km.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0102": {
+    "title": "Tín hiệu cảm biến MAF thấp bất thường",
+    "desc": "Hở lớn đường ống nạp, tuột giắc MAF hoặc mất nguồn cấp cho cảm biến MAF.",
+    "action": "Kiểm tra ngay ống gió từ bầu lọc vào họng ga có bị tuột/nứt không và kiểm tra cầu chì cảm biến.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0103": {
+    "title": "Tín hiệu cảm biến MAF cao bất thường",
+    "desc": "Chập mạch tín hiệu MAF hoặc cảm biến MAF bị hỏng nội bộ.",
+    "action": "Kiểm tra giắc cắm MAF có dính nước/ẩm không; mang xe kiểm tra thay cảm biến nếu lỗi tái diễn.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Trung bình"
   },
   "P0105": {
     "title": "Lỗi mạch cảm biến áp suất cổ hút (MAP)",
-    "desc": "Kiểm tra cảm biến MAP, đường ống chân không và giắc điện.",
+    "desc": "Đứt dây, lỏng giắc hoặc hỏng cảm biến MAP gắn trên cổ góp nạp.",
+    "action": "Kiểm tra giắc cảm biến MAP trên cổ hút; xe có thể hao xăng hoặc hơi ì, nên đưa về gara đo tín hiệu.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Trung bình"
   },
   "P0106": {
-    "title": "Tín hiệu cảm biến áp suất cổ hút (MAP) bất thường",
-    "desc": "Có thể hở đường ống nạp hoặc cảm biến MAP bẩn/lỗi.",
+    "title": "Tín hiệu cảm biến áp suất cổ hút (MAP) sai dải",
+    "desc": "Hở đường ống chân không, hở gioăng cổ hút, bẩn cảm biến MAP hoặc họng ga quá bẩn.",
+    "action": "Kiểm tra các ống chân không quanh cổ hút xem có tuột/nứt không; vệ sinh cảm biến MAP và họng ga.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0107": {
+    "title": "Tín hiệu cảm biến MAP thấp bất thường",
+    "desc": "Chập mass dây tín hiệu MAP, mất nguồn 5V hoặc cảm biến MAP chết.",
+    "action": "Xe dễ bị rung giật/hao xăng. Kiểm tra giắc điện MAP và đưa xe về gara kiểm tra sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0108": {
+    "title": "Tín hiệu cảm biến MAP cao bất thường",
+    "desc": "Hở dây mass cảm biến MAP, chập dương 5V hoặc hỏng cảm biến MAP.",
+    "action": "Kiểm tra giắc cảm biến MAP, hạn chế thốc ga và đưa về gara kiểm tra.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Trung bình"
   },
   "P0110": {
     "title": "Lỗi mạch cảm biến nhiệt độ khí nạp (IAT)",
-    "desc": "Kiểm tra giắc điện cảm biến nhiệt độ khí nạp.",
+    "desc": "Lỏng giắc hoặc đứt dây cảm biến nhiệt độ khí nạp (thường tích hợp chung với MAF/MAP).",
+    "action": "Kiểm tra giắc cắm cảm biến trên đường ống gió nạp; không quá nguy hiểm, xử lý khi về gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0112": {
+    "title": "Tín hiệu cảm biến nhiệt độ khí nạp (IAT) thấp (báo quá nóng)",
+    "desc": "Chập mass mạch cảm biến IAT hoặc cảm biến hỏng.",
+    "action": "Vẫn chạy bình thường về gara kiểm tra dây và cảm biến khí nạp.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0113": {
+    "title": "Tín hiệu cảm biến nhiệt độ khí nạp (IAT) cao (báo -40°C)",
+    "desc": "Tuột giắc, đứt dây (thường do chuột cắn) hoặc hỏng cảm biến IAT.",
+    "action": "Mở nắp capo kiểm tra dây giắc cảm biến khí nạp xem có bị tuột hay chuột cắn không.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
   "P0115": {
     "title": "Lỗi mạch cảm biến nhiệt độ nước làm mát (ECT)",
-    "desc": "Cảm biến ECT hỏng hoặc đứt dây khiến đồng hồ/quạt két nước hoạt động sai.",
+    "desc": "Hỏng cảm biến ECT, đứt dây hoặc lỏng giắc khiến quạt két nước chạy sai/chạy liên tục.",
+    "action": "Quan sát nhiệt độ nước trên HUD và mức nước bình phụ. Nếu nước sôi hoặc quạt không quay phải dừng xe ngay.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0116": {
     "title": "Cảm biến nhiệt độ nước làm mát (ECT) sai dải hoạt động",
-    "desc": "Van hằng nhiệt kẹt mở/đóng hoặc cảm biến ECT báo sai nhiệt độ.",
+    "desc": "Van hằng nhiệt kẹt hoặc cảm biến nhiệt độ nước báo chậm/sai lệch.",
+    "action": "Theo dõi sát nhiệt độ nước trên HUD (bình thường 85–102°C). Đưa xe kiểm tra van hằng nhiệt và cảm biến ECT.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0117": {
     "title": "Tín hiệu cảm biến nước làm mát (ECT) thấp bất thường",
-    "desc": "Chập mạch cảm biến ECT hoặc nước làm mát quá nóng cực độ.",
+    "desc": "Chập mass dây cảm biến ECT hoặc động cơ đang quá nhiệt cực độ.",
+    "action": "Kiểm tra ngay xem máy có đang quá nóng/bốc hơi nước không. Nếu bình thường là lỗi dây/cảm biến ECT.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
     "severity": "Cao"
   },
   "P0118": {
     "title": "Tín hiệu cảm biến nước làm mát (ECT) cao bất thường",
-    "desc": "Hở mạch / tuột giắc cảm biến nhiệt độ nước làm mát.",
+    "desc": "Tuột giắc, đứt dây hoặc hỏng cảm biến ECT (quạt két nước thường quay hết cỡ liên tục).",
+    "action": "Kiểm tra giắc cảm biến nước làm mát trên thân máy. Chú ý máy có thể khó nổ khi nguội, về gara thay cảm biến.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
+  "P0119": {
+    "title": "Tín hiệu cảm biến nước làm mát (ECT) chập chờn",
+    "desc": "Tiếp xúc giắc cảm biến ECT bị lỏng/oxy hóa hoặc dây điện đứt ngầm.",
+    "action": "Rút cắm lại giắc cảm biến ECT, vệ sinh chân giắc và theo dõi biểu đồ nhiệt độ trên HUD.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
   "P0120": {
-    "title": "Lỗi mạch cảm biến vị trí bướm ga (TPS)",
-    "desc": "Bướm ga bẩn hoặc lỗi cảm biến vị trí bướm ga, xe có thể hụt ga.",
+    "title": "Lỗi mạch cảm biến vị trí bướm ga (TPS A)",
+    "desc": "Họng ga điện tử bẩn nặng, hỏng cảm biến trong cụm bướm ga hoặc lỏng giắc.",
+    "action": "Xe có thể vào chế độ đi chậm (Limp Mode) đạp ga không lên. Tắt máy đợi 2 phút nổ lại, về gara vệ sinh/kiểm tra họng ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0121": {
-    "title": "Tín hiệu cảm biến vị trí bướm ga (TPS) ngoài dải",
-    "desc": "Cần vệ sinh họng ga và kiểm tra cảm biến bướm ga.",
+    "title": "Tín hiệu cảm biến vị trí bướm ga (TPS A) ngoài dải",
+    "desc": "Bướm ga bám nhiều muội than gây kẹt nhẹ hoặc cảm biến TPS lệch thông số.",
+    "action": "Vệ sinh họng ga điện tử và học lại vị trí không tải (Idle Relearn) tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0122": {
+    "title": "Điện áp cảm biến vị trí bướm ga (TPS A) thấp",
+    "desc": "Chập mass, đứt dây nguồn 5V hoặc lỗi cụm bướm ga điện tử.",
+    "action": "Xe dễ hụt ga/không tăng tốc được. Chạy chậm về gara hoặc gọi cứu hộ nếu mất chân ga hoàn toàn.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0123": {
+    "title": "Điện áp cảm biến vị trí bướm ga (TPS A) cao",
+    "desc": "Hở mass cảm biến bướm ga hoặc lỗi mạch bên trong họng ga.",
+    "action": "Không cố ép ga. Kiểm tra giắc họng ga, đưa xe về gara đo mạch bướm ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0128": {
     "title": "Nhiệt độ nước làm mát thấp hơn ngưỡng van hằng nhiệt",
-    "desc": "Van hằng nhiệt (thermostat) có thể bị kẹt mở khiến máy lâu nóng.",
+    "desc": "Van hằng nhiệt (Thermostat) bị kẹt mở khiến nước làm mát luôn dưới 80°C và tốn xăng hơn.",
+    "action": "Không nguy hiểm tức thì (không gây sôi nước), vẫn đi bình thường về gara thay van hằng nhiệt.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0130": {
-    "title": "Lỗi mạch cảm biến oxy số 1 (Bank 1 Sensor 1)",
-    "desc": "Cảm biến oxy trước bầu xúc tác hỏng hoặc hở dây.",
+    "title": "Lỗi mạch cảm biến Oxy số 1 (B1S1)",
+    "desc": "Cảm biến Oxy trước bầu xúc tác hỏng, lỏng giắc hoặc hở dây tín hiệu.",
+    "action": "Xe vẫn chạy được nhưng hơi hao xăng. Kiểm tra giắc cảm biến Oxy trước cổ pô tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0131": {
-    "title": "Điện áp cảm biến oxy B1S1 thấp (hỗn hợp nghèo)",
-    "desc": "Kiểm tra rò rỉ khí nạp, áp suất xăng hoặc cảm biến oxy trước.",
+    "title": "Cảm biến Oxy B1S1 điện áp thấp (hỗn hợp nghèo)",
+    "desc": "Hở gió đường nạp, áp suất xăng yếu, rò khí xả trước cảm biến hoặc lỗi cảm biến Oxy.",
+    "action": "Kiểm tra ống hút gió, lọc xăng/bơm xăng và cảm biến Oxy trước tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0132": {
+    "title": "Cảm biến Oxy B1S1 điện áp cao (hỗn hợp giàu)",
+    "desc": "Chập dương dây tín hiệu Oxy, kim phun đái xăng hoặc hỏng cảm biến Oxy trước.",
+    "action": "Nếu thấy mùi xăng sống ở ống xả thì nên kiểm tra sớm để tránh hỏng bầu xúc tác.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0133": {
+    "title": "Cảm biến Oxy B1S1 phản hồi chậm",
+    "desc": "Cảm biến Oxy trước bị bám muội/lão hóa sau 8–10 vạn km hoặc rò ống xả.",
+    "action": "Vẫn đi bình thường, lên kế hoạch thay cảm biến Oxy số 1 khi bảo dưỡng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0134": {
-    "title": "Cảm biến oxy B1S1 không có tín hiệu",
-    "desc": "Tuột giắc, đứt dây hoặc hỏng cảm biến oxy trước.",
+    "title": "Cảm biến Oxy B1S1 không có tín hiệu hoạt động",
+    "desc": "Đứt dây, tuột giắc hoặc cảm biến Oxy trước đã chết hẳn.",
+    "action": "Kiểm tra giắc cảm biến Oxy phía trên ống xả; thay cảm biến mới tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0135": {
-    "title": "Lỗi mạch sấy cảm biến oxy B1S1",
-    "desc": "Đứt điện trở sấy trong cảm biến oxy trước hoặc cháy cầu chì.",
+    "title": "Lỗi mạch sấy cảm biến Oxy số 1 (B1S1)",
+    "desc": "Đứt dây trở sấy bên trong cảm biến Oxy trước hoặc cháy cầu chì sấy.",
+    "action": "Kiểm tra cầu chì khoang máy; nếu cầu chì còn tốt thì thay cảm biến Oxy trước.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0136": {
-    "title": "Lỗi mạch cảm biến oxy số 2 (sau bầu xúc tác)",
-    "desc": "Kiểm tra cảm biến oxy sau bầu xúc tác và dây dẫn dưới gầm.",
+    "title": "Lỗi mạch cảm biến Oxy số 2 (B1S2 - sau bầu xúc tác)",
+    "desc": "Đứt dây dưới gầm (quệt gầm/chuột cắn) hoặc hỏng cảm biến Oxy sau.",
+    "action": "Không làm xe chết máy. Đưa lên cầu kiểm tra dây gầm và cảm biến Oxy sau.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0137": {
+    "title": "Cảm biến Oxy B1S2 điện áp thấp",
+    "desc": "Rò rỉ ống xả gần bầu xúc tác, chập dây hoặc cảm biến Oxy sau hỏng.",
+    "action": "Vẫn chạy bình thường về gara kiểm tra ống xả và cảm biến Oxy sau.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0138": {
+    "title": "Cảm biến Oxy B1S2 điện áp cao",
+    "desc": "Chập mạch tín hiệu cảm biến Oxy sau hoặc hỗn hợp quá giàu.",
+    "action": "Kiểm tra dây điện cảm biến Oxy dưới gầm và hệ thống phun xăng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0140": {
+    "title": "Cảm biến Oxy B1S2 không có tín hiệu",
+    "desc": "Tuột giắc, đứt dây dưới gầm hoặc chết cảm biến Oxy sau.",
+    "action": "Kiểm tra dây nối dưới gầm xe khi tiện ghé gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
   "P0141": {
-    "title": "Lỗi mạch sấy cảm biến oxy số 2 (B1S2)",
-    "desc": "Thường do hỏng cảm biến oxy sau, vẫn có thể chạy tạm về gara.",
+    "title": "Lỗi mạch sấy cảm biến Oxy số 2 (B1S2)",
+    "desc": "Hỏng điện trở sấy trong cảm biến Oxy sau bầu xúc tác.",
+    "action": "Vẫn chạy bình thường, thay cảm biến Oxy sau khi bảo dưỡng định kỳ.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
+  "P0170": {
+    "title": "Lỗi cân chỉnh nhiên liệu (Fuel Trim Bank 1)",
+    "desc": "Mất cân bằng tỷ lệ xăng/gió do hở cổ hút, bẩn MAF/MAP, bơm xăng yếu hoặc cảm biến Oxy sai.",
+    "action": "Kiểm tra chỉ số STFT/LTFT trên app (chuẩn trong ±10%). Kiểm tra lọc gió, hở ống hút và áp suất xăng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
   "P0171": {
-    "title": "Hệ thống nhiên liệu quá nghèo (System Too Lean)",
-    "desc": "Hở ống chân không, lọc xăng/bơm xăng yếu hoặc cảm biến MAF/MAP bẩn.",
+    "title": "Hệ thống nhiên liệu quá nghèo xăng (System Too Lean)",
+    "desc": "Hở ống chân không/nắp nhớt/van PCV, bẩn cảm biến MAF, lọc xăng nghẹt hoặc bơm xăng yếu.",
+    "action": "Kiểm tra nắp đổ nhớt và que thăm dầu đã đóng chặt chưa, kiểm tra ống gió nạp. Nếu máy không rung vẫn đi về gara được.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0172": {
-    "title": "Hệ thống nhiên liệu quá giàu (System Too Rich)",
-    "desc": "Kim phun rò rỉ, lọc gió quá bẩn hoặc cảm biến oxy báo sai.",
+    "title": "Hệ thống nhiên liệu quá giàu xăng (System Too Rich)",
+    "desc": "Lọc gió tắc nặng, kim phun rò rỉ, van hơi xăng EVAP kẹt mở hoặc cảm biến Oxy/ECT báo sai.",
+    "action": "Kiểm tra lọc gió động cơ; nếu thấy khói đen hoặc mùi xăng sống nồng thì nên kiểm tra sớm.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0190": {
-    "title": "Lỗi cảm biến áp suất ống rail nhiên liệu",
-    "desc": "Kiểm tra cảm biến áp suất xăng và mạch điện.",
+    "title": "Lỗi mạch cảm biến áp suất ống rail nhiên liệu",
+    "desc": "Lỏng giắc, đứt dây hoặc hỏng cảm biến áp suất xăng.",
+    "action": "Kiểm tra giắc cắm trên ống chia xăng; hạn chế chạy tốc độ cao, đưa xe về gara kiểm tra.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0191": {
+    "title": "Tín hiệu cảm biến áp suất nhiên liệu ngoài dải chuẩn",
+    "desc": "Bơm xăng yếu, lọc xăng tắc hoặc cảm biến áp suất nhiên liệu báo sai.",
+    "action": "Nếu xe hụt ga khi lên dốc cần kiểm tra ngay bơm xăng và lọc xăng tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0192": {
+    "title": "Tín hiệu cảm biến áp suất nhiên liệu thấp",
+    "desc": "Áp suất xăng tụt hoặc chập mass cảm biến áp suất nhiên liệu.",
+    "action": "Xe có thể khó nổ hoặc chết máy giữa đường. Nên gọi kiểm tra bơm xăng sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0193": {
+    "title": "Tín hiệu cảm biến áp suất nhiên liệu cao",
+    "desc": "Hở mạch cảm biến áp suất xăng hoặc van điều áp xăng bị kẹt.",
+    "action": "Kiểm tra giắc cảm biến nhiên liệu và đưa xe về gara đo áp suất xăng.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0200": {
+    "title": "Lỗi mạch điều khiển kim phun nhiên liệu",
+    "desc": "Đứt dây chung cấp nguồn kim phun, cháy cầu chì kim phun hoặc lỗi mạch ECU.",
+    "action": "Kiểm tra cầu chì kim phun trong hộp cầu chì khoang máy; nếu máy rung mạnh nên dừng kiểm tra.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
     "severity": "Cao"
   },
   "P0201": {
-    "title": "Lỗi mạch kim phun xi-lanh 1",
-    "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 1.",
+    "title": "Lỗi mạch kim phun xi-lanh số 1",
+    "desc": "Đứt dây (hay do chuột cắn), lỏng giắc hoặc cháy cuộn dây kim phun máy 1.",
+    "action": "Động cơ sẽ rung giật mạnh do bỏ 1 máy. Mở capo kiểm tra giắc kim phun số 1, hạn chế chạy xa để tránh hỏng bầu xúc tác.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0202": {
-    "title": "Lỗi mạch kim phun xi-lanh 2",
+    "title": "Lỗi mạch kim phun xi-lanh số 2",
     "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 2.",
+    "action": "Kiểm tra giắc kim phun số 2 xem có tuột/đứt dây không. Chạy chậm về gara gần nhất.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0203": {
-    "title": "Lỗi mạch kim phun xi-lanh 3",
+    "title": "Lỗi mạch kim phun xi-lanh số 3",
     "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 3.",
+    "action": "Kiểm tra giắc kim phun số 3. Không kéo tải nặng khi đang bỏ máy.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0204": {
-    "title": "Lỗi mạch kim phun xi-lanh 4",
+    "title": "Lỗi mạch kim phun xi-lanh số 4",
     "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 4.",
+    "action": "Kiểm tra giắc kim phun số 4 và đưa xe về gara đo điện trở kim phun.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0217": {
-    "title": "Động cơ quá nhiệt (Engine Overtemperature)",
-    "desc": "NGUY HIỂM: Dừng xe an toàn ngay, kiểm tra nước làm mát, quạt két nước và rò rỉ.",
-    "severity": "Nguy hiểm"
+    "title": "ĐỘNG CƠ QUÁ NHIỆT (Engine Overtemperature)",
+    "desc": "Thiếu/rò nước làm mát, chết quạt két nước, kẹt van hằng nhiệt hoặc hỏng bơm nước.",
+    "action": "Tấp vào lề an toàn, TẮT điều hòa (A/C), để máy nổ cầm chừng 1–2 phút cho quạt hạ nhiệt rồi tắt máy. TUYỆT ĐỐI KHÔNG mở nắp bình nước khi còn nóng!",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "P0218": {
-    "title": "Quá nhiệt dầu hộp số (Transmission Fluid Overtemp)",
-    "desc": "NGUY HIỂM khi leo đèo: Dừng xe nổ máy tại chỗ cho hộp số CVT hạ nhiệt, không tắt máy đột ngột.",
-    "severity": "Nguy hiểm"
+    "title": "HỘP SỐ CVT QUÁ NHIỆT (Transmission Overtemperature)",
+    "desc": "Leo đèo dốc gắt kéo dài bằng số D, thiếu dầu hộp số CVT hoặc dầu hộp số quá cũ/biến chất.",
+    "action": "Tấp lề an toàn, về số P và giữ máy nổ cầm chừng (KHÔNG tắt máy ngay) 5–10 phút để bơm dầu giải nhiệt hộp số. Đưa xe đi kiểm tra/thay dầu CVT chuẩn NS-3/GM.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0219": {
+    "title": "Động cơ vượt quá tốc độ vòng tua cho phép (Overspeed)",
+    "desc": "Vòng tua động cơ vượt ngưỡng an toàn (thường do trượt số hoặc về số thấp đột ngột).",
+    "action": "Giảm tốc độ, kiểm tra xem hộp số có bị trượt không. Nếu máy chạy êm lại thì theo dõi thêm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0220": {
+    "title": "Lỗi mạch cảm biến vị trí bướm ga / bàn đạp ga B",
+    "desc": "Lỗi mạch cảm biến thứ 2 trong cụm bướm ga hoặc bàn đạp ga điện tử.",
+    "action": "Xe thường bị giới hạn tốc độ (Limp Mode). Tắt máy đợi 2 phút nổ lại; đưa xe về gara kiểm tra bướm ga/chân ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0221": {
+    "title": "Tín hiệu cảm biến bướm ga B ngoài dải chuẩn",
+    "desc": "Lệch giá trị giữa 2 kênh cảm biến bướm ga do họng ga bẩn/kẹt hoặc hỏng mạch.",
+    "action": "Vệ sinh họng ga điện tử và kiểm tra giắc điện họng ga tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0222": {
+    "title": "Điện áp cảm biến vị trí bướm ga B thấp",
+    "desc": "Chập mass hoặc đứt dây nguồn cảm biến bướm ga kênh B.",
+    "action": "Hạn chế di chuyển xa, mang xe về gara kiểm tra cụm bướm ga điện tử.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0223": {
+    "title": "Điện áp cảm biến vị trí bướm ga B cao",
+    "desc": "Hở mass hoặc chập dương cảm biến bướm ga kênh B.",
+    "action": "Không cố đạp ga mạnh, đưa xe về gara kiểm tra giắc và cụm bướm ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
   },
   "P0230": {
-    "title": "Lỗi mạch sơ cấp bơm xăng",
-    "desc": "Kiểm tra rơ-le bơm xăng, cầu chì và dây nguồn bơm xăng.",
+    "title": "Lỗi mạch sơ cấp điều khiển bơm xăng",
+    "desc": "Hỏng rơ-le bơm xăng, cháy cầu chì bơm xăng hoặc đứt dây nguồn bơm.",
+    "action": "Kiểm tra cầu chì và rơ-le bơm xăng trong hộp cầu chì khoang máy (X50A). Nếu xe chết máy không nổ được cần gọi thợ.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
     "severity": "Cao"
+  },
+  "P0231": {
+    "title": "Mạch thứ cấp bơm xăng điện áp thấp",
+    "desc": "Bơm xăng yếu/chập chờn, tiếp điểm rơ-le cháy hoặc lỏng giắc bơm dưới ghế sau.",
+    "action": "Kiểm tra rơ-le bơm xăng và áp suất bơm tại gara để tránh chết máy giữa đường.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0232": {
+    "title": "Mạch thứ cấp bơm xăng điện áp cao",
+    "desc": "Kẹt dính tiếp điểm rơ-le bơm xăng hoặc chập dương dây bơm xăng.",
+    "action": "Kiểm tra và thay rơ-le bơm xăng sớm để tránh hao bình hoặc quá tải bơm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
   },
   "P0300": {
-    "title": "Bỏ máy ngẫu nhiên nhiều xi-lanh (Random Misfire)",
-    "desc": "Xe rung giật, yếu máy. Kiểm tra bugi, mobin đánh lửa, nhiên liệu kém chất lượng.",
-    "severity": "Cao"
+    "title": "Động cơ bỏ máy ngẫu nhiên nhiều xi-lanh (Random Misfire)",
+    "desc": "Bugi mòn, bô-bin yếu, xăng kém chất lượng/lẫn nước, áp suất bơm xăng yếu hoặc hở cổ hút.",
+    "action": "Nếu đèn Check Engine NHẤP NHÁY liên tục và xe rung mạnh: DỪNG XE NGAY tránh cháy bầu xúc tác. Nếu chỉ rung nhẹ, chạy chậm về gara kiểm tra bugi, bô-bin và xăng.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "P0301": {
-    "title": "Bỏ máy xi-lanh 1 (Cylinder 1 Misfire)",
-    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 1.",
+    "title": "Bỏ máy xi-lanh số 1 (Cylinder 1 Misfire)",
+    "desc": "Hỏng bugi máy 1, chết bô-bin máy 1, tắc kim phun máy 1 hoặc mất áp suất nén.",
+    "action": "Không thốc ga mạnh. Đưa xe về gara kiểm tra bugi và đảo thử bô-bin máy 1 sang máy khác để khoanh vùng.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0302": {
-    "title": "Bỏ máy xi-lanh 2 (Cylinder 2 Misfire)",
-    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 2.",
+    "title": "Bỏ máy xi-lanh số 2 (Cylinder 2 Misfire)",
+    "desc": "Hỏng bugi máy 2, chết bô-bin máy 2 hoặc lỗi kim phun máy 2.",
+    "action": "Chạy nhẹ nhàng về gara kiểm tra bugi, bô-bin và kim phun xi-lanh 2.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0303": {
-    "title": "Bỏ máy xi-lanh 3 (Cylinder 3 Misfire)",
-    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 3.",
+    "title": "Bỏ máy xi-lanh số 3 (Cylinder 3 Misfire)",
+    "desc": "Hỏng bugi máy 3, chết bô-bin máy 3 hoặc lỗi kim phun máy 3.",
+    "action": "Chạy nhẹ nhàng về gara kiểm tra bugi, bô-bin và kim phun xi-lanh 3.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0304": {
-    "title": "Bỏ máy xi-lanh 4 (Cylinder 4 Misfire)",
-    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 4.",
+    "title": "Bỏ máy xi-lanh số 4 (Cylinder 4 Misfire)",
+    "desc": "Hỏng bugi máy 4, chết bô-bin máy 4 hoặc lỗi kim phun máy 4.",
+    "action": "Chạy nhẹ nhàng về gara kiểm tra bugi, bô-bin và kim phun xi-lanh 4.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0325": {
-    "title": "Lỗi mạch cảm biến kích nổ (Knock Sensor)",
-    "desc": "Kiểm tra giắc cảm biến kích nổ trên thân máy và chất lượng xăng.",
+    "title": "Lỗi mạch cảm biến kích nổ (Knock Sensor 1)",
+    "desc": "Đứt dây (thường do chuột cắn sát thân máy), lỏng giắc hoặc hỏng cảm biến kích nổ.",
+    "action": "ECU sẽ tự giảm góc đánh lửa nên xe hơi yếu khi leo dốc. Đổ xăng RON 95 và về gara kiểm tra dây cảm biến.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0326": {
+    "title": "Tín hiệu cảm biến kích nổ ngoài dải chuẩn",
+    "desc": "Cảm biến kích nổ lỏng ốc bắt, nhiễu cơ khí hoặc xăng trị số octan quá thấp.",
+    "action": "Đổ xăng RON 95 chuẩn và kiểm tra siết ốc/dây cảm biến kích nổ tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0327": {
+    "title": "Tín hiệu cảm biến kích nổ thấp",
+    "desc": "Đứt dây, chập mass hoặc chết cảm biến kích nổ.",
+    "action": "Tránh ép ga nặng khi leo đèo; về gara kiểm tra dây và thay cảm biến kích nổ.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0328": {
+    "title": "Tín hiệu cảm biến kích nổ cao",
+    "desc": "Chập mạch cảm biến kích nổ hoặc động cơ đang gõ kích nổ mạnh.",
+    "action": "Hạn chế tải nặng, đổ xăng RON 95 và mang xe kiểm tra sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Trung bình"
   },
   "P0335": {
-    "title": "Lỗi cảm biến vị trí trục khuỷu (CKP)",
-    "desc": "Có thể gây chết máy đột ngột hoặc khó đề nổ. Cần kiểm tra sớm.",
+    "title": "Lỗi mạch cảm biến vị trí trục cơ (CKP)",
+    "desc": "Hỏng cảm biến trục cơ, đứt dây hoặc lỏng giắc — động cơ rất dễ chết máy đột ngột hoặc đề không nổ.",
+    "action": "Nếu xe chết máy đột ngột: đợi máy nguội 15–20 phút đề thử lại để chạy về gara, hoặc gọi cứu hộ thay cảm biến CKP.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0336": {
+    "title": "Tín hiệu cảm biến trục cơ (CKP) sai dải / mất xung",
+    "desc": "Bám mạt sắt đầu cảm biến CKP, cảm biến sắp hỏng hoặc cong vòng răng trục cơ.",
+    "action": "Xe dễ giật cục hoặc tắt máy bất chợt. Đưa xe về gara kiểm tra cảm biến trục cơ ngay.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Cao"
+  },
+  "P0339": {
+    "title": "Tín hiệu cảm biến trục cơ (CKP) chập chờn",
+    "desc": "Lỏng giắc cảm biến CKP, dây đứt ngầm hoặc cảm biến trục cơ bị lỗi khi nóng máy.",
+    "action": "Kiểm tra giắc cắm và thay cảm biến trục cơ sớm để tránh nằm đường.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0340": {
-    "title": "Lỗi cảm biến vị trí trục cam (CMP)",
-    "desc": "Xe có thể khó đề hoặc yếu máy. Kiểm tra cảm biến trục cam và dây dẫn.",
+    "title": "Lỗi mạch cảm biến vị trí trục cam nạp (CMP A)",
+    "desc": "Hỏng cảm biến trục cam nạp, đứt dây hoặc tuột giắc (xe thường đề dai mới nổ).",
+    "action": "Nếu vẫn nổ máy được thì chạy nhẹ nhàng về gara kiểm tra giắc và thay cảm biến trục cam nạp.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
+  "P0341": {
+    "title": "Tín hiệu cảm biến trục cam nạp (CMP A) sai dải",
+    "desc": "Cảm biến cam nạp lỗi, sai dấu cam hoặc xích cam bị giãn.",
+    "action": "Không kéo tua cao, đưa xe về gara kiểm tra cảm biến cam và độ căng xích cam.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0344": {
+    "title": "Tín hiệu cảm biến trục cam nạp (CMP A) chập chờn",
+    "desc": "Tiếp xúc giắc cảm biến cam lỏng hoặc cảm biến hoạt động kém khi máy nóng.",
+    "action": "Kiểm tra giắc cắm cảm biến cam trên nắp máy, thay cảm biến nếu lỗi lặp lại.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
   "P0351": {
-    "title": "Lỗi cuộn đánh lửa (Mobin) máy 1",
-    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "title": "Lỗi mạch sơ/thứ cấp bô-bin đánh lửa máy 1",
+    "desc": "Chết bô-bin máy 1, đứt dây điều khiển hoặc lỏng giắc bô-bin.",
+    "action": "Mở capo kiểm tra giắc bô-bin máy 1. Hạn chế chạy xa khi đang bỏ máy, thay bô-bin mới tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0352": {
-    "title": "Lỗi cuộn đánh lửa (Mobin) máy 2",
-    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "title": "Lỗi mạch sơ/thứ cấp bô-bin đánh lửa máy 2",
+    "desc": "Chết bô-bin máy 2, đứt dây hoặc lỏng giắc bô-bin.",
+    "action": "Kiểm tra giắc bô-bin máy 2 và thay bô-bin tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0353": {
-    "title": "Lỗi cuộn đánh lửa (Mobin) máy 3",
-    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "title": "Lỗi mạch sơ/thứ cấp bô-bin đánh lửa máy 3",
+    "desc": "Chết bô-bin máy 3, đứt dây hoặc lỏng giắc bô-bin.",
+    "action": "Kiểm tra giắc bô-bin máy 3 và thay bô-bin tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0354": {
-    "title": "Lỗi cuộn đánh lửa (Mobin) máy 4",
-    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "title": "Lỗi mạch sơ/thứ cấp bô-bin đánh lửa máy 4",
+    "desc": "Chết bô-bin máy 4, đứt dây hoặc lỏng giắc bô-bin.",
+    "action": "Kiểm tra giắc bô-bin máy 4 và thay bô-bin tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
+  "P0365": {
+    "title": "Lỗi mạch cảm biến vị trí trục cam xả (CMP B)",
+    "desc": "Hỏng cảm biến trục cam xả, lỏng giắc hoặc đứt dây tín hiệu.",
+    "action": "Xe vẫn có thể chạy về gara nhưng có thể đề lâu hơn bình thường. Kiểm tra giắc và thay cảm biến CMP xả.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0366": {
+    "title": "Tín hiệu cảm biến trục cam xả (CMP B) ngoài dải",
+    "desc": "Lỗi cảm biến cam xả, van VVT xả kẹt hoặc giãn xích cam.",
+    "action": "Kiểm tra mức dầu máy và mang xe về gara đọc dữ liệu cam xả.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0369": {
+    "title": "Tín hiệu cảm biến trục cam xả (CMP B) chập chờn",
+    "desc": "Lỏng giắc hoặc cảm biến cam xả suy yếu khi nhiệt độ cao.",
+    "action": "Vệ sinh giắc cắm cảm biến cam xả, thay cảm biến nếu lỗi tái diễn.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
   "P0400": {
-    "title": "Lỗi lưu lượng hệ thống tuần hoàn khí xả (EGR)",
-    "desc": "Van EGR bám muội than hoặc kẹt.",
+    "title": "Lỗi lưu lượng tuần hoàn khí xả (EGR)",
+    "desc": "Đường ống hoặc van EGR đóng muội than quá nhiều gây tắc nghẽn.",
+    "action": "Vẫn đi bình thường về gara để vệ sinh van EGR và cổ hút.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0401": {
+    "title": "Lưu lượng khí xả tuần hoàn (EGR) không đủ",
+    "desc": "Tắc đường ống EGR hoặc kẹt đóng van EGR.",
+    "action": "Chạy về gara vệ sinh van và đường dẫn khí EGR.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0402": {
+    "title": "Lưu lượng khí xả tuần hoàn (EGR) quá lớn",
+    "desc": "Van EGR bị kẹt mở khiến máy rung giật ở chế độ không tải.",
+    "action": "Kiểm tra và vệ sinh/thay van EGR tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0403": {
+    "title": "Lỗi mạch điện điều khiển van EGR",
+    "desc": "Đứt dây, lỏng giắc hoặc cháy cuộn điều khiển van EGR.",
+    "action": "Kiểm tra giắc cắm van EGR và đưa xe kiểm tra mạch điện.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0420": {
-    "title": "Hiệu suất bộ xúc tác khí thải thấp (Bank 1)",
-    "desc": "Bầu xúc tác (Catalytic) suy giảm hiệu suất hoặc cảm biến oxy sau báo sai. Vẫn chạy tạm được.",
-    "severity": "Thấp"
+    "title": "Hiệu suất bầu xúc tác khí thải thấp (Catalyst Bank 1)",
+    "desc": "Bầu xúc tác bị lão hóa/tắc, rò cổ ống xả, xăng bẩn hoặc cảm biến Oxy sau báo sai.",
+    "action": "Không gây nguy hiểm ngay. Kiểm tra rò ống xả, cảm biến Oxy sau và vệ sinh bầu xúc tác khi bảo dưỡng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
   },
   "P0440": {
-    "title": "Lỗi hệ thống kiểm soát hơi xăng (EVAP)",
-    "desc": "Kiểm tra nắp bình xăng đã vặn chặt chưa.",
+    "title": "Lỗi hệ thống thu hồi hơi xăng (EVAP)",
+    "desc": "Nắp bình xăng đóng chưa chặt, hở gioăng nắp xăng hoặc hỏng van hơi xăng EVAP.",
+    "action": "Kiểm tra vặn chặt nắp bình xăng (nghe tiếng tạch). Nếu lỗi vẫn còn, kiểm tra đường ống và van EVAP tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0441": {
+    "title": "Lưu lượng xả hơi xăng (EVAP) không đúng",
+    "desc": "Van xả hơi xăng (Purge Valve) kẹt mở/đóng hoặc tắc bầu lọc than hoạt tính.",
+    "action": "Xe đôi khi hơi khó nổ ngay sau khi đổ đầy xăng. Thay van Purge EVAP tại gara (chi phí thấp).",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
   "P0442": {
-    "title": "Rò rỉ nhỏ hệ thống hơi xăng (EVAP)",
-    "desc": "Thường do nắp bình xăng lỏng hoặc gioăng nắp chai cứng.",
+    "title": "Rò rỉ nhỏ hệ thống hơi xăng (EVAP Small Leak)",
+    "desc": "Nắp bình xăng lỏng/lão hóa gioăng cao su hoặc nứt nhẹ ống hơi xăng.",
+    "action": "Vặn chặt lại nắp bình xăng. Không ảnh hưởng an toàn vận hành.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
   "P0443": {
-    "title": "Lỗi mạch van xả hơi xăng (EVAP Purge Valve)",
-    "desc": "Van điện từ EVAP hỏng hoặc lỏng giắc.",
+    "title": "Lỗi mạch van xả hơi xăng (EVAP Purge Solenoid)",
+    "desc": "Lỏng giắc, đứt dây hoặc cháy cuộn điện van xả hơi xăng trong khoang máy.",
+    "action": "Kiểm tra giắc van hơi xăng gần cổ hút; thay van khi ghé gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0446": {
+    "title": "Lỗi mạch van thông hơi bầu lọc than hoạt tính (EVAP Vent)",
+    "desc": "Kẹt bụi van thông hơi gần bình xăng hoặc đứt dây dưới gầm.",
+    "action": "Vẫn đi bình thường, vệ sinh hoặc thay van thông hơi EVAP tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0449": {
+    "title": "Lỗi cuộn điện van thông hơi EVAP (rất hay gặp trên xe GM)",
+    "desc": "Hỏng cuộn dây van thông hơi bầu lọc hơi xăng hoặc đứt dây dưới gầm sau.",
+    "action": "Không gây chết máy, thay van thông hơi EVAP khi bảo dưỡng định kỳ.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0451": {
+    "title": "Cảm biến áp suất bình xăng (FTP) sai dải",
+    "desc": "Lỗi cảm biến áp suất bình xăng hoặc tắc đường thông hơi.",
+    "action": "Vẫn chạy bình thường về gara kiểm tra hệ thống EVAP.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0452": {
+    "title": "Tín hiệu cảm biến áp suất bình xăng thấp",
+    "desc": "Chập mạch hoặc hỏng cảm biến áp suất bình xăng.",
+    "action": "Không khẩn cấp, kiểm tra khi về gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0453": {
+    "title": "Tín hiệu cảm biến áp suất bình xăng cao",
+    "desc": "Hở mạch hoặc đứt dây cảm biến áp suất bình xăng.",
+    "action": "Không khẩn cấp, kiểm tra dây dẫn quanh bình xăng tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
   "P0455": {
-    "title": "Rò rỉ lớn hệ thống hơi xăng (EVAP)",
-    "desc": "Kiểm tra nắp bình xăng và ống dẫn hơi xăng.",
+    "title": "Rò rỉ lớn hệ thống hơi xăng (EVAP Large Leak)",
+    "desc": "Quên vặn nắp bình xăng, tuột ống hơi xăng hoặc van xả hơi xăng kẹt mở hoàn toàn.",
+    "action": "Kiểm tra ngay nắp bình xăng đã vặn kín chưa. Nếu đã kín, về gara kiểm tra ống và van EVAP.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0456": {
+    "title": "Rò rỉ rất nhỏ hệ thống hơi xăng (EVAP Very Small Leak)",
+    "desc": "Gioăng nắp bình xăng chai cứng hoặc rò li ti đường ống hơi xăng.",
+    "action": "Vệ sinh và siết chặt nắp bình xăng; thay nắp bình xăng nếu gioăng đã nứt.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0460": {
+    "title": "Lỗi mạch cảm biến mức xăng (phao xăng)",
+    "desc": "Hỏng phao xăng trong bình hoặc tiếp xúc giắc dưới ghế sau kém.",
+    "action": "Kim xăng trên táp-lô có thể báo sai — nhớ theo dõi quãng đường (Trip) để tránh hết xăng giữa đường.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0461": {
+    "title": "Tín hiệu cảm biến mức xăng ngoài dải chuẩn",
+    "desc": "Phao xăng kẹt hoặc biến trở phao xăng bị mòn.",
+    "action": "Ước lượng xăng theo số km đã chạy và đưa xe về gara kiểm tra cụm bơm/phao xăng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0462": {
+    "title": "Tín hiệu cảm biến mức xăng thấp",
+    "desc": "Chập mass dây phao xăng hoặc hỏng phao xăng.",
+    "action": "Theo dõi quãng đường đi để đổ xăng kịp thời, sửa phao xăng tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0463": {
+    "title": "Tín hiệu cảm biến mức xăng cao",
+    "desc": "Hở mạch hoặc đứt dây phao xăng.",
+    "action": "Kiểm tra giắc cụm bơm xăng dưới hàng ghế sau tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Thấp"
   },
   "P0480": {
-    "title": "Lỗi mạch điều khiển quạt làm mát số 1",
-    "desc": "NGUY HIỂM khi đi chậm/leo đèo: Kiểm tra cầu chì, rơ-le và mô-tơ quạt két nước ngay.",
-    "severity": "Nguy hiểm"
+    "title": "Lỗi mạch điều khiển quạt làm mát số 1 (tốc độ thấp - Fadil)",
+    "desc": "Cháy rơ-le quạt, cháy cầu chì, hỏng điện trở quạt hoặc chết mô-tơ quạt két nước.",
+    "action": "THEO DÕI SÁT NHIỆT ĐỘ NƯỚC TRÊN HUD! Nếu dừng đèn đỏ/leo đèo thấy nước vượt 102°C mà quạt không quay, phải tắt A/C và dừng xe ngay để tránh thổi gioăng quy-lát.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "P0481": {
-    "title": "Lỗi mạch điều khiển quạt làm mát số 2",
-    "desc": "Quạt làm mát tốc độ cao có thể không quay. Theo dõi sát nhiệt độ nước làm mát.",
+    "title": "Lỗi mạch điều khiển quạt làm mát số 2 (tốc độ cao - Fadil)",
+    "desc": "Cháy rơ-le quạt cấp cao, cầu chì quạt hoặc chập chờn giắc quạt két nước.",
+    "action": "Khi bật điều hòa hoặc leo đèo máy sẽ nóng rất nhanh! Theo dõi nhiệt độ trên HUD sát sao, kiểm tra hộp cầu chì khoang máy (X50A) và về gara sửa quạt ngay.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0482": {
+    "title": "Lỗi mạch điều khiển quạt làm mát số 3",
+    "desc": "Hỏng rơ-le quạt làm mát phụ hoặc lỗi mạch điều khiển từ ECU.",
+    "action": "Theo dõi nhiệt độ nước trên HUD liên tục, kiểm tra cầu chì/rơ-le quạt tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
+  },
+  "P0483": {
+    "title": "Quạt làm mát hoạt động không đúng tốc độ yêu cầu",
+    "desc": "Kẹt cánh quạt, hỏng điện trở tốc độ quạt hoặc chổi than mô-tơ quạt sắp hết.",
+    "action": "Mở capo kiểm tra cánh quạt có bị kẹt dị vật không và quạt có quay khi bật A/C không. Sửa sớm để tránh quá nhiệt.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0485": {
+    "title": "Lỗi mạch nguồn/mass quạt làm mát két nước",
+    "desc": "Lỏng giắc quạt két nước, cháy cầu chì lớn hoặc đứt dây mass quạt.",
+    "action": "Kiểm tra ngay nhiệt độ nước trên HUD. Nếu nước tăng nhanh trên 100°C phải dừng xe và gọi thợ điện.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "P0500": {
     "title": "Lỗi cảm biến tốc độ xe (VSS)",
-    "desc": "Đồng hồ tốc độ hoặc chuyển số có thể bất thường.",
+    "desc": "Hỏng cảm biến tốc độ bánh xe/hộp số hoặc đứt dây tín hiệu (táp-lô có thể không lên kim tốc độ).",
+    "action": "Xe vẫn chạy được nhưng hộp số CVT có thể sang số không mượt. Kiểm tra cảm biến tốc độ tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0501": {
+    "title": "Tín hiệu cảm biến tốc độ xe (VSS) sai dải",
+    "desc": "Cảm biến tốc độ bẩn/lỗi hoặc lệch tín hiệu từ hộp ABS.",
+    "action": "Kiểm tra đèn ABS xem có sáng kèm không, đưa xe kiểm tra cảm biến tốc độ bánh xe.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0504": {
+    "title": "Lỗi đồng bộ công tắc bàn đạp phanh (A/B)",
+    "desc": "Công tắc chân phanh bị kẹt, chỉnh sai hành trình hoặc cháy bóng đèn phanh.",
+    "action": "Kiểm tra đèn phanh phía sau có sáng đúng khi đạp phanh không; có thể ảnh hưởng việc kéo cần số ra khỏi P.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0505": {
-    "title": "Lỗi hệ thống điều khiển tốc độ không tải",
-    "desc": "Vệ sinh họng ga/bướm ga điện tử, kiểm tra rò rỉ khí nạp.",
+    "title": "Lỗi hệ thống điều khiển tốc độ không tải (Idle Control)",
+    "desc": "Họng ga điện tử bám muội quá bẩn, hở gió cổ hút hoặc lỗi mô-tơ bướm ga.",
+    "action": "Xe hay bị rung hoặc òa ga/tắt máy khi dừng đèn đỏ. Đưa xe đi vệ sinh họng ga và học lại không tải.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0506": {
+    "title": "Vòng tua không tải thấp hơn chuẩn (Idle RPM Lower)",
+    "desc": "Họng ga quá bẩn làm hẹp khe gió cầm chừng hoặc máy yếu do bugi/lọc gió bẩn.",
+    "action": "Vệ sinh họng ga điện tử và lọc gió động cơ tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0507": {
-    "title": "Vòng tua không tải cao hơn mức chuẩn",
-    "desc": "Thường do hở ống hút gió hoặc bướm ga bẩn/chưa học lại vị trí.",
+    "title": "Vòng tua không tải cao hơn chuẩn (Idle RPM Higher)",
+    "desc": "Hở ống chân không/gioăng cổ hút, van PCV kẹt hoặc chưa reset họng ga sau khi vệ sinh.",
+    "action": "Kiểm tra các ống gió quanh cổ hút có tuột không; đưa xe học lại không tải (Idle Relearn).",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P0520": {
+    "title": "Lỗi mạch cảm biến áp suất dầu động cơ",
+    "desc": "Hỏng cảm biến áp suất nhớt, đứt dây hoặc lỏng giắc trên thân máy.",
+    "action": "Dừng xe kiểm tra que thăm dầu máy ngay! Nếu dầu đủ và máy không kêu gõ bất thường thì đi nhẹ về gara thay cảm biến.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0522": {
+    "title": "Áp suất dầu động cơ thấp (hoặc chập mass cảm biến)",
+    "desc": "Thiếu dầu máy nghiêm trọng, bơm dầu yếu hoặc cảm biến áp suất dầu bị chập.",
+    "action": "DỪNG XE TẮT MÁY NGAY kiểm tra mức dầu bằng que thăm. Nếu thiếu dầu tuyệt đối không nổ máy chạy tiếp để tránh bó máy!",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0523": {
+    "title": "Tín hiệu cảm biến áp suất dầu động cơ cao",
+    "desc": "Hở dây/tuột giắc cảm biến áp suất dầu hoặc cảm biến hỏng.",
+    "action": "Kiểm tra mức dầu và giắc cắm cảm biến áp suất dầu trên thân máy; thay cảm biến tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0524": {
+    "title": "ÁP SUẤT DẦU ĐỘNG CƠ QUÁ THẤP",
+    "desc": "Hết dầu bôi trơn, tắc lọc dầu hoặc hỏng bơm dầu động cơ.",
+    "action": "TẮT MÁY NGAY LẬP TỨC! Kéo xe cứu hộ về gara, cố chạy tiếp sẽ gây bó biên / hỏng hoàn toàn động cơ.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0530": {
+    "title": "Lỗi mạch cảm biến áp suất gas điều hòa (A/C)",
+    "desc": "Lỏng giắc, đứt dây hoặc hỏng cảm biến áp suất trên ống gas lạnh.",
+    "action": "Điều hòa có thể ngừng mát (không đóng lốc lạnh). Vẫn lái xe bình thường về gara điện lạnh kiểm tra.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0532": {
+    "title": "Áp suất gas điều hòa thấp (hoặc chập cảm biến)",
+    "desc": "Xe bị xì hết gas lạnh hoặc hỏng cảm biến áp suất gas A/C.",
+    "action": "Tắt nút A/C để bảo vệ lốc lạnh, chạy xe bình thường về gara kiểm tra rò gas và nạp lại.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0533": {
+    "title": "Áp suất gas điều hòa quá cao (hoặc hở cảm biến)",
+    "desc": "Quạt giải nhiệt dàn nóng không quay, tắc phin lọc gas hoặc nạp quá dư gas.",
+    "action": "Tắt điều hòa (A/C) ngay để tránh nổ ống gas/hỏng lốc; kiểm tra quạt két nước và hệ thống lạnh tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
     "severity": "Trung bình"
   },
   "P0560": {
-    "title": "Điện áp hệ thống bất thường",
-    "desc": "Kiểm tra ắc quy, cọc bình và máy phát điện.",
+    "title": "Lỗi điện áp hệ thống điện xe",
+    "desc": "Cọc bình ắc quy lỏng/oxy hóa, dây mass sườn kém hoặc máy phát chập chờn.",
+    "action": "Kiểm tra điện áp trên HUD (khi nổ máy chuẩn là 13.5–14.5V). Siết chặt lại 2 cọc bình ắc quy.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0562": {
-    "title": "Điện áp hệ thống quá thấp (System Voltage Low)",
-    "desc": "Ắc quy yếu hoặc máy phát không sạc. Tắt bớt tải điện (điều hòa/đèn phụ) và kiểm tra sớm.",
+    "title": "Điện áp hệ thống quá thấp (ắc quy yếu / hỏng máy phát)",
+    "desc": "Bình ắc quy sắp hỏng, hỏng máy phát điện (dinamo) hoặc đứt dây curoa tổng.",
+    "action": "Xem điện áp trên HUD: nếu đang nổ máy mà dưới 12.2V là máy phát KHÔNG sạc! Tắt hết điều hòa/đèn phụ và chạy ngay về gara gần nhất trước khi hết sạch bình chết máy.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0563": {
-    "title": "Điện áp hệ thống quá cao (System Voltage High)",
-    "desc": "Tiết chế máy phát hỏng gây sạc quá áp (>15V), có nguy cơ hại hộp ECU.",
+    "title": "Điện áp hệ thống quá cao (quá sạc > 15.5V)",
+    "desc": "Hỏng tiết chế (IC sạc) trong máy phát điện khiến điện áp tăng vọt, dễ cháy hộp ECU và bóng đèn.",
+    "action": "Nếu HUD báo trên 15.2V liên tục: tắt máy sớm và gọi thợ kiểm tra máy phát ngay để tránh cháy thiết bị điện tử!",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0597": {
+    "title": "Hở mạch sưởi van hằng nhiệt điện tử (bệnh đặc trưng GM/Fadil)",
+    "desc": "Đứt điện trở sưởi bên trong cụm van hằng nhiệt điện tử (Thermostat) hoặc đứt dây giắc.",
+    "action": "Rất hay gặp trên VinFast Fadil/Opel/Chevrolet. Theo dõi nhiệt độ nước trên HUD (dưới 105°C vẫn chạy về gara được để thay cụm van hằng nhiệt mới).",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0598": {
+    "title": "Chập mass mạch van hằng nhiệt điện tử (GM/Fadil)",
+    "desc": "Chập mạch sưởi bên trong van hằng nhiệt hoặc dây điện bị cọ xước chạm mass.",
+    "action": "Theo dõi sát nhiệt độ nước trên HUD; nếu nước tăng trên 103°C phải dừng nghỉ. Về gara thay cụm van hằng nhiệt.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0599": {
+    "title": "Chập dương mạch van hằng nhiệt điện tử (GM/Fadil)",
+    "desc": "Hỏng van hằng nhiệt điện tử hoặc chập nguồn mạch điều khiển.",
+    "action": "Theo dõi nhiệt độ nước trên HUD, hạn chế leo đèo gắt và thay cụm van hằng nhiệt tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0601": {
-    "title": "Lỗi bộ nhớ trong hộp ECU (Checksum Error)",
-    "desc": "Cần kiểm tra tại hãng hoặc gara có máy chẩn đoán chuyên sâu.",
+    "title": "Lỗi tổng kiểm tra bộ nhớ trong hộp ECU (Checksum Error)",
+    "desc": "Lỗi phần mềm hoặc hỏng phần cứng bộ nhớ bên trong hộp điều khiển động cơ ECM.",
+    "action": "Kiểm tra điện áp ắc quy có quá yếu không. Đưa xe về đại lý/gara có máy chuyên hãng để chạy lại phần mềm hoặc kiểm tra ECU.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Nghiêm trọng"
+  },
+  "P0602": {
+    "title": "Lỗi lập trình hộp điều khiển động cơ (ECM)",
+    "desc": "Chưa hoàn tất cài đặt mã hóa hoặc mất dữ liệu lập trình hộp ECU.",
+    "action": "Đưa xe đến gara chuyên sâu GM/VinFast để nạp lại cấu hình hộp ECM.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0606": {
-    "title": "Lỗi bộ xử lý hộp ECU / PCM",
-    "desc": "Kiểm tra nguồn cấp ECU, dây mass và cập nhật/kiểm tra hộp.",
+    "title": "Lỗi bộ xử lý trung tâm hộp ECU/PCM",
+    "desc": "Nhiễu điện áp nặng (ắc quy quá yếu/chập cọc) hoặc lỗi vi xử lý bên trong hộp ECM.",
+    "action": "Kiểm tra cọc bình ắc quy và dây mass. Nếu xe rung giật/chết máy cần cứu hộ về gara kiểm tra hộp ECM.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0607": {
+    "title": "Lỗi hiệu năng mô-đun điều khiển động cơ",
+    "desc": "Sụt áp nguồn đột ngột, ẩm nước hộp ECU hoặc lỗi mạch nội bộ ECM.",
+    "action": "Kiểm tra xem hộp ECU khoang máy có bị vào nước khi rửa xe không; kiểm tra nguồn cấp và mass ECU.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0620": {
+    "title": "Lỗi mạch điều khiển máy phát điện (Alternator)",
+    "desc": "Đứt dây kích từ/điều khiển từ ECU ra máy phát hoặc hỏng IC tiết chế máy phát.",
+    "action": "Theo dõi điện áp trên HUD. Nếu tụt dần dưới 12.5V khi đang nổ máy thì tắt bớt thiết bị điện và chạy ngay về gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0621": {
+    "title": "Lỗi mạch đèn báo sạc máy phát (L-Terminal)",
+    "desc": "Lỗi dây tín hiệu máy phát hoặc chổi than/IC máy phát sắp hỏng.",
+    "action": "Kiểm tra điện áp sạc trên HUD (chuẩn 13.5–14.5V) và mang xe kiểm tra máy phát.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0622": {
+    "title": "Lỗi mạch kích từ máy phát (F-Terminal)",
+    "desc": "Hỏng tiết chế máy phát hoặc đứt dây điều khiển máy phát.",
+    "action": "Theo dõi điện áp ắc quy trên HUD và kiểm tra máy phát sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0627": {
+    "title": "Hở mạch điều khiển rơ-le bơm xăng",
+    "desc": "Cháy rơ-le bơm xăng, đứt dây điều khiển từ ECU hoặc hỏng cầu chì.",
+    "action": "Kiểm tra cầu chì và rơ-le bơm xăng trong hộp cầu chì khoang máy.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Cao"
+  },
+  "P0638": {
+    "title": "Hiệu năng điều khiển mô-tơ bướm ga điện tử ngoài dải",
+    "desc": "Họng ga điện tử bám cặn quá dày gây kẹt cánh bướm hoặc hỏng mô-tơ trong họng ga.",
+    "action": "Xe dễ bị hụt ga hoặc vào chế độ đi chậm. Tắt máy khởi động lại để chạy chậm về gara vệ sinh/thay họng ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0641": {
+    "title": "Lỗi mạch điện áp tham chiếu 5V nhóm A cho cảm biến",
+    "desc": "Một cảm biến dùng chung đường nguồn 5V bị chập (thường là cảm biến MAP, áp suất A/C, hoặc chân ga).",
+    "action": "Lỗi này hay kéo theo nhiều mã lỗi cảm biến cùng lúc. Cần thợ điện rút từng giắc cảm biến để tìm cái đang bị chập.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0645": {
+    "title": "Lỗi mạch rơ-le ly hợp lốc điều hòa (A/C)",
+    "desc": "Cháy rơ-le A/C, đứt cuộn hít lốc lạnh hoặc cháy cầu chì A/C.",
+    "action": "Điều hòa không mát nhưng xe vẫn chạy bình thường. Kiểm tra cầu chì/rơ-le A/C tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0650": {
+    "title": "Lỗi mạch điều khiển đèn báo lỗi động cơ (MIL / Check Engine)",
+    "desc": "Cháy đèn/LED báo Check Engine trên táp-lô hoặc đứt dây tín hiệu từ ECU lên đồng hồ.",
+    "action": "Vẫn chạy bình thường, kiểm tra cụm đồng hồ táp-lô tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P0651": {
+    "title": "Lỗi mạch điện áp tham chiếu 5V nhóm B cho cảm biến",
+    "desc": "Chập nguồn 5V ở một trong các cảm biến nhóm B (cảm biến cam, bàn đạp ga, áp suất dầu...).",
+    "action": "Đưa xe về gara kiểm tra khoanh vùng cảm biến bị chập đường nguồn 5V.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0685": {
+    "title": "Lỗi mạch rơ-le nguồn chính hộp ECU/PCM",
+    "desc": "Rơ-le nguồn chính (Main Relay) bị cháy tiếp điểm hoặc lỏng chân trong hộp cầu chì.",
+    "action": "Xe có thể không đề được hoặc tắt máy bất ngờ. Kiểm tra/đổi thử rơ-le chính trong hộp cầu chì khoang máy.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
     "severity": "Cao"
   },
   "P0700": {
-    "title": "Hộp số (TCM) yêu cầu bật đèn báo lỗi",
-    "desc": "Có lỗi trong hộp số CVT. Cần đọc thêm mã lỗi chi tiết hoặc kiểm tra dầu/áp suất hộp số.",
+    "title": "Hệ thống điều khiển hộp số (TCM) đang báo lỗi",
+    "desc": "Đây là mã tổng báo rằng hộp số CVT đang có mã lỗi chi tiết bên trong (thường đi kèm mã P07xx/P08xx).",
+    "action": "Đừng cố ép ga hay leo đèo gắt. Đưa xe đi đọc sâu hộp TCM tại gara để xem lỗi cụ thể của hộp số CVT.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0705": {
-    "title": "Lỗi cảm biến vị trí cần số (PRNDL)",
-    "desc": "Công tắc dải số trên hộp số lỏng hoặc hỏng.",
-    "severity": "Trung bình"
+    "title": "Lỗi cảm biến vị trí cần số (Range Sensor / PRND)",
+    "desc": "Công tắc vị trí cần số trên hộp số bị ẩm nước, bẩn tiếp điểm hoặc lệch dây đi số.",
+    "action": "Xe có thể không báo đúng chữ P/R/N/D trên đồng hồ hoặc không đề được ở P (thử kéo về N để đề tạm). Về gara vệ sinh/thay công tắc.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0706": {
+    "title": "Tín hiệu cảm biến vị trí cần số ngoài dải chuẩn",
+    "desc": "Lệch chỉnh cáp cần số hoặc hỏng công tắc dải số trên hộp số CVT.",
+    "action": "Chú ý đảm bảo xe đã vào đúng số trước khi nhả phanh; về gara chỉnh lại công tắc cần số.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
   },
   "P0710": {
     "title": "Lỗi mạch cảm biến nhiệt độ dầu hộp số (TFT)",
-    "desc": "Cảm biến nhiệt độ dầu hộp số CVT báo sai hoặc đứt dây.",
+    "desc": "Đứt dây hoặc hỏng cảm biến nhiệt độ dầu bên trong hộp số CVT.",
+    "action": "Hộp số có thể chuyển sang chế độ bảo vệ (chạy ì hơn). Hạn chế leo đèo, về gara kiểm tra cảm biến nhiệt dầu CVT.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0711": {
+    "title": "Cảm biến nhiệt độ dầu hộp số (TFT) sai dải hoạt động",
+    "desc": "Cảm biến nhiệt dầu hộp số báo kẹt giá trị hoặc két làm mát dầu hộp số có vấn đề.",
+    "action": "Kiểm tra mức và chất lượng dầu hộp số CVT tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0712": {
+    "title": "Tín hiệu cảm biến nhiệt dầu hộp số thấp (báo quá nóng)",
+    "desc": "Chập mạch cảm biến nhiệt dầu hộp số hoặc dầu hộp số đang quá nóng thật sự.",
+    "action": "Tấp lề về số P cho máy nổ cầm chừng hạ nhiệt 10 phút, sau đó đưa xe đi kiểm tra dầu hộp số CVT ngay.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Cao"
+  },
+  "P0713": {
+    "title": "Tín hiệu cảm biến nhiệt dầu hộp số cao (hở mạch)",
+    "desc": "Tuột giắc hộp số hoặc đứt dây cảm biến nhiệt dầu CVT.",
+    "action": "Kiểm tra giắc điện lớn cắm trên vỏ hộp số CVT tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0715": {
-    "title": "Lỗi cảm biến tốc độ trục sơ cấp hộp số",
-    "desc": "Hộp số có thể giật hoặc vào chế độ an toàn (limp mode).",
+    "title": "Lỗi cảm biến tốc độ trục sơ cấp hộp số (Input Speed Sensor)",
+    "desc": "Hỏng cảm biến tốc độ đầu vào CVT, bẩn mạt sắt hoặc đứt dây giắc.",
+    "action": "Xe dễ bị giật khi tăng tốc hoặc vào chế độ chạy chậm (Limp Mode). Hạn chế chạy xa, về gara thay cảm biến tốc độ sơ cấp.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0717": {
+    "title": "Mất tín hiệu cảm biến tốc độ đầu vào hộp số",
+    "desc": "Chết cảm biến tốc độ sơ cấp hộp số CVT hoặc đứt dây.",
+    "action": "Chạy nhẹ nhàng về gara kiểm tra giắc và thay cảm biến tốc độ đầu vào.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0720": {
-    "title": "Lỗi cảm biến tốc độ trục thứ cấp hộp số",
-    "desc": "Kiểm tra cảm biến tốc độ đầu ra hộp số và giắc điện.",
+    "title": "Lỗi cảm biến tốc độ trục thứ cấp hộp số (Output Speed Sensor)",
+    "desc": "Hỏng cảm biến tốc độ đầu ra CVT hoặc đứt dây dẫn.",
+    "action": "Hộp số có thể không biến thiên tỷ số truyền mượt. Chạy tốc độ vừa phải về gara thay cảm biến.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0722": {
+    "title": "Mất tín hiệu cảm biến tốc độ đầu ra hộp số",
+    "desc": "Chết cảm biến tốc độ đầu ra hoặc lỏng giắc trên hộp số CVT.",
+    "action": "Tránh chạy tốc độ cao hay vượt xe gấp; về gara kiểm tra cảm biến tốc độ thứ cấp.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P0730": {
-    "title": "Tỷ số truyền hộp số sai (Gear Ratio Incorrect)",
-    "desc": "Kiểm tra mức dầu hộp số CVT, áp suất thủy lực hoặc dây đai CVT.",
-    "severity": "Cao"
+    "title": "Sai tỷ số truyền hộp số (Incorrect Gear Ratio / Trượt CVT)",
+    "desc": "Thiếu dầu hộp số CVT, dầu quá cũ mất độ bám, tụt áp suất dầu hoặc mòn dây đai thép/puly CVT.",
+    "action": "KHÔNG ĐẠP GA MẠNH hay leo đèo! Đưa xe đi kiểm tra mức dầu và áp suất dầu CVT ngay để tránh hỏng dây đai (sửa rất tốn kém).",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
-  "P0741": {
-    "title": "Lỗi hiệu suất ly hợp khóa biến mô (TCC)",
-    "desc": "Kiểm tra dầu hộp số và van điện từ biến mô.",
+  "P0740": {
+    "title": "Lỗi mạch van khóa biến mô (TCC Solenoid)",
+    "desc": "Hỏng van điện từ khóa biến mô hoặc đứt dây trong vỉ van hộp số.",
+    "action": "Xe có thể hơi tốn xăng hơn khi đi đường trường và dầu hộp số nóng nhanh hơn. Đưa xe kiểm tra tại gara chuyên hộp số.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Trung bình"
   },
-  "P0868": {
-    "title": "Áp suất dầu hộp số thứ cấp quá thấp (CVT)",
-    "desc": "Hạn chế thốc ga/leo dốc nặng, kiểm tra mức và chất lượng dầu CVT ngay.",
+  "P0741": {
+    "title": "Hiệu suất khóa biến mô kém / Kẹt mở (TCC Stuck Off)",
+    "desc": "Dầu hộp số quá bẩn, tụt áp suất dầu hoặc mòn bố ly hợp biến mô.",
+    "action": "Kiểm tra thay dầu hộp số CVT + lọc dầu tinh/thô; nếu không hết cần kiểm tra vỉ van và biến mô.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
+  "P0744": {
+    "title": "Mạch van khóa biến mô (TCC) chập chờn",
+    "desc": "Lỏng giắc hộp số hoặc van điện từ TCC hoạt động không ổn định khi nóng.",
+    "action": "Kiểm tra giắc điện hộp số và chất lượng dầu CVT tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P0745": {
+    "title": "Lỗi van điện từ điều chỉnh áp suất dầu hộp số (Line Pressure)",
+    "desc": "Hỏng van điện từ áp suất chính trong vỉ van (Valve Body) hoặc bẩn dầu CVT.",
+    "action": "Hộp số sẽ sang số giật mạnh hoặc yếu lực kéo. Hạn chế chạy, đưa xe về gara kiểm tra vỉ van và dầu CVT.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0746": {
+    "title": "Van áp suất dầu hộp số kẹt mở / Hiệu năng kém",
+    "desc": "Áp suất dầu hộp số không đạt chuẩn do kẹt van trong vỉ van hoặc bơm dầu yếu.",
+    "action": "Không cố chạy đường dài hay leo dốc; gọi kiểm tra hộp số CVT ngay.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0750": {
+    "title": "Lỗi van điện từ chuyển số A (Shift Solenoid A)",
+    "desc": "Hỏng van điện từ số A (trên hộp số phụ 2 cấp của CVT7) hoặc lỏng giắc vỉ van.",
+    "action": "Xe có thể bị kẹt ở 1 cấp số (yếu khi đề-pa hoặc gằn máy khi chạy nhanh). Chạy chậm về gara kiểm tra.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0755": {
+    "title": "Lỗi van điện từ chuyển số B (Shift Solenoid B)",
+    "desc": "Hỏng van điện từ số B trong vỉ van hộp số CVT7 hoặc đứt dây.",
+    "action": "Hạn chế tải nặng, đưa xe về gara kiểm tra vỉ van hộp số.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0776": {
+    "title": "Van điều khiển áp suất B kẹt đóng (CVT7 JF015E)",
+    "desc": "Kẹt van áp suất thứ cấp trong vỉ van do mạt sắt/dầu CVT bẩn.",
+    "action": "Rất hay gặp trên CVT7 nếu quá hạn thay dầu hộp số. Đưa xe về gara kiểm tra vỉ van và thay dầu + lọc tinh CVT.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0778": {
+    "title": "Lỗi mạch điện van điều khiển áp suất B",
+    "desc": "Đứt dây hoặc cháy cuộn điện van áp suất B trong hộp số.",
+    "action": "Hạn chế di chuyển, đưa xe đến xưởng chuyên hộp số CVT kiểm tra.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0840": {
+    "title": "Lỗi mạch cảm biến áp suất dầu hộp số A",
+    "desc": "Hỏng cảm biến áp suất dầu trên vỉ van hộp số CVT hoặc lỏng giắc.",
+    "action": "Kiểm tra mức dầu hộp số CVT và đưa xe về gara đo áp suất dầu thực tế.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0841": {
+    "title": "Cảm biến áp suất dầu hộp số A sai dải chuẩn",
+    "desc": "Dầu hộp số bẩn/thiếu hoặc cảm biến áp suất dầu CVT báo sai.",
+    "action": "Kiểm tra dầu CVT và cảm biến áp suất tại gara sớm.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0845": {
+    "title": "Lỗi mạch cảm biến áp suất dầu hộp số B (thứ cấp)",
+    "desc": "Hỏng cảm biến áp suất dầu puly thứ cấp CVT7 hoặc đứt dây giắc.",
+    "action": "Không kéo tải nặng, đưa xe về gara kiểm tra cảm biến và vỉ van CVT.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0846": {
+    "title": "Cảm biến áp suất dầu hộp số B sai dải chuẩn",
+    "desc": "Tụt áp suất nhánh thứ cấp hoặc bẩn cảm biến áp suất dầu CVT.",
+    "action": "Kiểm tra dầu hộp số CVT và vỉ van sớm để tránh trượt dây đai.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0868": {
+    "title": "ÁP SUẤT DẦU HỘP SỐ THỨ CẤP QUÁ THẤP (bệnh kinh điển CVT7)",
+    "desc": "Thiếu dầu hộp số CVT, tắc lọc dầu, mòn van bơm dầu (Flow Control Valve) hoặc hở phớt trong hộp số CVT7 JF015E.",
+    "action": "RẤT QUAN TRỌNG: Dừng chạy nặng ngay! Nếu cố chạy sẽ làm xước puly và đứt dây đai CVT. Cần đưa xe (tốt nhất là cứu hộ) về gara chuyên hộp số CVT kiểm tra bơm dầu và vỉ van.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P0882": {
+    "title": "Điện áp nguồn cấp cho hộp điều khiển hộp số (TCM) thấp",
+    "desc": "Ắc quy yếu, cọc bình lỏng, cháy tiếp điểm rơ-le hoặc đứt ngầm dây nguồn TCM.",
+    "action": "Kiểm tra điện áp ắc quy trên HUD và siết chặt cọc bình. Thường hết khi xử lý xong nguồn điện yếu.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P0883": {
+    "title": "Điện áp nguồn cấp cho hộp TCM quá cao",
+    "desc": "Máy phát điện sạc quá áp (>15.5V) gây ảnh hưởng hộp điều khiển hộp số.",
+    "action": "Kiểm tra điện áp sạc trên HUD ngay; nếu vượt 15.2V phải dừng kiểm tra máy phát.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Cao"
+  },
+  "P1101": {
+    "title": "Lưu lượng khí nạp vượt dải chuẩn (lỗi kinh điển GM/Fadil)",
+    "desc": "Họng ga bám nhiều muội than, lọc gió quá bẩn, bẩn cảm biến MAF hoặc rò nhẹ ống hút gió.",
+    "action": "Bệnh rất quen thuộc của máy GM 1.4L. Xe vẫn chạy về gara bình thường để vệ sinh họng ga, vệ sinh MAF và thay lọc gió.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P1133": {
+    "title": "Cảm biến Oxy B1S1 chuyển trạng thái kém (GM)",
+    "desc": "Cảm biến Oxy trước bị già/nhiễm chì do xăng bẩn.",
+    "action": "Vẫn đi bình thường, kiểm tra và thay cảm biến Oxy trước khi bảo dưỡng.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P1174": {
+    "title": "Lệch cân bằng phun xăng giữa các xi-lanh (GM)",
+    "desc": "Một trong 4 kim phun bị bẩn/tắc nhẹ hoặc hở gioăng cổ hút tại 1 máy.",
+    "action": "Vệ sinh kim phun bằng sóng siêu âm và kiểm tra độ kín cổ hút tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P1516": {
+    "title": "Sai lệch vị trí mô-tơ bướm ga điện tử TAC (bệnh phổ biến GM)",
+    "desc": "Kẹt cánh bướm ga do muội than, lỏng giắc họng ga hoặc hỏng mô-tơ bướm ga điện tử (xe vào chế độ Limp Mode).",
+    "action": "Tấp lề tắt máy hoàn toàn 2–3 phút rồi nổ lại để thoát tạm chế độ đi chậm; đưa xe về gara vệ sinh họng ga và kiểm tra giắc bướm ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P1682": {
+    "title": "Chênh lệch điện áp 2 đường nguồn khóa điện Ignition 1 (bệnh đặc trưng GM/Fadil)",
+    "desc": "Cháy tiếp điểm rơ-le đánh lửa (KR74), lỏng cầu chì hộp X50A/X51A, hỏng ổ khóa điện hoặc ắc quy quá yếu.",
+    "action": "Rất hay gặp trên xe GM/Opel/Fadil. Kiểm tra rơ-le đánh lửa và cầu chì trong hộp cầu chì khoang máy; kiểm tra điện áp ắc quy trên HUD.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P1700": {
+    "title": "Hộp số (TCM) yêu cầu bật đèn cảnh báo bảo dưỡng (SVS)",
+    "desc": "Hộp số CVT ghi nhận lỗi bên trong và gửi yêu cầu bật đèn cờ-lê / Check Engine lên đồng hồ.",
+    "action": "Tránh chạy gắt/leo đèo, đưa xe đi kiểm tra mã lỗi chi tiết của hộp số CVT tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P1777": {
+    "title": "Lỗi mạch mô-tơ bước điều khiển tỷ số truyền CVT",
+    "desc": "Đứt dây hoặc hỏng mô-tơ bước (Step Motor) trong hộp số CVT.",
+    "action": "Xe sẽ bị kẹt tỷ số truyền, tăng tốc yếu. Chạy chậm về gara chuyên hộp số kiểm tra.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P1778": {
+    "title": "Lỗi cơ khí mô-tơ bước hộp số CVT",
+    "desc": "Kẹt van trượt liên kết với mô-tơ bước trong vỉ van hộp số CVT.",
+    "action": "Không ép ga mạnh, đưa xe về gara kiểm tra vỉ van và thay dầu hộp số.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P1810": {
+    "title": "Lỗi công tắc áp suất dầu trong hộp số tự động (GM)",
+    "desc": "Bẩn/hỏng cụm công tắc áp suất dầu trên vỉ van hộp số.",
+    "action": "Kiểm tra chất lượng dầu hộp số và vỉ van tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P2096": {
+    "title": "Hòa khí sau bầu xúc tác quá nghèo (Post Catalyst Too Lean)",
+    "desc": "Rò rỉ khí xả quanh bầu xúc tác/cổ pô hoặc cảm biến Oxy số 2 báo sai.",
+    "action": "Vẫn chạy bình thường về gara kiểm tra xem ống xả có bị hở/thủng không.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2097": {
+    "title": "Hòa khí sau bầu xúc tác quá giàu (Post Catalyst Too Rich)",
+    "desc": "Hỗn hợp cháy dư xăng, kim phun rò hoặc cảm biến Oxy số 2 lỗi.",
+    "action": "Kiểm tra hệ thống phun xăng và cảm biến Oxy tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2100": {
+    "title": "Hở mạch mô-tơ điều khiển bướm ga điện tử (TAC)",
+    "desc": "Tuột giắc họng ga, đứt dây hoặc cháy mô-tơ bên trong họng ga điện tử.",
+    "action": "Xe mất chân ga hoặc chỉ nổ cầm chừng. Kiểm tra giắc họng ga; nếu không hết cần gọi cứu hộ.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
   "P2101": {
-    "title": "Lỗi mạch mô-tơ điều khiển bướm ga điện tử",
-    "desc": "Xe có thể bị giới hạn công suất. Kiểm tra bướm ga và giắc điện.",
+    "title": "Hiệu năng mô-tơ bướm ga điện tử ngoài dải",
+    "desc": "Cánh bướm ga kẹt bẩn, mòn bánh răng nhựa trong họng ga hoặc ắc quy yếu.",
+    "action": "Tắt máy đợi 2 phút nổ lại, chạy chậm về gara vệ sinh hoặc thay cụm họng ga điện tử.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2119": {
+    "title": "Cánh bướm ga điện tử hồi vị chậm / bị kẹt",
+    "desc": "Muội than bám dày viền cánh bướm ga làm kẹt cơ khí.",
+    "action": "Vệ sinh sạch họng ga điện tử và học lại không tải tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2120": {
+    "title": "Lỗi mạch cảm biến bàn đạp ga (APP Sensor D)",
+    "desc": "Lỏng giắc chân ga điện tử, ẩm nước sàn xe hoặc mòn biến trở bàn đạp ga.",
+    "action": "Xe sẽ vào chế độ đi chậm (Limp Mode). Tắt máy kiểm tra giắc cắm ngay phía trên bàn đạp ga, về gara kiểm tra.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2122": {
+    "title": "Điện áp cảm biến bàn đạp ga D thấp",
+    "desc": "Đứt dây nguồn 5V hoặc hỏng cảm biến trong cụm chân ga điện tử.",
+    "action": "Xe không nhận ga hoặc đi rất chậm. Kiểm tra giắc chân ga và đưa xe về gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2123": {
+    "title": "Điện áp cảm biến bàn đạp ga D cao",
+    "desc": "Hở mass hoặc lỗi mạch cảm biến bàn đạp ga.",
+    "action": "Đưa xe về gara kiểm tra/thay cụm bàn đạp ga điện tử.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2125": {
+    "title": "Lỗi mạch cảm biến bàn đạp ga (APP Sensor E)",
+    "desc": "Lỗi kênh dự phòng thứ 2 của bàn đạp ga điện tử.",
+    "action": "Chạy chậm về gara kiểm tra giắc và cụm chân ga.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2127": {
+    "title": "Điện áp cảm biến bàn đạp ga E thấp",
+    "desc": "Chập mass hoặc hỏng mạch cảm biến chân ga kênh E.",
+    "action": "Hạn chế di chuyển xa, kiểm tra cụm chân ga tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2128": {
+    "title": "Điện áp cảm biến bàn đạp ga E cao",
+    "desc": "Hở mass hoặc lỗi cảm biến bàn đạp ga kênh E.",
+    "action": "Kiểm tra giắc chân ga và mang xe về gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P2135": {
-    "title": "Sai lệch tín hiệu 2 cảm biến vị trí bướm ga",
-    "desc": "Lỗi cảm biến bướm ga điện tử, có thể gây mất ga đột ngột.",
+    "title": "Lệch đồng bộ 2 cảm biến vị trí bướm ga (TPS A/B)",
+    "desc": "Họng ga bẩn kẹt, lỏng giắc bướm ga (rất hay gặp trên xe GM) hoặc hỏng cụm bướm ga.",
+    "action": "Xe sẽ báo đèn cờ-lê và giới hạn công suất. Kiểm tra giắc cắm họng ga; về gara vệ sinh họng ga và kiểm tra đầu giắc.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "P2138": {
-    "title": "Sai lệch tín hiệu cảm biến chân ga (APP)",
-    "desc": "Kiểm tra giắc cắm bàn đạp ga điện tử.",
+    "title": "Lệch đồng bộ 2 cảm biến bàn đạp ga (APP D/E)",
+    "desc": "Ẩm/oxy hóa giắc chân ga (khi đi mưa/rửa xe) hoặc mòn mạch bàn đạp ga điện tử.",
+    "action": "Tắt máy, rút cắm vệ sinh giắc chân ga; nếu vẫn bị phải thay cụm bàn đạp ga tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2177": {
+    "title": "Hỗn hợp nhiên liệu nghèo khi tăng tải (Off Idle Too Lean)",
+    "desc": "Bơm xăng yếu khi chạy nhanh, lọc xăng bẩn hoặc hở ống hút gió sau MAF.",
+    "action": "Kiểm tra ống hút gió, vệ sinh MAF và đo áp suất bơm xăng tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2178": {
+    "title": "Hỗn hợp nhiên liệu giàu khi tăng tải (Off Idle Too Rich)",
+    "desc": "Lọc gió tắc, áp suất xăng quá cao hoặc kim phun bẩn/rò rỉ.",
+    "action": "Kiểm tra lọc gió và vệ sinh kim phun tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2181": {
+    "title": "Hiệu năng hệ thống làm mát động cơ kém",
+    "desc": "Van hằng nhiệt kẹt mở, thiếu nước làm mát hoặc cảm biến nhiệt độ nước báo sai.",
+    "action": "Kiểm tra mức nước làm mát ở bình phụ (khi máy nguội) và theo dõi nhiệt độ trên HUD. Kiểm tra van hằng nhiệt tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2182": {
+    "title": "Lỗi mạch cảm biến nhiệt độ nước làm mát số 2 (két nước)",
+    "desc": "Lỏng giắc, đứt dây hoặc hỏng cảm biến nhiệt độ gắn ở đầu ra két nước.",
+    "action": "Theo dõi nhiệt độ nước chính trên HUD; về gara kiểm tra giắc cảm biến két nước.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P2187": {
+    "title": "Hỗn hợp nhiên liệu nghèo ở chế độ không tải (Too Lean at Idle)",
+    "desc": "Rò gió chân không nhỏ (nắp nhớt hở, ống PCV nứt, van hơi xăng EVAP hở).",
+    "action": "Kiểm tra nắp đổ nhớt và que thăm dầu đã kín chưa; về gara xịt khói tìm chỗ hở gió.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2188": {
+    "title": "Hỗn hợp nhiên liệu giàu ở chế độ không tải (Too Rich at Idle)",
+    "desc": "Van xả hơi xăng EVAP kẹt mở, kim phun rò rỉ hoặc áp suất xăng cao.",
+    "action": "Kiểm tra van hơi xăng EVAP và vệ sinh kim phun tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2195": {
+    "title": "Cảm biến Oxy B1S1 kẹt báo hỗn hợp nghèo",
+    "desc": "Hở gió lớn, thiếu xăng hoặc hỏng cảm biến Oxy trước.",
+    "action": "Kiểm tra ống hút gió, bơm xăng và cảm biến Oxy B1S1 tại gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2196": {
+    "title": "Cảm biến Oxy B1S1 kẹt báo hỗn hợp giàu",
+    "desc": "Kim phun đái xăng, van EVAP kẹt mở hoặc hỏng cảm biến Oxy trước.",
+    "action": "Kiểm tra sớm để tránh hao xăng và hại bầu xúc tác.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2270": {
+    "title": "Cảm biến Oxy B1S2 kẹt báo hỗn hợp nghèo",
+    "desc": "Rò ống xả gần cảm biến Oxy sau hoặc hỏng cảm biến Oxy B1S2.",
+    "action": "Không khẩn cấp, kiểm tra ống xả và cảm biến Oxy sau khi về gara.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P2271": {
+    "title": "Cảm biến Oxy B1S2 kẹt báo hỗn hợp giàu",
+    "desc": "Cảm biến Oxy sau bị hỏng hoặc hệ thống xăng đang thừa nhiên liệu.",
+    "action": "Vẫn đi bình thường, kiểm tra tại gara khi tiện.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
+  },
+  "P2500": {
+    "title": "Mạch đèn báo máy phát điện áp thấp",
+    "desc": "Chập dây tín hiệu máy phát hoặc lỗi IC tiết chế máy phát.",
+    "action": "Theo dõi điện áp trên HUD; nếu không sạc (dưới 12.5V khi nổ máy) cần về gara ngay.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "P2502": {
+    "title": "Hệ thống sạc ắc quy hoạt động bất thường",
+    "desc": "Dây curoa máy phát trượt/chùng, chổi than máy phát mòn hoặc cọc bình lỏng.",
+    "action": "Kiểm tra độ căng dây curoa và theo dõi điện áp trên HUD (chuẩn 13.5–14.5V).",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2503": {
+    "title": "Điện áp hệ thống sạc quá thấp",
+    "desc": "Máy phát điện không sạc hoặc sạc rất yếu.",
+    "action": "Tắt điều hòa và các thiết bị tiêu điện không cần thiết, chạy ngay về gara điện gần nhất.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2504": {
+    "title": "Điện áp hệ thống sạc quá cao",
+    "desc": "Hỏng IC tiết chế máy phát gây quá áp.",
+    "action": "Theo dõi HUD, nếu điện áp vượt 15.2V nên dừng xe gọi thợ tránh hỏng hộp ECU.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "P2610": {
+    "title": "Lỗi bộ đếm thời gian tắt máy bên trong hộp ECU",
+    "desc": "Ắc quy từng bị tháo/sụt áp sâu hoặc lỗi mạch đồng hồ nội bộ hộp ECM.",
+    "action": "Nếu mới tháo bình ắc quy có thể thử xóa lỗi và theo dõi; nếu báo lại cần kiểm tra nguồn nuôi ECU.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Trung bình"
+  },
+  "P2714": {
+    "title": "Van điện từ áp suất D hộp số kẹt mở",
+    "desc": "Dầu hộp số bẩn gây kẹt van trong vỉ van hộp số tự động/CVT.",
+    "action": "Hạn chế chạy nặng, đưa xe về gara kiểm tra dầu và vỉ van hộp số.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "P2765": {
+    "title": "Lỗi mạch cảm biến tốc độ trục đầu vào B hộp số",
+    "desc": "Hỏng cảm biến tốc độ thứ 2 trên hộp số CVT hoặc đứt dây giắc.",
+    "action": "Chạy nhẹ nhàng về gara kiểm tra giắc và cảm biến tốc độ hộp số.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Cao"
   },
   "U0073": {
-    "title": "Mất giao tiếp mạng CAN Bus (Bus Off)",
-    "desc": "Lỗi đường truyền CAN giữa các hộp điều khiển hoặc do dongle OBD2/thiết bị gắn thêm gây nhiễu.",
-    "severity": "Trung bình"
+    "title": "Tắt đường truyền mạng CAN Bus (Control Module Communication Bus Off)",
+    "desc": "Chập 2 dây mạng CAN, thiết bị cắm cổng OBD2 bị xung đột/lỗi, ắc quy quá yếu hoặc ẩm nước giắc hộp điện.",
+    "action": "Nếu đang cắm thiết bị lạ/chia cổng OBD2 hãy rút ra ngay, tắt máy đợi 3 phút nổ lại. Nếu đèn táp-lô vẫn loạn cần kiểm tra dây CAN và bình ắc quy.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "U0100": {
-    "title": "Mất kết nối với hộp động cơ (ECM/PCM)",
-    "desc": "Kiểm tra nguồn ắc quy, cầu chì và dây mạng CAN.",
-    "severity": "Cao"
+    "title": "Mất giao tiếp với hộp điều khiển động cơ (ECM/PCM)",
+    "desc": "Mất nguồn cấp hộp ECU, cháy cầu chì chính, ắc quy quá yếu hoặc đứt dây CAN.",
+    "action": "Kiểm tra cọc bình ắc quy và cầu chì hộp khoang máy (X50A). Nếu xe không nổ máy được cần gọi thợ kiểm tra nguồn ECU.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "U0101": {
-    "title": "Mất kết nối với hộp điều khiển hộp số (TCM)",
-    "desc": "Kiểm tra giắc hộp số, cầu chì và nguồn ắc quy.",
-    "severity": "Cao"
+    "title": "Mất giao tiếp với hộp điều khiển hộp số (TCM)",
+    "desc": "Lỏng giắc hộp số CVT, cháy cầu chì TCM (F7/F42), ắc quy tụt áp hoặc đứt dây CAN.",
+    "action": "Xe có thể không vào số mượt hoặc vào chế độ bảo vệ. Tắt máy khởi động lại; kiểm tra cầu chì và điện áp bình, đưa xe về gara kiểm tra.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
   },
   "U0121": {
-    "title": "Mất kết nối với hộp phanh ABS",
-    "desc": "Kiểm tra cầu chì ABS và giắc kết nối.",
+    "title": "Mất giao tiếp với hộp điều khiển phanh ABS (EBCM)",
+    "desc": "Cháy cầu chì ABS, lỏng giắc hộp ABS khoang máy hoặc đứt dây CAN.",
+    "action": "Phanh cơ vẫn hoạt động nhưng mất ABS/cân bằng điện tử. Lái cẩn thận về gara kiểm tra nguồn và giắc hộp ABS.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "U0131": {
+    "title": "Mất giao tiếp với hộp trợ lực lái điện (EPS)",
+    "desc": "Mất nguồn cấp trợ lực lái điện, cháy cầu chì lớn EPS hoặc đứt dây CAN.",
+    "action": "Vô-lăng sẽ rất nặng. Giữ chắc tay lái, tấp lề kiểm tra nguồn ắc quy và cầu chì trợ lực lái.",
+    "canDrive": "DỪNG XE KIỂM TRA NGAY",
+    "severity": "Nghiêm trọng"
+  },
+  "U0140": {
+    "title": "Mất giao tiếp với hộp điều khiển thân xe (BCM)",
+    "desc": "Ắc quy quá yếu, lỏng giắc hộp BCM dưới táp-lô bên lái hoặc xung đột thiết bị lắp thêm (màn Android/Canbus).",
+    "action": "Kiểm tra cọc bình ắc quy và thử tắt máy đợi 5 phút cho các hộp điện ngủ rồi bật lại.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "U0151": {
+    "title": "Mất giao tiếp với hộp điều khiển túi khí (SDM/SRS)",
+    "desc": "Lỏng giắc hộp túi khí, cháy cầu chì túi khí hoặc đứt dây CAN.",
+    "action": "Đèn túi khí sáng báo hệ thống túi khí tạm ngừng hoạt động. Đưa xe về gara kiểm tra sớm.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Cao"
+  },
+  "U0155": {
+    "title": "Mất giao tiếp với cụm đồng hồ táp-lô (IPC)",
+    "desc": "Lỏng giắc sau đồng hồ công-tơ-mét, sụt áp ắc quy hoặc lỗi đường dây CAN.",
+    "action": "Kiểm tra điện áp bình ắc quy; tắt máy khởi động lại, nếu đồng hồ vẫn đơ cần kiểm tra giắc táp-lô.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
     "severity": "Trung bình"
+  },
+  "U0401": {
+    "title": "Nhận dữ liệu không hợp lệ từ hộp điều khiển động cơ (ECM)",
+    "desc": "Hộp động cơ đang có mã lỗi khác đi kèm (ví dụ lỗi bướm ga/cảm biến) nên gửi cờ lỗi sang hộp ABS/TCM.",
+    "action": "Ưu tiên sửa mã lỗi chính (mã Pxxxx) đi kèm trước, mã U0401 thường sẽ tự hết theo.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "U0402": {
+    "title": "Nhận dữ liệu không hợp lệ từ hộp điều khiển hộp số (TCM)",
+    "desc": "Hộp số CVT đang phát sinh lỗi nên gửi dữ liệu bất thường sang hộp động cơ.",
+    "action": "Kiểm tra và xử lý mã lỗi hộp số (P07xx/P08xx) đi kèm tại gara.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Cao"
+  },
+  "U0415": {
+    "title": "Nhận dữ liệu không hợp lệ từ hộp phanh ABS",
+    "desc": "Một cảm biến tốc độ bánh xe ABS đang lỗi nên hộp ABS gửi dữ liệu sai sang hộp động cơ/hộp số.",
+    "action": "Kiểm tra các mã lỗi C0035–C0050 (cảm biến bánh xe) đi kèm để xử lý tận gốc.",
+    "canDrive": "Hạn chế tải / không leo đèo, về gara sớm",
+    "severity": "Trung bình"
+  },
+  "U0422": {
+    "title": "Nhận dữ liệu không hợp lệ từ hộp thân xe (BCM)",
+    "desc": "Xung đột tín hiệu thân xe hoặc ắc quy yếu lúc khởi động.",
+    "action": "Kiểm tra điện áp ắc quy; thử xóa lỗi xem có tái xuất hiện không.",
+    "canDrive": "Có thể đi tiếp về gara kiểm tra",
+    "severity": "Thấp"
   }
 }
