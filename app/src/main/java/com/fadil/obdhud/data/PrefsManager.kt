@@ -75,8 +75,8 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_EDGE_LED_MODE, value.name).apply()
 
     var edgeLedThicknessDp: Int
-        get() = prefs.getInt(KEY_EDGE_LED_THICKNESS, 5).coerceIn(3, 12)
-        set(value) = prefs.edit().putInt(KEY_EDGE_LED_THICKNESS, value.coerceIn(3, 12)).apply()
+        get() = prefs.getInt(KEY_EDGE_LED_THICKNESS, 7).coerceIn(3, 14)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_THICKNESS, value.coerceIn(3, 14)).apply()
 
     var edgeLedBrightnessPct: Int
         get() = prefs.getInt(KEY_EDGE_LED_BRIGHTNESS, 80).coerceIn(25, 100)

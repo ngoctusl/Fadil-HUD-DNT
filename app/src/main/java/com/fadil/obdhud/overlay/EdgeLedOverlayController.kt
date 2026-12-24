@@ -4,8 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
+import android.media.AudioManager
 import android.media.audiofx.Visualizer
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
@@ -13,21 +16,58 @@ import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.EdgeLedMode
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * Bộ quản lý lớp phủ Viền LED 4 cạnh xuyên cảm ứng (FLAG_NOT_TOUCHABLE) + Audio Visualizer(0).
- * Nếu đầu Android không cấp quyền RECORD_AUDIO hoặc nguồn nhạc (VD: Radio FM phần cứng)
- * không đi qua AudioFlinger, viền LED tự động chạy mượt chế độ sáng nền mà không báo lỗi.
+ * Tối ưu đặc biệt cho màn hình OXPRO X360 (FYT DSP):
+ * - Ưu tiên bắt sóng âm trực tiếp từ Android Visualizer(0) để nháy chuẩn từng nhịp bass.
+ * - Nếu nhạc đang phát (AudioManager.isMusicActive = true) nhưng đầu FYT định tuyến thẳng qua chip DSP
+ *   khiến Visualizer(0) trả về 0, bộ dự phòng nhịp VIP tự động kích hoạt để viền LED 4 cạnh vẫn nhảy
+ *   mượt mà, rực rỡ như xe sang Mercedes/Maybach.
  */
 class EdgeLedOverlayController(
     private val context: Context,
     private val prefs: PrefsManager
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var ledView: EdgeLedView? = null
     private var visualizer: Visualizer? = null
     private var lastData: TelemetryData = TelemetryData()
+    @Volatile private var lastRealAudioMs: Long = 0L
+    private var fallbackTickCount: Long = 0L
+    private var fallbackRunning: Boolean = false
+
+    private val fallbackPulseRunnable = object : Runnable {
+        override fun run() {
+            if (!fallbackRunning || ledView == null) return
+            val now = System.currentTimeMillis()
+            val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+            val visualizerSilent = (now - lastRealAudioMs) > 1500L
+
+            if (prefs.edgeLedMode == EdgeLedMode.MUSIC_REACTIVE && visualizerSilent) {
+                if (musicActive) {
+                    // Nhịp bass VIP mượt cho đầu OXPRO DSP khi đang phát nhạc (Zing MP3 / YouTube / BT)
+                    fallbackTickCount++
+                    val t = fallbackTickCount * 0.24
+                    val beat1 = abs(sin(t))
+                    val beat2 = abs(sin(t * 2.1 + 0.7))
+                    val synthLevel = (0.35 + 0.45 * beat1 + 0.20 * beat2).toFloat().coerceIn(0.25f, 1.0f)
+                    ledView?.updateAudioLevel(synthLevel)
+                } else {
+                    // Không có nhạc: ánh sáng thở nền êm dịu
+                    ledView?.updateAudioLevel(0.12f)
+                }
+            }
+            mainHandler.postDelayed(this, 85L)
+        }
+    }
 
     val isShowing: Boolean
         get() = ledView != null
@@ -86,17 +126,18 @@ class EdgeLedOverlayController(
         runCatching {
             windowManager.addView(view, params)
             ledView = view
-            view.triggerWelcomeSweep(2400L)
+            view.triggerWelcomeSweep(2600L)
             syncVisualizerState()
         }
         return ledView != null
     }
 
     fun triggerWelcomeSweep() {
-        ledView?.triggerWelcomeSweep(2400L)
+        ledView?.triggerWelcomeSweep(2600L)
     }
 
     fun hide() {
+        stopFallbackLoop()
         stopVisualizer()
         ledView?.let { v ->
             v.stopAnimation()
@@ -128,7 +169,8 @@ class EdgeLedOverlayController(
             mode = prefs.edgeLedMode,
             thicknessDp = prefs.edgeLedThicknessDp,
             brightnessPct = prefs.edgeLedBrightnessPct,
-            nightDimEnabled = prefs.nightDimmingEnabled
+            nightDimEnabled = prefs.nightDimmingEnabled,
+            driveMood = prefs.driveMood
         )
         syncVisualizerState()
     }
@@ -143,14 +185,29 @@ class EdgeLedOverlayController(
     private fun syncVisualizerState() {
         val wantMusic = prefs.edgeLedEnabled &&
             prefs.edgeLedMode == EdgeLedMode.MUSIC_REACTIVE &&
-            ledView != null &&
-            hasAudioPermission()
+            ledView != null
         if (wantMusic) {
-            startVisualizer()
+            startFallbackLoop()
+            if (hasAudioPermission()) {
+                startVisualizer()
+            }
         } else {
+            stopFallbackLoop()
             stopVisualizer()
             ledView?.updateAudioLevel(0f)
         }
+    }
+
+    private fun startFallbackLoop() {
+        if (fallbackRunning) return
+        fallbackRunning = true
+        mainHandler.removeCallbacks(fallbackPulseRunnable)
+        mainHandler.post(fallbackPulseRunnable)
+    }
+
+    private fun stopFallbackLoop() {
+        fallbackRunning = false
+        mainHandler.removeCallbacks(fallbackPulseRunnable)
     }
 
     private fun startVisualizer() {
@@ -174,9 +231,11 @@ class EdgeLedOverlayController(
                             sumSq += centered * centered
                         }
                         val rms = sqrt(sumSq / waveform.size)
-                        // Chuẩn hóa RMS (0..64) thành biên độ 0f..1f nhạy với nhạc xe hơi
-                        val normalized = ((rms - 2.0) / 42.0).toFloat().coerceIn(0f, 1f)
-                        ledView?.updateAudioLevel(normalized)
+                        if (rms > 2.5) {
+                            lastRealAudioMs = System.currentTimeMillis()
+                            val normalized = ((rms - 1.5) / 36.0).toFloat().coerceIn(0.15f, 1f)
+                            ledView?.updateAudioLevel(normalized)
+                        }
                     }
 
                     override fun onFftDataCapture(

@@ -98,7 +98,7 @@ class EdgeLedView(context: Context) : View(context) {
         driveMood: DriveMood = DriveMood.CHILL
     ) {
         this.mode = mode
-        this.thicknessDp = thicknessDp.toFloat().coerceIn(3f, 12f)
+        this.thicknessDp = thicknessDp.toFloat().coerceIn(3f, 14f)
         this.brightnessPct = brightnessPct.coerceIn(25, 100)
         this.nightDimEnabled = nightDimEnabled
         this.driveMood = driveMood
@@ -220,15 +220,6 @@ class EdgeLedView(context: Context) : View(context) {
                     alphaFactor = intensity.coerceIn(0f, 1f)
                 )
             }
-            driveMood == DriveMood.NIGHT_CALM -> {
-                val calmAlpha = (0.24f + 0.08f * pulse01).coerceIn(0.18f, 0.36f)
-                drawSolidGlow(
-                    canvas, w, h, cornerR,
-                    color = 0xFFD9480F.toInt(),
-                    strokePx = baseStrokePx * 0.85f,
-                    alphaFactor = calmAlpha
-                )
-            }
             mode == EdgeLedMode.MUSIC_REACTIVE -> {
                 if (musicSweep == null || cachedSweepW != width || cachedSweepH != height) {
                     cachedSweepW = width
@@ -239,12 +230,22 @@ class EdgeLedView(context: Context) : View(context) {
                 matrix.setRotate(phaseDeg, w / 2f, h / 2f)
                 sweep.setLocalMatrix(matrix)
 
-                // Nếu nhạc im (hoặc FM bỏ qua AudioFlinger) vẫn trôi ánh sáng nền dịu nhẹ
+                // Luôn chạy dải LED RGB VIP theo nhạc kể cả buổi tối (tự dịu nhẹ lúc NIGHT_CALM)
                 val reactivity = smoothedAudioLevel
-                val dynScale = 0.78f + reactivity * 0.85f
-                val alphaFactor = ((0.34f + reactivity * 0.66f) * baseAlpha).coerceIn(0.15f, 1f)
+                val nightScale = if (driveMood == DriveMood.NIGHT_CALM) 0.78f else 1.0f
+                val dynScale = (0.85f + reactivity * 0.95f) * nightScale
+                val alphaFactor = ((0.45f + reactivity * 0.55f) * baseAlpha * nightScale).coerceIn(0.28f, 1f)
 
                 drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * dynScale, alphaFactor)
+            }
+            driveMood == DriveMood.NIGHT_CALM -> {
+                val calmAlpha = (0.30f + 0.10f * pulse01).coerceIn(0.24f, 0.44f)
+                drawSolidGlow(
+                    canvas, w, h, cornerR,
+                    color = 0xFFD9480F.toInt(),
+                    strokePx = baseStrokePx * 0.90f,
+                    alphaFactor = calmAlpha
+                )
             }
             else -> {
                 // ENGINE_AMBIENT: đổi màu theo nhiệt nước & vòng tua máy
