@@ -15,9 +15,12 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -42,6 +45,7 @@ class EdgeLedOverlayController(
     private var lastData: TelemetryData = TelemetryData()
 
     @Volatile private var lastRealAudioMs: Long = 0L
+    @Volatile private var lastDirectMusicMs: Long = 0L
     @Volatile private var isRestingSilent: Boolean = true
     private var watchdogRunning: Boolean = false
 
@@ -51,10 +55,24 @@ class EdgeLedOverlayController(
     private val zeroBands32 = FloatArray(32)
     private val zeroWave64 = FloatArray(64)
 
-    // Bảng biên tần số logarit 32 dải tính sẵn để tránh gọi exp() lặp lại mỗi khung hình
+    // Bảng biên tần số logarit 32 dải tính sẵn cho nhạc số (45Hz -> 14.5kHz)
     private val logFreqEdges = DoubleArray(33) { b ->
         45.0 * exp(ln(14500.0 / 45.0) * (b / 32.0))
     }
+
+    // Bộ đệm cấp phát sẵn cho FFT 256 điểm giọng nói khi xe tắt nhạc (85Hz -> 7.2kHz, zero-allocation)
+    private val voiceFftRe = FloatArray(256)
+    private val voiceFftIm = FloatArray(256)
+    private val voiceHann = FloatArray(256) { i ->
+        (0.5 * (1.0 - cos(2.0 * PI * i / 255.0))).toFloat()
+    }
+    private val voiceLogEdges = DoubleArray(33) { b ->
+        85.0 * exp(ln(7200.0 / 85.0) * (b / 32.0))
+    }
+    private val voiceBands32 = FloatArray(32)
+    private val voiceWave64 = FloatArray(64)
+    private var voiceAgcPeak: Float = 2400f
+    private var voicePrevEnergy: Float = 0f
 
     private var agcPeak: Float = 20f
     private var bassBaseline: Float = 0.12f
@@ -314,16 +332,17 @@ class EdgeLedOverlayController(
             }
         }
 
-        // Im lặng thực sự -> đưa toàn bộ hiệu ứng về nghỉ ngay lập tức
+        // Nếu nhạc số đang im lặng -> không ghi đè nếu giọng nói cabin vừa kích hoạt hiệu ứng
+        val now = System.currentTimeMillis()
         if (framePeak < 1.5f) {
-            if (!isRestingSilent) {
+            if (!isRestingSilent && (now - lastRealAudioMs) > 260L) {
                 isRestingSilent = true
                 ledView?.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
             }
             return
         }
 
-        val now = System.currentTimeMillis()
+        lastDirectMusicMs = now
         lastRealAudioMs = now
         isRestingSilent = false
 
@@ -371,6 +390,148 @@ class EdgeLedOverlayController(
         }
 
         ledView?.updateMusicSync(bands32, waveform64, bassNorm, midNorm, trebleNorm, beatPulse)
+    }
+
+    /**
+     * Tự động phân tích trực tiếp khung PCM 16kHz giọng nói từ AlwaysOnVoiceWatcher khi xe KHÔNG bật nhạc.
+     * - Hễ có nhạc số Android (`Visualizer(0)`), lập tức nhường 100% cho luồng nhạc số.
+     * - Không mở thêm mic, không tạo thêm luồng, không cấp phát bộ nhớ rác (FFT 256 điểm tốn <0.2ms).
+     */
+    fun feedVoicePcm(pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) {
+        val view = ledView ?: return
+        if (!prefs.edgeLedEnabled || !prefs.usesAnyMusicAudio()) return
+        if (len < 256) return
+        val now = System.currentTimeMillis()
+        if (now - lastDirectMusicMs < 450L) return
+
+        val gate = (noiseFloor * 1.38f).coerceAtLeast(240f)
+        if (rms < gate) return
+
+        lastRealAudioMs = now
+        isRestingSilent = false
+
+        // 1. Lấy 64 điểm dạng sóng giọng nói thực tế cho Sóng lụa (Silk Waves)
+        val waveStep = (len / 64).coerceAtLeast(1)
+        val waveNorm = (rms * 2.6f).coerceAtLeast(1200f)
+        for (i in 0 until 64) {
+            val idx = (i * waveStep).coerceAtMost(len - 1)
+            voiceWave64[i] = (pcm[idx].toFloat() / waveNorm).coerceIn(-1f, 1f)
+        }
+
+        // 2. Cửa sổ Hann + FFT 256 điểm Radix-2 tại chỗ (16kHz -> 62.5Hz/bin)
+        val offset = (len - 256).coerceAtLeast(0)
+        for (i in 0 until 256) {
+            voiceFftRe[i] = pcm[offset + i].toFloat() * voiceHann[i]
+            voiceFftIm[i] = 0f
+        }
+        fft256InPlace(voiceFftRe, voiceFftIm)
+
+        // 3. Ánh xạ 32 dải tần cao độ giọng nói (85Hz -> 7.2kHz) chuẩn từng âm tiết & cao độ
+        val invBinHz = 256.0 / 16000.0
+        var framePeak = 0f
+        var rawBassSum = 0f; var rawBassCnt = 0
+        var rawMidSum = 0f; var rawMidCnt = 0
+        var rawTrebleSum = 0f; var rawTrebleCnt = 0
+
+        for (k in 1..118) {
+            val re = voiceFftRe[k]
+            val im = voiceFftIm[k]
+            val mag = sqrt((re * re + im * im).toDouble()).toFloat() / 128f
+            if (mag > framePeak) framePeak = mag
+            when {
+                k <= 5 -> { rawBassSum += mag; rawBassCnt++ }     // 62..312 Hz (giọng trầm / cao độ gốc)
+                k <= 35 -> { rawMidSum += mag; rawMidCnt++ }      // 312..2187 Hz (nguyên âm / formant)
+                else -> { rawTrebleSum += mag; rawTrebleCnt++ }   // 2.2..7.3 kHz (phụ âm / âm gió)
+            }
+        }
+        if (framePeak < 12f) return
+
+        voiceAgcPeak = if (framePeak > voiceAgcPeak) {
+            voiceAgcPeak * 0.55f + framePeak * 0.45f
+        } else {
+            (voiceAgcPeak * 0.985f).coerceAtLeast(180f)
+        }
+        val normDiv = voiceAgcPeak.coerceAtLeast(180f)
+
+        for (b in 0 until 32) {
+            val k0 = (voiceLogEdges[b] * invBinHz).toInt().coerceIn(1, 118)
+            val k1 = (voiceLogEdges[b + 1] * invBinHz).toInt().coerceIn(k0, 118)
+            var bandMax = 0f
+            for (k in k0..k1) {
+                val re = voiceFftRe[k]
+                val im = voiceFftIm[k]
+                val mag = sqrt((re * re + im * im).toDouble()).toFloat() / 128f
+                if (mag > bandMax) bandMax = mag
+            }
+            val tilt = 1.0f + b * 0.06f
+            val scaled = ((bandMax * tilt) / normDiv).coerceAtLeast(0f)
+            val curved = (ln(1.0 + scaled * 4.2) / ln(5.2)).toFloat().coerceIn(0f, 1f)
+            voiceBands32[b] = if (curved < 0.05f) 0f else curved
+        }
+
+        val bassAvg = if (rawBassCnt > 0) rawBassSum / rawBassCnt else 0f
+        val midAvg = if (rawMidCnt > 0) rawMidSum / rawMidCnt else 0f
+        val trebleAvg = if (rawTrebleCnt > 0) rawTrebleSum / rawTrebleCnt else 0f
+
+        val bassNorm = (ln(1.0 + (bassAvg / normDiv) * 4.0) / ln(5.0)).toFloat().coerceIn(0f, 1f)
+        val midNorm = (ln(1.0 + (midAvg * 1.4f / normDiv) * 4.2) / ln(5.2)).toFloat().coerceIn(0f, 1f)
+        val trebleNorm = (ln(1.0 + (trebleAvg * 2.2f / normDiv) * 4.0) / ln(5.0)).toFloat().coerceIn(0f, 1f)
+
+        val vocalEnergy = (bassNorm * 0.35f + midNorm * 0.65f).coerceIn(0f, 1f)
+        val flux = (vocalEnergy - voicePrevEnergy).coerceAtLeast(0f)
+        voicePrevEnergy = vocalEnergy
+        val beatPulse = if (flux > 0.07f && (now - lastBeatMs) >= 120L) {
+            lastBeatMs = now
+            (flux * 2.4f + 0.35f).coerceIn(0.35f, 0.85f)
+        } else {
+            0f
+        }
+
+        view.updateMusicSync(voiceBands32, voiceWave64, bassNorm, midNorm, trebleNorm, beatPulse)
+    }
+
+    private fun fft256InPlace(re: FloatArray, im: FloatArray) {
+        val n = 256
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
+        }
+        var len = 2
+        while (len <= n) {
+            val ang = -2.0 * PI / len
+            val wlenRe = cos(ang).toFloat()
+            val wlenIm = sin(ang).toFloat()
+            val half = len shr 1
+            var i = 0
+            while (i < n) {
+                var wRe = 1f
+                var wIm = 0f
+                for (k in 0 until half) {
+                    val uRe = re[i + k]
+                    val uIm = im[i + k]
+                    val vRe = re[i + k + half] * wRe - im[i + k + half] * wIm
+                    val vIm = re[i + k + half] * wIm + im[i + k + half] * wRe
+                    re[i + k] = uRe + vRe
+                    im[i + k] = uIm + vIm
+                    re[i + k + half] = uRe - vRe
+                    im[i + k + half] = uIm - vIm
+                    val nextWRe = wRe * wlenRe - wIm * wlenIm
+                    wIm = wRe * wlenIm + wIm * wlenRe
+                    wRe = nextWRe
+                }
+                i += len
+            }
+            len = len shl 1
+        }
     }
 
     private fun stopVisualizer() {

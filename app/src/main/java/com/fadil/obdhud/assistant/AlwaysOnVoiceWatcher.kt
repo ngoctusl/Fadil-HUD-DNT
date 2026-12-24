@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +46,8 @@ class AlwaysOnVoiceWatcher(
     ) -> Unit,
     private val onLegacySpeakerDetected: (speakerName: String?, newlyEnrolledName: String?) -> Unit,
     private val onMicStateChanged: (MicVisualState) -> Unit = {},
-    private val onMicLevelChanged: (Float) -> Unit = {}
+    private val onMicLevelChanged: (Float) -> Unit = {},
+    private val onVoicePcmFrame: (pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) -> Unit = { _, _, _, _ -> }
 ) {
     enum class MicVisualState {
         OFF,          // Chủ động tắt mic rảnh tay trong Cài đặt
@@ -166,6 +169,10 @@ class AlwaysOnVoiceWatcher(
 
         var recorder: AudioRecord? = null
         var aec: AcousticEchoCanceler? = null
+        var ns: NoiseSuppressor? = null
+        var agc: AutomaticGainControl? = null
+        var hpPrevIn = 0f
+        var hpPrevOut = 0f
         var noiseFloor = 260f
 
         var inSpeech = false
@@ -179,6 +186,12 @@ class AlwaysOnVoiceWatcher(
         fun releaseRecorder() {
             runCatching { aec?.release() }
             aec = null
+            runCatching { ns?.release() }
+            ns = null
+            runCatching { agc?.release() }
+            agc = null
+            hpPrevIn = 0f
+            hpPrevOut = 0f
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
             recorder = null
@@ -255,9 +268,21 @@ class AlwaysOnVoiceWatcher(
                             AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
                         }.getOrNull()
                     }
+                    if (NoiseSuppressor.isAvailable()) {
+                        ns = runCatching {
+                            NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
+                    if (AutomaticGainControl.isAvailable()) {
+                        agc = runCatching {
+                            AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
                     val started = runCatching { rec.startRecording() }.isSuccess
                     if (!started || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         runCatching { aec?.release() }; aec = null
+                        runCatching { ns?.release() }; ns = null
+                        runCatching { agc?.release() }; agc = null
                         runCatching { rec.release() }
                         reportMicState(MicVisualState.DISCONNECTED)
                         emitMicLevel(0f, force = true)
@@ -293,6 +318,18 @@ class AlwaysOnVoiceWatcher(
                 if (read < chunkSamples) {
                     delay(35L)
                     continue
+                }
+
+                // Nếu chip đầu Android không có NoiseSuppressor phần cứng -> lọc thông cao ~85Hz cắt tiếng ù máy/lốp xe siêu nhẹ
+                if (ns == null || ns?.enabled != true) {
+                    val alpha = 0.967f // fc ~ 85Hz tại 16kHz
+                    for (i in 0 until read) {
+                        val x = frameBuf[i].toFloat()
+                        val y = alpha * (hpPrevOut + x - hpPrevIn)
+                        hpPrevIn = x
+                        hpPrevOut = y
+                        frameBuf[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    }
                 }
 
                 val rms = computeRms(frameBuf, read)
@@ -333,6 +370,9 @@ class AlwaysOnVoiceWatcher(
                 }
                 emitMicLevel(visualVoiceLvl)
                 val musicActive = audioManager?.isMusicActive == true
+                if (!pausedForTts && !musicActive && visualVoiceLvl > 0f) {
+                    onVoicePcmFrame(frameBuf, read, rms, noiseFloor)
+                }
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(frameBuf) else null
 
                 // Chế độ Gemini Live Barge-In: khi Fadil đang nói TTS, nếu có người thật nói chen rõ ràng -> ngắt TTS nghe ngay!

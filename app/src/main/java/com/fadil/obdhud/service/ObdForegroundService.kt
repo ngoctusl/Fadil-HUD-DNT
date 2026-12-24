@@ -277,6 +277,9 @@ class ObdForegroundService : Service() {
             },
             onMicLevelChanged = { lvl ->
                 mainHandler.post { overlayController.updateMicLevel(lvl) }
+            },
+            onVoicePcmFrame = { pcm, len, rms, floor ->
+                edgeLedController.feedVoicePcm(pcm, len, rms, floor)
             }
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->
