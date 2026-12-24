@@ -115,7 +115,12 @@ class VoiceConversationCoordinator(
                 cleanedText = stripWakeWord(spoken)
                 if (cleanedText.isBlank()) {
                     val who = profile?.takeIf { it.isNamed }?.name ?: prefs.driverName
-                    val ack = "Dạ, Fadil nghe đây $who ơi!"
+                    val lowSpoken = spoken.lowercase()
+                    val ack = when {
+                        lowSpoken.contains("con vợ") || lowSpoken.contains("con vo") -> "Dạ, con vợ nghe đây $who ơi!"
+                        lowSpoken.contains("vợ hai") || lowSpoken.contains("vo hai") -> "Dạ, vợ hai nghe đây $who ơi!"
+                        else -> "Dạ, Fadil nghe đây $who ơi!"
+                    }
                     onUiUpdate("🎙️ Fadil đang nghe", ack, 5_000L)
                     onSpeak(ack, false)
                     lastAssistantReplyMs = now
@@ -241,13 +246,17 @@ class VoiceConversationCoordinator(
 
     private fun containsWakeWord(text: String): Boolean {
         val low = text.lowercase()
-        return WAKE_WORDS.any { low.contains(it) }
+        val active = prefs.getActiveWakeWords()
+        return active.any { it.isNotBlank() && low.contains(it) }
     }
 
     private fun stripWakeWord(text: String): String {
         var out = text.trim()
-        for (w in WAKE_WORD_REGEXES) {
-            out = out.replace(w, " ")
+        val active = prefs.getActiveWakeWords().sortedByDescending { it.length }
+        for (w in active) {
+            if (w.isBlank()) continue
+            val pat = Regex("(?i)" + Regex.escape(w))
+            out = out.replace(pat, " ")
         }
         return out.replace(Regex("""^[\s,.:;!?ơiàạ]+"""), "")
             .replace(Regex("""\s+"""), " ")

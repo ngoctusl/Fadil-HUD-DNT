@@ -42,8 +42,24 @@ class AlwaysOnVoiceWatcher(
         sample: SpeakerVoiceprintEngine.VoiceprintSample,
         match: SpeakerVoiceprintStore.MatchResult
     ) -> Unit,
-    private val onLegacySpeakerDetected: (speakerName: String?, newlyEnrolledName: String?) -> Unit
+    private val onLegacySpeakerDetected: (speakerName: String?, newlyEnrolledName: String?) -> Unit,
+    private val onMicStateChanged: (MicVisualState) -> Unit = {}
 ) {
+    enum class MicVisualState {
+        OFF,        // Tắt mic / chưa có quyền / tạm nhả mic khi gọi điện
+        STANDBY,    // Đang chờ nghe (mic mở sẵn, chưa có tiếng nói)
+        LISTENING,  // Đang nghe tiếng nói (VAD phát hiện giọng & đang thu câu)
+        ACTIVE_MIC  // Đã nhận mic / đang nhận diện hoặc xử lý trả lời
+    }
+
+    @Volatile private var lastReportedState: MicVisualState = MicVisualState.OFF
+
+    private fun reportMicState(state: MicVisualState) {
+        if (lastReportedState != state) {
+            lastReportedState = state
+            onMicStateChanged(state)
+        }
+    }
 
     @Volatile private var pausedForTts = false
     @Volatile private var pausedForActiveVoice = false
@@ -100,6 +116,7 @@ class AlwaysOnVoiceWatcher(
         sileroVad.close()
         camPlus.close()
         zipformerAsr.close()
+        reportMicState(MicVisualState.OFF)
     }
 
     @SuppressLint("MissingPermission")
@@ -148,6 +165,9 @@ class AlwaysOnVoiceWatcher(
             bargeInStreak = 0
             utterancePos = 0
             preRingFilled = 0
+            if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
+                reportMicState(MicVisualState.STANDBY)
+            }
         }
 
         try {
@@ -165,6 +185,7 @@ class AlwaysOnVoiceWatcher(
                     if (recorder != null) releaseRecorder()
                     sileroVad.resetState()
                     resetCapture()
+                    reportMicState(if (pausedForActiveVoice || pausedForEnrollment) MicVisualState.ACTIVE_MIC else MicVisualState.OFF)
                     delay(160L)
                     continue
                 }
@@ -208,6 +229,7 @@ class AlwaysOnVoiceWatcher(
                     }
                     recorder = rec
                     sileroVad.resetState()
+                    reportMicState(MicVisualState.STANDBY)
                 }
 
                 val activeRec = recorder ?: continue
@@ -272,6 +294,7 @@ class AlwaysOnVoiceWatcher(
                             inSpeech = true
                             silenceFrames = 0
                             utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
+                            reportMicState(MicVisualState.LISTENING)
                         }
                     } else {
                         speechFrames = 0

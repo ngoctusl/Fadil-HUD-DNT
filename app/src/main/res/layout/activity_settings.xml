@@ -142,7 +142,8 @@
                 </LinearLayout>
                 <TextView android:id="@+id/tvLedCycleSecLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" />
                 <SeekBar android:id="@+id/sbLedCycleSec" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="22" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Chọn các hiệu ứng để tự đổi hoặc kết hợp cùng lúc:" android:textColor="#94A3B8" android:textSize="12sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Tích chọn riêng các kiểu muốn kết hợp (hoặc xoay vòng):" android:textColor="#94A3B8" android:textSize="12sp" />
+                <TextView android:id="@+id/tvLedSelectedSummary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textColor="#38BDF8" android:textSize="12sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <CheckBox android:id="@+id/cbLedRgb" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Viền RGB 4 cạnh" android:textColor="@color/text_primary" android:textSize="12sp" />
                     <CheckBox android:id="@+id/cbLedEq" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Cột sóng Equalizer" android:textColor="@color/text_primary" android:textSize="12sp" />
@@ -235,6 +236,9 @@
                     <Switch android:id="@+id/swCuriousStrangerNaming" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Tò mò hỏi người lạ (chỉ Chủ xe được đặt tên)" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swBargeInListen" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ưu tiên lắng nghe kiểu Gemini Live" android:textColor="@color/text_primary" />
                 </LinearLayout>
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Cụm từ đánh thức (nhập &amp; chỉnh sửa tự do, cách nhau bằng dấu phẩy):" android:textColor="#94A3B8" android:textSize="12sp" />
+                <EditText android:id="@+id/etCustomWakeWords" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:hint="VD: fadil, con vợ, vợ hai, xe ơi" android:textColor="@color/text_primary" android:textSize="13sp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="4dp" android:gravity="center_vertical" android:orientation="horizontal">
                     <Button android:id="@+id/btnManageVoiceProfiles" android:layout_width="wrap_content" android:layout_height="38dp" android:backgroundTint="#0EA5E9" android:text="🎙️ Quản lý Chủ xe &amp; mẫu giọng nói" android:textColor="#FFFFFF" android:textSize="12sp" />

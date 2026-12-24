@@ -258,6 +258,9 @@ class ObdForegroundService : Service() {
             },
             onLegacySpeakerDetected = { speakerName, newlyEnrolledName ->
                 headlessVoice.startAutoDetectedListen(speakerName, newlyEnrolledName)
+            },
+            onMicStateChanged = { micState ->
+                mainHandler.post { overlayController.updateMicState(micState) }
             }
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->

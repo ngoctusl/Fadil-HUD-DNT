@@ -67,15 +67,32 @@ RPM: --"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) -->
-    <TextView
-        android:id="@+id/overlayCollapsedBubble"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:gravity="center"
-        android:text="--°"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) + biểu tượng mic nhỏ ở góc -->
+    <FrameLayout
+        android:id="@+id/overlayCollapsedContainer"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/overlayCollapsedBubble"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="top|start"
+            android:gravity="center"
+            android:text="--°"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBubbleMicBadge"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="bottom|end"
+            android:gravity="center"
+            android:text="🎙️"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+    </FrameLayout>
 </FrameLayout>

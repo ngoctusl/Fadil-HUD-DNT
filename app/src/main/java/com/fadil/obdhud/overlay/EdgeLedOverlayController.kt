@@ -55,17 +55,17 @@ class EdgeLedOverlayController(
                 if (musicActive) {
                     // Nhịp bass VIP mượt cho đầu OXPRO DSP khi đang phát nhạc (Zing MP3 / YouTube / BT)
                     fallbackTickCount++
-                    val t = fallbackTickCount * 0.24
+                    val t = fallbackTickCount * 0.11
                     val beat1 = abs(sin(t))
-                    val beat2 = abs(sin(t * 2.1 + 0.7))
-                    val synthLevel = (0.35 + 0.45 * beat1 + 0.20 * beat2).toFloat().coerceIn(0.25f, 1.0f)
+                    val beat2 = abs(sin(t * 2.15 + 0.65))
+                    val synthLevel = (0.28 + 0.50 * beat1 + 0.22 * beat2).toFloat().coerceIn(0.20f, 1.0f)
                     ledView?.updateAudioLevel(synthLevel)
                 } else {
                     // Không có nhạc: ánh sáng thở nền êm dịu
-                    ledView?.updateAudioLevel(0.12f)
+                    ledView?.updateAudioLevel(0.10f)
                 }
             }
-            mainHandler.postDelayed(this, 85L)
+            mainHandler.postDelayed(this, 33L)
         }
     }
 

@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.fadil.obdhud.R
+import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.HudStyle
@@ -44,7 +45,11 @@ class FloatingOverlayController(
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var expandedContainer: LinearLayout? = null
+    private var collapsedContainer: View? = null
     private var collapsedBubble: TextView? = null
+    private var btnMicView: TextView? = null
+    private var bubbleMicBadge: TextView? = null
+    private var currentMicState: AlwaysOnVoiceWatcher.MicVisualState = AlwaysOnVoiceWatcher.MicVisualState.OFF
     private var tvHeaderStatus: TextView? = null
     private var tvMetricsBody: TextView? = null
     private var tvAlertBanner: TextView? = null
@@ -70,11 +75,14 @@ class FloatingOverlayController(
 
         val view = LayoutInflater.from(context).inflate(R.layout.overlay_obd_hud, null)
         expandedContainer = view.findViewById(R.id.overlayExpandedContainer)
+        collapsedContainer = view.findViewById(R.id.overlayCollapsedContainer)
         collapsedBubble = view.findViewById(R.id.overlayCollapsedBubble)
+        bubbleMicBadge = view.findViewById(R.id.tvBubbleMicBadge)
         tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
         tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
         tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
         val btnMic = view.findViewById<TextView>(R.id.btnOverlayMic)
+        btnMicView = btnMic
 
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
 
@@ -125,6 +133,37 @@ class FloatingOverlayController(
         lastState = state
         lastData = data
         if (rootView != null) applyStyleAndRender()
+    }
+
+    fun updateMicState(state: AlwaysOnVoiceWatcher.MicVisualState) {
+        currentMicState = state
+        if (rootView != null) renderMicIndicator()
+    }
+
+    private fun renderMicIndicator() {
+        val (icon, bgColor, strokeColor) = when (currentMicState) {
+            AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> Triple("🎙️", 0xE610B981.toInt(), 0xFF6EE7B7.toInt())
+            AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> Triple("🎙️", 0xE6F59E0B.toInt(), 0xFFFDE047.toInt())
+            AlwaysOnVoiceWatcher.MicVisualState.STANDBY -> Triple("🎙️", 0x660EA5E9.toInt(), 0xFF38BDF8.toInt())
+            AlwaysOnVoiceWatcher.MicVisualState.OFF -> Triple("🔇", 0x88475569.toInt(), 0xFF94A3B8.toInt())
+        }
+        btnMicView?.apply {
+            text = icon
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f
+                setColor(bgColor)
+                setStroke(2, strokeColor)
+            }
+        }
+        bubbleMicBadge?.apply {
+            text = icon
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bgColor)
+                setStroke(2, strokeColor)
+            }
+        }
     }
 
     fun showTripGoodbyeCard(summaryText: String, durationMs: Long = 8000L) {
@@ -275,6 +314,7 @@ class FloatingOverlayController(
         val fontSp = prefs.overlayFontSp.toFloat()
 
         rootView?.alpha = alphaFloat
+        renderMicIndicator()
         tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
         collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceAtLeast(11f))
 
@@ -292,7 +332,7 @@ class FloatingOverlayController(
             voiceIsListening = false
         }
         if (voiceActive) {
-            collapsedBubble?.visibility = View.GONE
+            collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
             expandedContainer?.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -315,7 +355,7 @@ class FloatingOverlayController(
             goodbyeCardText = null
         }
         if (goodbyeActive) {
-            collapsedBubble?.visibility = View.GONE
+            collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
             expandedContainer?.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -337,7 +377,7 @@ class FloatingOverlayController(
 
         if (isCollapsed) {
             expandedContainer?.visibility = View.GONE
-            collapsedBubble?.visibility = View.VISIBLE
+            collapsedContainer?.visibility = View.VISIBLE
             val ectStr = lastData.coolantTempC?.let { "${it}°" }
                 ?: if (lastData.isOxproStandalone) {
                     val spd = lastData.speedKmh
@@ -354,7 +394,7 @@ class FloatingOverlayController(
                 setStroke(4, strokeColor)
             }
         } else {
-            collapsedBubble?.visibility = View.GONE
+            collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
             expandedContainer?.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE

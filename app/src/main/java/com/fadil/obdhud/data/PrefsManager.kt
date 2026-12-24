@@ -100,10 +100,7 @@ class PrefsManager(context: Context) {
             if (raw.isNullOrBlank()) {
                 return listOf(
                     EdgeLedMode.MUSIC_REACTIVE,
-                    EdgeLedMode.MUSIC_EQ_OVERLAY,
-                    EdgeLedMode.MUSIC_WAVE_OVERLAY,
-                    EdgeLedMode.VIP_AURORA_PULSE,
-                    EdgeLedMode.VIP_STROBE_BEAM
+                    EdgeLedMode.MUSIC_EQ_OVERLAY
                 )
             }
             val parsed = raw.split(',').mapNotNull { token ->
@@ -235,6 +232,28 @@ class PrefsManager(context: Context) {
     var wakeWordOnlyMode: Boolean
         get() = prefs.getBoolean(KEY_WAKE_WORD_ONLY_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_WAKE_WORD_ONLY_MODE, value).apply()
+
+    var customWakeWordsCsv: String
+        get() = prefs.getString(KEY_CUSTOM_WAKE_WORDS, DEFAULT_WAKE_WORDS_CSV) ?: DEFAULT_WAKE_WORDS_CSV
+        set(value) = prefs.edit().putString(KEY_CUSTOM_WAKE_WORDS, value.trim().ifBlank { DEFAULT_WAKE_WORDS_CSV }).apply()
+
+    fun getActiveWakeWords(): List<String> {
+        val rawList = customWakeWordsCsv.split(',', ';', '\n')
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 2 }
+        val base = rawList.ifEmpty { listOf("fadil", "con vợ") }
+        val out = linkedSetOf<String>()
+        for (w in base) {
+            out.add(w)
+            val folded = java.text.Normalizer.normalize(w.replace('đ', 'd'), java.text.Normalizer.Form.NFD)
+                .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            if (folded.length >= 2) out.add(folded)
+            if (w == "fadil" || w == "vinfast fadil") {
+                out.addAll(listOf("vinfast fadil", "fadil", "pha điu", "pha điêu", "pha đin", "pha diu"))
+            }
+        }
+        return out.toList()
+    }
 
     var curiousStrangerNamingEnabled: Boolean
         get() = prefs.getBoolean(KEY_CURIOUS_STRANGER_NAMING, true)
@@ -632,6 +651,8 @@ class PrefsManager(context: Context) {
         private const val KEY_AUTO_LEARN_VOICES = "auto_learn_new_voices"
         private const val KEY_ONLY_REPLY_NAMED_VOICES = "only_reply_named_voices"
         private const val KEY_WAKE_WORD_ONLY_MODE = "wake_word_only_mode"
+        private const val KEY_CUSTOM_WAKE_WORDS = "custom_wake_words"
+        const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen"
         private const val KEY_CAM360_PACKAGE = "cam360_package"

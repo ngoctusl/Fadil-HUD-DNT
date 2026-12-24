@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.ArrayAdapter
+import android.widget.CompoundButton
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -135,7 +136,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.cbLedWave.isChecked = EdgeLedMode.MUSIC_WAVE_OVERLAY in selModes
         binding.cbLedAurora.isChecked = EdgeLedMode.VIP_AURORA_PULSE in selModes
         binding.cbLedComet.isChecked = EdgeLedMode.VIP_STROBE_BEAM in selModes
-        binding.cbLedEngine.isChecked = EdgeLedMode.ENGINE_AMBIENT in selModes 
+        binding.cbLedEngine.isChecked = EdgeLedMode.ENGINE_AMBIENT in selModes
+        updateLedSelectedSummary()
 
         // TTS Alerts
         binding.swTtsEnabled.isChecked = prefs.ttsEnabled
@@ -160,6 +162,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
         binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
+        binding.etCustomWakeWords.setText(prefs.customWakeWordsCsv)
         binding.swCuriousStrangerNaming.isChecked = prefs.curiousStrangerNamingEnabled
         binding.swBargeInListen.isChecked = prefs.bargeInPriorityListenEnabled
         binding.swSpeedAutoVolume.isChecked = prefs.speedAutoVolumeEnabled
@@ -317,6 +320,16 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+
+        val ledSelectionListener = CompoundButton.OnCheckedChangeListener { _, _ -> updateLedSelectedSummary() }
+        binding.cbLedRgb.setOnCheckedChangeListener(ledSelectionListener)
+        binding.cbLedEq.setOnCheckedChangeListener(ledSelectionListener)
+        binding.cbLedWave.setOnCheckedChangeListener(ledSelectionListener)
+        binding.cbLedAurora.setOnCheckedChangeListener(ledSelectionListener)
+        binding.cbLedComet.setOnCheckedChangeListener(ledSelectionListener)
+        binding.cbLedEngine.setOnCheckedChangeListener(ledSelectionListener)
+        binding.swEdgeLedCombo.setOnCheckedChangeListener(ledSelectionListener)
+        binding.swEdgeLedAutoCycle.setOnCheckedChangeListener(ledSelectionListener)
 
         binding.btnGrantBt.setOnClickListener {
             val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -525,6 +538,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.autoLearnNewVoices = binding.swAutoLearnVoices.isChecked
         prefs.onlyReplyNamedVoices = binding.swOnlyReplyNamedVoices.isChecked
         prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked
+        prefs.customWakeWordsCsv = binding.etCustomWakeWords.text?.toString().orEmpty()
         prefs.curiousStrangerNamingEnabled = binding.swCuriousStrangerNaming.isChecked
         prefs.bargeInPriorityListenEnabled = binding.swBargeInListen.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
@@ -777,6 +791,22 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Hủy", null)
                 .show()
+        }
+    }
+
+    private fun updateLedSelectedSummary() {
+        val names = mutableListOf<String>()
+        if (binding.cbLedRgb.isChecked) names.add("Viền RGB 4 cạnh")
+        if (binding.cbLedEq.isChecked) names.add("Cột nhạc EQ")
+        if (binding.cbLedWave.isChecked) names.add("Sóng lụa")
+        if (binding.cbLedAurora.isChecked) names.add("Cực quang")
+        if (binding.cbLedComet.isChecked) names.add("Tia sao chổi")
+        if (binding.cbLedEngine.isChecked) names.add("Vòng tua máy")
+        binding.tvLedSelectedSummary.text = when {
+            names.isEmpty() -> "Chưa tích chọn hiệu ứng nào (hãy chọn ít nhất 1 kiểu)"
+            binding.swEdgeLedCombo.isChecked -> "Đang kết hợp (${names.size}): ${names.joinToString(" + ")}"
+            binding.swEdgeLedAutoCycle.isChecked -> "Đang xoay vòng (${names.size}): ${names.joinToString(" → ")}"
+            else -> "Đã chọn (${names.size}): ${names.joinToString(" + ")} — bật 'Kết hợp nhiều kiểu' hoặc 'Tự động đổi' để áp dụng"
         }
     }
 }
