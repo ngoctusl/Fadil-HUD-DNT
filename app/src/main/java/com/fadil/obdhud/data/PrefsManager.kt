@@ -221,6 +221,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_ALWAYS_ON_VOICE, true)
         set(value) = prefs.edit().putBoolean(KEY_ALWAYS_ON_VOICE, value).apply()
 
+    var farFieldCabinMicEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FAR_FIELD_CABIN_MIC, true)
+        set(value) = prefs.edit().putBoolean(KEY_FAR_FIELD_CABIN_MIC, value).apply()
+
     var autoLearnNewVoices: Boolean
         get() = prefs.getBoolean(KEY_AUTO_LEARN_VOICES, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_LEARN_VOICES, value).apply()
@@ -694,6 +698,7 @@ class PrefsManager(context: Context) {
         private const val KEY_UPDATE_CACHED_JSON = "update_cached_json"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
         private const val KEY_ALWAYS_ON_VOICE = "always_on_voice_enabled"
+        private const val KEY_FAR_FIELD_CABIN_MIC = "far_field_cabin_mic_enabled"
         private const val KEY_AUTO_LEARN_VOICES = "auto_learn_new_voices"
         private const val KEY_ONLY_REPLY_NAMED_VOICES = "only_reply_named_voices"
         private const val KEY_WAKE_WORD_ONLY_MODE = "wake_word_only_mode"

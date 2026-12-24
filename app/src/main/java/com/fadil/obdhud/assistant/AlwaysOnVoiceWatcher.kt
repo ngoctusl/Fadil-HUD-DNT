@@ -180,6 +180,7 @@ class AlwaysOnVoiceWatcher(
         var agc: AutomaticGainControl? = null
         var hpPrevIn = 0f
         var hpPrevOut = 0f
+        var smoothAgcGain = 1.0f
         var noiseFloor = 260f
 
         var inSpeech = false
@@ -326,8 +327,9 @@ class AlwaysOnVoiceWatcher(
                     onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
                 }
 
-                // 2) Tách riêng bản sao speechBuf có lọc thông cao ~85Hz chỉ phục vụ nhận diện giọng nói & hội thoại
-                val alpha = 0.967f // fc ~ 85Hz tại 16kHz cắt tiếng ù máy/lốp xe
+                // 2) Tách riêng bản sao speechBuf có lọc thông cao (115Hz khi bật Thu xa toàn cabin để cắt ù lốp/điều hòa, 85Hz khi thường)
+                val farField = prefs.farFieldCabinMicEnabled
+                val alpha = if (farField) 0.955f else 0.967f
                 for (i in 0 until read) {
                     val x = frameBuf[i].toFloat()
                     val y = alpha * (hpPrevOut + x - hpPrevIn)
@@ -382,11 +384,25 @@ class AlwaysOnVoiceWatcher(
                     0f
                 }
                 emitMicLevel(visualVoiceLvl)
-                // Khuếch đại mềm (Software AGC) riêng cho bản sao speechBuf khi người lái ngồi xa mic đầu màn hình
-                if (!musicActive && rms in 45f..700f) {
-                    val softGain = (1200f / rms).coerceIn(1.2f, 3.2f)
+                // Khuếch đại mềm mượt (Far-Field Software AGC + soft-limiter) riêng cho speechBuf:
+                // Ghế sau nói nhỏ (rms 24..700) được kéo lên rõ tới 5.5x, ghế trước nói to tự nén mượt không vỡ tiếng
+                val targetGain = when {
+                    farField && !musicActive && rms >= 24f -> (1450f / rms).coerceIn(1.0f, 5.5f)
+                    farField && musicActive && rms in 120f..850f -> (1350f / rms).coerceIn(1.0f, 2.4f)
+                    !musicActive && rms in 45f..700f -> (1200f / rms).coerceIn(1.0f, 3.2f)
+                    else -> 1.0f
+                }
+                val agcCoeff = if (targetGain < smoothAgcGain) 0.38f else 0.14f
+                smoothAgcGain += (targetGain - smoothAgcGain) * agcCoeff
+                if (smoothAgcGain > 1.05f) {
                     for (i in 0 until read) {
-                        speechBuf[i] = (speechBuf[i] * softGain).toInt()
+                        val boosted = speechBuf[i].toFloat() * smoothAgcGain
+                        val limited = if (kotlin.math.abs(boosted) > 22000f) {
+                            val sign = if (boosted >= 0f) 1f else -1f
+                            val over = (kotlin.math.abs(boosted) - 22000f) / 10767f
+                            sign * (22000f + 10767f * kotlin.math.tanh(over.toDouble()).toFloat())
+                        } else boosted
+                        speechBuf[i] = limited.toInt()
                             .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                     }
                 }
@@ -394,8 +410,17 @@ class AlwaysOnVoiceWatcher(
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
 
                 val isHumanVoice = if (sileroProb != null) {
-                    val vadThresh = if (musicActive) 0.52f else 0.34f
-                    sileroProb >= vadThresh && rms >= (if (musicActive) 380f else 85f)
+                    val vadThresh = when {
+                        musicActive -> if (farField) 0.48f else 0.52f
+                        farField -> 0.36f
+                        else -> 0.34f
+                    }
+                    val minRmsGate = when {
+                        musicActive -> if (farField) 260f else 380f
+                        farField -> 32f
+                        else -> 85f
+                    }
+                    sileroProb >= vadThresh && rms >= minRmsGate
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
@@ -561,8 +586,11 @@ class AlwaysOnVoiceWatcher(
             val a = kotlin.math.abs(buf[i].toInt())
             if (a > peak) peak = a
         }
-        if (peak in 350..14000) {
-            val gain = (20000f / peak).coerceIn(1.1f, 4.5f)
+        val farField = prefs.farFieldCabinMicEnabled
+        val minPeak = if (farField) 180 else 350
+        val maxGain = if (farField) 6.5f else 4.5f
+        if (peak in minPeak..15000) {
+            val gain = (21000f / peak).coerceIn(1.1f, maxGain)
             for (i in 0 until len) {
                 buf[i] = (buf[i] * gain).toInt()
                     .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()

@@ -174,6 +174,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swCompanionMode.isChecked = prefs.companionModeEnabled
         binding.swAmbientMicWatch.isChecked = prefs.ambientMicWatchEnabled
         binding.swAlwaysOnVoice.isChecked = prefs.alwaysOnVoiceEnabled
+        binding.swFarFieldCabinMic.isChecked = prefs.farFieldCabinMicEnabled
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
         binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
@@ -588,6 +589,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.companionModeEnabled = binding.swCompanionMode.isChecked
         prefs.ambientMicWatchEnabled = binding.swAmbientMicWatch.isChecked
         prefs.alwaysOnVoiceEnabled = binding.swAlwaysOnVoice.isChecked
+        prefs.farFieldCabinMicEnabled = binding.swFarFieldCabinMic.isChecked
         prefs.autoLearnNewVoices = binding.swAutoLearnVoices.isChecked
         prefs.onlyReplyNamedVoices = binding.swOnlyReplyNamedVoices.isChecked
         prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked
