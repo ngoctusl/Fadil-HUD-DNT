@@ -314,8 +314,8 @@ class PrefsManager(context: Context) {
     }
 
     var driverName: String
-        get() = prefs.getString(KEY_DRIVER_NAME, "quý khách") ?: "quý khách"
-        set(value) = prefs.edit().putString(KEY_DRIVER_NAME, value.trim().ifBlank { "quý khách" }).apply()
+        get() = prefs.getString(KEY_DRIVER_NAME, "anh") ?: "anh"
+        set(value) = prefs.edit().putString(KEY_DRIVER_NAME, value.trim().ifBlank { "anh" }).apply()
 
     var rolloffReminderEnabled: Boolean
         get() = prefs.getBoolean(KEY_ROLLOFF_REMINDER, true)

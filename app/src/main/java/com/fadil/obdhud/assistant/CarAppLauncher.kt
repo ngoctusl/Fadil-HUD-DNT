@@ -336,7 +336,7 @@ object CarAppLauncher {
     fun adjustScreenBrightness(context: Context, increase: Boolean): String {
         return runCatching {
             if (!Settings.System.canWrite(context)) {
-                return "Để chỉnh độ sáng màn hình bằng giọng nói, quý khách cần cấp quyền Thay đổi cài đặt hệ thống cho Fadil trong Cài đặt Android nhé."
+                return "Để em chỉnh độ sáng màn hình bằng giọng nói được, cấp giúp em quyền Thay đổi cài đặt hệ thống trong Cài đặt Android nhé!"
             }
             Settings.System.putInt(
                 context.contentResolver,

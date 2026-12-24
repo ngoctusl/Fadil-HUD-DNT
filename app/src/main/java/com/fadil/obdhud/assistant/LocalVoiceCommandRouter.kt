@@ -48,17 +48,19 @@ object LocalVoiceCommandRouter {
         val lower = text.lowercase(Locale.ROOT)
         if (lower.isBlank()) return CommandResult(false)
 
-        // 1. Điều khiển âm lượng
+        // 1. Điều khiển âm lượng (tránh bắt nhầm câu đời thường như "mưa to lên", "đường nhỏ lại", "xe im lặng quá")
         when {
-            lower.contains("tăng âm lượng") || lower.contains("to lên") || lower.contains("mở to") -> {
+            lower.contains("tăng âm lượng") || lower.contains("vặn to") || lower.contains("bật to") ||
+                lower.contains("mở to nhạc") || lower.contains("to tiếng") || lower == "to lên" || lower == "mở to" -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_RAISE, steps = 2)
-                return CommandResult(true, "Đã tăng âm lượng.", shouldAutoMinimize = true)
+                return CommandResult(true, "Dạ em tăng âm lượng lên rồi ạ.", shouldAutoMinimize = true)
             }
-            lower.contains("giảm âm lượng") || lower.contains("nhỏ lại") || lower.contains("nhỏ xuống") -> {
+            lower.contains("giảm âm lượng") || lower.contains("vặn nhỏ") || lower.contains("nhỏ tiếng") ||
+                lower.contains("giảm nhỏ") || lower.contains("nhỏ nhạc") || lower == "nhỏ lại" || lower == "nhỏ xuống" -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_LOWER, steps = 2)
-                return CommandResult(true, "Đã giảm âm lượng.", shouldAutoMinimize = true)
+                return CommandResult(true, "Dạ em giảm âm lượng xuống rồi ạ.", shouldAutoMinimize = true)
             }
-            lower.contains("tắt tiếng") || lower.contains("im lặng") -> {
+            lower.contains("tắt tiếng") || lower.contains("tắt âm") || lower == "im lặng" || lower == "im đi" -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_MUTE, steps = 1)
                 return CommandResult(true, "", shouldAutoMinimize = true)
             }
@@ -118,8 +120,8 @@ object LocalVoiceCommandRouter {
             )
             val reply = when {
                 appUsed == null -> "Chưa tìm thấy ứng dụng nghe nhạc hoặc YouTube trên màn hình xe."
-                query.isNotBlank() -> "Đang mở $appUsed phát bài $query cho quý khách."
-                else -> "Đang mở $appUsed cho quý khách."
+                query.isNotBlank() -> "Dạ em mở $appUsed bật bài $query ngay ạ!"
+                else -> "Dạ em mở $appUsed ngay đây ạ!"
             }
             return CommandResult(true, reply, shouldAutoMinimize = appUsed != null)
         }
@@ -185,16 +187,16 @@ object LocalVoiceCommandRouter {
                                         val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
                                         ", cách đây khoảng $kmStr ki-lô-mét"
                                     } ?: ""
-                                    "Em tìm thấy ${found.name}$distTxt. Đang mở $openedApp dẫn đường ngay cho quý khách!"
+                                    "Em thấy ${found.name}$distTxt rồi! Mở $openedApp dẫn đường ngay đây ạ!"
                                 }
-                                else -> "Đang mở $openedApp dẫn đường đến $dest cho quý khách!"
+                                else -> "Dạ em mở $openedApp dẫn đường đến $dest ngay ạ!"
                             }
                             onAsyncStatus?.invoke("🗺️ Dẫn đường $openedApp", msg, true)
                         }
                     }.start()
                     return CommandResult(
                         handled = true,
-                        spokenReply = "Dạ để em tìm địa chỉ $dest trên mạng cho chính xác, quý khách đợi em mấy giây nhé!",
+                        spokenReply = "Để em tra địa chỉ $dest cho chuẩn rồi mở dẫn đường ngay, đợi em vài giây nhé!",
                         shouldAutoMinimize = false
                     )
                 } else {
@@ -219,7 +221,7 @@ object LocalVoiceCommandRouter {
         }
 
         // 5B. Chuyển 3 Chế độ Khoang lái xe sang (Drive Moods)
-        if (lower.contains("chế độ thư giãn") || lower.contains("đi phố")) {
+        if (lower.contains("chế độ thư giãn") || lower.contains("chế độ đi phố") || lower.contains("chuyển sang đi phố")) {
             return applyMoodCommand(context, DriveMood.CHILL)
         }
         if (lower.contains("chế độ đổ đèo") || lower.contains("chế độ leo đèo") || lower.contains("chế độ thể thao")) {
@@ -249,12 +251,13 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, msg, shouldAutoMinimize = true)
         }
 
-        // 6A. Đổi nhanh các chế độ nháy màn & đánh nhạc mờ VIP bằng giọng nói
+        // 6A. Đổi nhanh các chế độ nháy màn & đánh nhạc mờ VIP bằng giọng nói (yêu cầu ngữ cảnh đèn/hiệu ứng/chế độ)
+        val hasLedContext = listOf("đèn", "led", "sóng", "hiệu ứng", "kiểu", "chế độ", "nháy", "bật", "đổi", "chuyển").any { lower.contains(it) }
         val requestedLedMode = when {
-            lower.contains("cột sóng") || lower.contains("equalizer") -> EdgeLedMode.MUSIC_EQ_OVERLAY
-            lower.contains("sóng mờ") || lower.contains("sóng lụa") || lower.contains("đánh nhạc mờ") -> EdgeLedMode.MUSIC_WAVE_OVERLAY
-            lower.contains("cực quang") || lower.contains("maybach") -> EdgeLedMode.VIP_AURORA_PULSE
-            lower.contains("sao chổi") || lower.contains("tia sáng") -> EdgeLedMode.VIP_STROBE_BEAM
+            hasLedContext && (lower.contains("cột sóng") || lower.contains("equalizer")) -> EdgeLedMode.MUSIC_EQ_OVERLAY
+            hasLedContext && (lower.contains("sóng mờ") || lower.contains("sóng lụa") || lower.contains("đánh nhạc mờ")) -> EdgeLedMode.MUSIC_WAVE_OVERLAY
+            hasLedContext && (lower.contains("cực quang") || lower.contains("maybach")) -> EdgeLedMode.VIP_AURORA_PULSE
+            hasLedContext && (lower.contains("sao chổi") || lower.contains("tia sáng")) -> EdgeLedMode.VIP_STROBE_BEAM
             lower.contains("đổi kiểu đèn") || lower.contains("đổi kiểu nháy") || lower.contains("đổi đèn viền") -> {
                 val vipModes = listOf(
                     EdgeLedMode.MUSIC_REACTIVE,
@@ -328,7 +331,7 @@ object LocalVoiceCommandRouter {
             val lat = prefs.lastParkedLat
             val lon = prefs.lastParkedLon
             if (lat == 0.0 && lon == 0.0) {
-                return CommandResult(true, "Fadil chưa có tọa độ đỗ xe nào được lưu. Khi kết thúc chuyến đi có GPS, Fadil sẽ tự ghim vị trí đỗ xe cho quý khách.", shouldAutoMinimize = false)
+                return CommandResult(true, "Em chưa có tọa độ đỗ xe nào được lưu cả. Chuyến nào có GPS lúc tắt máy em sẽ tự ghim lại vị trí đỗ xe cho nhé!", shouldAutoMinimize = false)
             }
             val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon(Vị trí đỗ xe Fadil)")
             val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -345,8 +348,9 @@ object LocalVoiceCommandRouter {
             )
         }
 
-        // 6E. Hỏi tốc độ, độ cao, độ dốc, hướng đi hoàn toàn OFFLINE (chạy cả khi chưa cắm Vgate)
-        if (lower.contains("tốc độ bao nhiêu") || lower.contains("đang đi bao nhiêu") || lower.contains("độ cao bao nhiêu") || lower.contains("hướng nào") || lower.contains("độ dốc")) {
+        // 6E. Hỏi tốc độ, độ cao, độ dốc, hướng đi thực tế (không cướp câu hỏi tư vấn tiết kiệm xăng / luật tốc độ tối đa)
+        val isSpeedRuleOrAdvice = listOf("nên đi", "tiết kiệm", "tối đa", "khu dân cư", "quy định", "cho phép", "luật").any { lower.contains(it) }
+        if (!isSpeedRuleOrAdvice && (lower.contains("tốc độ bao nhiêu") || lower.contains("đang đi bao nhiêu") || lower.contains("độ cao bao nhiêu") || lower.contains("hướng nào") || lower.contains("độ dốc"))) {
             val parts = mutableListOf<String>()
             telemetry?.speedKmh?.let { parts.add("Tốc độ hiện tại $it ki-lô-mét trên giờ") }
             if (!telemetry?.headingVi.isNullOrBlank()) parts.add("đang đi hướng ${telemetry?.headingVi}")
@@ -376,32 +380,26 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, parts.joinToString(", ") + ".", shouldAutoMinimize = false)
         }
 
-        // 6G. Hỏi sổ xăng & tiền xăng tháng này hoàn toàn OFFLINE
-        if (lower.contains("sổ xăng") || lower.contains("tiền xăng") || lower.contains("đổ xăng")) {
+        // 6G. Hỏi sổ xăng & tiền xăng tháng này (không cướp câu hỏi "nên đổ xăng gì", "đổ xăng 92 hay 95")
+        val isFuelAdviceQuestion = listOf("xăng gì", "xăng nào", "92", "95", "mấy lít", "bao nhiêu lít", "tìm cây xăng").any { lower.contains(it) }
+        if (!isFuelAdviceQuestion && (lower.contains("sổ xăng") || lower.contains("tiền xăng") || lower.contains("tháng này đổ") || lower.contains("ghi đổ xăng"))) {
             val prefs = PrefsManager(context)
             val ledger = FuelLedgerRepository(context)
             val monthVnd = ledger.getCurrentMonthTotalVnd()
             val veStr = String.format(Locale.US, "%.2f", prefs.fuelVeMultiplier).replace(".", " phẩy ")
             val reply = if (monthVnd > 0L) {
                 val kVnd = monthVnd / 1000L
-                "Fadil báo cáo, tổng tiền xăng quý khách đã ghi trong tháng này là $kVnd nghìn đồng. Hệ số hiệu chỉnh tiêu hao VE hiện tại là $veStr."
+                "Tháng này mình đã đổ hết $kVnd nghìn tiền xăng rồi đó ạ. Hệ số hiệu chỉnh tiêu hao VE hiện đang là $veStr."
             } else {
-                "Fadil chưa thấy lần đổ xăng nào được ghi trong tháng này. Quý khách có thể bấm Sổ tháng trên màn hình chính để ghi đổ xăng nhé."
+                "Tháng này chưa thấy ghi lần đổ xăng nào cả. Khi nào đổ xong bấm Sổ tháng trên màn hình chính để em theo dõi giúp nhé!"
             }
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 
-        // 6H. Bạn đồng hành Offline: Đố vui, Đáp án, Trí nhớ lịch sử mở máy, Bật/tắt lắng nghe
-        if (lower.contains("đố vui") || lower.contains("câu đố") || lower.contains("chán quá") || lower.contains("buồn quá")) {
-            val reply = CompanionMemoryStore(context).pickNextRiddle()
-            return CommandResult(true, reply, shouldAutoMinimize = false)
-        }
-        if (lower.contains("đáp án") || lower.contains("bật mí") || lower.contains("trả lời đi")) {
-            val reply = CompanionMemoryStore(context).consumePendingRiddleAnswer()
-            return CommandResult(true, reply, shouldAutoMinimize = false)
-        }
+        // 6H. Trí nhớ lịch sử mở máy, Bật/tắt lắng nghe (đố vui & tâm sự chuyển xuống OfflineVietnameseBrain đa lượt thông minh hơn)
         if (lower.contains("fadil nhớ gì") || lower.contains("hôm nay đi mấy chuyến") || lower.contains("mở máy mấy lần")) {
-            val reply = CompanionMemoryStore(context).buildMemorySummaryReply()
+            val driver = PrefsManager(context).driverName.ifBlank { "anh" }
+            val reply = CompanionMemoryStore(context).buildMemorySummaryReply(driver)
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
         if (lower.contains("bạn đồng hành") || lower.contains("lắng nghe không gian")) {
@@ -411,15 +409,16 @@ object LocalVoiceCommandRouter {
             if (turnOn || turnOff) {
                 if (lower.contains("lắng nghe")) prefs.ambientMicWatchEnabled = turnOn else prefs.companionModeEnabled = turnOn
                 context.startService(Intent(context, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
-                val reply = if (turnOn) "Fadil đã bật chế độ bạn đồng hành lắng nghe thông minh cho quý khách." else "Fadil đã tạm tắt chế độ bạn đồng hành tự gợi chuyện."
+                val reply = if (turnOn) "Dạ em đã bật chế độ lắng nghe thông minh để đồng hành cùng ${prefs.driverName} rồi ạ!" else "Dạ em tạm tắt chế độ tự gợi chuyện, cần gì cứ gọi em nhé!"
                 return CommandResult(true, reply, shouldAutoMinimize = true)
             }
         }
 
-        // 7. Hỏi tình trạng sức khỏe xe hoàn toàn OFFLINE
-        if (lower.contains("tình trạng xe") || lower.contains("xe khỏe không") || lower.contains("xe thế nào") ||
-            lower.contains("nhiệt độ nước") || lower.contains("ắc quy bao nhiêu") || lower.contains("kiểm tra xe")
-        ) {
+        // 7. Hỏi thông số cảm biến trực tiếp (nhiệt độ nước / ắc quy hiện tại);
+        //    câu hỏi sức khỏe tổng quát ("xe khỏe không", "tình trạng xe", "kiểm tra xe") chuyển xuống OfflineVietnameseBrain
+        //    để kết hợp cả bệnh vừa cảnh báo + mức xăng + lịch bảo dưỡng + gợi ý kỹ thuật!
+        val isSpecQuestion = listOf("chuẩn", "loại nào", "bao nhiêu là", "mấy vôn là", "thay loại", "thay bình").any { lower.contains(it) }
+        if (!isSpecQuestion && (lower.contains("nhiệt độ nước") || lower.contains("ắc quy bao nhiêu") || lower.contains("điện áp bao nhiêu"))) {
             return CommandResult(true, buildVehicleStatusReply(telemetry), shouldAutoMinimize = false)
         }
 
@@ -431,9 +430,9 @@ object LocalVoiceCommandRouter {
         ) {
             val res = CarAppLauncher.openCamera360(context)
             val msg = if (res.opened) {
-                "Đang mở ${res.appLabel} cho quý khách."
+                "Dạ em mở ${res.appLabel} ngay ạ!"
             } else {
-                "Đã gửi lệnh mở Camera 360 tới màn hình xe, nếu chưa hiện quý khách kiểm tra lại tên ứng dụng 360 trên đầu OXPRO nhé."
+                "Em đã gửi lệnh mở Camera 360 rồi, nếu chưa hiện thì kiểm tra lại tên app 360 trên màn OXPRO giúp em nhé!"
             }
             return CommandResult(true, msg, shouldAutoMinimize = res.opened)
         }
@@ -500,7 +499,7 @@ object LocalVoiceCommandRouter {
                         .trim()
                         .removePrefix("nữa").removePrefix("sau").removePrefix("thì").removePrefix("nhớ")
                         .trim(' ', ',', '.', '!')
-                    val driver = PrefsManager(context).driverName.ifBlank { "quý khách" }
+                    val driver = PrefsManager(context).driverName.ifBlank { "anh" }
                     CarAppLauncher.scheduleVoiceTimer(delayMs, afterTime, driver) { ringMsg ->
                         onAsyncStatus?.invoke("⏰ Hẹn giờ Fadil", ringMsg, true)
                     }
@@ -516,7 +515,7 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, if (n > 0) "Đã xóa toàn bộ $n ghi chú đã lưu ạ." else "Sổ ghi chú đang trống ạ.", shouldAutoMinimize = true)
         }
         if (listOf("đọc ghi chú", "xem ghi chú", "có ghi chú gì", "mở ghi chú").any { lower.contains(it) }) {
-            val driver = PrefsManager(context).driverName.ifBlank { "quý khách" }
+            val driver = PrefsManager(context).driverName.ifBlank { "anh" }
             return CommandResult(true, CarAppLauncher.readVoiceNotesSummary(context, driver), shouldAutoMinimize = false)
         }
         if (listOf("ghi chú ", "lưu ghi chú ", "nhớ giúp anh ", "nhớ giúp em ", "nhớ giúp tôi ", "note lại ").any { lower.contains(it) }) {
@@ -540,7 +539,7 @@ object LocalVoiceCommandRouter {
             if (appQuery.length >= 2 && blockedPhrases.none { appQuery.lowercase(Locale.ROOT).startsWith(it) }) {
                 val res = CarAppLauncher.openAppBySpokenName(context, appQuery)
                 if (res.opened) {
-                    return CommandResult(true, "Đang mở ${res.appLabel} cho quý khách.", shouldAutoMinimize = true)
+                    return CommandResult(true, "Dạ em mở ${res.appLabel} ngay ạ!", shouldAutoMinimize = true)
                 }
             }
         }
@@ -623,9 +622,10 @@ object LocalVoiceCommandRouter {
     }
 
     fun buildCopilotTrainingPrompt(driverName: String): String {
-        return "Từ giờ bạn là trợ lý thông minh tên là Fadil trên xe ô tô VinFast Fadil, luôn tự xưng là Fadil và gọi người ngồi trên xe là quý khách. " +
-            "Hãy trò chuyện thân thiện, ngắn gọn (2-3 câu, dễ nghe bằng giọng nói khi đang lái xe), không dùng ký tự markdown hay emoji. " +
-            "Khi quý khách muốn mở ứng dụng hoặc điều khiển nhạc, Fadil hãy trả lời lịch sự, ngắn gọn rồi thêm ĐÚNG 1 thẻ lệnh ở cuối câu: " +
+        val who = driverName.trim().ifBlank { "anh" }
+        return "Từ giờ bạn chính là chiếc xe VinFast Fadil 2019 màu đỏ biết nói chuyện thông minh, tự xưng là em và gọi người lái là $who (không dùng cách xưng hô cứng nhắc như quý khách hay báo cáo). " +
+            "Trò chuyện tự nhiên, ấm áp, hóm hỉnh vừa phải và sắc bén; trả lời ngắn gọn 2-3 câu dễ nghe khi đang lái xe, tuyệt đối không dùng ký tự markdown hay emoji. Nếu $who hỏi về lỗi xe hoặc kỹ thuật thì giải thích rõ ràng, chuẩn xác và gợi ý cách kiểm tra cụ thể. " +
+            "Khi $who muốn mở ứng dụng hoặc điều khiển nhạc, hãy đáp tự nhiên rồi thêm ĐÚNG 1 thẻ lệnh ở cuối câu: " +
             "[CMD:ZING:tên bài hát hoặc thể loại] để mở Zing MP3, " +
             "[CMD:YT:từ khóa] để mở YouTube, " +
             "[CMD:VIETMAP:] để mở Vietmap Live, " +
@@ -641,32 +641,37 @@ object LocalVoiceCommandRouter {
             Intent(context, ObdForegroundService::class.java)
                 .setAction(ObdForegroundService.ACTION_APPLY_MOOD)
         )
-        return CommandResult(true, "Fadil đã chuyển sang chế độ khoang lái ${mood.labelVi} cho quý khách.", shouldAutoMinimize = true)
+        return CommandResult(true, "Dạ em đổi sang không gian ${mood.labelVi} rồi đấy ạ!", shouldAutoMinimize = true)
     }
 
     private fun buildVehicleStatusReply(data: TelemetryData?): String {
         if (data == null) {
-            return "Hiện chưa có dữ liệu cảm biến từ màn hình."
+            return "Em chưa nhận được dữ liệu cảm biến nào, chờ em một xíu nhé!"
         }
         if (data.coolantTempC == null && data.voltageV == null) {
-            val sb = StringBuilder("Fadil đang chạy chế độ thông minh OXPRO chưa cắm OBD2: ")
-            data.speedKmh?.let { sb.append("Tốc độ GPS $it ki-lô-mét trên giờ. ") }
-            data.altitudeM?.let { sb.append("Độ cao $it mét. ") }
-            sb.append("Điểm lái êm đạt ${data.ecoScore} trên 100. ")
-            data.headUnitTempC?.let { sb.append("Nhiệt độ màn hình $it độ C. ") }
-            sb.append("Khi cắm cục Vgate iCar Pro vào, Fadil sẽ đọc thêm nhiệt độ nước, ắc quy và mã lỗi động cơ cho quý khách.")
-            return sb.toString()
+            val parts = mutableListOf<String>()
+            data.speedKmh?.let { parts.add("tốc độ GPS $it cây một giờ") }
+            data.altitudeM?.let { parts.add("độ cao $it mét") }
+            parts.add("điểm lái êm ${data.ecoScore} trên 100")
+            data.headUnitTempC?.let { parts.add("nhiệt độ màn hình $it độ C") }
+            return "Em vẫn đang chạy ổn áp nha: ${parts.joinToString(", ")}. Khi nào cắm cục OBD2 Vgate vào em sẽ đọc thêm cả nhiệt độ nước, ắc quy với mức xăng cho nhé!"
         }
-        val sb = StringBuilder("Tình trạng xe hiện tại: ")
-        data.coolantTempC?.let { sb.append("Nhiệt độ nước làm mát $it độ C. ") }
+        val parts = mutableListOf<String>()
+        data.coolantTempC?.let { parts.add("nước làm mát $it độ C") }
         data.voltageV?.let {
             if (it > 5.0) {
                 val vStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
-                sb.append("Điện áp $vStr vôn. ")
+                parts.add("điện áp $vStr vôn")
             }
         }
-        sb.append("Điểm sức khỏe xe đạt ${data.vehicleHealthScore} trên 100.")
-        return sb.toString()
+        data.fuelLevelPct?.let { parts.add("bình xăng còn $it phần trăm") }
+        val score = data.vehicleHealthScore
+        val feel = when {
+            score >= 90 -> "khỏe re luôn"
+            score >= 75 -> "tạm ổn nhưng nhớ để ý các chỉ số nhé"
+            else -> "hơi mệt trong người một chút, hỏi em chi tiết kỹ thuật để em báo rõ bệnh nha"
+        }
+        return "Người em đang $feel: ${parts.joinToString(", ")}, điểm sức khỏe đạt $score trên 100 ạ!"
     }
 
     private fun isPackageInstalled(context: Context, pkg: String): Boolean {

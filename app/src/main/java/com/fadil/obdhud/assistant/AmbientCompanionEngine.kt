@@ -93,7 +93,7 @@ class AmbientCompanionEngine(
         val recentHardBrake = data.hardBrakeEventMs > 0L && (now - data.hardBrakeEventMs) <= 4000L
         if (recentSpike && recentHardBrake && now - lastSpikeCheckInMs >= 300_000L) {
             lastSpikeCheckInMs = now
-            onSpeakCompanionMessage("Fadil vừa nghe thấy tiếng động mạnh kèm phanh gấp. Quý khách ổn cả chứ ạ? Cứ bình tĩnh lái chậm lại một chút nhé.")
+            onSpeakCompanionMessage("Úi em vừa nghe thấy tiếng động mạnh kèm phanh gấp! Mình ổn cả chứ ạ? Cứ bình tĩnh chạy chậm lại kiểm tra một chút nhé!")
             return
         }
 
@@ -109,7 +109,7 @@ class AmbientCompanionEngine(
                 lastBoredomSpokenMs = now
                 quietCruiseStartMs = now
                 boredomCountThisTrip++
-                val msg = memoryStore.pickBoredomBreaker(stats.distanceKm, data.ecoScore, data.altitudeM)
+                val msg = memoryStore.pickBoredomBreaker(stats.distanceKm, data.ecoScore, data.altitudeM, prefs.driverName)
                 onSpeakCompanionMessage(msg)
             }
         } else {

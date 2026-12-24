@@ -132,7 +132,13 @@ class FloatingOverlayController(
         }
 
         setupDragAndTap(view, params, btnMic)
-        windowManager.addView(view, params)
+        val added = runCatching { windowManager.addView(view, params) }.isSuccess
+        if (!added) {
+            btnMicIcon = null
+            micVoiceWaveView = null
+            bubbleMicBadge = null
+            return false
+        }
         rootView = view
         layoutParams = params
 
@@ -145,6 +151,9 @@ class FloatingOverlayController(
         rootView = null
         layoutParams = null
         lastShowingBubble = null
+        btnMicIcon = null
+        micVoiceWaveView = null
+        bubbleMicBadge = null
     }
 
     fun update(state: ConnectionState, data: TelemetryData) {
@@ -299,7 +308,7 @@ class FloatingOverlayController(
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                         putExtra(MainActivity.EXTRA_USER_EXPLICIT_OPEN, true)
                                     }
-                                    context.startActivity(intent)
+                                    runCatching { context.startActivity(intent) }
                                 } else if (voiceBodyText != null && !voiceIsListening) {
                                     clearVoiceCard()
                                 } else {

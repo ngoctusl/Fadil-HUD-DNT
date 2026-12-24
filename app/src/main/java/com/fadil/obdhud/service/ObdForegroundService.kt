@@ -195,7 +195,7 @@ class ObdForegroundService : Service() {
             onVoiceUiClear = {
                 mainHandler.post { overlayController.clearVoiceCard() }
             },
-            onPauseAmbientMic = { paused -> ambientCompanion.setPausedForVoice(paused) },
+            onPauseAmbientMic = { paused -> ambientCompanion.setPausedForVoice(paused || prefs.alwaysOnVoiceEnabled) },
             onActiveListeningChanged = { active ->
                 if (::alwaysOnVoiceWatcher.isInitialized) {
                     alwaysOnVoiceWatcher.setPausedForActiveVoice(active)
@@ -530,7 +530,7 @@ class ObdForegroundService : Service() {
                 ambientCompanion.setPausedForVoice(true)
             }
             ACTION_RESUME_AMBIENT_MIC -> {
-                ambientCompanion.setPausedForVoice(false)
+                ambientCompanion.setPausedForVoice(prefs.alwaysOnVoiceEnabled)
             }
             ACTION_VOICE_LISTEN -> {
                 ttsEngine.stopSpeaking()

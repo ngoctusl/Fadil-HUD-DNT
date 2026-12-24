@@ -132,55 +132,41 @@ class CompanionMemoryStore(context: Context) {
             gapMs >= 3L * 24 * 3600 * 1000L -> {
                 pickNonRepeating(
                     listOf(
-                        "away_1" to "VinFast Fadil kính chào $driverName một $period thật là vui vẻ! Mấy hôm rồi mới lại được đồng hành cùng $driverName, cảm giác lăn bánh thật tuyệt ạ.",
-                        "away_2" to "VinFast Fadil rất vui được gặp lại $driverName! Chúc $driverName một $period thật nhiều năng lượng và niềm vui.",
-                        "away_3" to "Chào mừng $driverName trở lại khoang lái! VinFast Fadil kính chào $driverName một $period thật êm ái và trọn vẹn."
+                        "away_1" to "Mấy hôm rồi mới gặp lại $driverName đấy, em nhớ cảm giác lăn bánh cùng $driverName quá luôn!",
+                        "away_2" to "Chào $driverName quay lại khoang lái nhé! Chúc $driverName một $period thật nhiều năng lượng và niềm vui!",
+                        "away_3" to "Cuối cùng cũng được đi chơi cùng $driverName rồi! Chúc $driverName một $period thật êm ái nhé."
                     )
                 )
             }
             hour >= 22 || hour < 5 -> {
                 pickNonRepeating(
                     listOf(
-                        "night_1" to "VinFast Fadil kính chào $driverName một buổi tối thật nhẹ nhàng và bình an! Trời đã khuya rồi, xe sẽ đồng hành thật êm ái cùng $driverName.",
-                        "night_2" to "Trời đã về khuya, VinFast Fadil kính chào $driverName và giữ ánh sáng dịu mắt để $driverName chạy xe thật thư thái.",
-                        "night_3" to "VinFast Fadil xin chào $driverName! Đường đêm thoáng đãng, chúc $driverName chạy thật êm và sớm về nghỉ ngơi ạ.",
-                        "night_4" to "VinFast Fadil kính chào $driverName một buổi tối thật yên bình! Có em đồng hành suốt chặng đường đêm rồi nhé."
+                        "night_1" to "Chào $driverName, trời khuya rồi nhé! Em sẽ đồng hành thật êm ái và giữ ánh sáng dịu mắt cho $driverName.",
+                        "night_2" to "Đường đêm thoáng đãng ghê $driverName nhỉ, mình chạy thong thả cho an toàn rồi sớm về nghỉ ngơi nhé!",
+                        "night_3" to "Khuya rồi nhưng em vẫn tỉnh táo lắm $driverName ơi, cần mở nhạc nhẹ hay nói chuyện cho đỡ buồn ngủ cứ gọi em nha!"
                     )
                 )
             }
             dow == Calendar.SATURDAY || dow == Calendar.SUNDAY -> {
                 pickNonRepeating(
                     listOf(
-                        "wknd_1" to "VinFast Fadil kính chào $driverName một $period cuối tuần thật là vui vẻ và thư thái!",
-                        "wknd_2" to "Cuối tuần tuyệt đẹp! VinFast Fadil kính chào $driverName một $period ngập tràn niềm vui và tiếng cười.",
-                        "wknd_3" to "VinFast Fadil kính chào $driverName! Chúc $driverName một $period cuối tuần thật nhẹ nhàng và nhiều kỷ niệm đẹp.",
-                        "wknd_4" to "Chào $period cuối tuần tuyệt vời! VinFast Fadil đã sẵn sàng đưa $driverName vi vu thật êm ái ạ."
+                        "wknd_1" to "Chào $period cuối tuần thật chill nhé $driverName! Hôm nay mình đi đâu chơi đây ạ?",
+                        "wknd_2" to "Cuối tuần rồi $driverName ơi! Em đã sẵn sàng đưa $driverName vi vu thật êm ái rồi đây!",
+                        "wknd_3" to "Chúc $driverName một $period cuối tuần thật thảnh thơi và ngập tràn tiếng cười nhé!"
                     )
                 )
             }
             else -> {
                 pickNonRepeating(
                     listOf(
-                        "greet_1" to "VinFast Fadil kính chào $driverName một $period thật là vui vẻ!",
-                        "greet_2" to "VinFast Fadil kính chào $driverName một $period thật nhiều niềm vui và năng lượng!",
-                        "greet_3" to "VinFast Fadil kính chào $driverName một $period thật êm ái và thư thái!",
-                        "greet_4" to "VinFast Fadil kính chào $driverName một $period thật suôn sẻ và may mắn!",
-                        "greet_5" to "VinFast Fadil kính chào $driverName một $period rực rỡ và đầy hứng khởi!",
-                        "greet_6" to "VinFast Fadil xin kính chào $driverName! Chúc $driverName một $period thật nhẹ nhàng và thuận lợi.",
-                        "greet_7" to "VinFast Fadil kính chào $driverName một $period an lành và tràn ngập tiếng cười!",
-                        "greet_8" to "Kính chào $driverName một $period thật tuyệt vời! VinFast Fadil đã sẵn sàng đồng hành cùng $driverName.",
-                        "greet_9" to "VinFast Fadil kính chào $driverName một $period thật thoải mái và nhiều điều tốt đẹp!",
-                        "greet_10" to "VinFast Fadil kính chào $driverName một $period thật rạng rỡ! Mọi hệ thống trên xe đều đang sẵn sàng.",
-                        "greet_11" to "VinFast Fadil kính chào $driverName một $period bình an và mọi việc hanh thông!",
-                        "greet_12" to "VinFast Fadil kính chào $driverName một $period thật vui tươi! Rất hân hạnh được đồng hành cùng $driverName.",
-                        "greet_13" to "VinFast Fadil kính chào $driverName một $period thật khoan khoái và tràn đầy sức sống!",
-                        "greet_14" to "VinFast Fadil kính chào $driverName một $period thật nhiều may mắn và nụ cười!",
-                        "greet_15" to "VinFast Fadil kính chào $driverName một $period thật dịu êm và dễ chịu!",
-                        "greet_16" to "VinFast Fadil kính chào $driverName một $period thật hứng khởi! Chúc $driverName công việc thuận buồm xuôi gió.",
-                        "greet_17" to "VinFast Fadil kính chào $driverName một $period thật ấm áp và trọn vẹn niềm vui!",
-                        "greet_18" to "VinFast Fadil kính chào $driverName một $period thật khỏe khoắn và đầy năng lượng tích cực!",
-                        "greet_19" to "VinFast Fadil kính chào $driverName một $period thật thảnh thơi! Hôm nay mình cùng lăn bánh thật êm nhé.",
-                        "greet_20" to "VinFast Fadil kính chào $driverName một $period thật rộn ràng niềm vui và bình an trên mọi nẻo đường!"
+                        "greet_1" to "Chào $period vui vẻ nha $driverName! Em sẵn sàng lên đường rồi đây!",
+                        "greet_2" to "Chào $driverName, chúc $driverName một $period thật nhiều năng lượng và suôn sẻ nhé!",
+                        "greet_3" to "Hôm nay tinh thần $driverName thế nào? Chúc $driverName một $period thật êm ái và may mắn nhé!",
+                        "greet_4" to "Chào $driverName một $period rực rỡ! Mọi hệ thống trên người em đều đang ngon lành sẵn sàng lăn bánh!",
+                        "greet_5" to "Lên xe rồi $driverName ơi! Chúc $driverName một $period thật thoải mái, công việc hanh thông nhé!",
+                        "greet_6" to "Chào $period thật dễ chịu nha $driverName! Hôm nay mình cùng lăn bánh thật mượt nhé!",
+                        "greet_7" to "Chào $driverName! Có em đồng hành rồi, chúc $driverName một $period thật vui tươi và bình an!",
+                        "greet_8" to "Chào $period nha $driverName! Cần mở nhạc, chỉ đường hay tám chuyện dọc đường cứ gọi em một tiếng nhé!"
                     )
                 )
             }
@@ -188,23 +174,18 @@ class CompanionMemoryStore(context: Context) {
 
         val memoryFollowUp = if (st.bootCountToday == 1 && st.lastTripKm >= 3.0) {
             val kmStr = String.format(Locale.US, "%.1f", st.lastTripKm).replace(".", " phẩy ")
-            " Chuyến trước $driverName chạy $kmStr ki-lô-mét với điểm lái êm ${st.lastTripEco} điểm rất mượt mà."
+            " Chuyến trước $driverName chạy $kmStr cây mượt thật sự, điểm lái êm tới ${st.lastTripEco} điểm luôn!"
         } else {
             ""
         }
 
         val wish = pickNonRepeating(
             listOf(
-                "wish_1" to "Xin $driverName thắt dây an toàn, kiểm tra cửa xe và hạ phanh tay. Kính chúc $driverName thượng lộ bình an!",
-                "wish_2" to "Nhớ cài dây an toàn trước khi lăn bánh nhé $driverName. Kính chúc $driverName vạn dặm bình an!",
-                "wish_3" to "Xin $driverName kiểm tra gương và dây an toàn. Chúc $driverName lái xe thật êm và nhiều niềm vui!",
-                "wish_4" to "Mọi thứ đã sẵn sàng, xin $driverName thắt dây an toàn nhé. Chúc $driverName có một chuyến đi suôn sẻ!",
-                "wish_5" to "Chúc $driverName tay lái vững vàng, đường đi thông thoáng và mọi điều tốt đẹp ạ!",
-                "wish_6" to "Xin $driverName cài dây an toàn cho yên tâm nhé. Chúc $driverName hành trình thật thoải mái và bình an!",
-                "wish_7" to "Cần mở nhạc hay trò chuyện dọc đường, $driverName cứ bấm nút mic trên thanh HUD nhé. Chúc $driverName thượng lộ bình an!",
-                "wish_8" to "Chúc $driverName một chặng đường thật êm ái, an toàn và gặp nhiều niềm vui bất ngờ ạ!",
-                "wish_9" to "Nhớ kiểm tra dây an toàn và gương chiếu hậu trước khi xuất phát nhé $driverName. Chúc $driverName vạn sự hanh thông!",
-                "wish_10" to "Xe đã sẵn sàng lăn bánh. Kính chúc $driverName đi đến nơi, về đến chốn thật an toàn và vui vẻ ạ!"
+                "wish_1" to "Nhớ thắt dây an toàn rồi mình xuất phát nhé $driverName, chúc $driverName thượng lộ bình an!",
+                "wish_2" to "Cài dây an toàn cho yên tâm nha $driverName, chúc mình có chuyến đi thật êm và vui vẻ!",
+                "wish_3" to "Mọi thứ sẵn sàng hết rồi, $driverName kiểm tra gương với dây an toàn rồi lên đường thôi!",
+                "wish_4" to "Chúc $driverName tay lái vững vàng, đường đi thông thoáng và gặp toàn chuyện vui nhé!",
+                "wish_5" to "Mình cài dây an toàn rồi lăn bánh thôi $driverName ơi, chúc chuyến đi thật trọn vẹn!"
             )
         )
 
@@ -214,18 +195,19 @@ class CompanionMemoryStore(context: Context) {
     /**
      * Gợi ý phá tan không khí yên ắng / nhàm chán trên xe (không lặp lại).
      */
-    fun pickBoredomBreaker(distanceKm: Double, ecoScore: Int, altitudeM: Int?): String {
+    fun pickBoredomBreaker(distanceKm: Double, ecoScore: Int, altitudeM: Int?, driverName: String = "anh"): String {
         val kmInt = distanceKm.toInt().coerceAtLeast(1)
+        val who = driverName.ifBlank { "anh" }
         val candidates = mutableListOf(
-            "bore_music_1" to "Fadil thấy không gian trên xe đang khá yên ắng. Quý khách có muốn Fadil mở chút nhạc Zing MP3 cho vui tai không ạ?",
-            "bore_music_2" to "Đường chạy êm quá quý khách nhỉ. Nếu hơi buồn chán, quý khách cứ nói mở nhạc hoặc bấm mic trò chuyện cùng Fadil nhé.",
-            "bore_riddle_1" to "Không khí hơi trầm lắng một chút, quý khách có muốn nghe Fadil đố một câu đố vui nhẹ nhàng cho tỉnh táo không ạ? Cứ nói đố vui nhé.",
-            "bore_eco_1" to "Fadil khen nhẹ một chút nhé: quý khách đã chạy được $kmInt ki-lô-mét rất êm ái, điểm lái mượt đang đạt $ecoScore trên 100 đấy ạ!",
-            "bore_chat_1" to "Nếu quý khách đang suy nghĩ hay muốn tìm ai đó tâm sự dọc đường, cứ bấm nút mic trên vô lăng, Fadil luôn sẵn sàng lắng nghe quý khách.",
-            "bore_stretch_1" to "Ngồi lái một lúc dễ mỏi vai gáy, khi dừng đèn đỏ quý khách nhớ thả lỏng vai và uống ngụm nước cho tỉnh táo nhé."
+            "bore_music_1" to "Trong xe im ắng quá $who nhỉ, có muốn em mở chút nhạc Zing MP3 cho vui tai không?",
+            "bore_music_2" to "Đường chạy êm ghê $who ơi! Nếu hơi buồn miệng thì cứ gọi em tám chuyện hoặc bảo em kể chuyện cười nha.",
+            "bore_riddle_1" to "Không khí hơi trầm rồi $who ơi, làm một câu đố vui cho tỉnh táo không? Cứ bảo em đố vui nhé!",
+            "bore_eco_1" to "Khen nhẹ $who một cái nhé: chạy liền $kmInt cây cực kỳ mượt luôn, điểm lái êm đang đạt $ecoScore trên 100 đấy!",
+            "bore_chat_1" to "Đang suy nghĩ gì thế $who? Cần ai nghe tâm sự dọc đường cứ gọi em một tiếng, em lúc nào cũng nghe đây!",
+            "bore_stretch_1" to "Lái nãy giờ dễ mỏi vai gáy lắm $who ạ, dừng đèn đỏ nhớ thả lỏng vai với uống ngụm nước cho tỉnh táo nhé!"
         )
         if (altitudeM != null && altitudeM >= 500) {
-            candidates.add("bore_alt_1" to "Mình đang ở độ cao khoảng $altitudeM mét so với mực nước biển rồi đấy quý khách ạ. Không khí vùng cao thật thoáng đãng!")
+            candidates.add("bore_alt_1" to "Mình đang ở độ cao khoảng $altitudeM mét so với mực nước biển rồi đấy $who ơi, không khí vùng cao thoáng đãng thật sự!")
         }
         return pickNonRepeating(candidates)
     }
@@ -235,14 +217,14 @@ class CompanionMemoryStore(context: Context) {
      */
     fun pickNextRiddle(): String {
         val riddles = listOf(
-            "rid_1" to ("Fadil đố quý khách nhé: Cái gì càng chạy càng đứng yên một chỗ? Khi nào muốn biết đáp án, quý khách cứ nói đáp án nhé." to "Đáp án là chiếc đồng hồ hoặc động cơ nổ máy tại chỗ ạ!"),
-            "rid_2" to ("Fadil có câu đố vui: Con đường nào dài nhất Việt Nam mà không có điểm dừng? Quý khách đoán thử xem ạ." to "Đáp án là đường đời ạ!"),
-            "rid_3" to ("Fadil đố quý khách: Cái gì có bốn bánh mà không bao giờ tự chạy được nếu thiếu người yêu thương? Cứ nói đáp án để Fadil bật mí nhé." to "Đáp án là chiếc xe đẩy siêu thị, còn chiếc Fadil thì chỉ cần quý khách ngồi lên là sẵn sàng lăn bánh ạ!"),
-            "rid_4" to ("Fadil đố vui nhẹ nhàng: Thứ gì càng rửa thì càng bẩn?" to "Đáp án là nước ạ!"),
-            "rid_5" to ("Fadil đố quý khách: Cái gì đập thì sống, mà không đập thì chết?" to "Đáp án là trái tim ạ!"),
-            "rid_6" to ("Fadil đố vui: Xe gì không có bánh, không cần xăng mà vẫn đưa người đi khắp thế gian?" to "Đáp án là xe chỉ luồn kim, hoặc trí tưởng tượng ạ!"),
-            "rid_7" to ("Fadil đố quý khách: Mắt gì không nhìn thấy đường nhưng lại giúp xe đi đêm an toàn?" to "Đáp án là mắt mèo phản quang trên đường ạ!"),
-            "rid_8" to ("Fadil đố vui: Cái gì luôn đi trước mũi xe nhưng quý khách không bao giờ chạm tới được?" to "Đáp án là đường chân trời hoặc ánh đèn pha ạ!")
+            "rid_1" to ("Em đố nhé: Cái gì càng chạy càng đứng yên một chỗ? Đoán thử xem, không ra cứ bảo đáp án nhé!" to "Đáp án là cái đồng hồ hoặc động cơ nổ máy tại chỗ ạ!"),
+            "rid_2" to ("Em có câu đố vui: Con đường nào dài nhất Việt Nam mà không có điểm dừng?" to "Đáp án là đường đời ạ!"),
+            "rid_3" to ("Em đố nhé: Cái gì có bốn bánh mà không bao giờ tự chạy được nếu thiếu người đẩy?" to "Đáp án là xe đẩy siêu thị, còn em thì chỉ cần ngồi lên đề máy là lăn bánh ngay ạ!"),
+            "rid_4" to ("Đố nhẹ một câu: Thứ gì càng rửa thì càng bẩn?" to "Đáp án là nước ạ!"),
+            "rid_5" to ("Em đố nhé: Cái gì đập thì sống, mà không đập thì chết?" to "Đáp án là trái tim ạ!"),
+            "rid_6" to ("Đố vui nè: Xe gì không có bánh, không cần xăng mà vẫn đi khắp thế gian?" to "Đáp án là xe chỉ luồn kim, hoặc trí tưởng tượng ạ!"),
+            "rid_7" to ("Em đố nhé: Mắt gì không nhìn thấy đường nhưng lại giúp xe đi đêm an toàn?" to "Đáp án là mắt mèo phản quang trên đường ạ!"),
+            "rid_8" to ("Đố vui nè: Cái gì luôn đi trước mũi xe nhưng mình không bao giờ chạm tới được?" to "Đáp án là đường chân trời hoặc ánh đèn pha ạ!")
         )
         val st = load()
         val fresh = riddles.filterNot { it.first in st.recentSpokenIds }.ifEmpty { riddles }
@@ -255,19 +237,20 @@ class CompanionMemoryStore(context: Context) {
     fun consumePendingRiddleAnswer(): String {
         val st = load()
         if (st.pendingRiddleAnswer.isBlank()) {
-            return "Hiện Fadil chưa đố câu nào ạ. Quý khách cứ nói đố vui để Fadil đọc một câu mới nhé!"
+            return "Em chưa đố câu nào mà! Bảo em đố vui đi để em đọc một câu thật hay nhé!"
         }
         val ans = st.pendingRiddleAnswer
         save(st.copy(pendingRiddleAnswer = ""))
         return ans
     }
 
-    fun buildMemorySummaryReply(): String {
+    fun buildMemorySummaryReply(driverName: String = "anh"): String {
         val st = load()
+        val who = driverName.ifBlank { "anh" }
         return if (st.lastTripKm >= 0.5) {
-            "Chuyến gần nhất quý khách chạy ${String.format(Locale.US, "%.1f", st.lastTripKm).replace(".", " phẩy ")} ki-lô-mét với điểm lái êm ${st.lastTripEco} trên 100 ạ."
+            "Chuyến gần nhất $who chạy ${String.format(Locale.US, "%.1f", st.lastTripKm).replace(".", " phẩy ")} cây với điểm lái êm ${st.lastTripEco} trên 100, mượt lắm luôn!"
         } else {
-            "Fadil đang sẵn sàng ghi nhận hành trình mới cùng quý khách ạ."
+            "Em vẫn đang sẵn sàng ghi lại hành trình mới cùng $who đây ạ!"
         }
     }
 

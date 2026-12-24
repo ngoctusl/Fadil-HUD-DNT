@@ -46,6 +46,7 @@ class EdgeLedOverlayController(
 
     @Volatile private var lastRealAudioMs: Long = 0L
     @Volatile private var lastDirectMusicMs: Long = 0L
+    private var lastVisualizerAttemptMs: Long = 0L
     @Volatile private var isRestingSilent: Boolean = true
     private var watchdogRunning: Boolean = false
 
@@ -84,9 +85,16 @@ class EdgeLedOverlayController(
         override fun run() {
             if (!watchdogRunning || ledView == null) return
             val now = System.currentTimeMillis()
-            if (visualizer == null && hasAudioPermission()) {
-                val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
-                if (musicActive) startVisualizer()
+            if (visualizer == null && hasAudioPermission() && (now - lastVisualizerAttemptMs) >= 4_000L) {
+                val audioMode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
+                val inCall = audioMode == AudioManager.MODE_IN_CALL ||
+                    audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+                    audioMode == AudioManager.MODE_RINGTONE
+                val musicActive = !inCall && runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+                if (musicActive) {
+                    lastVisualizerAttemptMs = now
+                    startVisualizer()
+                }
             }
             if (!isRestingSilent && (now - lastRealAudioMs) > 260L) {
                 isRestingSilent = true

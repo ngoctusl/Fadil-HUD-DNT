@@ -245,7 +245,7 @@ object OfflineVietnameseBrain {
         }
 
         val prefs = PrefsManager(context)
-        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "quý khách" }
+        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
         val now = System.currentTimeMillis()
         val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 120_000L
 
@@ -256,8 +256,8 @@ object OfflineVietnameseBrain {
             return "Dạ em nhắc lại nhé $driver: $lastAssistantSpokenReply"
         }
 
-        // 0C. Hỏi lại bệnh / tình trạng sức khỏe / mức xăng của chính chiếc xe (nhân hóa tự nhiên + giải thích kỹ thuật rõ ràng)
-        tryCarHealthAndFuelSelfReport(norm, driver, telemetry, prefs)?.let {
+        // 0C. Hỏi lại bệnh / tình trạng sức khỏe / mức xăng / tổng quan chuyến đi & bảo dưỡng tổng thể
+        tryCarHealthAndFuelSelfReport(norm, driver, telemetry, tripStats, prefs)?.let {
             lastAssistantSpokenReply = it
             recordTurn("car_health")
             return it
@@ -271,42 +271,49 @@ object OfflineVietnameseBrain {
 
         // 2. Đồng hồ, ngày thứ, đếm ngược cuối tuần & thông số xe / hành trình thời gian thực
         tryLiveTelemetryAndTime(norm, driver, telemetry, tripStats)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
 
         // 3. Máy tính nhẩm, chia tiền, quy đổi đơn vị & ước lượng xăng/quãng đường
         tryMathOrConversion(norm, prefs)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
 
         // 4. Tra cứu trực tiếp lịch bảo dưỡng, dầu máy, dầu hộp số CVT, đăng kiểm, bảo hiểm
         tryMaintenanceLookup(norm, prefs, driver)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
 
         // 5. Xử lý sự cố trên đường & giải thích đèn báo lỗi táp-lô offline
         tryCarTroubleshooting(norm, driver)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
 
         // 6. Chuyên gia kỹ thuật VinFast Fadil 2019 (1.4L + CVT7 JF015E)
         tryFadilSpecs(norm, driver)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
 
         // 7. Cố vấn kỹ năng lái đèo dốc, sương mù, mưa to, an toàn
         tryMountainAndSafetyTips(norm, driver)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
 
         // 8. Luật giao thông cơ bản (tốc độ, khoảng cách, nồng độ cồn, đèn tín hiệu, làn đường)
         tryTrafficRules(norm, driver)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
@@ -314,16 +321,21 @@ object OfflineVietnameseBrain {
         // 9. Tiếp nối hội thoại đa lượt tự nhiên (khi trả lời ngắn: "ừ", "có", "không", "nữa đi"...)
         if (isRecentContext) {
             tryContextualFollowUp(context, norm, driver, lastFollowUpTopic)?.let { (reply, nextTopic) ->
+                lastAssistantSpokenReply = reply
                 recordTurn(nextTopic)
                 return reply
             }
         }
 
         // 10. Khớp kho hội thoại tự nhiên offline_chat_vi.json (Exact + Whole-Phrase + Fuzzy Token Overlap)
-        matchOfflineChatTopic(context, norm, driver)?.let { return it }
+        matchOfflineChatTopic(context, norm, driver)?.let {
+            lastAssistantSpokenReply = it
+            return it
+        }
 
         // 10B. Động cơ tìm kiếm tri thức & hội thoại SQLite FTS4 + BM25 + Đồ thị đồng nghĩa Tiếng Việt (< 3ms)
         OfflineKnowledgeFtsEngine.searchAndCompose(context, norm, driver, requireHighConfidence)?.let {
+            lastAssistantSpokenReply = it
             recordTurn("none")
             return it
         }
@@ -381,14 +393,96 @@ object OfflineVietnameseBrain {
         norm: String,
         driver: String,
         telemetry: TelemetryData?,
+        tripStats: TripStats?,
         prefs: PrefsManager
     ): String? {
+        val now = System.currentTimeMillis()
+        val hasRecentSymptom = lastHealthTechnicalDetail.isNotBlank() && (now - lastHealthSymptomMs) <= 20 * 60_000L
+
+        // Tiếp nối hỏi sâu nguyên nhân / cách xử lý sau khi xe vừa báo ốm hoặc vừa cảnh báo kỹ thuật
+        val asksDeepFollowUp = hasRecentSymptom && containsAny(
+            norm,
+            "vi sao", "tai sao", "sao the", "sao vay", "the phai lam sao", "xu ly the nao",
+            "cach xu ly", "co nguy hiem khong", "di tiep duoc khong", "chay tiep duoc khong",
+            "noi ro hon", "chi tiet hon", "giai thich ro", "sua mat nhieu khong"
+        )
+        if (asksDeepFollowUp) {
+            return "Dạ em giải thích rõ vụ $lastHealthSymptomTitle nhé $driver: $lastHealthTechnicalDetail"
+        }
+
+        // Hỏi tóm tắt chuyến đi / điểm lái êm thực tế
+        if (containsAny(norm, "tom tat chuyen di", "chuyen di hom nay", "diem lai xe", "diem lai em", "hom nay chay bao nhieu", "di duoc bao nhieu cay")) {
+            val km = tripStats?.distanceKm ?: 0.0
+            val durMin = ((telemetry?.tripDurationSec ?: 0L) / 60L).toInt()
+            val eco = telemetry?.ecoScore ?: 90
+            val maxSpd = tripStats?.maxSpeedKmh ?: (telemetry?.speedKmh ?: 0)
+            return if (km >= 0.3 || durMin >= 1) {
+                val kmStr = String.format(Locale.US, "%.1f", km).replace(".", " phẩy ")
+                val praise = when {
+                    eco >= 90 -> "chân ga cực kỳ mượt luôn"
+                    eco >= 75 -> "chạy khá êm ái rồi"
+                    else -> "hơi vội một chút, chạy dịu ga thêm là tiết kiệm xăng lắm"
+                }
+                "Chuyến này mình đi được $kmStr cây trong khoảng $durMin phút, tốc độ cao nhất $maxSpd cây một giờ. Điểm lái êm đạt $eco trên 100 — $driver $praise!"
+            } else {
+                "Mình mới bắt đầu hành trình thôi $driver ơi, chạy thêm một đoạn là em tổng kết đầy đủ quãng đường, tốc độ với điểm lái êm cho nhé!"
+            }
+        }
+
+        // Hỏi tư vấn tốc độ tiết kiệm xăng cho Fadil 1.4L CVT
+        if (containsAny(norm, "toc do tiet kiem", "chay bao nhieu tiet kiem", "nen di toc do bao nhieu", "di sao cho do ton xang", "tiet kiem xang")) {
+            val spd = telemetry?.speedKmh
+            val rpm = telemetry?.rpm
+            val liveTip = if (spd != null && spd >= 20 && rpm != null) {
+                " Hiện tại mình đang đi $spd cây một giờ ở $rpm vòng, " +
+                    if (rpm <= 2100) "vòng tua đang cực kỳ đẹp và tiết kiệm luôn!" else "nới nhẹ ga cho tua về quanh 1500 đến 2000 vòng là ăn xăng ít nhất ạ!"
+            } else ""
+            return "Với động cơ 1 phẩy 4 hộp số CVT của em, dải tốc độ tiết kiệm xăng nhất là đều ga tầm 60 đến 80 cây một giờ, giữ vòng tua quanh 1500 đến 2000 vòng thì chỉ ăn khoảng 5 phẩy 2 đến 5 phẩy 8 lít trên 100 cây thôi $driver ạ!$liveTip"
+        }
+
+        // Hỏi về không khí trong xe / nhiệt độ cabin / lấy gió trong hay gió ngoài
+        if (containsAny(norm, "khong khi trong xe", "trong xe nong khong", "trong xe bi khong", "lay gio ngoai", "lay gio trong", "nhiet do cabin", "nhiet do trong xe", "nhiet do ngoai troi")) {
+            val ambC = telemetry?.ambientTempC
+            val huC = telemetry?.headUnitTempC
+            val mins = ((telemetry?.tripDurationSec ?: 0L) / 60L).toInt()
+            val parts = mutableListOf<String>()
+            if (ambC != null) parts.add("ngoài trời đang khoảng $ambC độ C")
+            if (huC != null) parts.add("nhiệt độ màn hình táp-lô khoảng $huC độ C")
+            if (mins >= 35) parts.add("mình đã chạy liên tục $mins phút rồi")
+            val advice = when {
+                mins >= 45 -> "nên chuyển sang lấy gió ngoài tầm 2 đến 3 phút hoặc hé nhẹ kính cho cabin thoáng khí, tránh tích CO2 gây buồn ngủ nhé!"
+                ambC != null && ambC >= 34 -> "trời ngoài khá nắng, nếu mới lên xe thì hé kính một phút xả khí nóng trước rồi lấy gió trong bật điều hòa sẽ mát rất nhanh ạ!"
+                ambC != null && ambC <= 16 -> "trời hơi lạnh dễ mờ kính, bật sấy kính hoặc lấy gió ngoài nhẹ là kính trong veo ngay ạ!"
+                else -> "đi phố bụi thì lấy gió trong cho sạch, chạy đường trường thoáng cứ tầm 45 đến 60 phút lấy gió ngoài 2 phút là không khí trong xe cực kỳ dễ chịu ạ!"
+            }
+            val prefix = if (parts.isNotEmpty()) "Hiện tại ${parts.joinToString(", ")}. " else ""
+            return "${prefix}Gợi ý cho $driver nè: $advice"
+        }
+
+        // Hỏi tổng kiểm tra / tư vấn bảo dưỡng tổng thể một lần
+        if (containsAny(norm, "tu van bao duong", "sap phai lam gi", "kiem tra tong the", "den han gi chua", "can bao duong gi")) {
+            val oilUsed = (prefs.totalOdoKm - prefs.lastOilChangeKm).coerceAtLeast(0f).roundToInt()
+            val oilRem = (prefs.oilIntervalKm - oilUsed).coerceAtLeast(0)
+            val cvtUsed = (prefs.totalOdoKm - prefs.lastCvtChangeKm).coerceAtLeast(0f).roundToInt()
+            val cvtRem = (prefs.cvtIntervalKm - cvtUsed).coerceAtLeast(0)
+            val insp = prefs.inspectionDueDate.takeIf { it.isNotBlank() }?.let { d ->
+                daysUntilDate(d)?.let { "đăng kiểm còn $it ngày" }
+            }
+            val parts = mutableListOf<String>()
+            parts.add(if (oilRem <= 300) "nhớt máy sắp tới kỳ thay (còn $oilRem cây)" else "nhớt máy còn chạy được $oilRem cây")
+            parts.add(if (cvtRem <= 1000) "dầu hộp số CVT sắp tới kỳ thay (còn $cvtRem cây)" else "dầu CVT còn $cvtRem cây")
+            if (insp != null) parts.add(insp)
+            telemetry?.coolantTempC?.let { parts.add("nước làm mát hiện $it độ C") }
+            telemetry?.fuelLevelPct?.let { parts.add("xăng còn $it phần trăm") }
+            return "Em rà nhanh một lượt cho $driver nè: ${parts.joinToString(", ")}. Mọi thứ đều trong tầm kiểm soát ạ!"
+        }
+
         val asksAboutSickness = containsAny(
             norm,
             "em bi om gi", "em bi sao", "bi lam sao", "bi benh gi", "om gi the", "sao keu om",
             "sao keu sot", "sao keu doi", "can di kham gi", "kham gi", "chi tiet ky thuat",
             "em co khoe khong", "suc khoe em", "suc khoe xe", "xe co bi gi khong", "em on khong",
-            "em met khong", "kiem tra suc khoe"
+            "em met khong", "kiem tra suc khoe", "tinh trang xe", "xe khoe khong", "xe the nao", "kiem tra xe"
         )
         val asksAboutFuel = containsAny(
             norm,
@@ -398,7 +492,6 @@ object OfflineVietnameseBrain {
 
         if (!asksAboutSickness && !asksAboutFuel) return null
 
-        val now = System.currentTimeMillis()
         val fuelPct = telemetry?.fuelLevelPct
         val ect = telemetry?.coolantTempC
         val volt = telemetry?.voltageV
@@ -445,7 +538,7 @@ object OfflineVietnameseBrain {
         }
 
         if (issues.isNotEmpty()) {
-            return "Dạ em báo cáo chi tiết cho $driver nè: ${issues.joinToString("; ")}. Xử lý sớm là em lại khỏe re ngay ạ!"
+            return "Em khai thật với $driver nè: ${issues.joinToString("; ")}. Xử lý sớm là em lại khỏe re chạy phăm phăm ngay ạ!"
         }
 
         val vitals = buildList {
@@ -470,7 +563,7 @@ object OfflineVietnameseBrain {
             val chosen = fresh.random()
             activeRiddle = chosen
             recordTurn("riddle_pending")
-            return "Chơi luôn $driver nhé! Câu đố là: ${chosen.question} Quý khách đoán thử xem, hoặc nói chịu để em bật mí ạ."
+            return "Chơi luôn $driver nhé! Câu đố là: ${chosen.question} $driver đoán thử xem, bí quá thì bảo chịu để em bật mí nha!"
         }
 
         val current = activeRiddle
@@ -478,7 +571,7 @@ object OfflineVietnameseBrain {
             if (containsAny(norm, "chiu", "khong biet", "dap an", "bat mi", "giai di", "bo tay", "la gi")) {
                 activeRiddle = null
                 recordTurn("riddle_more")
-                return renderTemplate(current.answerText, driver) + " Quý khách có muốn chơi tiếp câu khác không ạ?"
+                return renderTemplate(current.answerText, driver) + " Làm thêm câu nữa cho vui không $driver?"
             }
             if (current.answerKeywords.any { norm.contains(it) }) {
                 activeRiddle = null
@@ -757,7 +850,7 @@ object OfflineVietnameseBrain {
                 "tru", "-" -> a - b
                 "nhan", "x", "*" -> a * b
                 "chia", "/" -> {
-                    if (abs(b) < 1e-9) return "Không thể chia cho 0 được quý khách ạ."
+                    if (abs(b) < 1e-9) return "Không chia cho 0 được đâu ạ, phép tính đó máy tính nào cũng bó tay!"
                     a / b
                 }
                 else -> return null

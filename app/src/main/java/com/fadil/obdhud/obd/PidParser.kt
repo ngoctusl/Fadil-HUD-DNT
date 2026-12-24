@@ -109,6 +109,13 @@ object PidParser {
         return ((b[0] * 100.0) / 255.0).toInt().coerceIn(0, 100)
     }
 
+    // 01 46: Nhiệt độ môi trường bên ngoài xe (°C) = A - 40
+    fun parseAmbientTemp(raw: String): Int? {
+        val b = extractBytes(raw, "4146") ?: return null
+        val c = b[0] - 40
+        return if (c in -30..65) c else null
+    }
+
     /**
      * Giải mã PID mở rộng tùy chỉnh (ví dụ lệnh "221940" -> phản hồi "621940...")
      * và tính toán theo công thức đơn giản như "A-40", "(A*256+B)/10", "A*0.5-40".

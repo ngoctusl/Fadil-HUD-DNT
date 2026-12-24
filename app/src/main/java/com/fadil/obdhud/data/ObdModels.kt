@@ -65,6 +65,7 @@ data class TelemetryData(
     val stftPct: Double? = null,
     val ltftPct: Double? = null,
     val fuelLevelPct: Int? = null,
+    val ambientTempC: Int? = null,
     val customPidLabel: String = "",
     val customPidValue: Double? = null,
     val customPidUnit: String = "",

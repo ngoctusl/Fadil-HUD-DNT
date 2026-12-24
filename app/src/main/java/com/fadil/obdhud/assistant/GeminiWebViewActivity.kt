@@ -259,7 +259,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
                     ?.firstOrNull()?.trim().orEmpty()
                 if (partial.isNotBlank()) {
                     lastPartialText = partial
-                    binding.tvCopilotTranscript.text = "Quý khách: $partial"
+                    binding.tvCopilotTranscript.text = "Bạn: $partial"
                     schedulePartialFastCommit()
                 }
             }
@@ -336,7 +336,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
     }
 
     private fun handleSpokenInput(spoken: String) {
-        binding.tvCopilotTranscript.text = "Quý khách: $spoken"
+        binding.tvCopilotTranscript.text = "Bạn: $spoken"
         val currentTelemetry = obdService?.telemetry?.value
 
         // Tầng 1: Thử xử lý lệnh điều khiển cục bộ tức thì (thay Kiki)
@@ -344,7 +344,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         if (localRes.handled) {
             binding.tvCopilotStatus.text = "⚡ Thực hiện lệnh tức thì"
             if (localRes.spokenReply.isNotBlank()) {
-                binding.tvCopilotTranscript.text = "Quý khách: $spoken  →  ${localRes.spokenReply}"
+                binding.tvCopilotTranscript.text = "Bạn: $spoken  →  ${localRes.spokenReply}"
                 speakViaService(localRes.spokenReply, queueAdd = false)
             }
             if (localRes.shouldAutoMinimize) {
@@ -358,7 +358,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         if (binding.swContinuousChat.isChecked && (lowerSpoken.contains("thôi nhé") || lowerSpoken.contains("tạm dừng") || lowerSpoken.contains("dừng lại") || lowerSpoken == "cảm ơn")) {
             binding.swContinuousChat.isChecked = false
             binding.tvCopilotStatus.text = "Đã kết thúc trò chuyện liên tục."
-            speakViaService("Vâng, chúc quý khách lái xe an toàn nhé.", queueAdd = false)
+            speakViaService("Dạ vâng, lái xe thật êm và an toàn nhé!", queueAdd = false)
             return
         }
 
@@ -366,7 +366,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         val offlineReply = OfflineVietnameseBrain.tryReply(this, spoken, currentTelemetry)
         if (!offlineReply.isNullOrBlank()) {
             binding.tvCopilotStatus.text = "⚡ Trả lời Offline tức thì"
-            binding.tvCopilotTranscript.text = "Quý khách: $spoken  →  $offlineReply"
+            binding.tvCopilotTranscript.text = "Bạn: $spoken  →  $offlineReply"
             speakViaService(offlineReply, queueAdd = false)
             if (binding.swContinuousChat.isChecked) {
                 val estSpeakMs = (offlineReply.length * 52L).coerceIn(1600L, 9500L)
@@ -382,7 +382,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         // Kiểm tra mạng Wi-Fi tức thì (tránh treo 30s khi đi đèo mất sóng)
         if (!isOnline()) {
             binding.tvCopilotStatus.text = "Mất mạng Wi-Fi • Chế độ Offline"
-            speakViaService("Hiện chưa có mạng Wi-Fi để hỏi Gemini Pro. Quý khách vẫn có thể hỏi thông số xe Fadil, lịch bảo dưỡng, luật giao thông, tính nhẩm, đố vui, kể chuyện cười hoặc mở nhạc offline ạ.", queueAdd = false)
+            speakViaService("Hiện chưa có mạng nên em chưa tra trực tuyến được, nhưng hỏi em thông số xe, bảo dưỡng, luật giao thông, tính nhẩm, đố vui hay mở nhạc thì em cân hết luôn ạ!", queueAdd = false)
             return
         }
 
@@ -438,7 +438,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
                     return@evaluateJavascript
                 }
                 binding.tvCopilotStatus.text = "Chưa thấy ô nhập Gemini. Hãy đăng nhập Gemini Pro bên dưới."
-                speakViaService("Chưa kết nối được ô chat Gemini Pro. Quý khách kiểm tra đăng nhập trên màn hình nhé.", queueAdd = false)
+                speakViaService("Em chưa kết nối được với Gemini Pro, kiểm tra lại đăng nhập trên màn hình giúp em nhé!", queueAdd = false)
                 return@evaluateJavascript
             }
             lastResponseCountBeforeSend = parsed.optInt("count", 0)

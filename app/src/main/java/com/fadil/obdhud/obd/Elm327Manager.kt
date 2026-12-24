@@ -47,6 +47,8 @@ class Elm327Manager(
     private var controlModuleVoltUnsupported = false
     private var fuelLevelUnsupported = false
     private var fuelLevelFailCount = 0
+    private var ambientTempUnsupported = false
+    private var ambientTempFailCount = 0
     private var bodySensorUnsupported = false
     private var bodyProbeFailCount = 0
     private var pollCycleCount = 0
@@ -154,6 +156,7 @@ class Elm327Manager(
             var stft = latestTelemetry.stftPct
             var ltft = latestTelemetry.ltftPct
             var fuelLevelPct = latestTelemetry.fuelLevelPct
+            var ambientTempC = latestTelemetry.ambientTempC
             var customVal = latestTelemetry.customPidValue
             var seatbeltUnbuckled = latestTelemetry.seatbeltUnbuckled
             var doorAjar = latestTelemetry.doorAjar
@@ -254,6 +257,21 @@ class Elm327Manager(
                 delay(stepDelay)
             }
 
+            // 5C. Nhiệt độ môi trường ngoài xe (01 46) - đọc mỗi 8 vòng (tự bỏ qua sau 3 lần NO DATA)
+            if (!ambientTempUnsupported && (pollCycleCount == 1 || pollCycleCount % 8 == 0)) {
+                val raw46 = safeQuery("0146")
+                val parsedAmb = raw46?.let { PidParser.parseAmbientTemp(it) }
+                if (parsedAmb != null) {
+                    ambientTempC = parsedAmb
+                    ambientTempFailCount = 0
+                    gotAnyValidData = true
+                } else if (raw46 != null && raw46.uppercase().contains("NO DATA")) {
+                    ambientTempFailCount++
+                    if (ambientTempFailCount >= 3) ambientTempUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
             // 6. PID mở rộng tùy chỉnh (ví dụ nhiệt độ dầu hộp số CVT) - đọc mỗi 3 vòng
             val customCfg = prefs.customPidConfig
             if (customCfg.enabled && customCfg.command.isNotBlank() && pollCycleCount % 3 == 0) {
@@ -296,6 +314,7 @@ class Elm327Manager(
                     stftPct = stft,
                     ltftPct = ltft,
                     fuelLevelPct = fuelLevelPct,
+                    ambientTempC = ambientTempC,
                     customPidLabel = if (customCfg.enabled) customCfg.name else "",
                     customPidValue = if (customCfg.enabled) customVal else null,
                     customPidUnit = if (customCfg.enabled) customCfg.unit else "",

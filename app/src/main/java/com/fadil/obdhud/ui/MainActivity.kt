@@ -292,7 +292,7 @@ class MainActivity : AppCompatActivity() {
             startService(
                 Intent(this, ObdForegroundService::class.java)
                     .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
-                    .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Fadil đã chuyển sang chế độ khoang lái ${next.labelVi} cho quý khách.")
+                    .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Dạ em đổi sang không gian ${next.labelVi} rồi đấy ạ!")
             )
             Toast.makeText(this, "Đã chuyển chế độ: ${next.labelVi}", Toast.LENGTH_SHORT).show()
         }

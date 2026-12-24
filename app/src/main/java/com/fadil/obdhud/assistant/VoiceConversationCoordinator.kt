@@ -214,7 +214,7 @@ class VoiceConversationCoordinator(
                         makeOwner = false
                     )
                     resetNamingState()
-                    val doneMsg = "Dạ em đã nhớ giọng $currentCandidate rồi ạ! VinFast Fadil kính chào $currentCandidate nhé!"
+                    val doneMsg = "Dạ em nhớ giọng $currentCandidate rồi nha! Rất vui được đồng hành cùng $currentCandidate ạ!"
                     onUiUpdate("✅ Đã lưu giọng: $currentCandidate", doneMsg, 7_500L)
                     onSpeak(doneMsg, false)
                     lastAssistantReplyMs = now
@@ -301,15 +301,15 @@ class VoiceConversationCoordinator(
         }
         // Xóa thêm các biến thể phát âm ASR của từ gọi ở đầu/cuối câu
         val phoneticRegexes = listOf(
-            Regex("""(?i)(vinfast\s+)?(fadil|pha\s*điu|pha\s*điêu|pha\s*đin|pha\s*diu|pha\s*đi|fa\s*điu|fa\s*diu|pha\s*dêu|va\s*điu|ba\s*điu)"""),
-            Regex("""(?i)(con\s*vợ|vợ\s*hai|vợ\s*ơi|xe\s*ơi|trợ\s*lý|ô\s*tô\s*ơi)""")
+            Regex("""(?i)\b(vinfast\s+)?(fadil|pha\s*điu|pha\s*điêu|pha\s*đin|pha\s*diu|pha\s*đi|fa\s*điu|fa\s*diu|pha\s*dêu|va\s*điu|ba\s*điu)\b"""),
+            Regex("""(?i)\b(con\s*vợ|vợ\s*hai|vợ\s*ơi|xe\s*ơi|trợ\s*lý|ô\s*tô\s*ơi)\b""")
         )
         for (rgx in phoneticRegexes) {
             out = out.replace(rgx, " ")
         }
         out = out.replace(Regex("""^[\s,.:;!?]+"""), "")
-            .replace(Regex("""^(?i)(ơi|này|nhé|nha|ạ|à|ê|alo|a lô|chào|hey|hi)[\s,.:;!?]*"""), "")
-            .replace(Regex("""(?i)(ơi|à|ạ)$"""), "")
+            .replace(Regex("""^(?i)(ơi|này|nhé|nha|ạ|à|ê|alo|a lô|chào|hey|hi)\b[\s,.:;!?]*"""), "")
+            .replace(Regex("""(?i)\b(ơi|à|ạ)$"""), "")
             .replace(Regex("""\s+"""), " ")
             .trim()
         return out

@@ -2,6 +2,7 @@ package com.fadil.obdhud.assistant
 
 import android.Manifest
 import android.content.Context
+import com.fadil.obdhud.data.PrefsManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -95,7 +96,7 @@ class HeadlessVoiceAssistant(
 
     private fun startListening(newlyEnrolledName: String? = null) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(context, "Quý khách cần cấp quyền Micro trong ứng dụng để nói chuyện rảnh tay.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Cấp quyền Micro cho ứng dụng để nói chuyện rảnh tay nhé.", Toast.LENGTH_LONG).show()
             runCatching {
                 context.startActivity(
                     Intent(context, MainActivity::class.java).apply {
@@ -179,7 +180,7 @@ class HeadlessVoiceAssistant(
             override fun onReadyForSpeech(params: Bundle?) {
                 isListening = true
                 onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
-                onVoiceUiUpdate("🎤 Fadil đang nghe...", "Mời quý khách nói...", true, 15_000L)
+                onVoiceUiUpdate("🎤 Em đang nghe...", "Nói đi ạ...", true, 15_000L)
             }
 
             override fun onBeginningOfSpeech() {
@@ -222,7 +223,7 @@ class HeadlessVoiceAssistant(
                 }
                 val errMsg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa nghe rõ, quý khách bấm mic nói lại nhé."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Em chưa nghe rõ, nói lại giúp em nhé!"
                     SpeechRecognizer.ERROR_AUDIO -> "Micro đang bận, thử bấm lại nhé."
                     else -> "Tạm dừng nghe."
                 }
@@ -358,7 +359,7 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        val who = currentSpeakerName ?: "quý khách"
+        val who = currentSpeakerName ?: PrefsManager(context).driverName.ifBlank { "anh" }
         val waitMsg = "Dạ câu này để em tra nhanh trên mạng cho chính xác, $who đợi em một chút nhé!"
         onVoiceUiUpdate("🌐 Đang tra mạng...", "“$spoken” • $waitMsg", false, 8_000L)
         onSpeak(waitMsg, false)
