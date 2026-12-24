@@ -24,12 +24,40 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- Hàng thông số + biểu tượng Mic nằm chung 1 hàng, nền trong suốt -->
+        <!-- Hàng Mic (bên trái) + Sóng thu giọng nói + Thông số nằm chung 1 hàng, nền trong suốt -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/btnOverlayMic"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@android:color/transparent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="1dp">
+
+                <ImageView
+                    android:id="@+id/ivOverlayMicIcon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="Mic"
+                    android:padding="1dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_hud_mic" />
+
+                <com.fadil.obdhud.overlay.MicVoiceWaveView
+                    android:id="@+id/micVoiceWave"
+                    android:layout_width="13dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="2dp"
+                    android:background="@android:color/transparent" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvOverlayMetrics"
@@ -41,17 +69,6 @@
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
-
-            <ImageView
-                android:id="@+id/btnOverlayMic"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginStart="8dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="Mic"
-                android:padding="1dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_hud_mic" />
         </LinearLayout>
 
         <TextView
@@ -65,7 +82,7 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) + biểu tượng mic không nền ở góc -->
+    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) + biểu tượng mic không nền ở góc trái -->
     <FrameLayout
         android:id="@+id/overlayCollapsedContainer"
         android:layout_width="60dp"
@@ -76,7 +93,7 @@
             android:id="@+id/overlayCollapsedBubble"
             android:layout_width="56dp"
             android:layout_height="56dp"
-            android:layout_gravity="top|start"
+            android:layout_gravity="top|end"
             android:gravity="center"
             android:text="--°"
             android:textColor="#FFFFFF"
@@ -87,7 +104,7 @@
             android:id="@+id/tvBubbleMicBadge"
             android:layout_width="18dp"
             android:layout_height="18dp"
-            android:layout_gravity="bottom|end"
+            android:layout_gravity="bottom|start"
             android:background="@android:color/transparent"
             android:contentDescription="Mic"
             android:padding="1dp"

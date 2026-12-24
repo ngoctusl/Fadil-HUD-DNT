@@ -49,9 +49,12 @@ class FloatingOverlayController(
     private var expandedContainer: LinearLayout? = null
     private var collapsedContainer: View? = null
     private var collapsedBubble: TextView? = null
-    private var btnMicView: ImageView? = null
+    private var btnMicContainer: View? = null
+    private var btnMicIcon: ImageView? = null
+    private var micVoiceWaveView: MicVoiceWaveView? = null
     private var bubbleMicBadge: ImageView? = null
     private var currentMicState: AlwaysOnVoiceWatcher.MicVisualState = AlwaysOnVoiceWatcher.MicVisualState.OFF
+    private var currentMicLevel: Float = 0f
     private var tvHeaderStatus: TextView? = null
     private var tvMetricsBody: TextView? = null
     private var tvAlertBanner: TextView? = null
@@ -84,8 +87,10 @@ class FloatingOverlayController(
         tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
         tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
         tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
-        val btnMic = view.findViewById<ImageView>(R.id.btnOverlayMic)
-        btnMicView = btnMic
+        val btnMic = view.findViewById<View>(R.id.btnOverlayMic)
+        btnMicContainer = btnMic
+        btnMicIcon = view.findViewById(R.id.ivOverlayMicIcon)
+        micVoiceWaveView = view.findViewById(R.id.micVoiceWave)
 
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
 
@@ -150,23 +155,50 @@ class FloatingOverlayController(
 
     fun updateMicState(state: AlwaysOnVoiceWatcher.MicVisualState) {
         currentMicState = state
+        if (state == AlwaysOnVoiceWatcher.MicVisualState.OFF || state == AlwaysOnVoiceWatcher.MicVisualState.DISCONNECTED) {
+            currentMicLevel = 0f
+            micVoiceWaveView?.setVoiceLevel(0f)
+            btnMicIcon?.apply { scaleX = 1f; scaleY = 1f }
+            bubbleMicBadge?.apply { scaleX = 1f; scaleY = 1f }
+        }
         if (rootView != null) renderMicIndicator()
+    }
+
+    fun updateMicLevel(level01: Float) {
+        val clamped = level01.coerceIn(0f, 1f)
+        currentMicLevel = clamped
+        if (rootView == null) return
+        micVoiceWaveView?.setVoiceLevel(clamped)
+        // Khi có tiếng thu vào từ giọng nói, icon mic nở nhẹ theo cường độ để nhận biết tức thì
+        val iconScale = if (clamped >= 0.08f) 1f + clamped * 0.16f else 1f
+        btnMicIcon?.apply {
+            scaleX = iconScale
+            scaleY = iconScale
+        }
+        bubbleMicBadge?.apply {
+            scaleX = iconScale
+            scaleY = iconScale
+        }
     }
 
     private fun renderMicIndicator() {
         val (iconRes, iconTint) = when (currentMicState) {
-            AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> R.drawable.ic_hud_mic to 0xFF22C55E.toInt()
-            AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> R.drawable.ic_hud_mic to 0xFFF59E0B.toInt()
-            AlwaysOnVoiceWatcher.MicVisualState.STANDBY -> R.drawable.ic_hud_mic to 0xFF38BDF8.toInt()
-            AlwaysOnVoiceWatcher.MicVisualState.OFF -> R.drawable.ic_hud_mic_off to 0xFF94A3B8.toInt()
+            AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> R.drawable.ic_hud_mic to 0xFF22C55E.toInt()     // Xanh lá: Đang nghe tiếng nói
+            AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> R.drawable.ic_hud_mic to 0xFFF59E0B.toInt()    // Vàng: Đã nhận lệnh / Đang xử lý
+            AlwaysOnVoiceWatcher.MicVisualState.STANDBY -> R.drawable.ic_hud_mic to 0xFF38BDF8.toInt()       // Xanh dương: Đã kết nối, đang chờ
+            AlwaysOnVoiceWatcher.MicVisualState.DISCONNECTED -> R.drawable.ic_hud_mic_off to 0xFFEF4444.toInt() // Đỏ: Mất kết nối / Chưa cấp quyền / Bị rớt mic
+            AlwaysOnVoiceWatcher.MicVisualState.OFF -> R.drawable.ic_hud_mic_off to 0xFF94A3B8.toInt()       // Xám: Đang tắt mic trong Cài đặt
         }
-        btnMicView?.apply {
+        btnMicIcon?.apply {
             setImageResource(iconRes)
+            clearColorFilter()
             setColorFilter(iconTint, PorterDuff.Mode.SRC_IN)
             background = null
         }
+        micVoiceWaveView?.setTintColor(iconTint)
         bubbleMicBadge?.apply {
             setImageResource(iconRes)
+            clearColorFilter()
             setColorFilter(iconTint, PorterDuff.Mode.SRC_IN)
             background = null
         }

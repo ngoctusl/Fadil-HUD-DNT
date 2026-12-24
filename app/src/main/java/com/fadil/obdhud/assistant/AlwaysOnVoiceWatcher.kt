@@ -43,22 +43,43 @@ class AlwaysOnVoiceWatcher(
         match: SpeakerVoiceprintStore.MatchResult
     ) -> Unit,
     private val onLegacySpeakerDetected: (speakerName: String?, newlyEnrolledName: String?) -> Unit,
-    private val onMicStateChanged: (MicVisualState) -> Unit = {}
+    private val onMicStateChanged: (MicVisualState) -> Unit = {},
+    private val onMicLevelChanged: (Float) -> Unit = {}
 ) {
     enum class MicVisualState {
-        OFF,        // Tắt mic / chưa có quyền / tạm nhả mic khi gọi điện
-        STANDBY,    // Đang chờ nghe (mic mở sẵn, chưa có tiếng nói)
-        LISTENING,  // Đang nghe tiếng nói (VAD phát hiện giọng & đang thu câu)
-        ACTIVE_MIC  // Đã nhận mic / đang nhận diện hoặc xử lý trả lời
+        OFF,          // Chủ động tắt mic rảnh tay trong Cài đặt
+        DISCONNECTED, // Mất kết nối mic / chưa cấp quyền / mic đang bị chiếm hoặc gọi điện
+        STANDBY,      // Đã kết nối mic & đang chờ nghe
+        LISTENING,    // Đang thu giọng nói thực tế
+        ACTIVE_MIC    // Đã nhận lệnh / đang nhận diện hoặc xử lý trả lời
     }
 
     @Volatile private var lastReportedState: MicVisualState = MicVisualState.OFF
+    private var lastLevelEmitMs: Long = 0L
+    private var lastEmittedLevel: Float = 0f
+
+    val currentMicState: MicVisualState
+        get() = lastReportedState
+
+    fun isRunning(): Boolean = watchJob?.isActive == true
 
     private fun reportMicState(state: MicVisualState) {
         if (lastReportedState != state) {
             lastReportedState = state
             onMicStateChanged(state)
         }
+    }
+
+    private fun emitMicLevel(level01: Float, force: Boolean = false) {
+        val clamped = level01.coerceIn(0f, 1f)
+        val now = System.currentTimeMillis()
+        if (!force) {
+            if (clamped == 0f && lastEmittedLevel == 0f) return
+            if (now - lastLevelEmitMs < 55L) return
+        }
+        lastLevelEmitMs = now
+        lastEmittedLevel = clamped
+        onMicLevelChanged(clamped)
     }
 
     @Volatile private var pausedForTts = false
@@ -102,6 +123,8 @@ class AlwaysOnVoiceWatcher(
         reloadOnnxModels()
         if (watchJob?.isActive == true) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            reportMicState(MicVisualState.DISCONNECTED)
+            emitMicLevel(0f, force = true)
             return
         }
 
@@ -116,6 +139,7 @@ class AlwaysOnVoiceWatcher(
         sileroVad.close()
         camPlus.close()
         zipformerAsr.close()
+        emitMicLevel(0f, force = true)
         reportMicState(MicVisualState.OFF)
     }
 
@@ -149,6 +173,8 @@ class AlwaysOnVoiceWatcher(
         var silenceFrames = 0
         var bargeInStreak = 0
         var utterancePos = 0
+        var zeroFramesStreak = 0
+        var lastZeroRecoveryMs = 0L
 
         fun releaseRecorder() {
             runCatching { aec?.release() }
@@ -185,7 +211,14 @@ class AlwaysOnVoiceWatcher(
                     if (recorder != null) releaseRecorder()
                     sileroVad.resetState()
                     resetCapture()
-                    reportMicState(if (pausedForActiveVoice || pausedForEnrollment) MicVisualState.ACTIVE_MIC else MicVisualState.OFF)
+                    zeroFramesStreak = 0
+                    if (!pausedForActiveVoice) emitMicLevel(0f, force = true)
+                    val pausedState = when {
+                        pausedForActiveVoice || pausedForEnrollment -> MicVisualState.ACTIVE_MIC
+                        inPhoneOrVoipCall -> MicVisualState.DISCONNECTED
+                        else -> MicVisualState.STANDBY
+                    }
+                    reportMicState(pausedState)
                     delay(160L)
                     continue
                 }
@@ -212,6 +245,8 @@ class AlwaysOnVoiceWatcher(
 
                     if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
                         runCatching { rec?.release() }
+                        reportMicState(MicVisualState.DISCONNECTED)
+                        emitMicLevel(0f, force = true)
                         delay(1500L)
                         continue
                     }
@@ -221,25 +256,82 @@ class AlwaysOnVoiceWatcher(
                         }.getOrNull()
                     }
                     val started = runCatching { rec.startRecording() }.isSuccess
-                    if (!started) {
+                    if (!started || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         runCatching { aec?.release() }; aec = null
                         runCatching { rec.release() }
+                        reportMicState(MicVisualState.DISCONNECTED)
+                        emitMicLevel(0f, force = true)
                         delay(1500L)
                         continue
                     }
                     recorder = rec
+                    zeroFramesStreak = 0
                     sileroVad.resetState()
                     reportMicState(MicVisualState.STANDBY)
                 }
 
                 val activeRec = recorder ?: continue
+                if (activeRec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    releaseRecorder()
+                    resetCapture()
+                    reportMicState(MicVisualState.DISCONNECTED)
+                    emitMicLevel(0f, force = true)
+                    delay(800L)
+                    continue
+                }
+
                 val read = activeRec.read(frameBuf, 0, frameBuf.size)
+                if (read < 0) {
+                    // Mic bị hệ thống thu hồi / rớt khi chạy nền -> giải phóng & tự kết nối lại ngay
+                    releaseRecorder()
+                    resetCapture()
+                    reportMicState(MicVisualState.DISCONNECTED)
+                    emitMicLevel(0f, force = true)
+                    delay(800L)
+                    continue
+                }
                 if (read < chunkSamples) {
-                    delay(40L)
+                    delay(35L)
                     continue
                 }
 
                 val rms = computeRms(frameBuf, read)
+                // Phát hiện Android/FYT tự tắt tiếng mic về 0 tuyệt đối khi chạy nền (~3.5s liên tục) -> tự khôi phục
+                if (rms < 0.5f) {
+                    zeroFramesStreak++
+                    if (zeroFramesStreak >= 110) {
+                        zeroFramesStreak = 0
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastZeroRecoveryMs >= 6_000L) {
+                            lastZeroRecoveryMs = nowMs
+                            releaseRecorder()
+                            resetCapture()
+                            reportMicState(MicVisualState.DISCONNECTED)
+                            emitMicLevel(0f, force = true)
+                            delay(600L)
+                            continue
+                        } else {
+                            reportMicState(MicVisualState.DISCONNECTED)
+                            emitMicLevel(0f, force = true)
+                        }
+                    }
+                } else {
+                    zeroFramesStreak = 0
+                    if (lastReportedState == MicVisualState.DISCONNECTED) {
+                        reportMicState(if (inSpeech) MicVisualState.LISTENING else MicVisualState.STANDBY)
+                    }
+                }
+
+                // Phát mức âm thanh giọng nói trực tiếp (0..1) ra HUD để nhận biết ngay khi mic đang bắt tiếng
+                val levelRef = (noiseFloor * 1.45f).coerceAtLeast(240f)
+                val visualVoiceLvl = if (pausedForTts) {
+                    0f
+                } else if (rms > levelRef) {
+                    ((rms - levelRef) / 1850f).coerceIn(0.08f, 1f)
+                } else {
+                    0f
+                }
+                emitMicLevel(visualVoiceLvl)
                 val musicActive = audioManager?.isMusicActive == true
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(frameBuf) else null
 
@@ -371,10 +463,18 @@ class AlwaysOnVoiceWatcher(
                     }
 
                     // Trích vân giọng CAM++ 192D & nhận dạng câu thoại Tiếng Việt trên CÙNG 1 đoạn âm thanh trọn câu
+                    reportMicState(MicVisualState.ACTIVE_MIC)
+                    emitMicLevel(0f, force = true)
                     val sample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
-                        ?: continue
+                    if (sample == null) {
+                        reportMicState(MicVisualState.STANDBY)
+                        continue
+                    }
                     val spokenText = zipformerAsr.transcribe(utteranceBuf, capturedLen)?.trim().orEmpty()
-                    if (spokenText.length < 2) continue
+                    if (spokenText.length < 2) {
+                        reportMicState(MicVisualState.STANDBY)
+                        continue
+                    }
 
                     // Khớp giọng nói (nếu đang bật chế độ tò mò hỏi Chủ xe đặt tên thì KHÔNG tự tạo "Giọng nói #N" trước)
                     val shouldAutoCreateUnnamed = prefs.autoLearnNewVoices &&
@@ -387,6 +487,9 @@ class AlwaysOnVoiceWatcher(
 
                     lastTriggerMs = now
                     onUnifiedUtterance(spokenText, sample, match)
+                    if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
+                        reportMicState(MicVisualState.STANDBY)
+                    }
                 }
             }
         } finally {

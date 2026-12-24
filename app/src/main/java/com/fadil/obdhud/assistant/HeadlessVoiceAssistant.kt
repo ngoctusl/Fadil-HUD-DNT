@@ -34,10 +34,13 @@ class HeadlessVoiceAssistant(
     private val onVoiceUiUpdate: (header: String, body: String, isListening: Boolean, durationMs: Long) -> Unit,
     private val onVoiceUiClear: () -> Unit,
     private val onPauseAmbientMic: (paused: Boolean) -> Unit,
-    private val onActiveListeningChanged: (active: Boolean) -> Unit = {}
+    private val onActiveListeningChanged: (active: Boolean) -> Unit = {},
+    private val onManualMicStateChanged: (AlwaysOnVoiceWatcher.MicVisualState?) -> Unit = {},
+    private val onMicLevelChanged: (Float) -> Unit = {}
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastRmsEmitMs = 0L
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private var hasCommittedTurn = false
@@ -84,6 +87,9 @@ class HeadlessVoiceAssistant(
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
             onPauseAmbientMic(false)
+            onActiveListeningChanged(false)
+            onMicLevelChanged(0f)
+            onManualMicStateChanged(null)
         }
     }
 
@@ -108,6 +114,7 @@ class HeadlessVoiceAssistant(
 
         onPauseAmbientMic(true)
         onActiveListeningChanged(true)
+        onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
         clearPartialCommitTimer()
         hasCommittedTurn = false
         lastPartialText = ""
@@ -143,6 +150,9 @@ class HeadlessVoiceAssistant(
             runCatching { ensureWarmRecognizer()?.startListening(intent) }.onFailure {
                 isListening = false
                 onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
                 onVoiceUiClear()
             }
         }
@@ -154,6 +164,8 @@ class HeadlessVoiceAssistant(
         runCatching { speechRecognizer?.cancel() }
         onPauseAmbientMic(false)
         onActiveListeningChanged(false)
+        onMicLevelChanged(0f)
+        onManualMicStateChanged(null)
         if (showCancelUi) {
             onVoiceUiClear()
         }
@@ -166,14 +178,27 @@ class HeadlessVoiceAssistant(
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 isListening = true
+                onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
                 onVoiceUiUpdate("🎤 Fadil đang nghe...", "Mời quý khách nói...", true, 15_000L)
             }
 
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBeginningOfSpeech() {
+                onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
+            }
+
+            override fun onRmsChanged(rmsdB: Float) {
+                val now = System.currentTimeMillis()
+                if (now - lastRmsEmitMs < 50L) return
+                lastRmsEmitMs = now
+                val lvl = ((rmsdB - 1.5f) / 8.5f).coerceIn(0f, 1f)
+                onMicLevelChanged(lvl)
+            }
+
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC)
                 onVoiceUiUpdate("⚡ Đang xử lý...", lastPartialText.ifBlank { "Đang nghe xong..." }, false, 4_000L)
             }
 
@@ -182,6 +207,8 @@ class HeadlessVoiceAssistant(
                 isListening = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
                 if (hasCommittedTurn) return
                 if (lastPartialText.length >= 2) {
                     val committed = lastPartialText
@@ -207,6 +234,8 @@ class HeadlessVoiceAssistant(
                 isListening = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
                 if (hasCommittedTurn) return
                 val spoken = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -251,6 +280,8 @@ class HeadlessVoiceAssistant(
                 runCatching { speechRecognizer?.stopListening() }
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
                 handleSpokenText(partial)
             }
         }

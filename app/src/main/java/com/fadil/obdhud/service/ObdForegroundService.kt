@@ -200,6 +200,19 @@ class ObdForegroundService : Service() {
                 if (::alwaysOnVoiceWatcher.isInitialized) {
                     alwaysOnVoiceWatcher.setPausedForActiveVoice(active)
                 }
+            },
+            onManualMicStateChanged = { manualState ->
+                mainHandler.post {
+                    val effective = manualState ?: if (::alwaysOnVoiceWatcher.isInitialized) {
+                        alwaysOnVoiceWatcher.currentMicState
+                    } else {
+                        AlwaysOnVoiceWatcher.MicVisualState.OFF
+                    }
+                    overlayController.updateMicState(effective)
+                }
+            },
+            onMicLevelChanged = { lvl ->
+                mainHandler.post { overlayController.updateMicLevel(lvl) }
             }
         )
         edgeLedController = EdgeLedOverlayController(this, prefs)
@@ -261,6 +274,9 @@ class ObdForegroundService : Service() {
             },
             onMicStateChanged = { micState ->
                 mainHandler.post { overlayController.updateMicState(micState) }
+            },
+            onMicLevelChanged = { lvl ->
+                mainHandler.post { overlayController.updateMicLevel(lvl) }
             }
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->
@@ -302,16 +318,26 @@ class ObdForegroundService : Service() {
         VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
             alwaysOnVoiceWatcher.reloadOnnxModels()
         }
+        // Khởi động mic rảnh tay ngay khi mở dịch vụ để hiển thị đúng màu trạng thái & tránh chờ 12.5s
+        if (prefs.alwaysOnVoiceEnabled) {
+            alwaysOnVoiceWatcher.start()
+        } else {
+            overlayController.updateMicState(AlwaysOnVoiceWatcher.MicVisualState.OFF)
+        }
         serviceScope.launch {
             kotlinx.coroutines.delay(10_000L)
             ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
             kotlinx.coroutines.delay(2_500L)
-            if (prefs.alwaysOnVoiceEnabled) alwaysOnVoiceWatcher.start()
+            if (prefs.alwaysOnVoiceEnabled && !alwaysOnVoiceWatcher.isRunning()) {
+                promoteForegroundMicIfNeeded()
+                alwaysOnVoiceWatcher.start()
+            }
         }
 
-        // Vòng lặp thông minh OXPRO (1 giây/lần) + phát hiện tỉnh dậy từ ngủ sâu ACC S3 (nhảy đồng hồ >= 6 giây)
+        // Vòng lặp thông minh OXPRO (1 giây/lần) + watchdog chống rớt mic chạy nền + phát hiện tỉnh dậy từ ngủ sâu ACC S3
         serviceScope.launch {
             var lastLoopWallMs = System.currentTimeMillis()
+            var micWatchdogTicks = 0
             while (true) {
                 kotlinx.coroutines.delay(1000L)
                 val tickNow = System.currentTimeMillis()
@@ -319,6 +345,24 @@ class ObdForegroundService : Service() {
                 lastLoopWallMs = tickNow
                 if (wallJumpMs >= 6_000L) {
                     mainHandler.post { handleAccWakeSequence(fromSuspendJump = true) }
+                }
+                micWatchdogTicks++
+                if (micWatchdogTicks >= 5) {
+                    micWatchdogTicks = 0
+                    if (prefs.alwaysOnVoiceEnabled && !alwaysOnVoiceWatcher.isRunning()) {
+                        val hasMicPerm = ContextCompat.checkSelfPermission(
+                            this@ObdForegroundService,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasMicPerm) {
+                            mainHandler.post { promoteForegroundMicIfNeeded() }
+                            alwaysOnVoiceWatcher.start()
+                        } else {
+                            mainHandler.post {
+                                overlayController.updateMicState(AlwaysOnVoiceWatcher.MicVisualState.DISCONNECTED)
+                            }
+                        }
+                    }
                 }
                 if (tickNow - lastNightMoodCheckMs >= 60_000L) {
                     lastNightMoodCheckMs = tickNow
@@ -456,6 +500,7 @@ class ObdForegroundService : Service() {
                 applyAutoNightMoodIfEnabled()
                 if (prefs.alwaysOnVoiceEnabled) {
                     ambientCompanion.stop()
+                    promoteForegroundMicIfNeeded()
                     VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
                         alwaysOnVoiceWatcher.reloadOnnxModels()
                     }
@@ -503,6 +548,7 @@ class ObdForegroundService : Service() {
                     elmManager.start()
                 }
                 overlayController.show()
+                overlayController.updateMicState(alwaysOnVoiceWatcher.currentMicState)
                 edgeLedController.show()
             }
         }
@@ -705,22 +751,49 @@ class ObdForegroundService : Service() {
         }
     }
 
+    private fun promoteForegroundMicIfNeeded() {
+        val hasMicPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (hasMicPerm) {
+            startForegroundSafe(buildNotification("${_effectiveConnState.value.labelVi} | Mic rảnh tay sẵn sàng"))
+        }
+    }
+
     private fun startForegroundSafe(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val hasBtConnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val primaryType = if (hasBtConnect) {
+            val hasMicPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val baseType = if (hasBtConnect) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             }
+            val withMicType = if (hasMicPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                baseType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                baseType
+            }
             runCatching {
-                startForeground(NOTIFICATION_ID, notification, primaryType)
+                startForeground(NOTIFICATION_ID, notification, withMicType)
             }.onFailure {
                 runCatching {
-                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                    val dataWithMic = if (hasMicPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    }
+                    startForeground(NOTIFICATION_ID, notification, dataWithMic)
                 }.onFailure {
-                    runCatching { startForeground(NOTIFICATION_ID, notification) }
+                    runCatching {
+                        startForeground(NOTIFICATION_ID, notification, baseType)
+                    }.onFailure {
+                        runCatching {
+                            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                        }.onFailure {
+                            runCatching { startForeground(NOTIFICATION_ID, notification) }
+                        }
+                    }
                 }
             }
         } else {
