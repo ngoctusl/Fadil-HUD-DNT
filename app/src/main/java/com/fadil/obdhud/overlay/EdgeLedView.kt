@@ -84,14 +84,18 @@ class EdgeLedView(context: Context) : View(context) {
     private val auroraMatrix = Matrix()
     private val wavePath = Path()
 
-    // Khai báo sẵn hằng số để ZERO cấp phát bộ nhớ trong onDraw()
+    // Khai báo sẵn 6 dải màu neon đa sắc cho hiệu ứng Sóng nhạc (ZERO cấp phát bộ nhớ trong onDraw)
     private val silkColors = intArrayOf(
-        0xFF00F5FF.toInt(),
-        0xFF8B5CF6.toInt(),
-        0xFFEC4899.toInt()
+        0xFF00F5FF.toInt(), // 0: Xanh Cyan điện tử (Sóng chính)
+        0xFFA855F7.toInt(), // 1: Tím Neon (Sóng đảo pha 3D)
+        0xFFEC4899.toInt(), // 2: Hồng Magenta (Sóng Bass trầm)
+        0xFFFACC15.toInt(), // 3: Vàng Kim Maybach (Sóng Giọng hát / Mid)
+        0xFF10B981.toInt(), // 4: Xanh Ngọc Emerald (Sóng Treble / Hi-hat sắc nét)
+        0xFFFB923C.toInt()  // 5: Cam Rực Sunset (Tia nhấn hòa âm / Beat)
     )
-    private val silkAmpMults = floatArrayOf(1.0f, 0.78f, 0.56f)
-    private val silkPhaseShifts = floatArrayOf(0.0f, 1.4f, 2.7f)
+    private val silkYOffsetsDp = floatArrayOf(0f, 3.5f, -5.0f, 6.5f, -9.0f, 9.5f)
+    private val silkAmpMults = floatArrayOf(1.05f, 0.88f, 1.15f, 0.82f, 0.74f, 0.68f)
+    private val silkIdxShifts = intArrayOf(0, 2, 4, 1, 3, 5)
 
     private val auroraColors = intArrayOf(
         0xFF00E5FF.toInt(),
@@ -707,22 +711,55 @@ class EdgeLedView(context: Context) : View(context) {
      * - Có nhạc: vẽ trực tiếp hình dạng dao động thực của từng nốt nhạc, giọng hát và nhạc cụ.
      */
     private fun drawTranslucentSilkWaves(canvas: Canvas, w: Float, h: Float, alphaScale: Float) {
-        val baseY = h * 0.84f
-        val maxAmp = h * 0.125f
+        val baseY = h * 0.83f
+        val maxAmp = h * 0.135f
         val energy = maxOf(smoothedAudioLevel, smoothedMidLevel, smoothedTrebleLevel, activeBeatPulse)
 
-        for (layer in 0 until 2) {
-            val scale = if (layer == 0) 0.66f else 1.0f
-            val color = if (layer == 0) silkColors[1] else silkColors[0]
+        // Khi im lặng hoàn toàn -> chỉ giữ 1 tia mảnh cực dịu để tiết kiệm GPU tối đa
+        val activeLayers = if (energy < 0.025f) 1 else silkColors.size
+
+        // Vẽ ngược từ tia phụ (5 -> 0) để tia chính Cyan sáng sắc nhất nằm trên cùng
+        for (layer in (activeLayers - 1) downTo 0) {
+            val color = silkColors[layer]
+            val yCenter = baseY + silkYOffsetsDp[layer] * density
+            val ampScale = silkAmpMults[layer]
+            val idxShift = silkIdxShifts[layer]
+
+            // Mỗi tia màu bám theo đúng 1 lớp năng lượng âm thanh thật khác nhau
+            val layerEnergy = when (layer) {
+                0 -> energy
+                1 -> (energy * 0.85f + smoothedMidLevel * 0.25f).coerceIn(0f, 1f)
+                2 -> (smoothedAudioLevel * 0.85f + activeBeatPulse * 0.45f).coerceIn(0f, 1f) // Bass / Trống
+                3 -> smoothedMidLevel                                                         // Giọng hát / Giai điệu
+                4 -> smoothedTrebleLevel                                                      // Treble / Hi-hat
+                else -> (smoothedAudioLevel * 0.45f + smoothedTrebleLevel * 0.45f + activeBeatPulse * 0.40f).coerceIn(0f, 1f)
+            }
+            if (layer > 0 && layerEnergy < 0.03f) continue
+
             wavePath.reset()
             var prevX = 0f
-            var prevY = baseY
+            var prevY = yCenter
             for (i in 0 until 64) {
                 val frac = i / 63f
                 val x = frac * w
                 val edgeTaper = sin(frac * PI).toFloat()
-                val sample = if (layer == 0) -smoothWaveform[i] else smoothWaveform[i]
-                val y = baseY + sample * maxAmp * scale * edgeTaper
+                val wIdx = (i + idxShift) and 63
+                val wPrev = (wIdx - 1) and 63
+                val wNext = (wIdx + 1) and 63
+                val raw = smoothWaveform[wIdx]
+                val bandIdx = (i shr 1).coerceIn(0, bandCount - 1)
+                val bandBoost = 0.55f + smoothBands[bandIdx] * 0.75f
+
+                val sample = when (layer) {
+                    0 -> raw * bandBoost
+                    1 -> -raw * 0.92f
+                    2 -> ((smoothWaveform[wPrev] + raw * 2f + smoothWaveform[wNext]) * 0.25f) * (0.65f + smoothedAudioLevel * 0.75f)
+                    3 -> raw * (0.45f + smoothBands[(bandIdx / 2 + 6).coerceIn(0, bandCount - 1)] * 0.95f)
+                    4 -> ((raw - smoothWaveform[wPrev] * 0.55f) * 1.15f).coerceIn(-1f, 1f)
+                    else -> -((smoothWaveform[wPrev] + raw) * 0.5f) * (0.55f + activeBeatPulse * 0.70f)
+                }
+
+                val y = yCenter + sample * maxAmp * ampScale * edgeTaper
                 if (i == 0) {
                     wavePath.moveTo(x, y)
                 } else {
@@ -733,19 +770,24 @@ class EdgeLedView(context: Context) : View(context) {
                 prevX = x
                 prevY = y
             }
-            wavePath.lineTo(w, baseY)
+            wavePath.lineTo(w, yCenter)
 
-            val boost = (0.30f + energy * 0.70f).coerceIn(0.20f, 1f)
-            wavePaint.color = withAlpha(color, (0.20f * alphaScale * boost * 255).toInt().coerceIn(14, 92))
-            wavePaint.strokeWidth = (11.0f - layer * 2f) * density
+            val boost = (0.24f + layerEnergy * 0.76f).coerceIn(0.18f, 1f)
+            val layerWeight = if (layer <= 1) 1.0f else 0.82f
+
+            // Quầng phát sáng mềm bên ngoài từng tia màu
+            wavePaint.color = withAlpha(color, (0.17f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(10, 78))
+            wavePaint.strokeWidth = (if (layer == 0) 10.5f else 7.5f) * density
             canvas.drawPath(wavePath, wavePaint)
 
-            wavePaint.color = withAlpha(color, (0.68f * alphaScale * boost * 255).toInt().coerceIn(40, 215))
-            wavePaint.strokeWidth = (2.8f + layer * 0.5f) * density
+            // Lõi tia sóng neon sắc nét
+            wavePaint.color = withAlpha(color, (0.72f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(28, 225))
+            wavePaint.strokeWidth = (if (layer == 0) 2.9f else 2.1f) * density
             canvas.drawPath(wavePath, wavePaint)
 
-            if (layer == 1 && energy > 0.14f) {
-                wavePaint.color = withAlpha(0xFFE0F7FA.toInt(), (energy * 0.65f * alphaScale * 255).toInt().coerceIn(15, 165))
+            // Sợi quang trắng-xanh bừng sáng trên tia chính khi có nhịp cao trào
+            if (layer == 0 && energy > 0.14f) {
+                wavePaint.color = withAlpha(0xFFE0F7FA.toInt(), (energy * 0.68f * alphaScale * 255).toInt().coerceIn(15, 175))
                 wavePaint.strokeWidth = 1.1f * density
                 canvas.drawPath(wavePath, wavePaint)
             }
