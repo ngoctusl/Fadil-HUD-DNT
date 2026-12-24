@@ -9,7 +9,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,7 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Tự động tải 1 lần duy nhất (khi có Wi-Fi/4G) bộ 3 mô hình AI ONNX trên xe:
  * 1. Silero VAD (~2 MB): lọc giọng người thật vs tiếng ồn đường/nhạc nền & ngắt lời kiểu Gemini Live.
  * 2. 3D-Speaker CAM++ (~28 MB): trích xuất vân giọng nói 192 chiều tối ưu cho giọng châu Á/Việt Nam.
- * 3. Zipformer Vi 30M INT8 (~32 MB): nhận dạng tiếng Việt trọn câu 100% offline ngay trên cùng luồng mic.
+ * 3. Zipformer Vi 68M INT8 (~60 MB tải về, huấn luyện trên 70.000 giờ tiếng Việt): nhận dạng giọng nói
+ *    địa phương, giọng khó nghe và tiếng ồn cabin vượt trội so với bản 30M (6.000 giờ), 100% offline.
  * Lưu bền vững trong `filesDir/voice_models/` để chạy 100% offline vĩnh viễn sau khi tải xong.
  */
 object VoiceModelDownloader {
@@ -29,16 +34,15 @@ object VoiceModelDownloader {
     private const val CAMPPLUS_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
-    private const val VI_ASR_BASE =
-        "https://huggingface.co/csukuangfj2/sherpa-onnx-zipformer-vi-30M-int8-2026-02-09/resolve/main"
-    private const val VI_ASR_ENCODER_URL = "$VI_ASR_BASE/encoder.int8.onnx"
-    private const val VI_ASR_DECODER_URL = "$VI_ASR_BASE/decoder.onnx"
-    private const val VI_ASR_JOINER_URL = "$VI_ASR_BASE/joiner.int8.onnx"
-    private const val VI_ASR_TOKENS_URL = "$VI_ASR_BASE/tokens.txt"
+    // Bản nâng cấp Zipformer Vi 68M INT8 (70.000 giờ tiếng Việt - k2-fsa/sherpa-onnx chính thức)
+    private const val VI_ASR_68M_ARCHIVE_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2"
 
     private const val MIN_SILERO_BYTES = 1_000_000L
     private const val MIN_CAMPPLUS_BYTES = 20_000_000L
-    private const val MIN_ASR_ENC_BYTES = 15_000_000L
+    private const val MIN_ASR_68M_ARCHIVE_BYTES = 45_000_000L
+    private const val MIN_ASR_68M_ENC_BYTES = 50_000_000L
+    private const val MIN_ASR_30M_ENC_BYTES = 15_000_000L
     private const val MIN_ASR_DEC_BYTES = 2_000_000L
     private const val MIN_ASR_JOIN_BYTES = 500_000L
     private const val MIN_ASR_TOK_BYTES = 5_000L
@@ -47,11 +51,12 @@ object VoiceModelDownloader {
         val sileroReady: Boolean = false,
         val camPlusReady: Boolean = false,
         val asrReady: Boolean = false,
+        val asr68mReady: Boolean = false,
         val downloading: Boolean = false,
         val progressText: String = ""
     ) {
         val voiceIdReady: Boolean get() = sileroReady && camPlusReady
-        val allReady: Boolean get() = sileroReady && camPlusReady && asrReady
+        val allReady: Boolean get() = sileroReady && camPlusReady && asr68mReady
     }
 
     private val _status = MutableStateFlow(ModelStatus())
@@ -61,11 +66,31 @@ object VoiceModelDownloader {
     fun modelDir(context: Context): File = File(context.filesDir, "voice_models").apply { mkdirs() }
     fun sileroFile(context: Context): File = File(modelDir(context), "silero_vad.onnx")
     fun camPlusFile(context: Context): File = File(modelDir(context), "campplus_sv.onnx")
-    fun viAsrDir(context: Context): File = File(modelDir(context), "vi_asr").apply { mkdirs() }
+    fun viAsr68mDir(context: Context): File = File(modelDir(context), "vi_asr_68m").apply { mkdirs() }
+    fun viAsrLegacy30mDir(context: Context): File = File(modelDir(context), "vi_asr")
 
-    private fun isViAsrReady(context: Context): Boolean {
-        val dir = viAsrDir(context)
-        return isValidFile(File(dir, "encoder.int8.onnx"), MIN_ASR_ENC_BYTES) &&
+    /**
+     * Trả về thư mục ASR đang hoạt động: ưu tiên bản 68M (70.000h),
+     * tự động giữ bản 30M cũ làm dự phòng trong lúc đang chờ mạng tải bản 68M.
+     */
+    fun activeViAsrDir(context: Context): File {
+        return if (isViAsr68mReady(context)) viAsr68mDir(context) else viAsrLegacy30mDir(context)
+    }
+
+    fun viAsrDir(context: Context): File = activeViAsrDir(context)
+
+    fun isViAsr68mReady(context: Context): Boolean {
+        val dir = viAsr68mDir(context)
+        return isValidFile(File(dir, "encoder.int8.onnx"), MIN_ASR_68M_ENC_BYTES) &&
+            isValidFile(File(dir, "decoder.onnx"), MIN_ASR_DEC_BYTES) &&
+            isValidFile(File(dir, "joiner.int8.onnx"), MIN_ASR_JOIN_BYTES) &&
+            isValidFile(File(dir, "tokens.txt"), MIN_ASR_TOK_BYTES)
+    }
+
+    private fun isViAsrLegacy30mReady(context: Context): Boolean {
+        val dir = viAsrLegacy30mDir(context)
+        if (!dir.exists()) return false
+        return isValidFile(File(dir, "encoder.int8.onnx"), MIN_ASR_30M_ENC_BYTES) &&
             isValidFile(File(dir, "decoder.onnx"), MIN_ASR_DEC_BYTES) &&
             isValidFile(File(dir, "joiner.int8.onnx"), MIN_ASR_JOIN_BYTES) &&
             isValidFile(File(dir, "tokens.txt"), MIN_ASR_TOK_BYTES)
@@ -74,18 +99,22 @@ object VoiceModelDownloader {
     fun refreshStatus(context: Context): ModelStatus {
         val sileroOk = isValidFile(sileroFile(context), MIN_SILERO_BYTES)
         val camOk = isValidFile(camPlusFile(context), MIN_CAMPPLUS_BYTES)
-        val asrOk = isViAsrReady(context)
+        val asr68Ok = isViAsr68mReady(context)
+        val asr30Ok = !asr68Ok && isViAsrLegacy30mReady(context)
+        val asrAnyOk = asr68Ok || asr30Ok
         val cur = _status.value
         val updated = cur.copy(
             sileroReady = sileroOk,
             camPlusReady = camOk,
-            asrReady = asrOk,
+            asrReady = asrAnyOk,
+            asr68mReady = asr68Ok,
             progressText = when {
                 cur.downloading -> cur.progressText
-                sileroOk && camOk && asrOk -> "Full AI ONNX sẵn sàng (Silero VAD + CAM++ 192D + Zipformer Vi)"
-                sileroOk && camOk -> "Đã có Silero VAD + CAM++ • Chờ mạng tải Zipformer Vi (~32 MB)"
-                sileroOk -> "Đã có Silero VAD • Chờ mạng tải CAM++ & Zipformer Vi"
-                else -> "Đang dùng DSP nhẹ • Tự tải bộ 3 AI ONNX (~62 MB) khi có mạng"
+                sileroOk && camOk && asr68Ok -> "Full AI ONNX sẵn sàng (Silero VAD + CAM++ + Zipformer Vi 68M • 70.000h)"
+                sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
+                sileroOk && camOk -> "Đã có Silero VAD + CAM++ • Chờ mạng tải Zipformer Vi 68M (~60 MB)"
+                sileroOk -> "Đã có Silero VAD • Chờ mạng tải CAM++ & Zipformer Vi 68M"
+                else -> "Đang dùng DSP nhẹ • Tự tải bộ 3 AI ONNX bản 68M (~90 MB) khi có mạng"
             }
         )
         _status.value = updated
@@ -100,6 +129,7 @@ object VoiceModelDownloader {
         val appCtx = context.applicationContext
         val st = refreshStatus(appCtx)
         if (st.allReady) {
+            cleanupLegacy30mIfUnused(appCtx)
             onModelsUpdated()
             return
         }
@@ -119,27 +149,41 @@ object VoiceModelDownloader {
                     downloadAtomic(CAMPPLUS_URL, camPlusFile(appCtx), MIN_CAMPPLUS_BYTES) { pct ->
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI CAM++: $pct%")
                     }
-                    // Kích hoạt nóng ngay Silero + CAM++ trước khi tải tiếp Zipformer
+                    // Kích hoạt nóng ngay Silero + CAM++ trước khi tải tiếp Zipformer 68M
                     onModelsUpdated()
                 }
-                val asrDir = viAsrDir(appCtx)
-                val asrTargets = listOf(
-                    Triple(VI_ASR_TOKENS_URL, File(asrDir, "tokens.txt"), MIN_ASR_TOK_BYTES to "Từ điển Zipformer"),
-                    Triple(VI_ASR_JOINER_URL, File(asrDir, "joiner.int8.onnx"), MIN_ASR_JOIN_BYTES to "Zipformer Joiner"),
-                    Triple(VI_ASR_DECODER_URL, File(asrDir, "decoder.onnx"), MIN_ASR_DEC_BYTES to "Zipformer Decoder"),
-                    Triple(VI_ASR_ENCODER_URL, File(asrDir, "encoder.int8.onnx"), MIN_ASR_ENC_BYTES to "Zipformer Vi 30M")
-                )
-                for ((url, target, meta) in asrTargets) {
-                    val (minBytes, label) = meta
-                    if (!isValidFile(target, minBytes)) {
-                        _status.value = _status.value.copy(downloading = true, progressText = "Đang tải $label...")
-                        downloadAtomic(url, target, minBytes) { pct ->
-                            _status.value = _status.value.copy(downloading = true, progressText = "Đang tải $label: $pct%")
+                if (!isViAsr68mReady(appCtx)) {
+                    val archiveFile = File(modelDir(appCtx), "zipformer_vi_68m.tar.bz2")
+                    _status.value = _status.value.copy(
+                        downloading = true,
+                        progressText = "Đang tải Zipformer Vi 68M (70.000h • ~60 MB)..."
+                    )
+                    val okDownload = downloadAtomic(
+                        VI_ASR_68M_ARCHIVE_URL,
+                        archiveFile,
+                        MIN_ASR_68M_ARCHIVE_BYTES
+                    ) { pct ->
+                        _status.value = _status.value.copy(
+                            downloading = true,
+                            progressText = "Đang tải Zipformer Vi 68M (70.000h): $pct%"
+                        )
+                    }
+                    if (okDownload) {
+                        _status.value = _status.value.copy(
+                            downloading = true,
+                            progressText = "Đang giải nén Zipformer Vi 68M..."
+                        )
+                        val extracted = extractZipformer68mArchive(archiveFile, viAsr68mDir(appCtx))
+                        runCatching { archiveFile.delete() }
+                        if (extracted && isViAsr68mReady(appCtx)) {
+                            cleanupLegacy30mIfUnused(appCtx)
                         }
+                    } else {
+                        runCatching { archiveFile.delete() }
                     }
                 }
             } catch (_: Throwable) {
-                // Giữ im lặng, lần có mạng sau tự tải tiếp; app vẫn chạy bình thường
+                // Giữ im lặng, lần có mạng sau tự tải tiếp; app vẫn chạy bình thường (giữ nguyên bản 30M cũ nếu có)
             } finally {
                 isDownloading.set(false)
                 _status.value = _status.value.copy(downloading = false)
@@ -148,6 +192,61 @@ object VoiceModelDownloader {
                     onModelsUpdated()
                 }
             }
+        }
+    }
+
+    /**
+     * Giải nén gói `sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2` trực tiếp ra 4 file chuẩn:
+     * `encoder.int8.onnx`, `decoder.onnx`, `joiner.int8.onnx`, `tokens.txt` (ghi atomic qua `.part`).
+     */
+    private fun extractZipformer68mArchive(archiveFile: File, targetDir: File): Boolean {
+        if (!archiveFile.exists()) return false
+        targetDir.mkdirs()
+        return runCatching {
+            val buf = ByteArray(32 * 1024)
+            TarArchiveInputStream(
+                BZip2CompressorInputStream(
+                    BufferedInputStream(FileInputStream(archiveFile), 64 * 1024)
+                )
+            ).use { tar ->
+                while (true) {
+                    val entry = tar.nextTarEntry ?: break
+                    if (entry.isDirectory) continue
+                    val baseName = entry.name.substringAfterLast('/')
+                    val destName = when {
+                        baseName.startsWith("encoder") && baseName.endsWith(".int8.onnx") -> "encoder.int8.onnx"
+                        baseName.startsWith("decoder") && baseName.endsWith(".onnx") && !baseName.endsWith(".int8.onnx") -> "decoder.onnx"
+                        baseName.startsWith("joiner") && baseName.endsWith(".int8.onnx") -> "joiner.int8.onnx"
+                        baseName == "tokens.txt" -> "tokens.txt"
+                        else -> null
+                    } ?: continue
+
+                    val target = File(targetDir, destName)
+                    val part = File(targetDir, "$destName.part")
+                    FileOutputStream(part).use { out ->
+                        while (true) {
+                            val n = tar.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                        }
+                        out.flush()
+                    }
+                    if (target.exists()) target.delete()
+                    part.renameTo(target)
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Dọn thư mục `vi_asr` (bản 30M cũ ~32 MB) sau khi bản 68M đã sẵn sàng để tiết kiệm bộ nhớ đầu Android.
+     */
+    private fun cleanupLegacy30mIfUnused(context: Context) {
+        if (!isViAsr68mReady(context)) return
+        val legacyDir = viAsrLegacy30mDir(context)
+        if (legacyDir.exists()) {
+            runCatching { legacyDir.deleteRecursively() }
         }
     }
 
@@ -164,10 +263,10 @@ object VoiceModelDownloader {
             var redirects = 0
             while (redirects < 8) {
                 val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 45_000
+                    connectTimeout = 20_000
+                    readTimeout = 60_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Fadil-HUD-DNT/3.11")
+                    setRequestProperty("User-Agent", "Fadil-HUD-DNT/3.32")
                 }
                 val code = c.responseCode
                 if (code in 300..399) {
@@ -189,7 +288,7 @@ object VoiceModelDownloader {
             var lastPct = -1
             activeConn.inputStream.use { input ->
                 FileOutputStream(part).use { out ->
-                    val buf = ByteArray(16 * 1024)
+                    val buf = ByteArray(32 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
@@ -197,7 +296,7 @@ object VoiceModelDownloader {
                         downloaded += n
                         if (totalLen > 0L) {
                             val pct = ((downloaded * 100L) / totalLen).toInt().coerceIn(0, 100)
-                            if (pct != lastPct && pct % 5 == 0) {
+                            if (pct != lastPct && pct % 2 == 0) {
                                 lastPct = pct
                                 onProgress(pct)
                             }

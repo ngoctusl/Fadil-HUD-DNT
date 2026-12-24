@@ -11,8 +11,8 @@ android {
         applicationId = "com.fadil.obdhud"
         minSdk = 26
         targetSdk = 34
-        versionCode = 84
-        versionName = "3.31.1"
+        versionCode = 85
+        versionName = "3.32.0"
     }
 
     signingConfigs {
@@ -72,4 +72,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("org.apache.commons:commons-compress:1.21")
 }

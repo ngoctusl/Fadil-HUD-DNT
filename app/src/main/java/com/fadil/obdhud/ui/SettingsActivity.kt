@@ -640,7 +640,8 @@ class SettingsActivity : AppCompatActivity() {
         val profiles = store.loadProfiles()
         val aiStatus = VoiceModelDownloader.refreshStatus(this)
         val aiBadge = when {
-            aiStatus.allReady -> "🧠 Full AI ONNX"
+            aiStatus.allReady -> "🧠 AI 68M (70.000h)"
+            aiStatus.asrReady && aiStatus.voiceIdReady -> "🧠 AI 30M • Chờ nâng 68M"
             aiStatus.voiceIdReady -> "🧠 VAD+CAM++"
             else -> "⚡ DSP nhẹ"
         }
@@ -660,8 +661,8 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton("Đóng", null)
 
         if (!aiStatus.allReady) {
-            builder.setNeutralButton("⬇️ Tải AI ONNX") { _, _ ->
-                Toast.makeText(this, "Đang tải ngầm Silero VAD + CAM++ + Zipformer Vi (~62 MB) khi có mạng...", Toast.LENGTH_LONG).show()
+            builder.setNeutralButton(if (aiStatus.asrReady) "⬆️ Nâng cấp AI 68M" else "⬇️ Tải AI 68M") { _, _ ->
+                Toast.makeText(this, "Đang tải ngầm gói AI ONNX bản 68M (70.000h • ~60 MB) khi có mạng...", Toast.LENGTH_LONG).show()
                 VoiceModelDownloader.ensureModelsAsync(this, lifecycleScope) {
                     runOnUiThread {
                         Toast.makeText(this, "✅ Đã cập nhật gói AI giọng nói Offline!", Toast.LENGTH_LONG).show()

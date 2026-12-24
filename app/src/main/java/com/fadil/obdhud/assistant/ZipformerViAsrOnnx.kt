@@ -8,6 +8,7 @@ import java.io.File
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import java.nio.LongBuffer
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -17,17 +18,21 @@ import kotlin.math.sin
 
 /**
  * Bộ nhận dạng giọng nói Tiếng Việt 100% Offline chạy trên ONNX Runtime Android:
- * - Mô hình: Sherpa-ONNX Zipformer 30M Vietnamese INT8 (huấn luyện trên 6.000 giờ tiếng Việt).
+ * - Mô hình ưu tiên: Sherpa-ONNX Zipformer Vi 68M INT8 (huấn luyện trên 70.000 giờ tiếng Việt),
+ *   tự động dự phòng bản 30M cũ (6.000 giờ) trong lúc đang chờ mạng tải bản 68M và tự nóng-chuyển ngay khi tải xong.
  * - Nhận trực tiếp mảng PCM 16kHz đã gom trọn câu từ AlwaysOnVoiceWatcher -> KHÔNG BAO GIỜ mất chữ đầu câu.
  * - Giải mã Greedy RNN-T (encoder.int8.onnx + decoder.onnx + joiner.int8.onnx + tokens.txt).
  */
-class ZipformerViAsrOnnx(private val modelDir: File) {
+class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
+
+    constructor(modelDir: File) : this({ modelDir })
 
     private var env: OrtEnvironment? = null
     private var encoderSession: OrtSession? = null
     private var decoderSession: OrtSession? = null
     private var joinerSession: OrtSession? = null
     private var tokens: List<String> = emptyList()
+    private var loadedDirPath: String? = null
 
     private var encXName = "x"
     private var encLensName = "x_lens"
@@ -43,24 +48,32 @@ class ZipformerViAsrOnnx(private val modelDir: File) {
 
     @Synchronized
     fun init(): Boolean {
-        if (isReady) return true
+        val modelDir = resolveModelDir()
+        if (isReady && loadedDirPath == modelDir.absolutePath) return true
+
         val encFile = File(modelDir, "encoder.int8.onnx")
         val decFile = File(modelDir, "decoder.onnx")
         val joinFile = File(modelDir, "joiner.int8.onnx")
         val tokFile = File(modelDir, "tokens.txt")
 
-        if (!encFile.exists() || encFile.length() < 15_000_000L) return false
-        if (!decFile.exists() || decFile.length() < 2_000_000L) return false
-        if (!joinFile.exists() || joinFile.length() < 500_000L) return false
-        if (!tokFile.exists() || tokFile.length() < 5_000L) return false
+        if (!encFile.exists() || encFile.length() < 15_000_000L) return isReady
+        if (!decFile.exists() || decFile.length() < 2_000_000L) return isReady
+        if (!joinFile.exists() || joinFile.length() < 500_000L) return isReady
+        if (!tokFile.exists() || tokFile.length() < 5_000L) return isReady
 
         return runCatching {
             val loadedTokens = parseTokens(tokFile)
-            if (loadedTokens.size < 100) return false
+            if (loadedTokens.size < 100) return isReady
+
+            // Giải phóng phiên cũ nếu đang nóng-chuyển từ bản 30M lên bản 68M
+            if (loadedDirPath != null && loadedDirPath != modelDir.absolutePath) {
+                close()
+            }
 
             val e = OrtEnvironment.getEnvironment()
+            val encThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             val encOpts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(2)
+                setIntraOpNumThreads(encThreads)
                 setInterOpNumThreads(1)
             }
             val smallOpts = OrtSession.SessionOptions().apply {
@@ -94,8 +107,9 @@ class ZipformerViAsrOnnx(private val modelDir: File) {
             decoderSession = dec
             joinerSession = join
             tokens = loadedTokens
+            loadedDirPath = modelDir.absolutePath
             true
-        }.getOrDefault(false)
+        }.getOrDefault(isReady)
     }
 
     /**
@@ -239,7 +253,7 @@ class ZipformerViAsrOnnx(private val modelDir: File) {
             .replace("\u2581", " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
-            .lowercase()
+            .lowercase(VI_LOCALE)
     }
 
     private fun parseTokens(file: File): List<String> {
@@ -269,6 +283,7 @@ class ZipformerViAsrOnnx(private val modelDir: File) {
         encoderSession = null
         decoderSession = null
         joinerSession = null
+        loadedDirPath = null
     }
 
     /**
@@ -364,6 +379,7 @@ class ZipformerViAsrOnnx(private val modelDir: File) {
     }
 
     companion object {
+        private val VI_LOCALE = Locale("vi", "VN")
         private const val SAMPLE_RATE = 16_000
         private const val FRAME_SIZE = 400
         private const val HOP_SIZE = 160

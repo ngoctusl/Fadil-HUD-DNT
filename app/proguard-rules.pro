@@ -2,3 +2,5 @@
 -keep class com.fadil.obdhud.data.** { *; }
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+-dontwarn org.apache.commons.compress.**
+-dontwarn java.nio.file.**

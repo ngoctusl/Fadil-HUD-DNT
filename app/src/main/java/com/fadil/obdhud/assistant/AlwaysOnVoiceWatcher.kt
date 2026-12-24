@@ -29,7 +29,7 @@ import kotlin.math.sqrt
  *      Fadil lập tức dừng nói và nhường mic nghe người nói trước (có AcousticEchoCanceler chống tự vọng).
  * 2. Gom trọn câu về cùng 1 chỗ để chạy song song:
  *    - AI 3D-Speaker CAM++ (192D): nhận diện chính xác Chủ xe / người quen / người lạ.
- *    - AI Zipformer Vi 30M INT8: chuyển trọn câu thành chữ Tiếng Việt 100% offline.
+ *    - AI Zipformer Vi 68M INT8 (70.000h): chuyển trọn câu thành chữ Tiếng Việt 100% offline.
  *    - Tự dự phòng sang Android SpeechRecognizer nếu máy chưa có mạng tải Zipformer lần đầu.
  */
 class AlwaysOnVoiceWatcher(
@@ -93,7 +93,7 @@ class AlwaysOnVoiceWatcher(
 
     private val sileroVad = SileroVadOnnx(VoiceModelDownloader.sileroFile(context))
     private val camPlus = CamPlusSpeakerOnnx(VoiceModelDownloader.camPlusFile(context))
-    private val zipformerAsr = ZipformerViAsrOnnx(VoiceModelDownloader.viAsrDir(context))
+    private val zipformerAsr = ZipformerViAsrOnnx { VoiceModelDownloader.activeViAsrDir(context) }
 
     fun setPausedForTts(paused: Boolean) {
         if (paused) {
@@ -115,7 +115,7 @@ class AlwaysOnVoiceWatcher(
     }
 
     /**
-     * Nạp lại bộ 3 mô hình AI ONNX (Silero VAD + CAM++ 192D + Zipformer Vi 30M).
+     * Nạp lại bộ 3 mô hình AI ONNX (Silero VAD + CAM++ 192D + Zipformer Vi 68M).
      */
     fun reloadOnnxModels() {
         scope.launch(Dispatchers.IO) {
