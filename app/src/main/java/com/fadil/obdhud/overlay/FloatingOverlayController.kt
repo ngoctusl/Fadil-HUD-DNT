@@ -85,17 +85,25 @@ class FloatingOverlayController(
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val safeTopY = computeMinSafeTopY()
+        val dm = context.resources.displayMetrics
+        val maxSafeX = (dm.widthPixels - dpToPx(56)).coerceAtLeast(0)
+        val maxSafeY = (dm.heightPixels - dpToPx(56)).coerceAtLeast(safeTopY)
+        val clampedX = prefs.overlayX.coerceIn(0, maxSafeX)
+        val clampedY = prefs.overlayY.coerceIn(safeTopY, maxSafeY)
+        if (clampedX != prefs.overlayX) prefs.overlayX = clampedX
+        if (clampedY != prefs.overlayY) prefs.overlayY = clampedY
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.overlayX
-            y = prefs.overlayY
+            x = clampedX
+            y = clampedY
         }
 
         setupDragAndTap(view, params)
@@ -155,8 +163,12 @@ class FloatingOverlayController(
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (abs(dx) > 10 || abs(dy) > 10) {
                         isDragging = true
-                        params.x = initialX + dx
-                        params.y = initialY + dy
+                        val dm = context.resources.displayMetrics
+                        val minY = computeMinSafeTopY()
+                        val maxX = (dm.widthPixels - dpToPx(56)).coerceAtLeast(0)
+                        val maxY = (dm.heightPixels - dpToPx(56)).coerceAtLeast(minY)
+                        params.x = (initialX + dx).coerceIn(0, maxX)
+                        params.y = (initialY + dy).coerceIn(minY, maxY)
                         runCatching { windowManager.updateViewLayout(view, params) }
                     }
                     true
@@ -183,6 +195,20 @@ class FloatingOverlayController(
                 else -> false
             }
         }
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        return (dp * context.resources.displayMetrics.density).toInt()
+    }
+
+    /**
+     * Tính mép trên an toàn dưới thanh trạng thái / thông báo của đầu Android OXPRO X360
+     * để nút tròn thu gọn không bao giờ chui lên dưới thanh thông báo gây mất cảm ứng.
+     */
+    private fun computeMinSafeTopY(): Int {
+        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarPx = if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
+        return maxOf(statusBarPx + dpToPx(12), dpToPx(56))
     }
 
     private fun isNightHour(): Boolean {

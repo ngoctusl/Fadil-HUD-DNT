@@ -83,7 +83,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
 
     var overlayY: Int
-        get() = prefs.getInt(KEY_OVERLAY_Y, 16)
+        get() = prefs.getInt(KEY_OVERLAY_Y, 96)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
 
     var overlayAlphaPercent: Int
