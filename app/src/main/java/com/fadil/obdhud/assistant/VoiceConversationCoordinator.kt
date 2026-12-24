@@ -64,10 +64,10 @@ class VoiceConversationCoordinator(
         val owner = voiceprintStore.getOwnerProfile()
         val ownerLabel = owner?.name ?: prefs.driverName
 
-        // 1. Đang trong phiên chờ Chủ xe đặt tên hoặc xác nhận tên người lạ
+        // 1. Đang trong phiên chờ Chủ xe đặt tên người lạ (nếu người dùng chuyển sang nói chuyện khác -> tự thoát và trả lời bình thường)
         if (namingState != NamingState.IDLE && pendingStranger != null) {
-            handleOwnerNamingTurn(spoken, profile, ownerLabel, now)
-            return
+            val handled = handleOwnerNamingTurn(spoken, sample, profile, ownerLabel, now)
+            if (handled) return
         }
 
         // 2. Phát hiện giọng LẠ (chưa khớp ai hoặc chưa đặt tên)
@@ -90,8 +90,8 @@ class VoiceConversationCoordinator(
                 lastStrangerAskMs = now
 
                 val quotedSummary = summarizeNaturally(spoken)
-                val ask = "Ơ, ai vừa nói “$quotedSummary” thế ạ? $ownerLabel cho em biết gọi vị khách này là gì để em nhớ nhé, hoặc nói “bỏ qua” cũng được ạ!"
-                onUiUpdate("🤔 Fadil tò mò hỏi chủ xe", ask, 11_000L)
+                val ask = "Ơ, ai vừa nói “$quotedSummary” thế $ownerLabel? Nếu là giọng $ownerLabel thì bảo “giọng tôi” để em học thêm, còn không cứ nói tên hoặc “thôi” nhé!"
+                onUiUpdate("🤔 Fadil hỏi nhanh", ask, 9_500L)
                 onSpeak(ask, false)
                 lastAssistantReplyMs = now
                 return
@@ -159,93 +159,85 @@ class VoiceConversationCoordinator(
 
     private fun handleOwnerNamingTurn(
         spoken: String,
+        currentSample: SpeakerVoiceprintEngine.VoiceprintSample,
         speaker: SpeakerVoiceprintStore.VoiceProfile?,
         ownerLabel: String,
         now: Long
-    ) {
+    ): Boolean {
         val pending = pendingStranger ?: run {
             resetNamingState()
-            return
+            return false
         }
 
-        // CHỈ CHỦ XE mới có quyền đặt tên / xác nhận / bỏ qua
-        if (speaker == null || !speaker.isOwner) {
-            if (now - lastNonOwnerReminderMs >= 9_000L) {
-                lastNonOwnerReminderMs = now
-                val remind = "Dạ em xin phép chờ $ownerLabel xác nhận cách gọi giúp em nhé!"
-                onUiUpdate("👑 Chờ chủ xe xác nhận", remind, 5_500L)
-                onSpeak(remind, false)
+        val low = spoken.lowercase(Locale("vi", "VN")).trim()
+
+        // 1) Chủ xe xác nhận đó là giọng của chính mình (hoạt động KỂ CẢ khi CAM++ chưa khớp chủ xe do ồn/xa mic!)
+        if (isSelfOwnerClaim(low)) {
+            val samplesToLearn = buildList {
+                if (pending.embedding.size >= 16 && pending.embedding.any { it != 0f }) {
+                    add(pending.embedding)
+                }
+                if (currentSample.embedding.size >= 16 && currentSample.embedding.any { it != 0f }) {
+                    add(currentSample.embedding)
+                }
             }
-            return
-        }
-
-        val low = spoken.lowercase()
-        if (isSkipPhrase(low)) {
+            if (samplesToLearn.isNotEmpty()) {
+                voiceprintStore.enrollNamedProfile(
+                    name = ownerLabel,
+                    embeddings = samplesToLearn,
+                    pitchHz = pending.pitchHz.takeIf { it > 40f } ?: currentSample.pitchHz,
+                    makeOwner = true
+                )
+            }
             resetNamingState()
-            val msg = "Dạ vâng $ownerLabel, em bỏ qua không lưu giọng này ạ!"
-            onUiUpdate("👌 Đã bỏ qua", msg, 5_000L)
+            lastStrangerAskMs = now
+            val msg = "À hóa ra là giọng $ownerLabel ạ, em xin lỗi nhận nhầm nhé! Em vừa học thêm mẫu giọng này của $ownerLabel rồi, lần sau không hỏi lại nữa đâu ạ!"
+            onUiUpdate("👑 Đã học thêm giọng $ownerLabel", msg, 6_500L)
             onSpeak(msg, false)
             lastAssistantReplyMs = now
-            return
+            return true
         }
 
-        when (namingState) {
-            NamingState.AWAITING_NAME_FROM_OWNER -> {
-                val extracted = extractSpokenName(spoken)
-                if (extracted.isNullOrBlank()) {
-                    stateUpdatedMs = now
-                    val retry = "Em chưa nghe rõ tên ạ. $ownerLabel nói lại giúp em, ví dụ “gọi là chị Lan”, hoặc nói “bỏ qua” nhé!"
-                    onUiUpdate("🤔 Xác nhận tên", retry, 7_500L)
-                    onSpeak(retry, false)
-                    lastAssistantReplyMs = now
-                    return
-                }
-                candidateName = extracted
-                namingState = NamingState.AWAITING_NAME_CONFIRMATION
-                stateUpdatedMs = now
-                val confirmAsk = "Dạ, em lưu giọng vừa rồi với cách gọi là “$extracted” đúng không ạ? $ownerLabel nói “đúng rồi” để lưu, nói tên khác để sửa, hoặc “bỏ qua” nhé!"
-                onUiUpdate("👑 Xác nhận cách gọi: $extracted", confirmAsk, 9_500L)
-                onSpeak(confirmAsk, false)
-                lastAssistantReplyMs = now
-            }
-
-            NamingState.AWAITING_NAME_CONFIRMATION -> {
-                val currentCandidate = candidateName
-                if (isConfirmPhrase(low) && !currentCandidate.isNullOrBlank()) {
-                    voiceprintStore.enrollNamedProfile(
-                        name = currentCandidate,
-                        embeddings = listOf(pending.embedding),
-                        pitchHz = pending.pitchHz,
-                        makeOwner = false
-                    )
-                    resetNamingState()
-                    val doneMsg = "Dạ em nhớ giọng $currentCandidate rồi nha! Rất vui được đồng hành cùng $currentCandidate ạ!"
-                    onUiUpdate("✅ Đã lưu giọng: $currentCandidate", doneMsg, 7_500L)
-                    onSpeak(doneMsg, false)
-                    lastAssistantReplyMs = now
-                    return
-                }
-
-                // Chủ xe sửa lại tên khác -> cập nhật và hỏi xác nhận lại cho đến khi đúng
-                val revised = extractSpokenName(spoken)
-                if (!revised.isNullOrBlank()) {
-                    candidateName = revised
-                    stateUpdatedMs = now
-                    val reAsk = "Dạ em sửa lại thành “$revised” đúng không ạ? $ownerLabel xác nhận “đúng rồi” để em lưu nhé!"
-                    onUiUpdate("👑 Xác nhận lại: $revised", reAsk, 8_500L)
-                    onSpeak(reAsk, false)
-                    lastAssistantReplyMs = now
-                } else {
-                    stateUpdatedMs = now
-                    val clarify = "Dạ $ownerLabel muốn em lưu là “${currentCandidate ?: ""}” phải không ạ? Nói “đúng rồi”, nói tên mới hoặc “bỏ qua” nhé!"
-                    onUiUpdate("👑 Chờ xác nhận", clarify, 7_500L)
-                    onSpeak(clarify, false)
-                    lastAssistantReplyMs = now
-                }
-            }
-
-            NamingState.IDLE -> Unit
+        // 2) Bỏ qua / phim / tivi / thôi -> thoát ngay lập tức, không làm phiền thêm
+        if (isSkipPhrase(low)) {
+            resetNamingState()
+            lastStrangerAskMs = now
+            val msg = "Dạ vâng, em bỏ qua luôn ạ!"
+            onUiUpdate("👌 Đã bỏ qua", msg, 3_500L)
+            onSpeak(msg, false)
+            lastAssistantReplyMs = now
+            return true
         }
+
+        // 3) Nếu người dùng gọi xe hoặc nói sang câu chuyện khác -> âm thầm hủy hỏi tên để trợ lý trả lời bình thường
+        if (containsWakeWord(spoken) || isUnrelatedConversation(low)) {
+            resetNamingState()
+            return false
+        }
+
+        // 4) Trích tên ngắn gọn và LƯU THẲNG 1 BƯỚC (không bắt xác nhận vòng vo 2 lần nữa)
+        val hasExplicitNamingCue = hasExplicitNamePrefix(low)
+        val isOwnerOrExplicit = (speaker?.isOwner == true) || hasExplicitNamingCue
+        val extracted = extractSpokenName(spoken)
+        if (isOwnerOrExplicit && !extracted.isNullOrBlank()) {
+            voiceprintStore.enrollNamedProfile(
+                name = extracted,
+                embeddings = listOf(pending.embedding),
+                pitchHz = pending.pitchHz,
+                makeOwner = false
+            )
+            resetNamingState()
+            lastStrangerAskMs = now
+            val doneMsg = "Dạ em nhớ giọng $extracted rồi nha!"
+            onUiUpdate("✅ Đã lưu giọng: $extracted", doneMsg, 5_500L)
+            onSpeak(doneMsg, false)
+            lastAssistantReplyMs = now
+            return true
+        }
+
+        // Không rõ hoặc không phải câu đặt tên -> âm thầm thoát luôn để không bám dai gây khó chịu
+        resetNamingState()
+        return false
     }
 
     fun resetNamingState() {
@@ -330,11 +322,41 @@ class VoiceConversationCoordinator(
             .trim()
     }
 
-    private fun isSkipPhrase(low: String): Boolean {
+    private fun isSelfOwnerClaim(low: String): Boolean {
+        val f = foldVi(low)
         return listOf(
-            "bỏ qua", "thôi", "không cần", "đừng lưu", "không lưu",
-            "hủy", "kệ đi", "khách lạ", "không phải đâu thôi"
-        ).any { low.contains(it) }
+            "giong toi", "la toi", "toi day", "toi ma", "cua toi", "chinh toi", "toi chu ai",
+            "giong anh", "la anh", "anh day", "anh ma", "cua anh", "chinh anh", "anh chu ai",
+            "giong tao", "la tao", "tao day", "tao ma", "cua tao", "tao chu ai",
+            "giong minh", "la minh", "minh day", "cua minh",
+            "giong to", "la to", "cua to",
+            "chu xe", "giong chu", "nguoi lai"
+        ).any { f == it || f.contains(it) }
+    }
+
+    private fun isSkipPhrase(low: String): Boolean {
+        val f = foldVi(low)
+        return listOf(
+            "bo qua", "thoi", "khong can", "dung luu", "khong luu", "dung hoi",
+            "huy", "ke di", "ke no", "khach la", "phim", "ti vi", "tivi", "dien thoai", "loa", "nhac", "youtube"
+        ).any { f.contains(it) }
+    }
+
+    private fun hasExplicitNamePrefix(low: String): Boolean {
+        val f = foldVi(low)
+        return listOf(
+            "goi la", "ten la", "luu la", "dat ten", "do la", "day la", "kia la", "nguoi do la"
+        ).any { f.contains(it) }
+    }
+
+    private fun isUnrelatedConversation(low: String): Boolean {
+        val f = foldVi(low)
+        val words = f.split(" ").filter { it.isNotBlank() }
+        if (words.size >= 6 && !hasExplicitNamePrefix(low)) return true
+        return listOf(
+            "toc do", "nuoc mat", "ac quy", "xang", "nhiet do", "may gio", "thoi tiet",
+            "mo nhac", "tat nhac", "chi duong", "dan duong", "kiem tra xe", "loi xe"
+        ).any { f.contains(it) }
     }
 
     private fun isConfirmPhrase(low: String): Boolean {
@@ -372,8 +394,8 @@ class VoiceConversationCoordinator(
     }
 
     companion object {
-        private const val NAMING_TIMEOUT_MS = 50_000L
-        private const val STRANGER_ASK_COOLDOWN_MS = 25_000L
+        private const val NAMING_TIMEOUT_MS = 22_000L
+        private const val STRANGER_ASK_COOLDOWN_MS = 180_000L
         private const val FOLLOW_UP_WINDOW_MS = 25_000L
 
         private val WAKE_WORDS = listOf(

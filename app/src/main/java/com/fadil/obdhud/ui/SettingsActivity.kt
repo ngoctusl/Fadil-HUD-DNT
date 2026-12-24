@@ -709,7 +709,7 @@ class SettingsActivity : AppCompatActivity() {
                     1 -> {
                         val input = android.widget.EditText(this).apply {
                             setText(if (profile.isNamed) profile.name else "")
-                            hint = "VD: anh Tú, chị Lan, bé Bi..."
+                            hint = "VD: anh Tú, vợ yêu, bạn Nam..."
                         }
                         AlertDialog.Builder(this)
                             .setTitle("Đặt tên mẫu giọng nói")
@@ -816,7 +816,7 @@ class SettingsActivity : AppCompatActivity() {
             val store = SpeakerVoiceprintStore(this@SettingsActivity)
             val willBeOwner = makeOwnerIfNone && !store.hasOwner()
             val input = android.widget.EditText(this@SettingsActivity).apply {
-                hint = if (willBeOwner) "Nhập tên Chủ xe (VD: anh Tú)" else "Nhập tên gọi (VD: chị Lan, bé Bi...)"
+                hint = if (willBeOwner) "Nhập tên Chủ xe (VD: anh Tú)" else "Nhập tên gọi (VD: vợ yêu, bạn Nam...)"
                 if (willBeOwner && prefs.driverName.isNotBlank() && prefs.driverName != "quý khách") {
                     setText(prefs.driverName)
                 }
