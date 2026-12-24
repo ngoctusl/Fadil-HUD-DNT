@@ -193,7 +193,8 @@ class AlwaysOnVoiceWatcher(
                             AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
                         }.getOrNull()
                     }
-                    runCatching { rec.startRecording() }.onFailure {
+                    val started = runCatching { rec.startRecording() }.isSuccess
+                    if (!started) {
                         runCatching { aec?.release() }; aec = null
                         runCatching { rec.release() }
                         delay(1500L)
@@ -203,7 +204,8 @@ class AlwaysOnVoiceWatcher(
                     sileroVad.resetState()
                 }
 
-                val read = recorder.read(frameBuf, 0, frameBuf.size)
+                val activeRec = recorder ?: continue
+                val read = activeRec.read(frameBuf, 0, frameBuf.size)
                 if (read < chunkSamples) {
                     delay(40L)
                     continue
