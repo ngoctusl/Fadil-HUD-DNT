@@ -624,8 +624,7 @@ class FloatingOverlayController(
         val ect = lastData.coolantTempC
         if (ect != null) {
             sb.appendStyled("${ect}°", ectColor(ect), bold = true, relSize = 1.08f)
-            sb.appendStyled("
-NƯỚC", subColor, bold = false, relSize = 0.56f)
+            sb.appendStyled("\nNƯỚC", subColor, bold = false, relSize = 0.56f)
             return sb
         }
         if (lastData.isOxproStandalone) {
@@ -633,13 +632,11 @@ NƯỚC", subColor, bold = false, relSize = 0.56f)
             when {
                 spd != null && spd > 0 -> {
                     sb.appendStyled("$spd", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.12f)
-                    sb.appendStyled("
-KM/H", subColor, bold = false, relSize = 0.54f)
+                    sb.appendStyled("\nKM/H", subColor, bold = false, relSize = 0.54f)
                 }
                 lastData.headUnitTempC != null -> {
                     sb.appendStyled("${lastData.headUnitTempC}°", 0xFFF8FAFC.toInt(), bold = true, relSize = 1.05f)
-                    sb.appendStyled("
-CPU", subColor, bold = false, relSize = 0.56f)
+                    sb.appendStyled("\nCPU", subColor, bold = false, relSize = 0.56f)
                 }
                 else -> {
                     sb.appendStyled("GPS", 0xFF38BDF8.toInt(), bold = true, relSize = 0.92f)
@@ -648,8 +645,7 @@ CPU", subColor, bold = false, relSize = 0.56f)
             return sb
         }
         sb.appendStyled("--°", 0xFF94A3B8.toInt(), bold = true, relSize = 1.02f)
-        sb.appendStyled("
-OBD", subColor, bold = false, relSize = 0.56f)
+        sb.appendStyled("\nOBD", subColor, bold = false, relSize = 0.56f)
         return sb
     }
 
@@ -666,8 +662,7 @@ OBD", subColor, bold = false, relSize = 0.56f)
                 if (isHorizontal) {
                     sb.appendStyled("  ·  ", colSep, bold = true, relSize = 0.95f)
                 } else {
-                    sb.append("
-")
+                    sb.append("\n")
                 }
             }
             count++

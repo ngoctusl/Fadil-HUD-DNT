@@ -330,6 +330,24 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
 
+    var ttsVoicePreset: TtsVoicePreset
+        get() = runCatching {
+            TtsVoicePreset.valueOf(prefs.getString("tts_voice_preset", TtsVoicePreset.SOFT_FEMALE.name)!!)
+        }.getOrDefault(TtsVoicePreset.SOFT_FEMALE)
+        set(value) = prefs.edit().putString("tts_voice_preset", value.name).apply()
+
+    var ttsSpeechRate: Float
+        get() = prefs.getFloat("tts_speech_rate", TtsVoicePreset.SOFT_FEMALE.defaultRate).coerceIn(0.70f, 1.40f)
+        set(value) = prefs.edit().putFloat("tts_speech_rate", value.coerceIn(0.70f, 1.40f)).apply()
+
+    var ttsPitch: Float
+        get() = prefs.getFloat("tts_pitch", TtsVoicePreset.SOFT_FEMALE.defaultPitch).coerceIn(0.75f, 1.35f)
+        set(value) = prefs.edit().putFloat("tts_pitch", value.coerceIn(0.75f, 1.35f)).apply()
+
+    var ttsSoftPausesEnabled: Boolean
+        get() = prefs.getBoolean("tts_soft_pauses", true)
+        set(value) = prefs.edit().putBoolean("tts_soft_pauses", value).apply()
+
     var warmupAlertEnabled: Boolean
         get() = prefs.getBoolean(KEY_WARMUP_ALERT, true)
         set(value) = prefs.edit().putBoolean(KEY_WARMUP_ALERT, value).apply()

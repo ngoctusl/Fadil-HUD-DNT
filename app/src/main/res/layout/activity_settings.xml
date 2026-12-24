@@ -181,6 +181,91 @@
                     <Button android:id="@+id/btnTestTts" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="10dp" android:text="Thử giọng nói" android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- Tùy chỉnh phong cách, tốc độ, cao độ & nhịp thở giọng đọc TTS -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="4dp"
+                    android:background="#1838BDF8"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Phong cách giọng:"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                        <Spinner
+                            android:id="@+id/spTtsVoiceStyle"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView
+                                android:id="@+id/tvTtsRateLabel"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Tốc độ đọc: 0.95x"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="12sp" />
+                            <SeekBar
+                                android:id="@+id/sbTtsRate"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="70" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView
+                                android:id="@+id/tvTtsPitchLabel"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Độ cao giọng: 1.12"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="12sp" />
+                            <SeekBar
+                                android:id="@+id/sbTtsPitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="60" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/swTtsSoftPauses"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Ngắt nhịp phẩy mềm mại, tự nhiên theo câu tiếng Việt"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swStartupGreeting" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Chào, chúc bình an &amp; nhắc an toàn khi nổ máy" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etDriverName" android:layout_width="140dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:hint="Tên gọi" android:textColor="@color/text_primary" />

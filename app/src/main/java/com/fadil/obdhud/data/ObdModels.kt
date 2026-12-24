@@ -45,6 +45,18 @@ enum class DriveMood(val labelVi: String, val shortLabel: String) {
     NIGHT_CALM("Lái đêm", "🌃 Lái đêm")
 }
 
+enum class TtsVoicePreset(
+    val labelVi: String,
+    val defaultRate: Float,
+    val defaultPitch: Float
+) {
+    SOFT_FEMALE("Nữ dịu dàng, thướt tha (Khuyên dùng)", 0.95f, 1.12f),
+    SWEET_YOUNG("Nữ trẻ trung, ngọt ngào", 1.00f, 1.18f),
+    WARM_CALM("Nữ trầm ấm, điềm đạm", 0.92f, 1.02f),
+    NEWS_CLEAR("Phát thanh rõ ràng, nhanh gọn", 1.08f, 1.04f),
+    MALE_WARM("Giọng nam trầm ấm", 0.98f, 0.94f)
+}
+
 enum class AlertLevel {
     NORMAL,
     WARNING,

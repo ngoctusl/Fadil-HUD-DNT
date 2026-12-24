@@ -10,12 +10,14 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import com.fadil.obdhud.assistant.CompanionMemoryStore
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TtsVoicePreset
 import java.text.Normalizer
 import java.util.Calendar
 import java.util.Locale
@@ -35,7 +37,7 @@ class TtsAlertEngine(
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var tts: TextToSpeech? = TextToSpeech(appContext, this)
+    private var tts: TextToSpeech? = createTtsEngine()
     private var isTtsReady = false
     private val companionMemory = CompanionMemoryStore(appContext)
     var onTtsSpeakingChanged: ((Boolean) -> Unit)? = null
@@ -174,9 +176,7 @@ class TtsAlertEngine(
         isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
             langResult != TextToSpeech.LANG_NOT_SUPPORTED
         engine.setAudioAttributes(audioAttrs)
-        // Nhịp đọc tự nhiên, rõ chữ, ấm áp như người trò chuyện thật (không vội vã như máy)
-        engine.setSpeechRate(1.08f)
-        engine.setPitch(1.03f)
+        applyVoiceSettings()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 isSpeakingNow = true
@@ -918,6 +918,16 @@ class TtsAlertEngine(
             .replace(Regex("""(?i)\bkm/h\b"""), "ki lô mét trên giờ")
             .replace("°C", " độ xê")
             .replace("—", ", ")
+            .replace("–", ", ")
+            .replace(" - ", ", ")
+            .let { text ->
+                if (prefs.ttsSoftPausesEnabled) {
+                    text.replace(Regex("""(?i)\b(ơi|nha|nhé|nè)\s+(?![,\.!\?])"""), "$1, ")
+                        .replace(Regex("""\s*,\s*,+"""), ", ")
+                } else {
+                    text
+                }
+            }
     }
 
     fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false) {
@@ -1004,10 +1014,91 @@ class TtsAlertEngine(
             .trim()
     }
 
+    private fun createTtsEngine(): TextToSpeech? {
+        val hasGoogleTts = runCatching {
+            appContext.packageManager.getPackageInfo("com.google.android.tts", 0)
+            true
+        }.getOrDefault(false)
+        return if (hasGoogleTts) {
+            runCatching { TextToSpeech(appContext, this, "com.google.android.tts") }.getOrNull()
+                ?: runCatching { TextToSpeech(appContext, this) }.getOrNull()
+        } else {
+            runCatching { TextToSpeech(appContext, this) }.getOrNull()
+        }
+    }
+
+    /**
+     * Áp dụng ngay phong cách giọng đọc, tốc độ và cao độ từ Cài đặt (không cần khởi động lại app).
+     */
+    fun applyVoiceSettings() {
+        val engine = tts ?: return
+        if (!isTtsReady) return
+        selectVietnameseVoiceForPreset(engine, prefs.ttsVoicePreset)
+        engine.setSpeechRate(prefs.ttsSpeechRate)
+        engine.setPitch(prefs.ttsPitch)
+    }
+
+    /**
+     * Tự động dò và chọn giọng tiếng Việt khớp với phong cách người dùng chọn (Google TTS / Android TTS),
+     * ưu tiên bản offline cục bộ để phản hồi tức thì không trễ mạng.
+     */
+    private fun selectVietnameseVoiceForPreset(engine: TextToSpeech, preset: TtsVoicePreset) {
+        val voices = runCatching { engine.voices }.getOrNull() ?: return
+        val viVoices = voices.filter { v ->
+            val lang = v.locale?.language?.lowercase(Locale.ROOT) ?: ""
+            lang == "vi" || v.name.lowercase(Locale.ROOT).startsWith("vi-")
+        }
+        if (viVoices.isEmpty()) return
+
+        fun scoreVoice(v: Voice): Int {
+            val n = v.name.lowercase(Locale.ROOT)
+            val isMale = n.contains("-vid") || n.contains("-vif") || n.contains("male") || n.contains("_m_")
+            var score = 0
+            if (preset == TtsVoicePreset.MALE_WARM) {
+                if (isMale) score += 350 else score -= 200
+                if (n.contains("-vid")) score += 80
+                else if (n.contains("-vif")) score += 60
+            } else {
+                if (isMale) score -= 1000
+                when (preset) {
+                    TtsVoicePreset.SOFT_FEMALE -> when {
+                        n.contains("-gft") -> score += 320
+                        n.contains("-vic") -> score += 260
+                        n.contains("-vie") -> score += 220
+                        n.contains("female") || n.contains("-nu") -> score += 160
+                    }
+                    TtsVoicePreset.SWEET_YOUNG -> when {
+                        n.contains("-vic") -> score += 320
+                        n.contains("-gft") -> score += 280
+                        n.contains("-vie") -> score += 210
+                        n.contains("female") || n.contains("-nu") -> score += 160
+                    }
+                    TtsVoicePreset.WARM_CALM, TtsVoicePreset.NEWS_CLEAR -> when {
+                        n.contains("-vie") -> score += 320
+                        n.contains("-gft") -> score += 270
+                        n.contains("-vic") -> score += 210
+                        n.contains("female") || n.contains("-nu") -> score += 160
+                    }
+                    else -> {}
+                }
+            }
+            if (!v.isNetworkConnectionRequired) score += 130
+            if (v.quality >= Voice.QUALITY_HIGH) score += 60
+            else if (v.quality >= Voice.QUALITY_NORMAL) score += 30
+            if (v.latency <= Voice.LATENCY_NORMAL) score += 25
+            return score
+        }
+
+        val best = viVoices.maxByOrNull { scoreVoice(it) } ?: return
+        if (scoreVoice(best) > -500) {
+            runCatching { engine.voice = best }
+        }
+    }
+
     private fun reinitTtsEngine() {
         isTtsReady = false
         runCatching { tts?.stop(); tts?.shutdown() }
-        tts = runCatching { TextToSpeech(appContext, this) }.getOrNull()
+        tts = createTtsEngine()
     }
 
     fun stopSpeaking() {

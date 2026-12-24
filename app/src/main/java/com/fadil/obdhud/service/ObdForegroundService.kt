@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -504,6 +505,7 @@ class ObdForegroundService : Service() {
             ACTION_REFRESH_PREFS -> {
                 overlayController.refreshPreferences()
                 edgeLedController.refreshPreferences()
+                ttsEngine.applyVoiceSettings()
                 gpsTracker.start()
                 applyAutoNightMoodIfEnabled()
                 if (prefs.alwaysOnVoiceEnabled) {
@@ -522,12 +524,15 @@ class ObdForegroundService : Service() {
                 if (!demoSimulator.isRunning) elmManager.reconnectNow()
             }
             ACTION_TEST_TTS -> {
-                ttsEngine.speak("Cảnh báo thử nghiệm. Nhiệt độ nước làm mát đang là 101 độ C, điện áp 14 phẩy 1 vôn.", force = true)
+                ttsEngine.applyVoiceSettings()
+                val name = prefs.driverName
+                ttsEngine.speak("$name ơi, em đang thử giọng đây nè. Nhiệt độ nước làm mát đang êm ru ở 89 độ C, điện áp 14 phẩy 1 vôn, nghe giọng em có mềm và êm tai hơn chưa ạ?", force = true)
             }
             ACTION_ACC_WAKE -> {
                 handleAccWakeSequence()
             }
             ACTION_TEST_GREETING -> {
+                ttsEngine.applyVoiceSettings()
                 ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
             }
             ACTION_PAUSE_AMBIENT_MIC -> {
@@ -850,6 +855,7 @@ class ObdForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_obd_notification)
+            .setLargeIcon(runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_fadil_brand_logo) }.getOrNull())
             .setContentTitle("Fadil HUD - DNT")
             .setContentText(contentText)
             .setOngoing(true)

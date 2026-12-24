@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CompoundButton
 import android.widget.SeekBar
@@ -26,6 +27,7 @@ import com.fadil.obdhud.data.ObdProtocol
 import android.view.View
 import androidx.core.content.FileProvider
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TtsVoicePreset
 import com.fadil.obdhud.data.SettingsBackupManager
 import com.fadil.obdhud.obd.TripCsvLogger
 import com.fadil.obdhud.databinding.ActivitySettingsBinding
@@ -48,6 +50,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var prefs: PrefsManager
+    private var ttsSpinnerInitialized = false
     private var manualCheckRequested = false
 
     private val btPermLauncher = registerForActivityResult(
@@ -83,6 +86,9 @@ class SettingsActivity : AppCompatActivity() {
 
         val ledModes = EdgeLedMode.entries.map { it.labelVi }
         binding.spEdgeLedMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ledModes)
+
+        val ttsStyles = TtsVoicePreset.entries.map { it.labelVi }
+        binding.spTtsVoiceStyle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ttsStyles)
 
 
     }
@@ -141,6 +147,15 @@ class SettingsActivity : AppCompatActivity() {
 
         // TTS Alerts
         binding.swTtsEnabled.isChecked = prefs.ttsEnabled
+        ttsSpinnerInitialized = false
+        binding.spTtsVoiceStyle.setSelection(TtsVoicePreset.entries.indexOf(prefs.ttsVoicePreset).coerceAtLeast(0))
+        val rateProg = ((prefs.ttsSpeechRate * 100f).toInt() - 70).coerceIn(0, 70)
+        val pitchProg = ((prefs.ttsPitch * 100f).toInt() - 75).coerceIn(0, 60)
+        binding.sbTtsRate.progress = rateProg
+        binding.sbTtsPitch.progress = pitchProg
+        binding.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
+        binding.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
+        binding.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
@@ -279,10 +294,47 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnToggleAdvAlert.text = if (show) "Ẩn nâng cao ▴" else "Ngưỡng nâng cao ▾"
         }
         binding.btnPickBtDevice.setOnClickListener { showPairedBluetoothPicker() }
+        binding.spTtsVoiceStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!ttsSpinnerInitialized) {
+                    ttsSpinnerInitialized = true
+                    return
+                }
+                val preset = TtsVoicePreset.entries.getOrElse(position) { TtsVoicePreset.SOFT_FEMALE }
+                val rProg = ((preset.defaultRate * 100f).toInt() - 70).coerceIn(0, 70)
+                val pProg = ((preset.defaultPitch * 100f).toInt() - 75).coerceIn(0, 60)
+                binding.sbTtsRate.progress = rProg
+                binding.sbTtsPitch.progress = pProg
+                binding.tvTtsRateLabel.text = formatTtsRateLabel(preset.defaultRate)
+                binding.tvTtsPitchLabel.text = formatTtsPitchLabel(preset.defaultPitch)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.sbTtsRate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                val rate = (70 + p) / 100f
+                binding.tvTtsRateLabel.text = formatTtsRateLabel(rate)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        binding.sbTtsPitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                val pitch = (75 + p) / 100f
+                binding.tvTtsPitchLabel.text = formatTtsPitchLabel(pitch)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
         binding.btnTestTts.setOnClickListener {
+            persistTtsControls()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
         }
         binding.btnTestGreeting.setOnClickListener {
+            persistTtsControls()
             prefs.driverName = binding.etDriverName.text.toString()
             prefs.customGreetingTemplate = binding.etCustomGreeting.text.toString()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_GREETING))
@@ -517,6 +569,7 @@ class SettingsActivity : AppCompatActivity() {
         if (pickedModes.isNotEmpty()) prefs.edgeLedSelectedModes = pickedModes
 
         prefs.ttsEnabled = binding.swTtsEnabled.isChecked
+        persistTtsControls()
         prefs.warmupAlertEnabled = binding.swWarmupAlert.isChecked
         prefs.rapidHeatAlertEnabled = binding.swRapidHeat.isChecked
         prefs.startupGreetingEnabled = binding.swStartupGreeting.isChecked
@@ -808,5 +861,34 @@ class SettingsActivity : AppCompatActivity() {
             binding.swEdgeLedAutoCycle.isChecked -> "Đang xoay vòng (${names.size}): ${names.joinToString(" → ")}"
             else -> "Đã chọn (${names.size}): ${names.joinToString(" + ")} — bật 'Kết hợp nhiều kiểu' hoặc 'Tự động đổi' để áp dụng"
         }
+    }
+
+    private fun persistTtsControls() {
+        prefs.ttsVoicePreset = TtsVoicePreset.entries.getOrElse(binding.spTtsVoiceStyle.selectedItemPosition) {
+            TtsVoicePreset.SOFT_FEMALE
+        }
+        prefs.ttsSpeechRate = (70 + binding.sbTtsRate.progress) / 100f
+        prefs.ttsPitch = (75 + binding.sbTtsPitch.progress) / 100f
+        prefs.ttsSoftPausesEnabled = binding.swTtsSoftPauses.isChecked
+    }
+
+    private fun formatTtsRateLabel(rate: Float): String {
+        val desc = when {
+            rate < 0.90f -> "Chậm rãi"
+            rate <= 1.00f -> "Mềm mại"
+            rate <= 1.12f -> "Tự nhiên"
+            else -> "Nhanh gọn"
+        }
+        return String.format(java.util.Locale.US, "Tốc độ đọc: %.2fx (%s)", rate, desc)
+    }
+
+    private fun formatTtsPitchLabel(pitch: Float): String {
+        val desc = when {
+            pitch < 0.96f -> "Trầm ấm"
+            pitch < 1.06f -> "Trung tính"
+            pitch <= 1.16f -> "Nữ dịu dàng"
+            else -> "Nữ thanh ngọt"
+        }
+        return String.format(java.util.Locale.US, "Độ cao giọng: %.2f (%s)", pitch, desc)
     }
 }
