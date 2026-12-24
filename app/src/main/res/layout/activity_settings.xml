@@ -278,7 +278,7 @@
                     <Button android:id="@+id/btnImportBackup" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Khôi phục cài đặt" android:textSize="12sp" />
                 </LinearLayout>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v3.2.4)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v3.2.5)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
                 <Switch android:id="@+id/swAutoDownloadUpdate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự động tải phiên bản mới" android:textColor="@color/text_primary" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tự tải sẵn bản cập nhật ở nền và nhắc bạn ấn nút Cập nhật để cài đặt" android:textColor="@color/text_secondary" android:textSize="12sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
