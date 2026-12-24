@@ -31,6 +31,7 @@ import com.fadil.obdhud.obd.PidParser
 import com.fadil.obdhud.obd.HiddenPidScanner
 import com.fadil.obdhud.obd.PidScanResult
 import com.fadil.obdhud.obd.TripCsvLogger
+import com.fadil.obdhud.obd.GpsElevationTracker
 import com.fadil.obdhud.obd.TripTracker
 import com.fadil.obdhud.overlay.FloatingOverlayController
 import com.fadil.obdhud.ui.MainActivity
@@ -64,6 +65,8 @@ class ObdForegroundService : Service() {
     private lateinit var csvLogger: TripCsvLogger
     private var lastPersistedTripKm = 0.0
     private lateinit var demoSimulator: DemoSimulator
+    private lateinit var gpsTracker: GpsElevationTracker
+    private var lastKnownDtcCount = 0
 
     private val _telemetry = MutableStateFlow(TelemetryData())
     val telemetry: StateFlow<TelemetryData> = _telemetry.asStateFlow()
@@ -89,6 +92,8 @@ class ObdForegroundService : Service() {
         if (prefs.csvLoggingEnabled) csvLogger.startNewTrip()
         elmManager = Elm327Manager(this, prefs) { raw -> processTelemetry(raw) }
         demoSimulator = DemoSimulator { raw -> processTelemetry(raw) }
+        gpsTracker = GpsElevationTracker(this)
+        if (prefs.altitudeSlopeEnabled) gpsTracker.start()
 
         createNotificationChannel()
         startForegroundSafe(buildNotification("Đang khởi động dịch vụ OBD2..."))
@@ -110,7 +115,15 @@ class ObdForegroundService : Service() {
     }
 
     private fun processTelemetry(rawTelemetry: TelemetryData) {
-        val (withTrend, trip) = tripTracker.onSample(rawTelemetry)
+        val gpsAlt = if (prefs.altitudeSlopeEnabled) gpsTracker.currentAltitudeM else null
+        val gpsSlope = if (prefs.altitudeSlopeEnabled) gpsTracker.currentSlopePct else null
+        val (withTrend, trip) = tripTracker.onSample(
+            raw = rawTelemetry,
+            fuelPriceVndPerLiter = prefs.fuelPriceVndPerLiter,
+            gpsAltitudeM = gpsAlt,
+            gpsSlopePct = gpsSlope,
+            activeDtcCount = lastKnownDtcCount
+        )
         val (alertLevel, alertText) = ttsEngine.evaluateAndAlert(withTrend)
         if (alertLevel != AlertLevel.NORMAL && alertText.isNotBlank()) {
             tripTracker.recordAlertEvent(alertText)
@@ -149,7 +162,10 @@ class ObdForegroundService : Service() {
                 overlayController.hide()
                 mainHandler.postDelayed({ overlayController.show() }, 30_000L)
             }
-            ACTION_REFRESH_PREFS -> overlayController.refreshPreferences()
+            ACTION_REFRESH_PREFS -> {
+                overlayController.refreshPreferences()
+                if (prefs.altitudeSlopeEnabled) gpsTracker.start() else gpsTracker.stop()
+            }
             ACTION_RECONNECT -> {
                 if (!demoSimulator.isRunning) elmManager.reconnectNow()
             }
@@ -172,6 +188,7 @@ class ObdForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        gpsTracker.stop()
         demoSimulator.stop()
         overlayController.hide()
         elmManager.stop()
@@ -258,6 +275,7 @@ class ObdForegroundService : Service() {
             val raw07 = elmManager.executeExclusiveCommand("07", timeoutMs = 4000L)
             val stored = DtcParser.parseDtcCodes(raw03, "43").map { dtcRepo.lookup(it, isPending = false) }
             val pending = DtcParser.parseDtcCodes(raw07, "47").map { dtcRepo.lookup(it, isPending = true) }
+            lastKnownDtcCount = stored.size + pending.size
             DtcScanResult(storedCodes = stored, pendingCodes = pending, rawResponse = "Mode 03: $raw03\nMode 07: $raw07")
         } catch (e: Exception) {
             DtcScanResult(errorMessage = e.message ?: "Không đọc được mã lỗi")
@@ -269,6 +287,7 @@ class ObdForegroundService : Service() {
         return runCatching {
             val raw = elmManager.executeExclusiveCommand("04", timeoutMs = 4000L)
             if (raw.uppercase().contains("44") || !PidParser.isErrorResponse(raw)) {
+                lastKnownDtcCount = 0
                 "Đã gửi lệnh xóa mã lỗi (Mode 04). Phản hồi: $raw"
             } else {
                 throw RuntimeException("ECU từ chối xóa lỗi: $raw")

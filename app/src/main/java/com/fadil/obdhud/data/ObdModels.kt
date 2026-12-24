@@ -57,6 +57,17 @@ data class TelemetryData(
     val isLongDownhillD: Boolean = false,
     val crankingMinVoltV: Double? = null,
     val tripDurationSec: Long = 0L,
+    val instantFuelLPer100Km: Double? = null,
+    val instantFuelLPerHour: Double? = null,
+    val tripFuelLiters: Double = 0.0,
+    val tripFuelCostVnd: Long = 0L,
+    val ecoScore: Int = 100,
+    val altitudeM: Int? = null,
+    val slopePct: Double? = null,
+    val idlingDurationSec: Long = 0L,
+    val needsCooldownAssist: Boolean = false,
+    val vehicleHealthScore: Int = 100,
+    val vehicleHealthSummary: String = "Đang đánh giá...",
     val alertLevel: AlertLevel = AlertLevel.NORMAL,
     val activeAlertText: String = "",
     val lastUpdatedMs: Long = 0L
@@ -71,6 +82,9 @@ data class TripStats(
     val maxVoltV: Double? = null,
     val peakRpm: Int? = null,
     val peakLoadPct: Double? = null,
+    val tripFuelLiters: Double = 0.0,
+    val tripFuelCostVnd: Long = 0L,
+    val ecoScore: Int = 100,
     val ectHistory: List<Int> = emptyList(),
     val alertLog: List<String> = emptyList()
 )

@@ -63,6 +63,12 @@ class DemoSimulator(
                         customPidUnit = "°C",
                         seatbeltUnbuckled = (phase in 5..9),
                         doorAjar = (phase in 11..13),
+                        altitudeM = 640 + (phase * 11).coerceAtMost(540),
+                        slopePct = when {
+                            phase in 15..39 -> 7.2 + sin(tick * 0.3) * 1.8
+                            phase >= 40 -> -5.5
+                            else -> 1.2
+                        },
                         lastUpdatedMs = System.currentTimeMillis()
                     )
                 )

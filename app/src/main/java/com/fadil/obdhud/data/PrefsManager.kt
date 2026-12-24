@@ -103,6 +103,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_FUEL_TRIM, false)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_FUEL_TRIM, value).apply()
 
+    var showFuelEco: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_FUEL_ECO, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_FUEL_ECO, value).apply()
+
+    var showAltitudeSlope: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ALT_SLOPE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_ALT_SLOPE, value).apply()
+
 
     // --- Lời chào, lời chúc & nhắc dây an toàn / cửa xe ---
     var startupGreetingEnabled: Boolean
@@ -248,6 +256,35 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_FATIGUE_REMINDER, true)
         set(value) = prefs.edit().putBoolean(KEY_FATIGUE_REMINDER, value).apply()
 
+    // --- Tiện ích thực chiến v2.4.0 (Bật/tắt riêng từng mục) ---
+    var fuelEcoEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FUEL_ECO_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_FUEL_ECO_ENABLED, value).apply()
+
+    var fuelPriceVndPerLiter: Int
+        get() = prefs.getInt(KEY_FUEL_PRICE_VND, 21500).coerceIn(10000, 60000)
+        set(value) = prefs.edit().putInt(KEY_FUEL_PRICE_VND, value.coerceIn(10000, 60000)).apply()
+
+    var altitudeSlopeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ALT_SLOPE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALT_SLOPE_ENABLED, value).apply()
+
+    var cooldownAssistEnabled: Boolean
+        get() = prefs.getBoolean(KEY_COOLDOWN_ASSIST_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_COOLDOWN_ASSIST_ENABLED, value).apply()
+
+    var idlingAlertEnabled: Boolean
+        get() = prefs.getBoolean(KEY_IDLING_ALERT_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_IDLING_ALERT_ENABLED, value).apply()
+
+    var idlingAlertMinutes: Int
+        get() = prefs.getInt(KEY_IDLING_ALERT_MIN, 5).coerceIn(2, 30)
+        set(value) = prefs.edit().putInt(KEY_IDLING_ALERT_MIN, value.coerceIn(2, 30)).apply()
+
+    var healthScoreEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HEALTH_SCORE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_HEALTH_SCORE_ENABLED, value).apply()
+
     // --- Bảo dưỡng offline theo km OBD2 ---
     var maintenanceReminderEnabled: Boolean
         get() = prefs.getBoolean(KEY_MAINT_ENABLED, true)
@@ -318,6 +355,8 @@ class PrefsManager(context: Context) {
         private const val KEY_SHOW_LOAD = "show_load"
         private const val KEY_SHOW_THROTTLE = "show_throttle"
         private const val KEY_SHOW_FUEL_TRIM = "show_fuel_trim"
+        private const val KEY_SHOW_FUEL_ECO = "show_fuel_eco"
+        private const val KEY_SHOW_ALT_SLOPE = "show_alt_slope"
 
 
         private const val KEY_STARTUP_GREETING = "startup_greeting"
@@ -360,6 +399,13 @@ class PrefsManager(context: Context) {
         private const val KEY_AC_CUTOFF_WARN = "ac_cutoff_warn"
         private const val KEY_FUEL_TRIM_WATCH = "fuel_trim_watch"
         private const val KEY_FATIGUE_REMINDER = "fatigue_reminder"
+        private const val KEY_FUEL_ECO_ENABLED = "fuel_eco_enabled"
+        private const val KEY_FUEL_PRICE_VND = "fuel_price_vnd"
+        private const val KEY_ALT_SLOPE_ENABLED = "alt_slope_enabled"
+        private const val KEY_COOLDOWN_ASSIST_ENABLED = "cooldown_assist_enabled"
+        private const val KEY_IDLING_ALERT_ENABLED = "idling_alert_enabled"
+        private const val KEY_IDLING_ALERT_MIN = "idling_alert_min"
+        private const val KEY_HEALTH_SCORE_ENABLED = "health_score_enabled"
         private const val KEY_MAINT_ENABLED = "maint_enabled"
         private const val KEY_TOTAL_ODO_KM = "total_odo_km"
         private const val KEY_LAST_OIL_KM = "last_oil_km"

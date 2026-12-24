@@ -262,6 +262,19 @@ class FloatingOverlayController(
                 val ltft = lastData.ltftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"
                 items.add("FT: $stft/$ltft")
             }
+            if (prefs.fuelEcoEnabled && prefs.showFuelEco) {
+                val fuelStr = lastData.instantFuelLPer100Km?.let {
+                    String.format(Locale.US, "%.1fL/100", it)
+                } ?: lastData.instantFuelLPerHour?.let {
+                    String.format(Locale.US, "%.1fL/h", it)
+                } ?: "--"
+                items.add(if (isHorizontal) "$fuelStr • Eco${lastData.ecoScore}" else "Xăng: $fuelStr (Eco ${lastData.ecoScore})")
+            }
+            if (prefs.altitudeSlopeEnabled && prefs.showAltitudeSlope && lastData.altitudeM != null) {
+                val alt = "${lastData.altitudeM}m"
+                val slp = lastData.slopePct?.let { String.format(Locale.US, " %+.1f%%", it) } ?: ""
+                items.add(if (isHorizontal) "▲$alt$slp" else "Độ cao: $alt$slp")
+            }
             if (prefs.customPidConfig.enabled) {
                 val cVal = lastData.customPidValue?.let {
                     String.format(Locale.US, "%.0f%s", it, lastData.customPidUnit)

@@ -107,6 +107,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.cbLoad.isChecked = prefs.showLoad
         binding.cbThrottle.isChecked = prefs.showThrottle
         binding.cbFuelTrim.isChecked = prefs.showFuelTrim
+        binding.cbFuelEco.isChecked = prefs.showFuelEco
+        binding.cbAltitudeSlope.isChecked = prefs.showAltitudeSlope
 
         // TTS Alerts
         binding.swTtsEnabled.isChecked = prefs.ttsEnabled
@@ -124,6 +126,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAcCutoffWarn.isChecked = prefs.acCutoffEarlyWarnEnabled
         binding.swFuelTrimWatch.isChecked = prefs.fuelTrimWatchEnabled
         binding.swFatigueReminder.isChecked = prefs.fatigueReminderEnabled
+        binding.swCooldownAssist.isChecked = prefs.cooldownAssistEnabled
+        binding.swIdlingAlert.isChecked = prefs.idlingAlertEnabled
+        binding.etIdlingMin.setText(prefs.idlingAlertMinutes.toString())
+        binding.swFuelEco.isChecked = prefs.fuelEcoEnabled
+        binding.swAltitudeSlope.isChecked = prefs.altitudeSlopeEnabled
+        binding.swHealthScore.isChecked = prefs.healthScoreEnabled
+        binding.etFuelPrice.setText(prefs.fuelPriceVndPerLiter.toString())
         binding.swMaintenanceEnabled.isChecked = prefs.maintenanceReminderEnabled
         binding.swCsvLogging.isChecked = prefs.csvLoggingEnabled
         binding.etTotalOdo.setText(prefs.totalOdoKm.toInt().toString())
@@ -368,6 +377,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.showLoad = binding.cbLoad.isChecked
         prefs.showThrottle = binding.cbThrottle.isChecked
         prefs.showFuelTrim = binding.cbFuelTrim.isChecked
+        prefs.showFuelEco = binding.cbFuelEco.isChecked
+        prefs.showAltitudeSlope = binding.cbAltitudeSlope.isChecked
 
         prefs.ttsEnabled = binding.swTtsEnabled.isChecked
         prefs.warmupAlertEnabled = binding.swWarmupAlert.isChecked
@@ -384,6 +395,13 @@ class SettingsActivity : AppCompatActivity() {
         prefs.acCutoffEarlyWarnEnabled = binding.swAcCutoffWarn.isChecked
         prefs.fuelTrimWatchEnabled = binding.swFuelTrimWatch.isChecked
         prefs.fatigueReminderEnabled = binding.swFatigueReminder.isChecked
+        prefs.cooldownAssistEnabled = binding.swCooldownAssist.isChecked
+        prefs.idlingAlertEnabled = binding.swIdlingAlert.isChecked
+        prefs.idlingAlertMinutes = binding.etIdlingMin.text.toString().toIntOrNull() ?: 5
+        prefs.fuelEcoEnabled = binding.swFuelEco.isChecked
+        prefs.altitudeSlopeEnabled = binding.swAltitudeSlope.isChecked
+        prefs.healthScoreEnabled = binding.swHealthScore.isChecked
+        prefs.fuelPriceVndPerLiter = binding.etFuelPrice.text.toString().toIntOrNull() ?: 21500
         prefs.maintenanceReminderEnabled = binding.swMaintenanceEnabled.isChecked
         prefs.csvLoggingEnabled = binding.swCsvLogging.isChecked
         prefs.totalOdoKm = binding.etTotalOdo.text.toString().toFloatOrNull() ?: prefs.totalOdoKm

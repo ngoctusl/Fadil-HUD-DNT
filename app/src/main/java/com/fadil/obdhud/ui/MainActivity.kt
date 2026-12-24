@@ -182,7 +182,8 @@ class MainActivity : AppCompatActivity() {
             if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.BLUETOOTH_SCAN)
             }
-        } else {
+        }
+        if (prefs.altitudeSlopeEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
@@ -291,6 +292,41 @@ class MainActivity : AppCompatActivity() {
             AlertLevel.WARNING -> 0xFFB45309.toInt()
             AlertLevel.NORMAL -> 0xFF162033.toInt()
         }
+        if (prefs.fuelEcoEnabled) {
+            binding.tvFuelInstantVal.text = data.instantFuelLPer100Km?.let {
+                String.format(Locale.US, "%.1f L/100km", it)
+            } ?: data.instantFuelLPerHour?.let {
+                String.format(Locale.US, "%.1f L/giờ", it)
+            } ?: "-- L/100km"
+            val costK = data.tripFuelCostVnd / 1000L
+            val costStr = if (costK >= 1L) "${costK}k đ" else "${data.tripFuelCostVnd}đ"
+            binding.tvFuelEcoVal.text = String.format(Locale.US, "%.2fL (%s) • Eco %d", data.tripFuelLiters, costStr, data.ecoScore)
+        } else {
+            binding.tvFuelInstantVal.text = "Đã tắt"
+            binding.tvFuelEcoVal.text = "Đã tắt"
+        }
+
+        if (prefs.altitudeSlopeEnabled) {
+            val altStr = data.altitudeM?.let { "${it}m" } ?: "--m"
+            val slpStr = data.slopePct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--%"
+            binding.tvAltSlopeVal.text = "$altStr / $slpStr"
+        } else {
+            binding.tvAltSlopeVal.text = "Đã tắt"
+        }
+
+        binding.cardHealthScore.visibility = if (prefs.healthScoreEnabled) View.VISIBLE else View.GONE
+        if (prefs.healthScoreEnabled) {
+            val hScore = data.vehicleHealthScore
+            binding.tvHealthBadge.text = "${hScore}%"
+            val hColor = when {
+                hScore >= 85 -> 0xFF4ADE80.toInt()
+                hScore >= 65 -> 0xFFF59E0B.toInt()
+                else -> 0xFFEF4444.toInt()
+            }
+            binding.tvHealthBadge.setTextColor(hColor)
+            binding.tvHealthSummary.text = data.vehicleHealthSummary
+        }
+
         binding.cardAlertStatus.setCardBackgroundColor(alertColor)
         binding.tvAlertBanner.text = data.activeAlertText.ifBlank { "Hệ thống vận hành bình thường" }
     }

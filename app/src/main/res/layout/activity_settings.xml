@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Cài đặt Fadil HUD - DNT (v2.3.2)"
+            android:text="Cài đặt Fadil HUD - DNT (v2.4.0)"
             android:textColor="@color/accent_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -123,6 +123,10 @@
                     <CheckBox android:id="@+id/cbThrottle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bướm ga" android:textColor="@color/text_primary" />
                     <CheckBox android:id="@+id/cbFuelTrim" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Fuel Trim" android:textColor="@color/text_primary" />
                 </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <CheckBox android:id="@+id/cbFuelEco" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Xăng / Eco" android:textColor="@color/text_primary" />
+                    <CheckBox android:id="@+id/cbAltitudeSlope" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Độ cao / Độ dốc GPS" android:textColor="@color/text_primary" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- TAB 3: CẢNH BÁO & TTS -->
@@ -171,6 +175,12 @@
                     <Switch android:id="@+id/swFuelTrimWatch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Phân tích lệch Fuel Trim" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swCooldownAssist" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Nhắc giải nhiệt trước khi tắt máy" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swIdlingAlert" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Cảnh báo nổ máy chờ lâu" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etIdlingMin" android:layout_width="90dp" android:layout_height="wrap_content" android:hint="Phút (5)" android:inputType="number" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
                     <EditText android:id="@+id/etEctWarn" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ECT Vàng (°C)" android:inputType="number" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etEctDanger" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ECT Đỏ (°C)" android:inputType="number" android:textColor="@color/text_primary" />
@@ -195,6 +205,13 @@
                     <Switch android:id="@+id/swCsvLogging" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ghi nhật ký CSV (10 chuyến)" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swFuelEco" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Ước tính xăng &amp; Eco" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swAltitudeSlope" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Đo độ cao &amp; độ dốc GPS" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swHealthScore" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Điểm sức khỏe xe" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etFuelPrice" android:layout_width="115dp" android:layout_height="wrap_content" android:hint="Giá xăng (đ/L)" android:inputType="number" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <EditText android:id="@+id/etTotalOdo" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ODO (km)" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etOilInterval" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Dầu máy (km)" android:inputType="number" android:textColor="@color/text_primary" />
@@ -216,7 +233,7 @@
                     <EditText android:id="@+id/etAiKey" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:hint="Dán Gemini API Key hoặc Groq API Key" android:inputType="textPassword" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
                 </LinearLayout>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v2.3.2)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v2.4.0)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
                 <Switch android:id="@+id/swAutoDownloadUpdate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự động tải phiên bản mới" android:textColor="@color/text_primary" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tự tải sẵn bản cập nhật ở nền và nhắc bạn ấn nút Cập nhật để cài đặt" android:textColor="@color/text_secondary" android:textSize="12sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">

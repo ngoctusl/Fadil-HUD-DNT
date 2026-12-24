@@ -219,7 +219,67 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PID mở rộng" android:textColor="@color/text_secondary" android:textSize="11sp" />
                         <TextView android:id="@+id/tvCustomVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Chưa bật" android:textColor="#FBBF24" android:textSize="14sp" android:textStyle="bold" />
                     </LinearLayout>
+
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="10dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Xăng tức thời" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvFuelInstantVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-- L/100km" android:textColor="#38BDF8" android:textSize="15sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="10dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tiền xăng / Eco" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvFuelEcoVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0đ • Eco 100" android:textColor="#4ADE80" android:textSize="14sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="10dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Độ cao / Độ dốc" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvAltSlopeVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--m / --%" android:textColor="#FBBF24" android:textSize="14sp" android:textStyle="bold" />
+                    </LinearLayout>
                 </GridLayout>
+
+                <!-- Thẻ Điểm sức khỏe xe nhanh (Vehicle Health Score) -->
+                <LinearLayout
+                    android:id="@+id/cardHealthScore"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_card_highlight"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="10dp">
+
+                    <TextView
+                        android:id="@+id/tvHealthBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:text="100%"
+                        android:textColor="#4ADE80"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ĐIỂM SỨC KHỎE XE NHANH"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvHealthSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Ắc quy tốt • Làm mát ổn • Hòa khí chuẩn • 0 lỗi"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <!-- Thẻ Hành trình & Đỉnh (Trip & Peak Recorder) -->
                 <LinearLayout

@@ -5,10 +5,13 @@ import com.fadil.obdhud.data.TripStats
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /**
- * Bộ theo dõi hành trình, đỉnh thông số (Peak Recorder), tốc độ tăng nhiệt dT/dt khi leo đèo
- * và nhật ký cảnh báo chuyến đi (100% offline).
+ * Bộ theo dõi hành trình, đỉnh thông số, tốc độ tăng nhiệt dT/dt, ước tính xăng Speed-Density (Fadil 1.4L),
+ * điểm lái mượt Eco Score, theo dõi nổ máy đứng yên (Idling), nhắc giải nhiệt (Cooldown Assist)
+ * và chấm điểm sức khỏe xe nhanh (Vehicle Health Score) - 100% offline.
  */
 class TripTracker {
 
@@ -21,7 +24,13 @@ class TripTracker {
     private var peakRpm: Int? = null
     private var peakLoad: Double? = null
 
-    // Lưu lịch sử (timestampMs, ectC) để tính tốc độ tăng nhiệt dT/dt trong 60 giây gần nhất
+    private var tripFuelLiters: Double = 0.0
+    private var ecoScoreFloat: Double = 100.0
+    private var prevSpeedKmh: Int? = null
+
+    private var idlingStartMs: Long = 0L
+    private var lastHotEngineMs: Long = 0L
+
     private val ectWindow = ArrayDeque<Pair<Long, Int>>()
     private val ectSparkline = ArrayDeque<Int>()
     private val alertLogs = ArrayDeque<String>()
@@ -44,6 +53,11 @@ class TripTracker {
         maxVolt = null
         peakRpm = null
         peakLoad = null
+        tripFuelLiters = 0.0
+        ecoScoreFloat = 100.0
+        prevSpeedKmh = null
+        idlingStartMs = 0L
+        lastHotEngineMs = 0L
         ectWindow.clear()
         ectSparkline.clear()
         alertLogs.clear()
@@ -61,17 +75,26 @@ class TripTracker {
     }
 
     /**
-     * Cập nhật mẫu telemetry mới, trả về cặp (TelemetryData đã bổ sung dT/dt & heavyClimb, TripStats).
+     * Cập nhật mẫu telemetry mới, trả về cặp (TelemetryData đã làm giàu, TripStats).
      */
-    fun onSample(raw: TelemetryData): Pair<TelemetryData, TripStats> {
+    fun onSample(
+        raw: TelemetryData,
+        fuelPriceVndPerLiter: Int = 21500,
+        gpsAltitudeM: Int? = null,
+        gpsSlopePct: Double? = null,
+        activeDtcCount: Int = 0
+    ): Pair<TelemetryData, TripStats> {
         val now = if (raw.lastUpdatedMs > 0L) raw.lastUpdatedMs else System.currentTimeMillis()
         if (lastSampleMs > 0L && now - lastSampleMs > 30 * 60 * 1000L) {
-            // Nghỉ quá 30 phút -> tự bắt đầu hành trình mới
             reset()
         }
 
-        if (lastSampleMs > 0L) {
-            val dtSec = ((now - lastSampleMs) / 1000.0).coerceIn(0.0, 10.0)
+        val dtSec = if (lastSampleMs > 0L) {
+            ((now - lastSampleMs) / 1000.0).coerceIn(0.0, 10.0)
+        } else {
+            0.0
+        }
+        if (dtSec > 0.0) {
             val spd = raw.speedKmh ?: 0
             if (spd > 0) {
                 distanceKm += spd * (dtSec / 3600.0)
@@ -118,15 +141,13 @@ class TripTracker {
             if (heavyClimbStartMs == 0L) heavyClimbStartMs = now
         } else {
             heavyClimbStartMs = 0L
-        downhillStartMs = 0L
         }
         val isHeavyClimb = heavyClimbStartMs > 0L && (now - heavyClimbStartMs) >= 12_000L
 
         val durationSec = ((now - tripStartMs) / 1000L).coerceAtLeast(1L)
         val avgSpd = if (durationSec > 5L) distanceKm / (durationSec / 3600.0) else 0.0
 
-
-        // Phát hiện sụt áp khi đề nổ (Cranking Voltage): bắt đáy điện áp khi chuyển từ tắt máy -> nổ máy
+        // Phát hiện sụt áp khi đề nổ (Cranking Voltage)
         val curRpm = raw.rpm ?: 0
         val curVolt = raw.voltageV
         if (curRpm == 0) {
@@ -146,7 +167,7 @@ class TripTracker {
             lastCapturedCrankingVolt = crankingMinVolt
         }
 
-        // Phát hiện đổ đèo dài ở số D (Tốc độ >= 35 km/h, bướm ga <= 3%, RPM < 2000 kéo dài > 45 giây)
+        // Phát hiện đổ đèo dài ở số D
         val spdNow = raw.speedKmh ?: 0
         val thrNow = raw.throttlePct ?: 100.0
         val coastingDownhill = spdNow >= 35 && thrNow <= 3.0 && curRpm in 900..1999
@@ -157,12 +178,95 @@ class TripTracker {
         }
         val isLongDownhillD = downhillStartMs > 0L && (now - downhillStartMs) >= 45_000L
 
+        // --- NHÓM 2.1: Ước tính xăng Speed-Density (Fadil 1.4L / 1399cc) & Eco Score ---
+        var instantLPerHour: Double? = null
+        var instantLPer100Km: Double? = null
+        val mapKpa = raw.mapKpa
+        val iatC = raw.intakeTempC ?: 35
+        if (curRpm >= 400 && mapKpa != null && mapKpa > 10) {
+            val isFuelCut = spdNow >= 20 && thrNow <= 3.0 && mapKpa <= 26
+            val lph = if (isFuelCut) {
+                0.0
+            } else {
+                val vePct = (78.0 + ((load ?: 35.0) * 0.08)).coerceIn(74.0, 86.0)
+                val imap = (curRpm.toDouble() * mapKpa.toDouble()) / (iatC.toDouble() + 273.15)
+                val mafGps = (imap / 120.0) * (vePct / 100.0) * 1.399 * (28.97 / 8.314)
+                ((mafGps * 3600.0) / (14.7 * 745.0)).coerceIn(0.3, 28.0)
+            }
+            instantLPerHour = lph
+            if (dtSec > 0.0) {
+                tripFuelLiters += lph * (dtSec / 3600.0)
+            }
+            if (spdNow >= 5) {
+                instantLPer100Km = ((lph / spdNow.toDouble()) * 100.0).coerceIn(0.0, 35.0)
+            }
+        }
+        val tripFuelCostVnd = (tripFuelLiters * fuelPriceVndPerLiter.toDouble()).roundToLong()
+
+        // Điểm lái mượt Eco Score (0..100)
+        if (dtSec > 0.0 && curRpm >= 450) {
+            val prevSpd = prevSpeedKmh
+            if (prevSpd != null) {
+                val accelMps2 = ((spdNow - prevSpd) / 3.6) / dtSec
+                if (accelMps2 > 3.2) ecoScoreFloat -= 1.2
+                if (accelMps2 < -3.8) ecoScoreFloat -= 1.5
+            }
+            if (curRpm > 3800) ecoScoreFloat -= 0.45 * dtSec
+            if (spdNow in 25..90 && curRpm in 1100..2700 && (load ?: 0.0) < 75.0) {
+                ecoScoreFloat += 0.08 * dtSec
+            }
+            ecoScoreFloat = ecoScoreFloat.coerceIn(0.0, 100.0)
+        }
+        prevSpeedKmh = spdNow
+
+        // --- NHÓM 2.2: Độ cao & Độ dốc (ưu tiên dữ liệu có sẵn trong raw nếu đang Demo, ngược lại lấy GPS) ---
+        val effAltM = raw.altitudeM ?: gpsAltitudeM
+        val effSlopePct = raw.slopePct ?: gpsSlopePct
+
+        // --- NHÓM 2.3: Theo dõi nổ máy đứng yên (Idling) ---
+        if (curRpm >= 450 && spdNow == 0) {
+            if (idlingStartMs == 0L) idlingStartMs = now
+        } else if (spdNow >= 3 || curRpm < 300) {
+            idlingStartMs = 0L
+        }
+        val idlingDurationSec = if (idlingStartMs > 0L) (now - idlingStartMs) / 1000L else 0L
+
+        // --- NHÓM 2.4: Nhắc giải nhiệt trước khi tắt máy (Cooldown Assist) ---
+        if ((ect != null && ect >= 98) || isHeavyClimb) {
+            lastHotEngineMs = now
+        }
+        val recentlyHot = lastHotEngineMs > 0L && (now - lastHotEngineMs) <= 180_000L
+        val needsCooldownAssist = recentlyHot && curRpm >= 450 && spdNow == 0 && (ect ?: 0) >= 96
+
+        // --- NHÓM 2.5: Điểm sức khỏe xe nhanh (Vehicle Health Score 0..100%) ---
+        val (healthScore, healthSummary) = computeVehicleHealth(
+            volt = volt,
+            rpm = curRpm,
+            crankV = lastCapturedCrankingVolt,
+            ect = ect,
+            peakEct = peakEct,
+            stft = raw.stftPct,
+            ltft = raw.ltftPct,
+            dtcCount = activeDtcCount
+        )
+
         val enriched = raw.copy(
             ectRiseRatePerMin = riseRatePerMin,
             isHeavyClimb = isHeavyClimb,
             isLongDownhillD = isLongDownhillD,
             crankingMinVoltV = lastCapturedCrankingVolt,
-            tripDurationSec = durationSec
+            tripDurationSec = durationSec,
+            instantFuelLPer100Km = instantLPer100Km,
+            instantFuelLPerHour = instantLPerHour,
+            tripFuelLiters = tripFuelLiters,
+            tripFuelCostVnd = tripFuelCostVnd,
+            ecoScore = ecoScoreFloat.toInt(),
+            altitudeM = effAltM,
+            slopePct = effSlopePct,
+            idlingDurationSec = idlingDurationSec,
+            needsCooldownAssist = needsCooldownAssist,
+            vehicleHealthScore = healthScore,
+            vehicleHealthSummary = healthSummary
         )
         val stats = TripStats(
             distanceKm = distanceKm,
@@ -173,9 +277,88 @@ class TripTracker {
             maxVoltV = maxVolt,
             peakRpm = peakRpm,
             peakLoadPct = peakLoad,
+            tripFuelLiters = tripFuelLiters,
+            tripFuelCostVnd = tripFuelCostVnd,
+            ecoScore = ecoScoreFloat.toInt(),
             ectHistory = ectSparkline.toList(),
             alertLog = alertLogs.toList()
         )
         return enriched to stats
+    }
+
+    private fun computeVehicleHealth(
+        volt: Double?,
+        rpm: Int,
+        crankV: Double?,
+        ect: Int?,
+        peakEct: Int?,
+        stft: Double?,
+        ltft: Double?,
+        dtcCount: Int
+    ): Pair<Int, String> {
+        var score = 100
+        val parts = mutableListOf<String>()
+
+        // 1. Ắc quy & máy phát
+        var battStatus = "Ắc quy tốt"
+        if (crankV != null && crankV < 9.8) {
+            score -= 15
+            battStatus = "Đề yếu ${String.format(Locale.US, "%.1fV", crankV)}"
+        } else if (volt != null && volt > 5.0) {
+            if (rpm >= 450 && (volt < 12.8 || volt > 15.2)) {
+                score -= 20
+                battStatus = "Sạc bất thường"
+            } else if (rpm == 0 && volt < 11.8) {
+                score -= 15
+                battStatus = "Bình yếu"
+            }
+        }
+        parts.add(battStatus)
+
+        // 2. Hệ thống làm mát
+        val refEct = peakEct ?: ect
+        val coolStatus = when {
+            refEct == null -> "Làm mát --"
+            refEct >= 105 -> {
+                score -= 25
+                "Quá nhiệt (${refEct}°C)"
+            }
+            refEct >= 100 -> {
+                score -= 12
+                "Nhiệt cao (${refEct}°C)"
+            }
+            else -> "Làm mát ổn"
+        }
+        parts.add(coolStatus)
+
+        // 3. Hòa khí Fuel Trim
+        val trimStatus = if (stft != null && ltft != null) {
+            val total = abs(stft + ltft)
+            when {
+                total >= 15.0 -> {
+                    score -= 15
+                    "Lệch hòa khí"
+                }
+                total >= 10.0 -> {
+                    score -= 8
+                    "Hòa khí hơi lệch"
+                }
+                else -> "Hòa khí chuẩn"
+            }
+        } else {
+            "Hòa khí --"
+        }
+        parts.add(trimStatus)
+
+        // 4. Mã lỗi động cơ
+        if (dtcCount > 0) {
+            score -= (dtcCount * 15).coerceAtMost(30)
+            parts.add("$dtcCount mã lỗi")
+        } else {
+            parts.add("0 lỗi")
+        }
+
+        val finalScore = score.coerceIn(0, 100)
+        return finalScore to parts.joinToString(" • ")
     }
 }

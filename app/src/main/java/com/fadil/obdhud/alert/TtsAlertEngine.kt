@@ -76,6 +76,8 @@ class TtsAlertEngine(
     private var lastFuelTrimWarnMs = 0L
     private var lastFatigueWarnMs = 0L
     private var lastOverheatGuideMs = 0L
+    private var lastCooldownAssistMs = 0L
+    private var lastIdlingAlertMs = 0L
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
@@ -418,6 +420,34 @@ class TtsAlertEngine(
         if (prefs.fatigueReminderEnabled && data.tripDurationSec >= 7200L && now - lastFatigueWarnMs >= 30 * 60_000L) {
             lastFatigueWarnMs = now
             speak("Bạn đã lái xe liên tục hơn 2 giờ. Hãy dừng nghỉ ít phút để lấy lại tỉnh táo và giúp động cơ, hộp số hạ nhiệt nhé.")
+        }
+
+        // 8. Nhắc giải nhiệt trước khi tắt máy sau khi vừa leo dốc nóng (Cooldown Assist)
+        if (prefs.cooldownAssistEnabled && data.needsCooldownAssist) {
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            val ectNow = data.coolantTempC ?: 96
+            activeMessages.add("Chờ hạ nhiệt 30-60s (${ectNow}°C)")
+            if (now - lastCooldownAssistMs >= 180_000L) {
+                speak("Động cơ vừa chạy nóng $ectNow độ C. Anh nên để máy nổ cầm chừng khoảng 30 đến 60 giây cho quạt hạ nhiệt trước khi tắt khóa.")
+                lastCooldownAssistMs = now
+            }
+        }
+
+        // 9. Cảnh báo nổ máy đứng yên quá lâu (Idling Alert)
+        val idleLimitSec = prefs.idlingAlertMinutes * 60L
+        if (prefs.idlingAlertEnabled && data.idlingDurationSec >= idleLimitSec) {
+            val idleMins = data.idlingDurationSec / 60L
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Nổ máy chờ ${idleMins} phút")
+            if (now - lastIdlingAlertMs >= 300_000L) {
+                speak("Xe đã nổ máy đứng yên hơn $idleMins phút. Nên tắt máy nếu còn chờ lâu để tiết kiệm xăng và tránh nóng máy.")
+                lastIdlingAlertMs = now
+            }
+        }
+
+        // 10. Chú thích độ cao vùng núi khi nước nóng
+        if (prefs.altitudeSlopeEnabled && (data.altitudeM ?: 0) >= 800 && (ect ?: 0) >= prefs.ectWarnTempC) {
+            activeMessages.add("Độ cao ${data.altitudeM}m")
         }
 
         if (data.isHeavyClimb && overallLevel == AlertLevel.NORMAL) {
