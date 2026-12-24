@@ -74,8 +74,9 @@ class EdgeLedOverlayController(
     }
     private val voiceBands32 = FloatArray(32)
     private val voiceWave64 = FloatArray(64)
-    private var voiceAgcPeak: Float = 2400f
+    private var voiceAgcPeak: Float = 1800f
     private var voicePrevEnergy: Float = 0f
+    private var rawMicFloor: Float = 160f
 
     private var agcPeak: Float = 20f
     private var bassBaseline: Float = 0.12f
@@ -420,21 +421,40 @@ class EdgeLedOverlayController(
         val now = System.currentTimeMillis()
         if (now - lastDirectMusicMs < 450L) return
 
-        val gate = (noiseFloor * 1.38f).coerceAtLeast(240f)
-        if (rms < gate) return
+        // Theo dõi nền âm thanh tự nhiên trong cabin rất êm (KHÔNG dùng cổng cắt cứng gây giật cục)
+        if (rms < rawMicFloor) {
+            rawMicFloor = (rawMicFloor * 0.90f + rms * 0.10f).coerceIn(45f, 900f)
+        } else {
+            rawMicFloor = (rawMicFloor * 0.992f + rms * 0.008f).coerceIn(45f, 900f)
+        }
+
+        // Đường cong mềm (soft-knee) theo đúng âm thanh mic thực tế: im lặng thì lướt êm về 0, có tiếng thì lên mượt
+        val quietFloor = (rawMicFloor * 1.06f).coerceAtLeast(65f)
+        val envGain = ((rms - quietFloor) / (quietFloor * 1.6f + 180f)).coerceIn(0f, 1f)
+        if (envGain <= 0.015f) {
+            // Hạ êm liên tục từng khung 32ms thay vì đứng hình rồi tụt đột ngột sau 260ms
+            if (!isRestingSilent) {
+                isRestingSilent = true
+                voicePrevEnergy = 0f
+                view.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
+                onAudioPulse?.invoke(0f, 0f)
+            }
+            return
+        }
 
         lastRealAudioMs = now
         isRestingSilent = false
 
-        // 1. Lấy 64 điểm dạng sóng giọng nói thực tế cho Sóng lụa (Silk Waves)
+        // 1. Lấy 64 điểm dạng sóng mic thực tế tự nhiên (mượt mà theo biên độ)
         val waveStep = (len / 64).coerceAtLeast(1)
-        val waveNorm = (rms * 2.6f).coerceAtLeast(1200f)
+        val waveNorm = (rms * 2.4f).coerceAtLeast(900f)
         for (i in 0 until 64) {
             val idx = (i * waveStep).coerceAtMost(len - 1)
-            voiceWave64[i] = (pcm[idx].toFloat() / waveNorm).coerceIn(-1f, 1f)
+            val targetSample = ((pcm[idx].toFloat() / waveNorm) * envGain).coerceIn(-1f, 1f)
+            voiceWave64[i] = voiceWave64[i] * 0.35f + targetSample * 0.65f
         }
 
-        // 2. Cửa sổ Hann + FFT 256 điểm Radix-2 tại chỗ (16kHz -> 62.5Hz/bin)
+        // 2. Cửa sổ Hann + FFT 256 điểm Radix-2 tại chỗ trên mic tự nhiên (16kHz -> 62.5Hz/bin)
         val offset = (len - 256).coerceAtLeast(0)
         for (i in 0 until 256) {
             voiceFftRe[i] = pcm[offset + i].toFloat() * voiceHann[i]
@@ -442,7 +462,7 @@ class EdgeLedOverlayController(
         }
         fft256InPlace(voiceFftRe, voiceFftIm)
 
-        // 3. Ánh xạ 32 dải tần cao độ giọng nói (85Hz -> 7.2kHz) chuẩn từng âm tiết & cao độ
+        // 3. Ánh xạ 32 dải tần tự nhiên (62Hz -> 7.4kHz) có làm mượt liên tục tránh nhảy bậc
         val invBinHz = 256.0 / 16000.0
         var framePeak = 0f
         var rawBassSum = 0f; var rawBassCnt = 0
@@ -455,19 +475,23 @@ class EdgeLedOverlayController(
             val mag = sqrt((re * re + im * im).toDouble()).toFloat() / 128f
             if (mag > framePeak) framePeak = mag
             when {
-                k <= 5 -> { rawBassSum += mag; rawBassCnt++ }     // 62..312 Hz (giọng trầm / cao độ gốc)
-                k <= 35 -> { rawMidSum += mag; rawMidCnt++ }      // 312..2187 Hz (nguyên âm / formant)
-                else -> { rawTrebleSum += mag; rawTrebleCnt++ }   // 2.2..7.3 kHz (phụ âm / âm gió)
+                k <= 5 -> { rawBassSum += mag; rawBassCnt++ }
+                k <= 35 -> { rawMidSum += mag; rawMidCnt++ }
+                else -> { rawTrebleSum += mag; rawTrebleCnt++ }
             }
         }
-        if (framePeak < 12f) return
+        if (framePeak < 4f) {
+            view.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
+            onAudioPulse?.invoke(0f, 0f)
+            return
+        }
 
         voiceAgcPeak = if (framePeak > voiceAgcPeak) {
-            voiceAgcPeak * 0.55f + framePeak * 0.45f
+            voiceAgcPeak * 0.65f + framePeak * 0.35f
         } else {
-            (voiceAgcPeak * 0.985f).coerceAtLeast(180f)
+            (voiceAgcPeak * 0.985f).coerceAtLeast(150f)
         }
-        val normDiv = voiceAgcPeak.coerceAtLeast(180f)
+        val normDiv = voiceAgcPeak.coerceAtLeast(150f)
 
         for (b in 0 until 32) {
             val k0 = (voiceLogEdges[b] * invBinHz).toInt().coerceIn(1, 118)
@@ -479,26 +503,27 @@ class EdgeLedOverlayController(
                 val mag = sqrt((re * re + im * im).toDouble()).toFloat() / 128f
                 if (mag > bandMax) bandMax = mag
             }
-            val tilt = 1.0f + b * 0.06f
+            val tilt = 1.0f + b * 0.055f
             val scaled = ((bandMax * tilt) / normDiv).coerceAtLeast(0f)
-            val curved = (ln(1.0 + scaled * 4.2) / ln(5.2)).toFloat().coerceIn(0f, 1f)
-            voiceBands32[b] = if (curved < 0.05f) 0f else curved
+            val curved = ((ln(1.0 + scaled * 4.0) / ln(5.0)).toFloat() * envGain).coerceIn(0f, 1f)
+            val prev = voiceBands32[b]
+            voiceBands32[b] = prev + (curved - prev) * (if (curved > prev) 0.58f else 0.32f)
         }
 
         val bassAvg = if (rawBassCnt > 0) rawBassSum / rawBassCnt else 0f
         val midAvg = if (rawMidCnt > 0) rawMidSum / rawMidCnt else 0f
         val trebleAvg = if (rawTrebleCnt > 0) rawTrebleSum / rawTrebleCnt else 0f
 
-        val bassNorm = (ln(1.0 + (bassAvg / normDiv) * 4.0) / ln(5.0)).toFloat().coerceIn(0f, 1f)
-        val midNorm = (ln(1.0 + (midAvg * 1.4f / normDiv) * 4.2) / ln(5.2)).toFloat().coerceIn(0f, 1f)
-        val trebleNorm = (ln(1.0 + (trebleAvg * 2.2f / normDiv) * 4.0) / ln(5.0)).toFloat().coerceIn(0f, 1f)
+        val bassNorm = ((ln(1.0 + (bassAvg / normDiv) * 3.8) / ln(4.8)).toFloat() * envGain).coerceIn(0f, 1f)
+        val midNorm = ((ln(1.0 + (midAvg * 1.35f / normDiv) * 4.0) / ln(5.0)).toFloat() * envGain).coerceIn(0f, 1f)
+        val trebleNorm = ((ln(1.0 + (trebleAvg * 2.0f / normDiv) * 3.8) / ln(4.8)).toFloat() * envGain).coerceIn(0f, 1f)
 
-        val vocalEnergy = (bassNorm * 0.35f + midNorm * 0.65f).coerceIn(0f, 1f)
+        val vocalEnergy = (bassNorm * 0.40f + midNorm * 0.60f).coerceIn(0f, 1f)
         val flux = (vocalEnergy - voicePrevEnergy).coerceAtLeast(0f)
-        voicePrevEnergy = vocalEnergy
-        val beatPulse = if (flux > 0.07f && (now - lastBeatMs) >= 120L) {
+        voicePrevEnergy = voicePrevEnergy * 0.6f + vocalEnergy * 0.4f
+        val beatPulse = if (flux > 0.08f && (now - lastBeatMs) >= 130L) {
             lastBeatMs = now
-            (flux * 2.4f + 0.35f).coerceIn(0.35f, 0.85f)
+            (flux * 2.0f + 0.25f).coerceIn(0.25f, 0.75f)
         } else {
             0f
         }

@@ -10,7 +10,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
-import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import kotlinx.coroutines.CoroutineScope
@@ -165,6 +164,7 @@ class AlwaysOnVoiceWatcher(
         ).coerceAtLeast(chunkSamples * 4)
 
         val frameBuf = ShortArray(chunkSamples)
+        val speechBuf = ShortArray(chunkSamples)
         // Bộ đệm vòng 10 khung (~320ms) giữ nguyên âm tiết đầu tiên trước khi VAD kịp bật
         val preRingCount = 10
         val preRing = Array(preRingCount) { ShortArray(chunkSamples) }
@@ -177,7 +177,6 @@ class AlwaysOnVoiceWatcher(
 
         var recorder: AudioRecord? = null
         var aec: AcousticEchoCanceler? = null
-        var ns: NoiseSuppressor? = null
         var agc: AutomaticGainControl? = null
         var hpPrevIn = 0f
         var hpPrevOut = 0f
@@ -194,8 +193,6 @@ class AlwaysOnVoiceWatcher(
         fun releaseRecorder() {
             runCatching { aec?.release() }
             aec = null
-            runCatching { ns?.release() }
-            ns = null
             runCatching { agc?.release() }
             agc = null
             hpPrevIn = 0f
@@ -275,11 +272,7 @@ class AlwaysOnVoiceWatcher(
                             AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
                         }.getOrNull()
                     }
-                    if (NoiseSuppressor.isAvailable()) {
-                        ns = runCatching {
-                            NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
-                        }.getOrNull()
-                    }
+
                     if (AutomaticGainControl.isAvailable()) {
                         agc = runCatching {
                             AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
@@ -288,7 +281,6 @@ class AlwaysOnVoiceWatcher(
                     val started = runCatching { rec.startRecording() }.isSuccess
                     if (!started || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         runCatching { aec?.release() }; aec = null
-                        runCatching { ns?.release() }; ns = null
                         runCatching { agc?.release() }; agc = null
                         runCatching { rec.release() }
                         reportMicState(MicVisualState.DISCONNECTED)
@@ -327,19 +319,24 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
 
-                // Nếu chip đầu Android không có NoiseSuppressor phần cứng -> lọc thông cao ~85Hz cắt tiếng ù máy/lốp xe siêu nhẹ
-                if (ns == null || ns?.enabled != true) {
-                    val alpha = 0.967f // fc ~ 85Hz tại 16kHz
-                    for (i in 0 until read) {
-                        val x = frameBuf[i].toFloat()
-                        val y = alpha * (hpPrevOut + x - hpPrevIn)
-                        hpPrevIn = x
-                        hpPrevOut = y
-                        frameBuf[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                    }
+                // 1) Giữ nguyên luồng mic thô tự nhiên (KHÔNG lọc, KHÔNG cắt ngưỡng) cho hiệu ứng LED/HUD khi không bật nhạc
+                val rawRms = computeRms(frameBuf, read)
+                val musicActive = audioManager?.isMusicActive == true
+                if (!musicActive) {
+                    onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
                 }
 
-                val rms = computeRms(frameBuf, read)
+                // 2) Tách riêng bản sao speechBuf có lọc thông cao ~85Hz chỉ phục vụ nhận diện giọng nói & hội thoại
+                val alpha = 0.967f // fc ~ 85Hz tại 16kHz cắt tiếng ù máy/lốp xe
+                for (i in 0 until read) {
+                    val x = frameBuf[i].toFloat()
+                    val y = alpha * (hpPrevOut + x - hpPrevIn)
+                    hpPrevIn = x
+                    hpPrevOut = y
+                    speechBuf[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+
+                val rms = computeRms(speechBuf, read)
                 // Phát hiện Android/FYT tự tắt tiếng mic về 0 tuyệt đối khi chạy nền (~3.5s liên tục) -> tự khôi phục
                 if (rms < 0.5f) {
                     zeroFramesStreak++
@@ -385,17 +382,13 @@ class AlwaysOnVoiceWatcher(
                     0f
                 }
                 emitMicLevel(visualVoiceLvl)
-                val musicActive = audioManager?.isMusicActive == true
-                if (!musicActive && visualVoiceLvl > 0f) {
-                    onVoicePcmFrame(frameBuf, read, rms, noiseFloor)
-                }
-                val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(frameBuf) else null
+                val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
 
                 val isHumanVoice = if (sileroProb != null) {
                     val vadThresh = if (musicActive) 0.56f else 0.44f
                     sileroProb >= vadThresh && rms >= (if (musicActive) 480f else 210f)
                 } else {
-                    val fa = SpeakerVoiceprintEngine.analyzeFrame(frameBuf, 0, read, noiseFloor, musicActive)
+                    val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
                         noiseFloor = (noiseFloor * 0.96f + fa.rms * 0.04f).coerceIn(110f, 1600f)
                     }
@@ -404,7 +397,7 @@ class AlwaysOnVoiceWatcher(
 
                 if (!inSpeech) {
                     // Lưu liên tục vào bộ đệm vòng 320ms
-                    System.arraycopy(frameBuf, 0, preRing[preRingIdx], 0, chunkSamples)
+                    System.arraycopy(speechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
                     preRingIdx = (preRingIdx + 1) % preRingCount
                     if (preRingFilled < preRingCount) preRingFilled++
 
@@ -425,7 +418,7 @@ class AlwaysOnVoiceWatcher(
                 // Đang gom trọn câu nói
                 val copyLen = read.coerceAtMost(utteranceBuf.size - utterancePos)
                 if (copyLen > 0) {
-                    System.arraycopy(frameBuf, 0, utteranceBuf, utterancePos, copyLen)
+                    System.arraycopy(speechBuf, 0, utteranceBuf, utterancePos, copyLen)
                     utterancePos += copyLen
                 }
 
