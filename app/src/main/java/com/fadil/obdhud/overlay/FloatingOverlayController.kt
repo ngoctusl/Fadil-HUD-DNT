@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
@@ -14,6 +15,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.fadil.obdhud.R
@@ -47,8 +49,8 @@ class FloatingOverlayController(
     private var expandedContainer: LinearLayout? = null
     private var collapsedContainer: View? = null
     private var collapsedBubble: TextView? = null
-    private var btnMicView: TextView? = null
-    private var bubbleMicBadge: TextView? = null
+    private var btnMicView: ImageView? = null
+    private var bubbleMicBadge: ImageView? = null
     private var currentMicState: AlwaysOnVoiceWatcher.MicVisualState = AlwaysOnVoiceWatcher.MicVisualState.OFF
     private var tvHeaderStatus: TextView? = null
     private var tvMetricsBody: TextView? = null
@@ -82,7 +84,7 @@ class FloatingOverlayController(
         tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
         tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
         tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
-        val btnMic = view.findViewById<TextView>(R.id.btnOverlayMic)
+        val btnMic = view.findViewById<ImageView>(R.id.btnOverlayMic)
         btnMicView = btnMic
 
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
@@ -152,28 +154,21 @@ class FloatingOverlayController(
     }
 
     private fun renderMicIndicator() {
-        val (icon, bgColor, strokeColor) = when (currentMicState) {
-            AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> Triple("🎙️", 0xE610B981.toInt(), 0xFF6EE7B7.toInt())
-            AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> Triple("🎙️", 0xE6F59E0B.toInt(), 0xFFFDE047.toInt())
-            AlwaysOnVoiceWatcher.MicVisualState.STANDBY -> Triple("🎙️", 0x660EA5E9.toInt(), 0xFF38BDF8.toInt())
-            AlwaysOnVoiceWatcher.MicVisualState.OFF -> Triple("🔇", 0x88475569.toInt(), 0xFF94A3B8.toInt())
+        val (iconRes, iconTint) = when (currentMicState) {
+            AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> R.drawable.ic_hud_mic to 0xFF22C55E.toInt()
+            AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> R.drawable.ic_hud_mic to 0xFFF59E0B.toInt()
+            AlwaysOnVoiceWatcher.MicVisualState.STANDBY -> R.drawable.ic_hud_mic to 0xFF38BDF8.toInt()
+            AlwaysOnVoiceWatcher.MicVisualState.OFF -> R.drawable.ic_hud_mic_off to 0xFF94A3B8.toInt()
         }
         btnMicView?.apply {
-            text = icon
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18f
-                setColor(bgColor)
-                setStroke(2, strokeColor)
-            }
+            setImageResource(iconRes)
+            setColorFilter(iconTint, PorterDuff.Mode.SRC_IN)
+            background = null
         }
         bubbleMicBadge?.apply {
-            text = icon
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(bgColor)
-                setStroke(2, strokeColor)
-            }
+            setImageResource(iconRes)
+            setColorFilter(iconTint, PorterDuff.Mode.SRC_IN)
+            background = null
         }
     }
 

@@ -9,11 +9,22 @@
         android:id="@+id/overlayExpandedContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:minWidth="138dp"
+        android:minWidth="120dp"
         android:orientation="vertical"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp">
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp">
 
+        <TextView
+            android:id="@+id/tvOverlayStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="3dp"
+            android:text="○ OBD2"
+            android:textColor="#38BDF8"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <!-- Hàng thông số + biểu tượng Mic nằm chung 1 hàng, nền trong suốt -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -21,40 +32,27 @@
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/tvOverlayStatus"
+                android:id="@+id/tvOverlayMetrics"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="○ OBD2"
-                android:textColor="#38BDF8"
-                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:lineSpacingExtra="2dp"
+                android:text="Nước: --&#10;Áp: --&#10;RPM: --"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/btnOverlayMic"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:background="#330EA5E9"
-                android:paddingHorizontal="7dp"
-                android:paddingVertical="2dp"
-                android:text="🎙️"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="8dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Mic"
+                android:padding="1dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_hud_mic" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvOverlayMetrics"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:lineSpacingExtra="2dp"
-            android:text="Nước: --
-Áp: --
-RPM: --"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvOverlayAlert"
@@ -67,7 +65,7 @@ RPM: --"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) + biểu tượng mic nhỏ ở góc -->
+    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) + biểu tượng mic không nền ở góc -->
     <FrameLayout
         android:id="@+id/overlayCollapsedContainer"
         android:layout_width="60dp"
@@ -85,14 +83,15 @@ RPM: --"
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <TextView
+        <ImageView
             android:id="@+id/tvBubbleMicBadge"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:layout_gravity="bottom|end"
-            android:gravity="center"
-            android:text="🎙️"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:background="@android:color/transparent"
+            android:contentDescription="Mic"
+            android:padding="1dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_hud_mic" />
     </FrameLayout>
 </FrameLayout>

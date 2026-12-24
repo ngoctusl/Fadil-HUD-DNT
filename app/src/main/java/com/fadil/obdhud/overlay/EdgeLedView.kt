@@ -54,9 +54,15 @@ class EdgeLedView(context: Context) : View(context) {
     private var cycleIndex: Int = 0
     private var lastCycleSwitchMs: Long = 0L
 
-    @Volatile
-    private var targetAudioLevel: Float = 0f
+    @Volatile private var targetAudioLevel: Float = 0f
+    @Volatile private var targetMidLevel: Float = 0f
+    @Volatile private var targetTrebleLevel: Float = 0f
+    @Volatile private var pendingBeatPulse: Float = 0f
+
     private var smoothedAudioLevel: Float = 0f
+    private var smoothedMidLevel: Float = 0f
+    private var smoothedTrebleLevel: Float = 0f
+    private var activeBeatPulse: Float = 0f
     private var phaseDeg: Float = 0f
     private var animRunning: Boolean = false
     private var lastFrameMs: Long = 0L
@@ -67,6 +73,8 @@ class EdgeLedView(context: Context) : View(context) {
     private val smoothBands = FloatArray(bandCount) { 0.10f }
     private val peakBands = FloatArray(bandCount) { 0.10f }
     private val peakVel = FloatArray(bandCount) { 0f }
+    private val peakHoldSec = FloatArray(bandCount) { 0f }
+    private val spatialScratch16 = FloatArray(16) { 0.05f }
 
     private val density = resources.displayMetrics.density
     private val rect = RectF()
@@ -92,6 +100,10 @@ class EdgeLedView(context: Context) : View(context) {
     )
 
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val filamentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
@@ -127,12 +139,12 @@ class EdgeLedView(context: Context) : View(context) {
     private val auroraShaders = arrayOfNulls<RadialGradient>(4)
 
     private val musicColors = intArrayOf(
-        0xFF00F5FF.toInt(),
-        0xFF3B82F6.toInt(),
-        0xFFA855F7.toInt(),
-        0xFFEC4899.toInt(),
+        0xFF22D3EE.toInt(),
+        0xFF2563EB.toInt(),
+        0xFF8B5CF6.toInt(),
+        0xFFF43F5E.toInt(),
         0xFF06B6D4.toInt(),
-        0xFF00F5FF.toInt()
+        0xFF22D3EE.toInt()
     )
 
     private val cometColors = intArrayOf(
@@ -162,15 +174,30 @@ class EdgeLedView(context: Context) : View(context) {
             }
             lastFrameMs = nowUptime
 
-            // Làm mượt năng lượng nhạc theo dt (lên nhanh bắt nhịp bass, hạ mượt không giật)
-            val target = targetAudioLevel
-            val rateAudio = if (target > smoothedAudioLevel) 22f else 6.5f
-            val alphaAudio = (1f - exp(-rateAudio * dtSec)).coerceIn(0.05f, 0.95f)
-            smoothedAudioLevel += (target - smoothedAudioLevel) * alphaAudio
+            // Bắt nhịp trống tức thời (attack cực nhanh 40Hz cho bass & beatPulse, hạ mượt theo nhạc)
+            val incomingBeat = pendingBeatPulse
+            if (incomingBeat > activeBeatPulse) {
+                activeBeatPulse = incomingBeat
+            }
+            pendingBeatPulse = 0f
+            activeBeatPulse *= exp(-10.5f * dtSec)
+            if (activeBeatPulse < 0.01f) activeBeatPulse = 0f
 
-            // Làm mượt 32 cột sóng Equalizer + vật lý đỉnh rơi peak-hold có trọng lực
-            val riseAlpha = (1f - exp(-26f * dtSec)).coerceIn(0.08f, 0.95f)
-            val fallAlpha = (1f - exp(-8.5f * dtSec)).coerceIn(0.04f, 0.80f)
+            val targetBass = targetAudioLevel
+            val rateBass = if (targetBass > smoothedAudioLevel) 40f else 8.5f
+            smoothedAudioLevel += (targetBass - smoothedAudioLevel) * (1f - exp(-rateBass * dtSec)).coerceIn(0.08f, 0.98f)
+
+            val tMid = targetMidLevel
+            val rateMid = if (tMid > smoothedMidLevel) 32f else 9.0f
+            smoothedMidLevel += (tMid - smoothedMidLevel) * (1f - exp(-rateMid * dtSec)).coerceIn(0.08f, 0.96f)
+
+            val tTreble = targetTrebleLevel
+            val rateTreble = if (tTreble > smoothedTrebleLevel) 36f else 11.0f
+            smoothedTrebleLevel += (tTreble - smoothedTrebleLevel) * (1f - exp(-rateTreble * dtSec)).coerceIn(0.08f, 0.96f)
+
+            // Làm mượt 32 cột sóng Equalizer (lên cực nhạy theo nốt nhạc, rơi có quán tính)
+            val riseAlpha = (1f - exp(-36f * dtSec)).coerceIn(0.12f, 0.98f)
+            val fallAlpha = (1f - exp(-9.5f * dtSec)).coerceIn(0.05f, 0.85f)
             for (i in 0 until bandCount) {
                 val tb = targetBands[i]
                 val cur = smoothBands[i]
@@ -180,8 +207,11 @@ class EdgeLedView(context: Context) : View(context) {
                 if (next >= peakBands[i]) {
                     peakBands[i] = next
                     peakVel[i] = 0f
+                    peakHoldSec[i] = 0.125f
+                } else if (peakHoldSec[i] > 0f) {
+                    peakHoldSec[i] = (peakHoldSec[i] - dtSec).coerceAtLeast(0f)
                 } else {
-                    peakVel[i] = (peakVel[i] + 1.65f * dtSec).coerceAtMost(1.4f)
+                    peakVel[i] = (peakVel[i] + 2.05f * dtSec).coerceAtMost(1.55f)
                     peakBands[i] = (peakBands[i] - peakVel[i] * dtSec).coerceAtLeast(next)
                 }
             }
@@ -204,8 +234,8 @@ class EdgeLedView(context: Context) : View(context) {
             val degPerSec = when {
                 alertLevel == AlertLevel.DANGER -> 280f
                 alertLevel == AlertLevel.WARNING -> 150f
-                hasComet -> 120f + smoothedAudioLevel * 280f
-                hasMusic -> 58f + smoothedAudioLevel * 195f
+                hasComet -> 110f + smoothedAudioLevel * 260f + activeBeatPulse * 240f
+                hasMusic -> 52f + smoothedAudioLevel * 185f + activeBeatPulse * 140f
                 else -> 48f
             }
             phaseDeg = (phaseDeg + degPerSec * dtSec) % 360f
@@ -292,13 +322,39 @@ class EdgeLedView(context: Context) : View(context) {
     }
 
     fun updateSpectrum(bands: FloatArray, overallLevel: Float) {
-        targetAudioLevel = overallLevel.coerceIn(0f, 1f)
+        updateMusicSync(bands, overallLevel, overallLevel * 0.8f, overallLevel * 0.6f, 0f)
+    }
+
+    /**
+     * Đồng bộ nhạc đa dải tần thực tế: 16 dải logarit (chiếu đối xứng thành 32 cột),
+     * Bass/Mid/Treble tách biệt và xung nhịp trống beatPulse để mọi hiệu ứng khớp nhạc tuyệt đối.
+     */
+    fun updateMusicSync(
+        bands: FloatArray,
+        bassLevel: Float,
+        midLevel: Float,
+        trebleLevel: Float,
+        beatPulse: Float
+    ) {
+        targetAudioLevel = bassLevel.coerceIn(0f, 1f)
+        targetMidLevel = midLevel.coerceIn(0f, 1f)
+        targetTrebleLevel = trebleLevel.coerceIn(0f, 1f)
+        if (beatPulse > pendingBeatPulse) {
+            pendingBeatPulse = beatPulse.coerceIn(0f, 1f)
+        }
         if (bands.isEmpty()) return
         val half = bandCount / 2
-        // Chiếu đối xứng phổ tần từ giữa tỏa ra 2 bên màn hình cho dáng Equalizer cực cân & ngầu
+        // Làm mượt không gian 3 điểm nhẹ để 32 cột sóng uốn lượn liền mạch như mặt nước mà vẫn giữ đỉnh sắc
         for (i in 0 until half) {
             val srcIdx = (i * bands.size / half).coerceIn(0, bands.size - 1)
-            val v = bands[srcIdx].coerceIn(0.05f, 1f)
+            val prevIdx = (srcIdx - 1).coerceAtLeast(0)
+            val nextIdx = (srcIdx + 1).coerceAtMost(bands.size - 1)
+            val v = (bands[prevIdx] * 0.16f + bands[srcIdx] * 0.68f + bands[nextIdx] * 0.16f).coerceIn(0.02f, 1f)
+            spatialScratch16[i] = v
+        }
+        // Chiếu đối xứng 16 dải tần logarit: Sub-Bass mạnh ở trung tâm, Vocal ở giữa, Hi-hat sắc ở 2 cánh
+        for (i in 0 until half) {
+            val v = spatialScratch16[i]
             targetBands[half - 1 - i] = v
             targetBands[half + i] = v
         }
@@ -473,18 +529,19 @@ class EdgeLedView(context: Context) : View(context) {
         pulse01: Float,
         skipBorderBackdrop: Boolean
     ) {
-        // Năng lượng bass có độ tương phản cao giúp viền mỏng-dày và mờ-sáng rõ rệt theo từng nhịp trống
-        val bassEnergy = smoothedAudioLevel.coerceIn(0f, 1f).pow(1.25f)
+        // Năng lượng bass + xung nhịp trống Beat Onset giúp viền co giãn mỏng-dày & bừng sáng đúng từng cú đập trống
+        val bassEnergy = (smoothedAudioLevel.coerceIn(0f, 1f).pow(1.15f) * 0.72f + activeBeatPulse * 0.48f).coerceIn(0f, 1f)
 
         when (targetMode) {
             EdgeLedMode.MUSIC_REACTIVE -> {
                 val sweep = musicSweep ?: return
                 shaderMatrix.setRotate(phaseDeg, w / 2f, h / 2f)
                 sweep.setLocalMatrix(shaderMatrix)
-                // Nhạc nhỏ -> viền mảnh dịu (0.42x, mờ 0.22x); Bass mạnh -> viền phồng dày (2.15x) & bừng sáng (1.0x)
-                val dynThicknessScale = (0.42f + bassEnergy * 1.73f) * nightScale
-                val dynAlpha = ((0.22f + bassEnergy * 0.78f) * baseAlpha * nightScale).coerceIn(0.14f, 1f)
-                drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * dynThicknessScale, dynAlpha)
+                // Nhạc nhỏ/nghỉ -> viền mảnh dịu (0.36x, mờ 0.18x); Nhịp trống đập -> bung dày (2.30x) & lõi quang học bừng sáng
+                val dynThicknessScale = (0.36f + bassEnergy * 1.94f) * nightScale
+                val dynAlpha = ((0.18f + bassEnergy * 0.82f) * baseAlpha * nightScale).coerceIn(0.12f, 1f)
+                val filamentStrength = (bassEnergy * 0.55f + activeBeatPulse * 0.65f).coerceIn(0f, 1f)
+                drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * dynThicknessScale, dynAlpha, filamentStrength)
             }
             EdgeLedMode.MUSIC_EQ_OVERLAY -> {
                 if (!skipBorderBackdrop) {
@@ -517,7 +574,8 @@ class EdgeLedView(context: Context) : View(context) {
                 comet.setLocalMatrix(shaderMatrix)
                 val dynScale = (0.48f + bassEnergy * 1.65f) * nightScale
                 val dynAlpha = ((0.28f + bassEnergy * 0.72f) * baseAlpha * nightScale).coerceIn(0.18f, 1f)
-                drawShaderGlow(canvas, w, h, cornerR, comet, baseStrokePx * dynScale, dynAlpha)
+                val filamentStrength = (bassEnergy * 0.45f + activeBeatPulse * 0.75f).coerceIn(0f, 1f)
+                drawShaderGlow(canvas, w, h, cornerR, comet, baseStrokePx * dynScale, dynAlpha, filamentStrength)
             }
             EdgeLedMode.ENGINE_AMBIENT -> {
                 if (driveMood == DriveMood.NIGHT_CALM) {
@@ -566,15 +624,26 @@ class EdgeLedView(context: Context) : View(context) {
         val segStep = segH + segGap
         val segRadius = 2.0f * density
 
-        // 1. Đường chân sáng neon mảnh dọc đáy màn hình nảy nhẹ theo bass
+        // 1. Đường chân sáng neon mảnh dọc đáy màn hình bừng nhẹ theo nhịp trống
         linePaint.shader = eqLineGradient
-        linePaint.strokeWidth = (1.8f + bassEnergy * 2.0f) * density
-        linePaint.alpha = ((0.30f + bassEnergy * 0.55f) * alphaScale * 255).toInt().coerceIn(35, 200)
+        linePaint.strokeWidth = (1.6f + bassEnergy * 2.2f) * density
+        linePaint.alpha = ((0.28f + bassEnergy * 0.62f) * alphaScale * 255).toInt().coerceIn(32, 220)
         canvas.drawLine(marginX, baseY + 2f * density, w - marginX, baseY + 2f * density, linePaint)
 
-        // 2. Quầng phát sáng mờ phía sau cột sóng (tạo chiều sâu neon sang trọng)
+        // 1b. Bóng phản chiếu mặt kính mờ dưới đường chân (tạo chiều sâu nổi 3D cao cấp)
         fillPaint.shader = eqGradient
-        val glowAlpha = ((0.12f + bassEnergy * 0.16f) * alphaScale * 255).toInt().coerceIn(18, 72)
+        val reflectAlpha = ((0.12f + bassEnergy * 0.14f) * alphaScale * 255).toInt().coerceIn(14, 58)
+        fillPaint.alpha = reflectAlpha
+        val maxReflectH = 9.5f * density
+        for (i in 0 until bandCount) {
+            val refH = (smoothBands[i] * maxReflectH).coerceAtLeast(2.0f * density)
+            val left = marginX + i * slotW + (slotW - barW) / 2f
+            barRect.set(left, baseY + 3.5f * density, left + barW, baseY + 3.5f * density + refH)
+            canvas.drawRoundRect(barRect, segRadius, segRadius, fillPaint)
+        }
+
+        // 2. Quầng phát sáng mờ phía sau cột sóng (tạo chiều sâu neon sang trọng)
+        val glowAlpha = ((0.10f + bassEnergy * 0.16f) * alphaScale * 255).toInt().coerceIn(14, 68)
         fillPaint.alpha = glowAlpha
         val glowPad = 2.2f * density
         for (i in 0 until bandCount) {
@@ -584,15 +653,18 @@ class EdgeLedView(context: Context) : View(context) {
             canvas.drawRoundRect(barRect, segRadius * 2f, segRadius * 2f, fillPaint)
         }
 
-        // 3. Các đốt LED xếp tầng sắc nét theo dải màu Cyan -> Xanh -> Tím -> Hồng -> Vàng đỉnh
-        val segAlpha = ((0.42f + bassEnergy * 0.36f) * alphaScale * 255).toInt().coerceIn(65, 195)
-        fillPaint.alpha = segAlpha
+        // 3. Các đốt LED xếp tầng tăng dần độ sáng từ chân (dịu mắt) lên đỉnh (rực sắc nét)
+        val segBaseAlpha = (0.36f + bassEnergy * 0.30f) * alphaScale
         for (i in 0 until bandCount) {
             val bh = (smoothBands[i] * maxBarH).coerceAtLeast(segH)
             val segCount = (bh / segStep).toInt().coerceIn(1, 22)
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            for (s in 0 until segCount) {
-                val bottom = baseY - s * segStep
+            val denom = (segCount - 1).coerceAtLeast(1).toFloat()
+            for (seg in 0 until segCount) {
+                val heightFrac = seg / denom
+                val lumBoost = 0.62f + 0.58f * heightFrac
+                fillPaint.alpha = (segBaseAlpha * lumBoost * 255).toInt().coerceIn(48, 225)
+                val bottom = baseY - seg * segStep
                 val top = bottom - segH
                 barRect.set(left, top, left + barW, bottom)
                 canvas.drawRoundRect(barRect, segRadius, segRadius, fillPaint)
@@ -621,7 +693,6 @@ class EdgeLedView(context: Context) : View(context) {
      */
     private fun drawTranslucentSilkWaves(canvas: Canvas, w: Float, h: Float, alphaScale: Float) {
         val baseY = h * 0.84f
-        val ampBase = (h * 0.022f) + (smoothedAudioLevel * h * 0.090f)
         val radPhase = phaseDeg * PI / 180.0
         val steps = 42
 
@@ -629,23 +700,36 @@ class EdgeLedView(context: Context) : View(context) {
             val color = silkColors[idx]
             val ampMult = silkAmpMults[idx]
             val phaseShift = silkPhaseShifts[idx]
-            val freq = 2.2 + idx * 0.65
+            val bandEnergy = when (idx) {
+                0 -> (smoothedAudioLevel * 0.72f + activeBeatPulse * 0.48f).coerceIn(0f, 1f)
+                1 -> smoothedMidLevel
+                else -> smoothedTrebleLevel
+            }
+            val ampLayer = (h * 0.014f + bandEnergy * h * 0.105f) * ampMult
+            val freq = 2.0 + idx * 0.75
             wavePath.reset()
             for (s in 0..steps) {
                 val frac = s.toFloat() / steps
                 val x = frac * w
                 val envelope = sin(frac * PI).toFloat()
                 val yOff = sin(frac * PI * 2.0 * freq + radPhase * (1.2 + idx * 0.35) + phaseShift).toFloat() *
-                    ampBase * ampMult * envelope
+                    ampLayer * envelope
                 val y = baseY + yOff
                 if (s == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
             }
-            wavePaint.color = withAlpha(color, (0.20f * alphaScale * 255).toInt().coerceIn(22, 90))
-            wavePaint.strokeWidth = (13f - idx * 2f) * density
+            val layerAlphaBoost = 0.65f + bandEnergy * 0.45f
+            wavePaint.color = withAlpha(color, (0.18f * alphaScale * layerAlphaBoost * 255).toInt().coerceIn(18, 92))
+            wavePaint.strokeWidth = (12.5f - idx * 1.8f) * density
             canvas.drawPath(wavePath, wavePaint)
-            wavePaint.color = withAlpha(color, (0.60f * alphaScale * 255).toInt().coerceIn(65, 185))
-            wavePaint.strokeWidth = (3.4f - idx * 0.45f) * density
+            wavePaint.color = withAlpha(color, (0.58f * alphaScale * layerAlphaBoost * 255).toInt().coerceIn(55, 195))
+            wavePaint.strokeWidth = (3.2f - idx * 0.4f) * density
             canvas.drawPath(wavePath, wavePaint)
+            // Sợi ánh sáng mảnh sáng trắng trên đỉnh sóng lụa giúp mắt cảm nhận nhịp điệu cực sắc
+            if (bandEnergy > 0.22f) {
+                wavePaint.color = withAlpha(0xFFE0F7FA.toInt(), ((bandEnergy - 0.18f) * 0.62f * alphaScale * 255).toInt().coerceIn(12, 140))
+                wavePaint.strokeWidth = (1.1f * density)
+                canvas.drawPath(wavePath, wavePaint)
+            }
         }
     }
 
@@ -714,28 +798,39 @@ class EdgeLedView(context: Context) : View(context) {
         cornerR: Float,
         shader: SweepGradient,
         strokePx: Float,
-        alphaFactor: Float
+        alphaFactor: Float,
+        filamentStrength: Float = 0f
     ) {
         glowPaint2.shader = shader
-        glowPaint2.alpha = (alphaFactor * 0.24f * 255).toInt().coerceIn(0, 255)
-        glowPaint2.strokeWidth = strokePx * 2.9f
+        glowPaint2.alpha = (alphaFactor * 0.22f * 255).toInt().coerceIn(0, 255)
+        glowPaint2.strokeWidth = strokePx * 3.0f
         val inset2 = glowPaint2.strokeWidth / 2f
         rect.set(inset2, inset2, w - inset2, h - inset2)
         canvas.drawRoundRect(rect, cornerR, cornerR, glowPaint2)
 
         glowPaint1.shader = shader
-        glowPaint1.alpha = (alphaFactor * 0.50f * 255).toInt().coerceIn(0, 255)
+        glowPaint1.alpha = (alphaFactor * 0.48f * 255).toInt().coerceIn(0, 255)
         glowPaint1.strokeWidth = strokePx * 1.7f
         val inset1 = glowPaint1.strokeWidth / 2f
         rect.set(inset1, inset1, w - inset1, h - inset1)
         canvas.drawRoundRect(rect, cornerR, cornerR, glowPaint1)
 
         corePaint.shader = shader
-        corePaint.alpha = (alphaFactor * 0.96f * 255).toInt().coerceIn(0, 255)
+        corePaint.alpha = (alphaFactor * 0.95f * 255).toInt().coerceIn(0, 255)
         corePaint.strokeWidth = strokePx
         val inset0 = strokePx / 2f
         rect.set(inset0, inset0, w - inset0, h - inset0)
         canvas.drawRoundRect(rect, cornerR, cornerR, corePaint)
+
+        // Lõi sợi quang trắng-xanh mảnh bừng sáng đúng khoảnh khắc trống đập (kiểu đèn nội thất Maybach/Ambilight)
+        if (filamentStrength > 0.08f) {
+            val filAlpha = (filamentStrength * alphaFactor * 0.68f * 255).toInt().coerceIn(0, 210)
+            filamentPaint.color = withAlpha(0xFFE0F7FA.toInt(), filAlpha)
+            filamentPaint.strokeWidth = (strokePx * 0.26f).coerceIn(1.2f * density, 2.8f * density)
+            val insetF = filamentPaint.strokeWidth / 2f + 0.5f * density
+            rect.set(insetF, insetF, w - insetF, h - insetF)
+            canvas.drawRoundRect(rect, cornerR, cornerR, filamentPaint)
+        }
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int {
