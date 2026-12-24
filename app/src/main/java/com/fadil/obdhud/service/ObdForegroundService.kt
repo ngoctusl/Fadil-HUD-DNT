@@ -1,0 +1,361 @@
+package com.fadil.obdhud.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Binder
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import com.fadil.obdhud.R
+import com.fadil.obdhud.alert.TtsAlertEngine
+import com.fadil.obdhud.data.AlertLevel
+import com.fadil.obdhud.data.ConnectionState
+import com.fadil.obdhud.data.CustomPidConfig
+import com.fadil.obdhud.data.DtcScanResult
+import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripStats
+import com.fadil.obdhud.dtc.DtcOfflineRepository
+import com.fadil.obdhud.dtc.DtcParser
+import com.fadil.obdhud.obd.DemoSimulator
+import com.fadil.obdhud.obd.Elm327Manager
+import com.fadil.obdhud.obd.PidParser
+import com.fadil.obdhud.obd.HiddenPidScanner
+import com.fadil.obdhud.obd.PidScanResult
+import com.fadil.obdhud.obd.TripCsvLogger
+import com.fadil.obdhud.obd.TripTracker
+import com.fadil.obdhud.overlay.FloatingOverlayController
+import com.fadil.obdhud.ui.MainActivity
+import com.fadil.obdhud.updater.AppUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class ObdForegroundService : Service() {
+
+    inner class LocalBinder : Binder() {
+        fun getService(): ObdForegroundService = this@ObdForegroundService
+    }
+
+    private val binder = LocalBinder()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var prefs: PrefsManager
+    private lateinit var ttsEngine: TtsAlertEngine
+    private lateinit var overlayController: FloatingOverlayController
+    private lateinit var elmManager: Elm327Manager
+    private lateinit var dtcRepo: DtcOfflineRepository
+    private val tripTracker = TripTracker()
+    private lateinit var csvLogger: TripCsvLogger
+    private var lastPersistedTripKm = 0.0
+    private lateinit var demoSimulator: DemoSimulator
+
+    private val _telemetry = MutableStateFlow(TelemetryData())
+    val telemetry: StateFlow<TelemetryData> = _telemetry.asStateFlow()
+
+    private val _tripStats = MutableStateFlow(TripStats())
+    val tripStats: StateFlow<TripStats> = _tripStats.asStateFlow()
+
+    private val _effectiveConnState = MutableStateFlow(ConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<ConnectionState> = _effectiveConnState.asStateFlow()
+
+    val statusDetail: StateFlow<String>
+        get() = elmManager.statusDetail
+
+    private var lastNotificationUpdateMs = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = PrefsManager(this)
+        ttsEngine = TtsAlertEngine(this, prefs)
+        overlayController = FloatingOverlayController(this, prefs)
+        dtcRepo = DtcOfflineRepository(this)
+        csvLogger = TripCsvLogger(this)
+        if (prefs.csvLoggingEnabled) csvLogger.startNewTrip()
+        elmManager = Elm327Manager(this, prefs) { raw -> processTelemetry(raw) }
+        demoSimulator = DemoSimulator { raw -> processTelemetry(raw) }
+
+        createNotificationChannel()
+        startForegroundSafe(buildNotification("Đang khởi động dịch vụ OBD2..."))
+        AppUpdater.schedulePeriodicBackgroundCheck(this)
+        AppUpdater.checkInBackgroundIfDue(this)
+
+        serviceScope.launch {
+            elmManager.connectionState.collect { state ->
+                if (!demoSimulator.isRunning) {
+                    _effectiveConnState.value = state
+                    if (state == ConnectionState.DISCONNECTED || state == ConnectionState.RECONNECTING) {
+                        ttsEngine.resetStates()
+                    }
+                    overlayController.update(state, _telemetry.value)
+                    updateNotificationNow(state, _telemetry.value)
+                }
+            }
+        }
+    }
+
+    private fun processTelemetry(rawTelemetry: TelemetryData) {
+        val (withTrend, trip) = tripTracker.onSample(rawTelemetry)
+        val (alertLevel, alertText) = ttsEngine.evaluateAndAlert(withTrend)
+        if (alertLevel != AlertLevel.NORMAL && alertText.isNotBlank()) {
+            tripTracker.recordAlertEvent(alertText)
+        }
+        val enriched = withTrend.copy(alertLevel = alertLevel, activeAlertText = alertText)
+        _telemetry.value = enriched
+        _tripStats.value = trip
+        csvLogger.appendSample(enriched, prefs.csvLoggingEnabled && !demoSimulator.isRunning)
+        if (!demoSimulator.isRunning && trip.distanceKm - lastPersistedTripKm >= 0.5) {
+            val delta = (trip.distanceKm - lastPersistedTripKm).toFloat()
+            lastPersistedTripKm = trip.distanceKm
+            prefs.totalOdoKm = prefs.totalOdoKm + delta
+        }
+        val curState = _effectiveConnState.value
+        mainHandler.post {
+            overlayController.update(curState, enriched)
+            updateNotificationThrottled(curState, enriched)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                demoSimulator.stop()
+                overlayController.hide()
+                elmManager.stop()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_OVERLAY -> {
+                if (overlayController.isShowing) overlayController.hide() else overlayController.show()
+            }
+            ACTION_SHOW_OVERLAY -> overlayController.show()
+            ACTION_SNOOZE_OVERLAY -> {
+                overlayController.hide()
+                mainHandler.postDelayed({ overlayController.show() }, 30_000L)
+            }
+            ACTION_REFRESH_PREFS -> overlayController.refreshPreferences()
+            ACTION_RECONNECT -> {
+                if (!demoSimulator.isRunning) elmManager.reconnectNow()
+            }
+            ACTION_TEST_TTS -> {
+                ttsEngine.speak("Cảnh báo thử nghiệm. Nhiệt độ nước làm mát đang là 101 độ C, điện áp 14 phẩy 1 vôn.", force = true)
+            }
+            ACTION_TEST_GREETING -> {
+                ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
+            }
+            else -> {
+                if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
+                    elmManager.start()
+                }
+                overlayController.show()
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onDestroy() {
+        demoSimulator.stop()
+        overlayController.hide()
+        elmManager.stop()
+        ttsEngine.shutdown()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    fun isOverlayShowing(): Boolean = overlayController.isShowing
+
+    fun setOverlayVisible(visible: Boolean): Boolean {
+        return if (visible) overlayController.show() else {
+            overlayController.hide()
+            false
+        }
+    }
+
+    fun isDemoRunning(): Boolean = demoSimulator.isRunning
+
+    fun toggleDemoMode(): Boolean {
+        return if (demoSimulator.isRunning) {
+            demoSimulator.stop()
+            ttsEngine.resetStates()
+            _effectiveConnState.value = elmManager.connectionState.value
+            overlayController.update(_effectiveConnState.value, TelemetryData())
+            false
+        } else {
+            elmManager.stop()
+            tripTracker.reset()
+            ttsEngine.resetStates()
+            _effectiveConnState.value = ConnectionState.DEMO
+            demoSimulator.start()
+            overlayController.show()
+            true
+        }
+    }
+
+
+    fun getCsvLogsInfo(): String {
+        val files = csvLogger.listRecentLogs()
+        return if (files.isEmpty()) {
+            "Chưa có file nhật ký CSV nào."
+        } else {
+            "Đã lưu ${files.size}/10 chuyến gần nhất:\n" + files.take(5).joinToString("\n") {
+                "• ${it.name} (${it.length() / 1024} KB)"
+            }
+        }
+    }
+
+    suspend fun scanHiddenPids(): List<PidScanResult> {
+        return HiddenPidScanner.CANDIDATES.map { cand ->
+            val (raw, parsed) = testCustomPid(cand.config)
+            val ok = parsed != null && !PidParser.isErrorResponse(raw)
+            PidScanResult(cand, raw, parsed, ok)
+        }
+    }
+
+    fun resetTrip() {
+        tripTracker.reset()
+        _tripStats.value = TripStats()
+    }
+
+    fun startConnection() {
+        demoSimulator.stop()
+        elmManager.start()
+    }
+
+    fun stopConnection() {
+        demoSimulator.stop()
+        elmManager.stop()
+    }
+
+    suspend fun scanDtcCodes(): DtcScanResult {
+        if (demoSimulator.isRunning) {
+            val sample = listOf(dtcRepo.lookup("P0217", false), dtcRepo.lookup("P0562", true))
+            return DtcScanResult(
+                storedCodes = listOf(sample[0]),
+                pendingCodes = listOf(sample[1]),
+                rawResponse = "DEMO"
+            )
+        }
+        return try {
+            val raw03 = elmManager.executeExclusiveCommand("03", timeoutMs = 4000L)
+            val raw07 = elmManager.executeExclusiveCommand("07", timeoutMs = 4000L)
+            val stored = DtcParser.parseDtcCodes(raw03, "43").map { dtcRepo.lookup(it, isPending = false) }
+            val pending = DtcParser.parseDtcCodes(raw07, "47").map { dtcRepo.lookup(it, isPending = true) }
+            DtcScanResult(storedCodes = stored, pendingCodes = pending, rawResponse = "Mode 03: $raw03\nMode 07: $raw07")
+        } catch (e: Exception) {
+            DtcScanResult(errorMessage = e.message ?: "Không đọc được mã lỗi")
+        }
+    }
+
+    suspend fun clearDtcCodes(): Result<String> {
+        if (demoSimulator.isRunning) return Result.success("Đã xóa mã lỗi mẫu trong chế độ Mô phỏng.")
+        return runCatching {
+            val raw = elmManager.executeExclusiveCommand("04", timeoutMs = 4000L)
+            if (raw.uppercase().contains("44") || !PidParser.isErrorResponse(raw)) {
+                "Đã gửi lệnh xóa mã lỗi (Mode 04). Phản hồi: $raw"
+            } else {
+                throw RuntimeException("ECU từ chối xóa lỗi: $raw")
+            }
+        }
+    }
+
+    suspend fun testCustomPid(cfg: CustomPidConfig): Pair<String, Double?> {
+        return try {
+            val raw = elmManager.executeExclusiveCommand(cfg.command, cfg.header, 3000L)
+            val parsed = PidParser.parseCustomPid(raw, cfg.command, cfg.formula)
+            raw to parsed
+        } catch (e: Exception) {
+            "Lỗi: ${e.message}" to null
+        }
+    }
+
+    private fun startForegroundSafe(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(CHANNEL_ID, "Dịch vụ Fadil HUD - DNT", NotificationManager.IMPORTANCE_LOW).apply {
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun updateNotificationThrottled(state: ConnectionState, data: TelemetryData) {
+        val now = System.currentTimeMillis()
+        if (now - lastNotificationUpdateMs >= 3000L) {
+            lastNotificationUpdateMs = now
+            updateNotificationNow(state, data)
+        }
+    }
+
+    private fun updateNotificationNow(state: ConnectionState, data: TelemetryData) {
+        val ect = data.coolantTempC?.let { "${it}°C" } ?: "--"
+        val volt = data.voltageV?.let { String.format(Locale.US, "%.1fV", it) } ?: "--"
+        val text = "${state.labelVi} | Nước: $ect | Áp: $volt"
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(contentText: String): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val toggleOverlayIntent = PendingIntent.getService(
+            this, 1, Intent(this, ObdForegroundService::class.java).setAction(ACTION_TOGGLE_OVERLAY),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 2, Intent(this, ObdForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_obd_notification)
+            .setContentTitle("Fadil HUD - DNT")
+            .setContentText(contentText)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "Ẩn/Hiện HUD", toggleOverlayIntent)
+            .addAction(0, "Tạm ẩn 30s", PendingIntent.getService(this, 3, Intent(this, ObdForegroundService::class.java).setAction(ACTION_SNOOZE_OVERLAY), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(0, "Dừng", stopIntent)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "fadil_obd_hud_channel"
+        private const val NOTIFICATION_ID = 1001
+
+        const val ACTION_START = "com.fadil.obdhud.ACTION_START"
+        const val ACTION_STOP = "com.fadil.obdhud.ACTION_STOP"
+        const val ACTION_TOGGLE_OVERLAY = "com.fadil.obdhud.ACTION_TOGGLE_OVERLAY"
+        const val ACTION_SHOW_OVERLAY = "com.fadil.obdhud.ACTION_SHOW_OVERLAY"
+        const val ACTION_REFRESH_PREFS = "com.fadil.obdhud.ACTION_REFRESH_PREFS"
+        const val ACTION_RECONNECT = "com.fadil.obdhud.ACTION_RECONNECT"
+        const val ACTION_TEST_TTS = "com.fadil.obdhud.ACTION_TEST_TTS"
+        const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
+        const val ACTION_SNOOZE_OVERLAY = "com.fadil.obdhud.ACTION_SNOOZE_OVERLAY"
+    }
+}

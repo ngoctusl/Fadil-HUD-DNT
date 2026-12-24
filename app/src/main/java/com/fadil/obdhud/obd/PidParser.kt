@@ -1,0 +1,187 @@
+package com.fadil.obdhud.obd
+
+/**
+ * Bộ phân tích dữ liệu OBD2 Mode 01, ATRV và công thức PID mở rộng tùy chỉnh.
+ */
+object PidParser {
+
+    private val ERROR_TOKENS = listOf(
+        "NO DATA", "UNABLE TO CONNECT", "BUS INIT", "ERROR", "STOPPED", "?"
+    )
+
+    fun isErrorResponse(raw: String): Boolean {
+        val upper = raw.uppercase()
+        return upper.isBlank() || ERROR_TOKENS.any { upper.contains(it) }
+    }
+
+    /**
+     * Trích xuất các byte dữ liệu (A, B, C, D...) sau header phản hồi (ví dụ "41 05").
+     */
+    fun extractBytes(raw: String, expectedPrefixHex: String): List<Int>? {
+        if (isErrorResponse(raw)) return null
+        val cleaned = raw.uppercase()
+            .replace("SEARCHING...", "")
+            .replace(Regex("[^0-9A-F]"), "")
+        val prefix = expectedPrefixHex.uppercase().replace(" ", "")
+        val idx = cleaned.indexOf(prefix)
+        if (idx < 0) return null
+
+        val dataHex = cleaned.substring(idx + prefix.length)
+        if (dataHex.length < 2) return null
+
+        val bytes = mutableListOf<Int>()
+        var i = 0
+        while (i + 1 < dataHex.length) {
+            val b = dataHex.substring(i, i + 2).toIntOrNull(16) ?: break
+            bytes.add(b)
+            i += 2
+        }
+        return bytes.ifEmpty { null }
+    }
+
+    // 01 05: Nhiệt độ nước làm mát ECT (°C) = A - 40
+    fun parseCoolantTemp(raw: String): Int? {
+        val b = extractBytes(raw, "4105") ?: return null
+        return b[0] - 40
+    }
+
+    // 01 42: Điện áp mô-đun điều khiển (V) = ((A * 256) + B) / 1000
+    fun parseControlModuleVoltage(raw: String): Double? {
+        val b = extractBytes(raw, "4142") ?: return null
+        if (b.size < 2) return null
+        return ((b[0] * 256) + b[1]) / 1000.0
+    }
+
+    // ATRV: Điện áp đọc trực tiếp từ chân OBD2 (dự phòng), ví dụ "14.1V"
+    fun parseAtrvVoltage(raw: String): Double? {
+        if (isErrorResponse(raw)) return null
+        val match = Regex("(\d{1,2}\.\d{1,2})").find(raw) ?: return null
+        return match.groupValues[1].toDoubleOrNull()
+    }
+
+    // 01 0C: Vòng tua máy RPM = ((A * 256) + B) / 4
+    fun parseRpm(raw: String): Int? {
+        val b = extractBytes(raw, "410C") ?: return null
+        if (b.size < 2) return null
+        return ((b[0] * 256) + b[1]) / 4
+    }
+
+    // 01 0D: Tốc độ xe (km/h) = A
+    fun parseSpeed(raw: String): Int? {
+        val b = extractBytes(raw, "410D") ?: return null
+        return b[0]
+    }
+
+    // 01 04: Tải động cơ (%) = A * 100 / 255
+    fun parseEngineLoad(raw: String): Double? {
+        val b = extractBytes(raw, "4104") ?: return null
+        return b[0] * 100.0 / 255.0
+    }
+
+    // 01 11: Vị trí bướm ga (%) = A * 100 / 255
+    fun parseThrottle(raw: String): Double? {
+        val b = extractBytes(raw, "4111") ?: return null
+        return b[0] * 100.0 / 255.0
+    }
+
+
+    // 01 0F: Nhiệt độ khí nạp IAT (°C) = A - 40
+    fun parseIntakeTemp(raw: String): Int? {
+        val b = extractBytes(raw, "410F") ?: return null
+        return b[0] - 40
+    }
+
+    // 01 0B: Áp suất cổ hút MAP (kPa) = A
+    fun parseMapKpa(raw: String): Int? {
+        val b = extractBytes(raw, "410B") ?: return null
+        return b[0]
+    }
+
+    // 01 06 / 01 07: Short/Long Term Fuel Trim (%) = (A - 128) * 100 / 128
+    fun parseFuelTrim(raw: String, pidHex: String): Double? {
+        val b = extractBytes(raw, "41${pidHex.uppercase()}") ?: return null
+        return (b[0] - 128) * 100.0 / 128.0
+    }
+
+    /**
+     * Giải mã PID mở rộng tùy chỉnh (ví dụ lệnh "221940" -> phản hồi "621940...")
+     * và tính toán theo công thức đơn giản như "A-40", "(A*256+B)/10", "A*0.5-40".
+     */
+    fun parseCustomPid(raw: String, commandHex: String, formula: String): Double? {
+        val cleanCmd = commandHex.uppercase().replace(" ", "")
+        if (cleanCmd.length < 4) return null
+        val mode = cleanCmd.substring(0, 2).toIntOrNull(16) ?: return null
+        val respMode = (mode + 0x40).toString(16).uppercase().padStart(2, '0')
+        val expectedPrefix = respMode + cleanCmd.substring(2)
+
+        val bytes = extractBytes(raw, expectedPrefix) ?: return null
+        val vars = mapOf(
+            'A' to (bytes.getOrNull(0)?.toDouble() ?: 0.0),
+            'B' to (bytes.getOrNull(1)?.toDouble() ?: 0.0),
+            'C' to (bytes.getOrNull(2)?.toDouble() ?: 0.0),
+            'D' to (bytes.getOrNull(3)?.toDouble() ?: 0.0)
+        )
+        return runCatching { SimpleFormulaEvaluator.evaluate(formula, vars) }.getOrNull()
+    }
+}
+
+/**
+ * Bộ tính toán biểu thức số học nhẹ (hỗ trợ +, -, *, /, dấu ngoặc, biến A/B/C/D).
+ */
+object SimpleFormulaEvaluator {
+    fun evaluate(expression: String, vars: Map<Char, Double>): Double {
+        val expr = expression.uppercase().replace(" ", "")
+        var pos = 0
+
+        fun peek(): Char? = if (pos < expr.length) expr[pos] else null
+
+        fun parseExpression(): Double {
+            var value = parseTerm()
+            while (true) {
+                when (peek()) {
+                    '+' -> { pos++; value += parseTerm() }
+                    '-' -> { pos++; value -= parseTerm() }
+                    else -> return value
+                }
+            }
+        }
+
+        fun parseTerm(): Double {
+            var value = parseFactor()
+            while (true) {
+                when (peek()) {
+                    '*' -> { pos++; value *= parseFactor() }
+                    '/' -> {
+                        pos++
+                        val d = parseFactor()
+                        value = if (d == 0.0) 0.0 else value / d
+                    }
+                    else -> return value
+                }
+            }
+        }
+
+        fun parseFactor(): Double {
+            val ch = peek() ?: return 0.0
+            if (ch == '+') { pos++; return parseFactor() }
+            if (ch == '-') { pos++; return -parseFactor() }
+            if (ch == '(') {
+                pos++
+                val v = parseExpression()
+                if (peek() == ')') pos++
+                return v
+            }
+            if (ch in 'A'..'D') {
+                pos++
+                return vars[ch] ?: 0.0
+            }
+            val start = pos
+            while (peek()?.let { it.isDigit() || it == '.' } == true) {
+                pos++
+            }
+            return expr.substring(start, pos).toDoubleOrNull() ?: 0.0
+        }
+
+        return parseExpression()
+    }
+}

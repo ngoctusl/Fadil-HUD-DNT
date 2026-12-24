@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="app_updates"
+        path="updates/" />
+    <files-path
+        name="trip_logs"
+        path="trip_logs/" />
+    <files-path
+        name="backups"
+        path="backups/" />
+</paths>

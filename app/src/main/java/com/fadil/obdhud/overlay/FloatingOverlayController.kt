@@ -1,0 +1,288 @@
+package com.fadil.obdhud.overlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.fadil.obdhud.R
+import com.fadil.obdhud.data.AlertLevel
+import com.fadil.obdhud.data.ConnectionState
+import com.fadil.obdhud.data.HudStyle
+import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.ui.MainActivity
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * Cửa sổ nổi Floating HUD v2.0 cho màn ngang OXPRO X360:
+ * - 3 chế độ hiển thị: Thanh ngang siêu gọn (mặc định, không che Vietmap Live), Thẻ dọc, Nút tròn.
+ * - Tự động giảm độ chói vào ban đêm (18:00-06:00).
+ * - Kéo thả tự do + lưu tọa độ, chạm 1 lần thu gọn/mở rộng, nhấn giữ mở Dashboard.
+ */
+class FloatingOverlayController(
+    private val context: Context,
+    private val prefs: PrefsManager
+) {
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var rootView: View? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+
+    private var expandedContainer: LinearLayout? = null
+    private var collapsedBubble: TextView? = null
+    private var tvHeaderStatus: TextView? = null
+    private var tvMetricsBody: TextView? = null
+    private var tvAlertBanner: TextView? = null
+
+    private var isCollapsed = false
+    private var userManuallyExpanded = false
+    private var lastData = TelemetryData()
+    private var lastState = ConnectionState.DISCONNECTED
+
+    val isShowing: Boolean
+        get() = rootView != null
+
+    @SuppressLint("InflateParams", "ClickableViewAccessibility")
+    fun show(): Boolean {
+        if (rootView != null) return true
+        if (!Settings.canDrawOverlays(context)) return false
+
+        val view = LayoutInflater.from(context).inflate(R.layout.overlay_obd_hud, null)
+        expandedContainer = view.findViewById(R.id.overlayExpandedContainer)
+        collapsedBubble = view.findViewById(R.id.overlayCollapsedBubble)
+        tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
+        tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
+        tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
+
+        isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
+
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.overlayX
+            y = prefs.overlayY
+        }
+
+        setupDragAndTap(view, params)
+        windowManager.addView(view, params)
+        rootView = view
+        layoutParams = params
+
+        applyStyleAndRender()
+        return true
+    }
+
+    fun hide() {
+        rootView?.let { v -> runCatching { windowManager.removeView(v) } }
+        rootView = null
+        layoutParams = null
+    }
+
+    fun update(state: ConnectionState, data: TelemetryData) {
+        lastState = state
+        lastData = data
+        if (rootView != null) applyStyleAndRender()
+    }
+
+    fun refreshPreferences() {
+        isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
+        if (rootView != null) applyStyleAndRender()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupDragAndTap(view: View, params: WindowManager.LayoutParams) {
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var downTime = 0L
+        var isDragging = false
+
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    downTime = System.currentTimeMillis()
+                    isDragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (abs(dx) > 10 || abs(dy) > 10) {
+                        isDragging = true
+                        params.x = initialX + dx
+                        params.y = initialY + dy
+                        runCatching { windowManager.updateViewLayout(view, params) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (isDragging) {
+                        prefs.overlayX = params.x
+                        prefs.overlayY = params.y
+                    } else {
+                        val pressDuration = System.currentTimeMillis() - downTime
+                        if (pressDuration >= 500L) {
+                            val intent = Intent(context, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            context.startActivity(intent)
+                        } else {
+                            isCollapsed = !isCollapsed
+                            userManuallyExpanded = !isCollapsed
+                            applyStyleAndRender()
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun isNightHour(): Boolean {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return hour >= 18 || hour < 6
+    }
+
+    private fun applyStyleAndRender() {
+        var alphaFloat = prefs.overlayAlphaPercent / 100f
+        if (prefs.nightDimmingEnabled && isNightHour() && lastData.alertLevel == AlertLevel.NORMAL) {
+            alphaFloat = (alphaFloat * 0.78f).coerceAtLeast(0.35f)
+        }
+        val fontSp = prefs.overlayFontSp.toFloat()
+
+        rootView?.alpha = alphaFloat
+        tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+        collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceAtLeast(11f))
+
+        val (bgColor, strokeColor) = when (lastData.alertLevel) {
+            AlertLevel.DANGER -> 0xF0B91C1C.toInt() to 0xFFFDE047.toInt()
+            AlertLevel.WARNING -> 0xEEB45309.toInt() to 0xFFFCD34D.toInt()
+            AlertLevel.NORMAL -> 0xDD0F172A.toInt() to 0xFF38BDF8.toInt()
+        }
+
+
+        // Smart Auto-HUD: bình thường tự thu gọn thành nút tròn, có cảnh báo tự bung rộng nổi bật
+        if (prefs.smartAutoHudEnabled && !userManuallyExpanded) {
+            isCollapsed = (lastData.alertLevel == AlertLevel.NORMAL)
+        }
+
+        if (isCollapsed) {
+            expandedContainer?.visibility = View.GONE
+            collapsedBubble?.visibility = View.VISIBLE
+            val ectStr = lastData.coolantTempC?.let { "${it}°" } ?: "--"
+            collapsedBubble?.text = ectStr
+            collapsedBubble?.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bgColor)
+                setStroke(4, strokeColor)
+            }
+        } else {
+            collapsedBubble?.visibility = View.GONE
+            expandedContainer?.visibility = View.VISIBLE
+            expandedContainer?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 22f
+                setColor(bgColor)
+                setStroke(3, strokeColor)
+            }
+
+            val isHorizontal = prefs.hudStyle == HudStyle.HORIZONTAL_BAR
+            val dot = when (lastState) {
+                ConnectionState.CONNECTED -> "●"
+                ConnectionState.DEMO -> "◆"
+                else -> "○"
+            }
+
+            if (isHorizontal) {
+                tvHeaderStatus?.visibility = View.GONE
+            } else {
+                tvHeaderStatus?.visibility = View.VISIBLE
+                tvHeaderStatus?.text = "$dot ${lastState.labelVi}"
+            }
+
+            val items = mutableListOf<String>()
+            if (isHorizontal) items.add(dot)
+            if (prefs.showEct) {
+                val ect = lastData.coolantTempC?.let { "${it}°C" } ?: "--°C"
+                items.add(if (isHorizontal) ect else "Nước: $ect")
+            }
+            if (prefs.showVoltage) {
+                val volt = lastData.voltageV?.let { String.format(Locale.US, "%.1fV", it) } ?: "--V"
+                items.add(if (isHorizontal) volt else "Áp: $volt")
+            }
+            if (prefs.showRpm) {
+                val rpm = lastData.rpm?.toString() ?: "--"
+                items.add(if (isHorizontal) "${rpm}rpm" else "RPM: $rpm")
+            }
+            if (prefs.showSpeed) {
+                val spd = lastData.speedKmh?.let { "$it km/h" } ?: "--"
+                items.add(if (isHorizontal) spd else "Tốc: $spd")
+            }
+            if (prefs.showLoad) {
+                val load = lastData.engineLoadPct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--%"
+                items.add(if (isHorizontal) "Tải $load" else "Tải: $load")
+            }
+            if (prefs.showThrottle) {
+                val thr = lastData.throttlePct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--%"
+                items.add(if (isHorizontal) "Ga $thr" else "Ga: $thr")
+            }
+            if (prefs.showFuelTrim) {
+                val stft = lastData.stftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"
+                val ltft = lastData.ltftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"
+                items.add("FT: $stft/$ltft")
+            }
+            if (prefs.customPidConfig.enabled) {
+                val cVal = lastData.customPidValue?.let {
+                    String.format(Locale.US, "%.0f%s", it, lastData.customPidUnit)
+                } ?: "--"
+                items.add("${lastData.customPidLabel.take(8)}: $cVal")
+            }
+
+            tvMetricsBody?.text = if (items.isEmpty()) {
+                "Nhấn giữ để cài đặt"
+            } else if (isHorizontal) {
+                items.joinToString("  │  ")
+            } else {
+                items.joinToString("\n")
+            }
+
+            if (lastData.activeAlertText.isNotBlank()) {
+                tvAlertBanner?.visibility = View.VISIBLE
+                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}"
+            } else {
+                tvAlertBanner?.visibility = View.GONE
+            }
+        }
+    }
+}

@@ -1,0 +1,375 @@
+package com.fadil.obdhud.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class PrefsManager(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("fadil_obd_hud_prefs", Context.MODE_PRIVATE)
+
+    // --- Kết nối ---
+    var connectionMode: ConnectionMode
+        get() = runCatching {
+            ConnectionMode.valueOf(prefs.getString(KEY_CONN_MODE, ConnectionMode.BLUETOOTH_SPP.name)!!)
+        }.getOrDefault(ConnectionMode.BLUETOOTH_SPP)
+        set(value) = prefs.edit().putString(KEY_CONN_MODE, value.name).apply()
+
+    var btDeviceAddress: String
+        get() = prefs.getString(KEY_BT_ADDRESS, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_BT_ADDRESS, value).apply()
+
+    var btDeviceName: String
+        get() = prefs.getString(KEY_BT_NAME, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_BT_NAME, value).apply()
+
+    var wifiHost: String
+        get() = prefs.getString(KEY_WIFI_HOST, "192.168.0.10") ?: "192.168.0.10"
+        set(value) = prefs.edit().putString(KEY_WIFI_HOST, value.trim()).apply()
+
+    var wifiPort: Int
+        get() = prefs.getInt(KEY_WIFI_PORT, 35000)
+        set(value) = prefs.edit().putInt(KEY_WIFI_PORT, value).apply()
+
+    var obdProtocol: ObdProtocol
+        get() = runCatching {
+            ObdProtocol.valueOf(prefs.getString(KEY_PROTOCOL, ObdProtocol.AUTO.name)!!)
+        }.getOrDefault(ObdProtocol.AUTO)
+        set(value) = prefs.edit().putString(KEY_PROTOCOL, value.name).apply()
+
+    var pollDelayMs: Long
+        get() = prefs.getLong(KEY_POLL_DELAY_MS, 95L).coerceIn(50L, 500L)
+        set(value) = prefs.edit().putLong(KEY_POLL_DELAY_MS, value.coerceIn(50L, 500L)).apply()
+
+    var autoStartOnBoot: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_BOOT, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
+
+    var autoConnectOnLaunch: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_CONNECT, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_CONNECT, value).apply()
+
+    // --- Cửa sổ nổi (Floating Overlay) ---
+    var hudStyle: HudStyle
+        get() = runCatching {
+            HudStyle.valueOf(prefs.getString(KEY_HUD_STYLE, HudStyle.HORIZONTAL_BAR.name)!!)
+        }.getOrDefault(HudStyle.HORIZONTAL_BAR)
+        set(value) = prefs.edit().putString(KEY_HUD_STYLE, value.name).apply()
+
+    var nightDimmingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_DIM, true)
+        set(value) = prefs.edit().putBoolean(KEY_NIGHT_DIM, value).apply()
+
+    var overlayX: Int
+        get() = prefs.getInt(KEY_OVERLAY_X, 24)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
+
+    var overlayY: Int
+        get() = prefs.getInt(KEY_OVERLAY_Y, 16)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
+
+    var overlayAlphaPercent: Int
+        get() = prefs.getInt(KEY_OVERLAY_ALPHA, 86).coerceIn(30, 100)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_ALPHA, value.coerceIn(30, 100)).apply()
+
+    var overlayFontSp: Int
+        get() = prefs.getInt(KEY_OVERLAY_FONT_SP, 15).coerceIn(11, 24)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_FONT_SP, value.coerceIn(11, 24)).apply()
+
+    var showEct: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ECT, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_ECT, value).apply()
+
+    var showVoltage: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_VOLT, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_VOLT, value).apply()
+
+    var showRpm: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_RPM, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_RPM, value).apply()
+
+    var showSpeed: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_SPEED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_SPEED, value).apply()
+
+    var showLoad: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_LOAD, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_LOAD, value).apply()
+
+    var showThrottle: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_THROTTLE, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_THROTTLE, value).apply()
+
+    var showFuelTrim: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_FUEL_TRIM, false)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_FUEL_TRIM, value).apply()
+
+
+    // --- Lời chào, lời chúc & nhắc dây an toàn / cửa xe ---
+    var startupGreetingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STARTUP_GREETING, true)
+        set(value) = prefs.edit().putBoolean(KEY_STARTUP_GREETING, value).apply()
+
+    var driverName: String
+        get() = prefs.getString(KEY_DRIVER_NAME, "bác tài") ?: "bác tài"
+        set(value) = prefs.edit().putString(KEY_DRIVER_NAME, value.trim().ifBlank { "bác tài" }).apply()
+
+    var rolloffReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ROLLOFF_REMINDER, true)
+        set(value) = prefs.edit().putBoolean(KEY_ROLLOFF_REMINDER, value).apply()
+
+    var bodySensorProbeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BODY_SENSOR_PROBE, true)
+        set(value) = prefs.edit().putBoolean(KEY_BODY_SENSOR_PROBE, value).apply()
+
+    // --- Ngưỡng cảnh báo giọng nói TTS & Leo đèo ---
+    var ttsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
+
+    var warmupAlertEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WARMUP_ALERT, true)
+        set(value) = prefs.edit().putBoolean(KEY_WARMUP_ALERT, value).apply()
+
+    var rapidHeatAlertEnabled: Boolean
+        get() = prefs.getBoolean(KEY_RAPID_HEAT_ALERT, true)
+        set(value) = prefs.edit().putBoolean(KEY_RAPID_HEAT_ALERT, value).apply()
+
+    var highRpmAlertThreshold: Int
+        get() = prefs.getInt(KEY_HIGH_RPM_ALERT, 4500)
+        set(value) = prefs.edit().putInt(KEY_HIGH_RPM_ALERT, value).apply()
+
+    var ectWarnTempC: Int
+        get() = prefs.getInt(KEY_ECT_WARN, 100)
+        set(value) = prefs.edit().putInt(KEY_ECT_WARN, value).apply()
+
+    var ectDangerTempC: Int
+        get() = prefs.getInt(KEY_ECT_DANGER, 105)
+        set(value) = prefs.edit().putInt(KEY_ECT_DANGER, value).apply()
+
+    var ectHysteresisC: Int
+        get() = prefs.getInt(KEY_ECT_HYST, 3).coerceIn(1, 10)
+        set(value) = prefs.edit().putInt(KEY_ECT_HYST, value.coerceIn(1, 10)).apply()
+
+    var voltRunningMin: Float
+        get() = prefs.getFloat(KEY_VOLT_RUNNING_MIN, 12.8f)
+        set(value) = prefs.edit().putFloat(KEY_VOLT_RUNNING_MIN, value).apply()
+
+    var voltRunningMax: Float
+        get() = prefs.getFloat(KEY_VOLT_RUNNING_MAX, 15.2f)
+        set(value) = prefs.edit().putFloat(KEY_VOLT_RUNNING_MAX, value).apply()
+
+    var voltAccMin: Float
+        get() = prefs.getFloat(KEY_VOLT_ACC_MIN, 11.8f)
+        set(value) = prefs.edit().putFloat(KEY_VOLT_ACC_MIN, value).apply()
+
+    var voltHysteresisV: Float
+        get() = prefs.getFloat(KEY_VOLT_HYST, 0.3f).coerceIn(0.1f, 1.0f)
+        set(value) = prefs.edit().putFloat(KEY_VOLT_HYST, value.coerceIn(0.1f, 1.0f)).apply()
+
+    var alertCooldownSec: Int
+        get() = prefs.getInt(KEY_ALERT_COOLDOWN_SEC, 45).coerceIn(30, 120)
+        set(value) = prefs.edit().putInt(KEY_ALERT_COOLDOWN_SEC, value.coerceIn(30, 120)).apply()
+
+    // --- PID Mở rộng tùy chỉnh ---
+    var customPidConfig: CustomPidConfig
+        get() = CustomPidConfig(
+            enabled = prefs.getBoolean(KEY_CUSTOM_PID_ENABLED, false),
+            name = prefs.getString(KEY_CUSTOM_PID_NAME, "Dầu hộp số CVT") ?: "Dầu hộp số CVT",
+            header = prefs.getString(KEY_CUSTOM_PID_HEADER, "") ?: "",
+            command = prefs.getString(KEY_CUSTOM_PID_CMD, "221940") ?: "221940",
+            formula = prefs.getString(KEY_CUSTOM_PID_FORMULA, "A-40") ?: "A-40",
+            unit = prefs.getString(KEY_CUSTOM_PID_UNIT, "°C") ?: "°C"
+        )
+        set(value) {
+            prefs.edit()
+                .putBoolean(KEY_CUSTOM_PID_ENABLED, value.enabled)
+                .putString(KEY_CUSTOM_PID_NAME, value.name.trim())
+                .putString(KEY_CUSTOM_PID_HEADER, value.header.trim().uppercase())
+                .putString(KEY_CUSTOM_PID_CMD, value.command.trim().uppercase().replace(" ", ""))
+                .putString(KEY_CUSTOM_PID_FORMULA, value.formula.trim())
+                .putString(KEY_CUSTOM_PID_UNIT, value.unit.trim())
+                .apply()
+        }
+
+    // --- AI giải thích mã lỗi ---
+    var aiProvider: String
+        get() = prefs.getString(KEY_AI_PROVIDER, "GEMINI") ?: "GEMINI"
+        set(value) = prefs.edit().putString(KEY_AI_PROVIDER, value).apply()
+
+    var aiApiKey: String
+        get() = prefs.getString(KEY_AI_API_KEY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_AI_API_KEY, value.trim()).apply()
+
+
+    // --- Tính năng nâng cao v2.1.0 (Tất cả đều bật/tắt được) ---
+    var smartAutoHudEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SMART_AUTO_HUD, false)
+        set(value) = prefs.edit().putBoolean(KEY_SMART_AUTO_HUD, value).apply()
+
+    var downhillAlertEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DOWNHILL_ALERT, true)
+        set(value) = prefs.edit().putBoolean(KEY_DOWNHILL_ALERT, value).apply()
+
+    var crankingMonitorEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CRANKING_MONITOR, true)
+        set(value) = prefs.edit().putBoolean(KEY_CRANKING_MONITOR, value).apply()
+
+    var highRpmAlertEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HIGH_RPM_ALERT_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_HIGH_RPM_ALERT_ENABLED, value).apply()
+
+    var csvLoggingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CSV_LOGGING, true)
+        set(value) = prefs.edit().putBoolean(KEY_CSV_LOGGING, value).apply()
+
+    var lastCrankingVoltV: Float
+        get() = prefs.getFloat(KEY_LAST_CRANKING_VOLT, -1f)
+        set(value) = prefs.edit().putFloat(KEY_LAST_CRANKING_VOLT, value).apply()
+
+
+    // --- Chẩn đoán thông minh đặc thù Fadil v2.2.0 (Bật/tắt riêng từng mục) ---
+    var fanThermostatWatchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FAN_THERMO_WATCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_FAN_THERMO_WATCH, value).apply()
+
+    var overheatGuideEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OVERHEAT_GUIDE, true)
+        set(value) = prefs.edit().putBoolean(KEY_OVERHEAT_GUIDE, value).apply()
+
+    var acCutoffEarlyWarnEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AC_CUTOFF_WARN, true)
+        set(value) = prefs.edit().putBoolean(KEY_AC_CUTOFF_WARN, value).apply()
+
+    var fuelTrimWatchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FUEL_TRIM_WATCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_FUEL_TRIM_WATCH, value).apply()
+
+    var fatigueReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FATIGUE_REMINDER, true)
+        set(value) = prefs.edit().putBoolean(KEY_FATIGUE_REMINDER, value).apply()
+
+    // --- Bảo dưỡng offline theo km OBD2 ---
+    var maintenanceReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MAINT_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_MAINT_ENABLED, value).apply()
+
+    var totalOdoKm: Float
+        get() = prefs.getFloat(KEY_TOTAL_ODO_KM, 0f)
+        set(value) = prefs.edit().putFloat(KEY_TOTAL_ODO_KM, value).apply()
+
+    var lastOilChangeKm: Float
+        get() = prefs.getFloat(KEY_LAST_OIL_KM, 0f)
+        set(value) = prefs.edit().putFloat(KEY_LAST_OIL_KM, value).apply()
+
+    var oilIntervalKm: Int
+        get() = prefs.getInt(KEY_OIL_INTERVAL_KM, 5000)
+        set(value) = prefs.edit().putInt(KEY_OIL_INTERVAL_KM, value).apply()
+
+    var lastCvtChangeKm: Float
+        get() = prefs.getFloat(KEY_LAST_CVT_KM, 0f)
+        set(value) = prefs.edit().putFloat(KEY_LAST_CVT_KM, value).apply()
+
+    var cvtIntervalKm: Int
+        get() = prefs.getInt(KEY_CVT_INTERVAL_KM, 40000)
+        set(value) = prefs.edit().putInt(KEY_CVT_INTERVAL_KM, value).apply()
+
+    var inspectionDueDate: String
+        get() = prefs.getString(KEY_INSPECTION_DATE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_INSPECTION_DATE, value.trim()).apply()
+
+    // --- Tự cập nhật ứng dụng ---
+    var autoDownloadUpdate: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_UPDATE, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_UPDATE, value).apply()
+
+    var updateEtag: String
+        get() = prefs.getString(KEY_UPDATE_ETAG, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_UPDATE_ETAG, value).apply()
+
+    var updateCachedJson: String
+        get() = prefs.getString(KEY_UPDATE_CACHED_JSON, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_UPDATE_CACHED_JSON, value).apply()
+
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
+
+    companion object {
+        private const val KEY_CONN_MODE = "conn_mode"
+        private const val KEY_BT_ADDRESS = "bt_address"
+        private const val KEY_BT_NAME = "bt_name"
+        private const val KEY_WIFI_HOST = "wifi_host"
+        private const val KEY_WIFI_PORT = "wifi_port"
+        private const val KEY_PROTOCOL = "obd_protocol"
+        private const val KEY_POLL_DELAY_MS = "poll_delay_ms"
+        private const val KEY_AUTO_BOOT = "auto_boot"
+        private const val KEY_AUTO_CONNECT = "auto_connect"
+
+        private const val KEY_HUD_STYLE = "hud_style"
+        private const val KEY_NIGHT_DIM = "night_dim"
+        private const val KEY_OVERLAY_X = "overlay_x"
+        private const val KEY_OVERLAY_Y = "overlay_y"
+        private const val KEY_OVERLAY_ALPHA = "overlay_alpha"
+        private const val KEY_OVERLAY_FONT_SP = "overlay_font_sp"
+        private const val KEY_SHOW_ECT = "show_ect"
+        private const val KEY_SHOW_VOLT = "show_volt"
+        private const val KEY_SHOW_RPM = "show_rpm"
+        private const val KEY_SHOW_SPEED = "show_speed"
+        private const val KEY_SHOW_LOAD = "show_load"
+        private const val KEY_SHOW_THROTTLE = "show_throttle"
+        private const val KEY_SHOW_FUEL_TRIM = "show_fuel_trim"
+
+
+        private const val KEY_STARTUP_GREETING = "startup_greeting"
+        private const val KEY_DRIVER_NAME = "driver_name"
+        private const val KEY_ROLLOFF_REMINDER = "rolloff_reminder"
+        private const val KEY_BODY_SENSOR_PROBE = "body_sensor_probe"
+        private const val KEY_TTS_ENABLED = "tts_enabled"
+        private const val KEY_WARMUP_ALERT = "warmup_alert"
+        private const val KEY_RAPID_HEAT_ALERT = "rapid_heat_alert"
+        private const val KEY_HIGH_RPM_ALERT = "high_rpm_alert"
+        private const val KEY_ECT_WARN = "ect_warn"
+        private const val KEY_ECT_DANGER = "ect_danger"
+        private const val KEY_ECT_HYST = "ect_hyst"
+        private const val KEY_VOLT_RUNNING_MIN = "volt_running_min"
+        private const val KEY_VOLT_RUNNING_MAX = "volt_running_max"
+        private const val KEY_VOLT_ACC_MIN = "volt_acc_min"
+        private const val KEY_VOLT_HYST = "volt_hyst"
+        private const val KEY_ALERT_COOLDOWN_SEC = "alert_cooldown_sec"
+
+        private const val KEY_CUSTOM_PID_ENABLED = "custom_pid_enabled"
+        private const val KEY_CUSTOM_PID_NAME = "custom_pid_name"
+        private const val KEY_CUSTOM_PID_HEADER = "custom_pid_header"
+        private const val KEY_CUSTOM_PID_CMD = "custom_pid_cmd"
+        private const val KEY_CUSTOM_PID_FORMULA = "custom_pid_formula"
+        private const val KEY_CUSTOM_PID_UNIT = "custom_pid_unit"
+
+        private const val KEY_AI_PROVIDER = "ai_provider"
+        private const val KEY_AI_API_KEY = "ai_api_key"
+
+
+        private const val KEY_SMART_AUTO_HUD = "smart_auto_hud"
+        private const val KEY_DOWNHILL_ALERT = "downhill_alert"
+        private const val KEY_CRANKING_MONITOR = "cranking_monitor"
+        private const val KEY_HIGH_RPM_ALERT_ENABLED = "high_rpm_alert_enabled"
+        private const val KEY_CSV_LOGGING = "csv_logging"
+        private const val KEY_LAST_CRANKING_VOLT = "last_cranking_volt"
+
+        private const val KEY_FAN_THERMO_WATCH = "fan_thermo_watch"
+        private const val KEY_OVERHEAT_GUIDE = "overheat_guide"
+        private const val KEY_AC_CUTOFF_WARN = "ac_cutoff_warn"
+        private const val KEY_FUEL_TRIM_WATCH = "fuel_trim_watch"
+        private const val KEY_FATIGUE_REMINDER = "fatigue_reminder"
+        private const val KEY_MAINT_ENABLED = "maint_enabled"
+        private const val KEY_TOTAL_ODO_KM = "total_odo_km"
+        private const val KEY_LAST_OIL_KM = "last_oil_km"
+        private const val KEY_OIL_INTERVAL_KM = "oil_interval_km"
+        private const val KEY_LAST_CVT_KM = "last_cvt_km"
+        private const val KEY_CVT_INTERVAL_KM = "cvt_interval_km"
+        private const val KEY_INSPECTION_DATE = "inspection_date"
+        private const val KEY_AUTO_DOWNLOAD_UPDATE = "auto_download_update"
+        private const val KEY_UPDATE_ETAG = "update_etag"
+        private const val KEY_UPDATE_CACHED_JSON = "update_cached_json"
+        private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+    }
+}

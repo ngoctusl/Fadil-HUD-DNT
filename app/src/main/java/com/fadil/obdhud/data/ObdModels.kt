@@ -1,0 +1,100 @@
+package com.fadil.obdhud.data
+
+enum class ConnectionMode {
+    BLUETOOTH_SPP,
+    WIFI_TCP
+}
+
+enum class ConnectionState(val labelVi: String) {
+    DISCONNECTED("Chưa kết nối"),
+    CONNECTING("Đang kết nối..."),
+    INITIALIZING("Khởi tạo ELM327..."),
+    CONNECTED("Đã kết nối"),
+    RECONNECTING("Đang nối lại..."),
+    DEMO("Chế độ Mô phỏng"),
+    ERROR("Lỗi kết nối")
+}
+
+enum class ObdProtocol(val atCode: String, val labelVi: String) {
+    AUTO("0", "Tự động dò (ATSP0)"),
+    CAN_11BIT_500K("6", "CAN 11-bit 500k (ATSP6 - Khuyên dùng Fadil/Opel Karl)"),
+    CAN_29BIT_500K("7", "CAN 29-bit 500k (ATSP7)"),
+    CAN_11BIT_250K("8", "CAN 11-bit 250k (ATSP8)"),
+    CAN_29BIT_250K("9", "CAN 29-bit 250k (ATSP9)")
+}
+
+enum class HudStyle(val labelVi: String) {
+    HORIZONTAL_BAR("Thanh ngang siêu gọn (Không che Vietmap)"),
+    VERTICAL_CARD("Thẻ dọc chi tiết"),
+    BUBBLE_ONLY("Nút tròn tối giản")
+}
+
+enum class AlertLevel {
+    NORMAL,
+    WARNING,
+    DANGER
+}
+
+data class TelemetryData(
+    val coolantTempC: Int? = null,
+    val ectRiseRatePerMin: Double = 0.0,
+    val voltageV: Double? = null,
+    val voltageSource: String = "",
+    val rpm: Int? = null,
+    val speedKmh: Int? = null,
+    val engineLoadPct: Double? = null,
+    val throttlePct: Double? = null,
+    val intakeTempC: Int? = null,
+    val mapKpa: Int? = null,
+    val stftPct: Double? = null,
+    val ltftPct: Double? = null,
+    val customPidLabel: String = "",
+    val customPidValue: Double? = null,
+    val customPidUnit: String = "",
+    val isHeavyClimb: Boolean = false,
+    val seatbeltUnbuckled: Boolean? = null,
+    val doorAjar: Boolean? = null,
+    val isLongDownhillD: Boolean = false,
+    val crankingMinVoltV: Double? = null,
+    val tripDurationSec: Long = 0L,
+    val alertLevel: AlertLevel = AlertLevel.NORMAL,
+    val activeAlertText: String = "",
+    val lastUpdatedMs: Long = 0L
+)
+
+data class TripStats(
+    val distanceKm: Double = 0.0,
+    val durationSec: Long = 0L,
+    val avgSpeedKmh: Double = 0.0,
+    val peakEctC: Int? = null,
+    val minVoltV: Double? = null,
+    val maxVoltV: Double? = null,
+    val peakRpm: Int? = null,
+    val peakLoadPct: Double? = null,
+    val ectHistory: List<Int> = emptyList(),
+    val alertLog: List<String> = emptyList()
+)
+
+data class CustomPidConfig(
+    val enabled: Boolean = false,
+    val name: String = "Dầu hộp số CVT",
+    val header: String = "",
+    val command: String = "221940",
+    val formula: String = "A-40",
+    val unit: String = "°C"
+)
+
+data class DtcItem(
+    val code: String,
+    val isPending: Boolean,
+    val titleVi: String,
+    val descriptionVi: String,
+    val severity: String
+)
+
+data class DtcScanResult(
+    val storedCodes: List<DtcItem> = emptyList(),
+    val pendingCodes: List<DtcItem> = emptyList(),
+    val rawResponse: String = "",
+    val errorMessage: String? = null
+)

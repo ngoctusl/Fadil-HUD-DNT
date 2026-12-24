@@ -1,0 +1,357 @@
+{
+  "P0100": {
+    "title": "Lỗi mạch cảm biến lưu lượng khí nạp (MAF)",
+    "desc": "Kiểm tra giắc cắm cảm biến MAF, lọc gió động cơ hoặc vệ sinh cảm biến.",
+    "severity": "Trung bình"
+  },
+  "P0101": {
+    "title": "Tín hiệu cảm biến khí nạp (MAF) ngoài dải chuẩn",
+    "desc": "Lọc gió bẩn, rò rỉ ống hút gió sau MAF hoặc cảm biến MAF bám bụi.",
+    "severity": "Trung bình"
+  },
+  "P0105": {
+    "title": "Lỗi mạch cảm biến áp suất cổ hút (MAP)",
+    "desc": "Kiểm tra cảm biến MAP, đường ống chân không và giắc điện.",
+    "severity": "Trung bình"
+  },
+  "P0106": {
+    "title": "Tín hiệu cảm biến áp suất cổ hút (MAP) bất thường",
+    "desc": "Có thể hở đường ống nạp hoặc cảm biến MAP bẩn/lỗi.",
+    "severity": "Trung bình"
+  },
+  "P0110": {
+    "title": "Lỗi mạch cảm biến nhiệt độ khí nạp (IAT)",
+    "desc": "Kiểm tra giắc điện cảm biến nhiệt độ khí nạp.",
+    "severity": "Thấp"
+  },
+  "P0115": {
+    "title": "Lỗi mạch cảm biến nhiệt độ nước làm mát (ECT)",
+    "desc": "Cảm biến ECT hỏng hoặc đứt dây khiến đồng hồ/quạt két nước hoạt động sai.",
+    "severity": "Cao"
+  },
+  "P0116": {
+    "title": "Cảm biến nhiệt độ nước làm mát (ECT) sai dải hoạt động",
+    "desc": "Van hằng nhiệt kẹt mở/đóng hoặc cảm biến ECT báo sai nhiệt độ.",
+    "severity": "Cao"
+  },
+  "P0117": {
+    "title": "Tín hiệu cảm biến nước làm mát (ECT) thấp bất thường",
+    "desc": "Chập mạch cảm biến ECT hoặc nước làm mát quá nóng cực độ.",
+    "severity": "Cao"
+  },
+  "P0118": {
+    "title": "Tín hiệu cảm biến nước làm mát (ECT) cao bất thường",
+    "desc": "Hở mạch / tuột giắc cảm biến nhiệt độ nước làm mát.",
+    "severity": "Cao"
+  },
+  "P0120": {
+    "title": "Lỗi mạch cảm biến vị trí bướm ga (TPS)",
+    "desc": "Bướm ga bẩn hoặc lỗi cảm biến vị trí bướm ga, xe có thể hụt ga.",
+    "severity": "Cao"
+  },
+  "P0121": {
+    "title": "Tín hiệu cảm biến vị trí bướm ga (TPS) ngoài dải",
+    "desc": "Cần vệ sinh họng ga và kiểm tra cảm biến bướm ga.",
+    "severity": "Cao"
+  },
+  "P0128": {
+    "title": "Nhiệt độ nước làm mát thấp hơn ngưỡng van hằng nhiệt",
+    "desc": "Van hằng nhiệt (thermostat) có thể bị kẹt mở khiến máy lâu nóng.",
+    "severity": "Trung bình"
+  },
+  "P0130": {
+    "title": "Lỗi mạch cảm biến oxy số 1 (Bank 1 Sensor 1)",
+    "desc": "Cảm biến oxy trước bầu xúc tác hỏng hoặc hở dây.",
+    "severity": "Trung bình"
+  },
+  "P0131": {
+    "title": "Điện áp cảm biến oxy B1S1 thấp (hỗn hợp nghèo)",
+    "desc": "Kiểm tra rò rỉ khí nạp, áp suất xăng hoặc cảm biến oxy trước.",
+    "severity": "Trung bình"
+  },
+  "P0134": {
+    "title": "Cảm biến oxy B1S1 không có tín hiệu",
+    "desc": "Tuột giắc, đứt dây hoặc hỏng cảm biến oxy trước.",
+    "severity": "Trung bình"
+  },
+  "P0135": {
+    "title": "Lỗi mạch sấy cảm biến oxy B1S1",
+    "desc": "Đứt điện trở sấy trong cảm biến oxy trước hoặc cháy cầu chì.",
+    "severity": "Trung bình"
+  },
+  "P0136": {
+    "title": "Lỗi mạch cảm biến oxy số 2 (sau bầu xúc tác)",
+    "desc": "Kiểm tra cảm biến oxy sau bầu xúc tác và dây dẫn dưới gầm.",
+    "severity": "Thấp"
+  },
+  "P0141": {
+    "title": "Lỗi mạch sấy cảm biến oxy số 2 (B1S2)",
+    "desc": "Thường do hỏng cảm biến oxy sau, vẫn có thể chạy tạm về gara.",
+    "severity": "Thấp"
+  },
+  "P0171": {
+    "title": "Hệ thống nhiên liệu quá nghèo (System Too Lean)",
+    "desc": "Hở ống chân không, lọc xăng/bơm xăng yếu hoặc cảm biến MAF/MAP bẩn.",
+    "severity": "Trung bình"
+  },
+  "P0172": {
+    "title": "Hệ thống nhiên liệu quá giàu (System Too Rich)",
+    "desc": "Kim phun rò rỉ, lọc gió quá bẩn hoặc cảm biến oxy báo sai.",
+    "severity": "Trung bình"
+  },
+  "P0190": {
+    "title": "Lỗi cảm biến áp suất ống rail nhiên liệu",
+    "desc": "Kiểm tra cảm biến áp suất xăng và mạch điện.",
+    "severity": "Cao"
+  },
+  "P0201": {
+    "title": "Lỗi mạch kim phun xi-lanh 1",
+    "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 1.",
+    "severity": "Cao"
+  },
+  "P0202": {
+    "title": "Lỗi mạch kim phun xi-lanh 2",
+    "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 2.",
+    "severity": "Cao"
+  },
+  "P0203": {
+    "title": "Lỗi mạch kim phun xi-lanh 3",
+    "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 3.",
+    "severity": "Cao"
+  },
+  "P0204": {
+    "title": "Lỗi mạch kim phun xi-lanh 4",
+    "desc": "Đứt dây, lỏng giắc hoặc hỏng kim phun máy 4.",
+    "severity": "Cao"
+  },
+  "P0217": {
+    "title": "Động cơ quá nhiệt (Engine Overtemperature)",
+    "desc": "NGUY HIỂM: Dừng xe an toàn ngay, kiểm tra nước làm mát, quạt két nước và rò rỉ.",
+    "severity": "Nguy hiểm"
+  },
+  "P0218": {
+    "title": "Quá nhiệt dầu hộp số (Transmission Fluid Overtemp)",
+    "desc": "NGUY HIỂM khi leo đèo: Dừng xe nổ máy tại chỗ cho hộp số CVT hạ nhiệt, không tắt máy đột ngột.",
+    "severity": "Nguy hiểm"
+  },
+  "P0230": {
+    "title": "Lỗi mạch sơ cấp bơm xăng",
+    "desc": "Kiểm tra rơ-le bơm xăng, cầu chì và dây nguồn bơm xăng.",
+    "severity": "Cao"
+  },
+  "P0300": {
+    "title": "Bỏ máy ngẫu nhiên nhiều xi-lanh (Random Misfire)",
+    "desc": "Xe rung giật, yếu máy. Kiểm tra bugi, mobin đánh lửa, nhiên liệu kém chất lượng.",
+    "severity": "Cao"
+  },
+  "P0301": {
+    "title": "Bỏ máy xi-lanh 1 (Cylinder 1 Misfire)",
+    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 1.",
+    "severity": "Cao"
+  },
+  "P0302": {
+    "title": "Bỏ máy xi-lanh 2 (Cylinder 2 Misfire)",
+    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 2.",
+    "severity": "Cao"
+  },
+  "P0303": {
+    "title": "Bỏ máy xi-lanh 3 (Cylinder 3 Misfire)",
+    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 3.",
+    "severity": "Cao"
+  },
+  "P0304": {
+    "title": "Bỏ máy xi-lanh 4 (Cylinder 4 Misfire)",
+    "desc": "Kiểm tra bugi, mobin hoặc kim phun máy số 4.",
+    "severity": "Cao"
+  },
+  "P0325": {
+    "title": "Lỗi mạch cảm biến kích nổ (Knock Sensor)",
+    "desc": "Kiểm tra giắc cảm biến kích nổ trên thân máy và chất lượng xăng.",
+    "severity": "Trung bình"
+  },
+  "P0335": {
+    "title": "Lỗi cảm biến vị trí trục khuỷu (CKP)",
+    "desc": "Có thể gây chết máy đột ngột hoặc khó đề nổ. Cần kiểm tra sớm.",
+    "severity": "Cao"
+  },
+  "P0340": {
+    "title": "Lỗi cảm biến vị trí trục cam (CMP)",
+    "desc": "Xe có thể khó đề hoặc yếu máy. Kiểm tra cảm biến trục cam và dây dẫn.",
+    "severity": "Cao"
+  },
+  "P0351": {
+    "title": "Lỗi cuộn đánh lửa (Mobin) máy 1",
+    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "severity": "Cao"
+  },
+  "P0352": {
+    "title": "Lỗi cuộn đánh lửa (Mobin) máy 2",
+    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "severity": "Cao"
+  },
+  "P0353": {
+    "title": "Lỗi cuộn đánh lửa (Mobin) máy 3",
+    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "severity": "Cao"
+  },
+  "P0354": {
+    "title": "Lỗi cuộn đánh lửa (Mobin) máy 4",
+    "desc": "Kiểm tra giắc cắm hoặc thay thế mobin đánh lửa.",
+    "severity": "Cao"
+  },
+  "P0400": {
+    "title": "Lỗi lưu lượng hệ thống tuần hoàn khí xả (EGR)",
+    "desc": "Van EGR bám muội than hoặc kẹt.",
+    "severity": "Trung bình"
+  },
+  "P0420": {
+    "title": "Hiệu suất bộ xúc tác khí thải thấp (Bank 1)",
+    "desc": "Bầu xúc tác (Catalytic) suy giảm hiệu suất hoặc cảm biến oxy sau báo sai. Vẫn chạy tạm được.",
+    "severity": "Thấp"
+  },
+  "P0440": {
+    "title": "Lỗi hệ thống kiểm soát hơi xăng (EVAP)",
+    "desc": "Kiểm tra nắp bình xăng đã vặn chặt chưa.",
+    "severity": "Thấp"
+  },
+  "P0442": {
+    "title": "Rò rỉ nhỏ hệ thống hơi xăng (EVAP)",
+    "desc": "Thường do nắp bình xăng lỏng hoặc gioăng nắp chai cứng.",
+    "severity": "Thấp"
+  },
+  "P0443": {
+    "title": "Lỗi mạch van xả hơi xăng (EVAP Purge Valve)",
+    "desc": "Van điện từ EVAP hỏng hoặc lỏng giắc.",
+    "severity": "Thấp"
+  },
+  "P0455": {
+    "title": "Rò rỉ lớn hệ thống hơi xăng (EVAP)",
+    "desc": "Kiểm tra nắp bình xăng và ống dẫn hơi xăng.",
+    "severity": "Thấp"
+  },
+  "P0480": {
+    "title": "Lỗi mạch điều khiển quạt làm mát số 1",
+    "desc": "NGUY HIỂM khi đi chậm/leo đèo: Kiểm tra cầu chì, rơ-le và mô-tơ quạt két nước ngay.",
+    "severity": "Nguy hiểm"
+  },
+  "P0481": {
+    "title": "Lỗi mạch điều khiển quạt làm mát số 2",
+    "desc": "Quạt làm mát tốc độ cao có thể không quay. Theo dõi sát nhiệt độ nước làm mát.",
+    "severity": "Cao"
+  },
+  "P0500": {
+    "title": "Lỗi cảm biến tốc độ xe (VSS)",
+    "desc": "Đồng hồ tốc độ hoặc chuyển số có thể bất thường.",
+    "severity": "Trung bình"
+  },
+  "P0505": {
+    "title": "Lỗi hệ thống điều khiển tốc độ không tải",
+    "desc": "Vệ sinh họng ga/bướm ga điện tử, kiểm tra rò rỉ khí nạp.",
+    "severity": "Trung bình"
+  },
+  "P0507": {
+    "title": "Vòng tua không tải cao hơn mức chuẩn",
+    "desc": "Thường do hở ống hút gió hoặc bướm ga bẩn/chưa học lại vị trí.",
+    "severity": "Trung bình"
+  },
+  "P0560": {
+    "title": "Điện áp hệ thống bất thường",
+    "desc": "Kiểm tra ắc quy, cọc bình và máy phát điện.",
+    "severity": "Cao"
+  },
+  "P0562": {
+    "title": "Điện áp hệ thống quá thấp (System Voltage Low)",
+    "desc": "Ắc quy yếu hoặc máy phát không sạc. Tắt bớt tải điện (điều hòa/đèn phụ) và kiểm tra sớm.",
+    "severity": "Cao"
+  },
+  "P0563": {
+    "title": "Điện áp hệ thống quá cao (System Voltage High)",
+    "desc": "Tiết chế máy phát hỏng gây sạc quá áp (>15V), có nguy cơ hại hộp ECU.",
+    "severity": "Cao"
+  },
+  "P0601": {
+    "title": "Lỗi bộ nhớ trong hộp ECU (Checksum Error)",
+    "desc": "Cần kiểm tra tại hãng hoặc gara có máy chẩn đoán chuyên sâu.",
+    "severity": "Cao"
+  },
+  "P0606": {
+    "title": "Lỗi bộ xử lý hộp ECU / PCM",
+    "desc": "Kiểm tra nguồn cấp ECU, dây mass và cập nhật/kiểm tra hộp.",
+    "severity": "Cao"
+  },
+  "P0700": {
+    "title": "Hộp số (TCM) yêu cầu bật đèn báo lỗi",
+    "desc": "Có lỗi trong hộp số CVT. Cần đọc thêm mã lỗi chi tiết hoặc kiểm tra dầu/áp suất hộp số.",
+    "severity": "Cao"
+  },
+  "P0705": {
+    "title": "Lỗi cảm biến vị trí cần số (PRNDL)",
+    "desc": "Công tắc dải số trên hộp số lỏng hoặc hỏng.",
+    "severity": "Trung bình"
+  },
+  "P0710": {
+    "title": "Lỗi mạch cảm biến nhiệt độ dầu hộp số (TFT)",
+    "desc": "Cảm biến nhiệt độ dầu hộp số CVT báo sai hoặc đứt dây.",
+    "severity": "Cao"
+  },
+  "P0715": {
+    "title": "Lỗi cảm biến tốc độ trục sơ cấp hộp số",
+    "desc": "Hộp số có thể giật hoặc vào chế độ an toàn (limp mode).",
+    "severity": "Cao"
+  },
+  "P0720": {
+    "title": "Lỗi cảm biến tốc độ trục thứ cấp hộp số",
+    "desc": "Kiểm tra cảm biến tốc độ đầu ra hộp số và giắc điện.",
+    "severity": "Cao"
+  },
+  "P0730": {
+    "title": "Tỷ số truyền hộp số sai (Gear Ratio Incorrect)",
+    "desc": "Kiểm tra mức dầu hộp số CVT, áp suất thủy lực hoặc dây đai CVT.",
+    "severity": "Cao"
+  },
+  "P0741": {
+    "title": "Lỗi hiệu suất ly hợp khóa biến mô (TCC)",
+    "desc": "Kiểm tra dầu hộp số và van điện từ biến mô.",
+    "severity": "Trung bình"
+  },
+  "P0868": {
+    "title": "Áp suất dầu hộp số thứ cấp quá thấp (CVT)",
+    "desc": "Hạn chế thốc ga/leo dốc nặng, kiểm tra mức và chất lượng dầu CVT ngay.",
+    "severity": "Cao"
+  },
+  "P2101": {
+    "title": "Lỗi mạch mô-tơ điều khiển bướm ga điện tử",
+    "desc": "Xe có thể bị giới hạn công suất. Kiểm tra bướm ga và giắc điện.",
+    "severity": "Cao"
+  },
+  "P2135": {
+    "title": "Sai lệch tín hiệu 2 cảm biến vị trí bướm ga",
+    "desc": "Lỗi cảm biến bướm ga điện tử, có thể gây mất ga đột ngột.",
+    "severity": "Cao"
+  },
+  "P2138": {
+    "title": "Sai lệch tín hiệu cảm biến chân ga (APP)",
+    "desc": "Kiểm tra giắc cắm bàn đạp ga điện tử.",
+    "severity": "Cao"
+  },
+  "U0073": {
+    "title": "Mất giao tiếp mạng CAN Bus (Bus Off)",
+    "desc": "Lỗi đường truyền CAN giữa các hộp điều khiển hoặc do dongle OBD2/thiết bị gắn thêm gây nhiễu.",
+    "severity": "Trung bình"
+  },
+  "U0100": {
+    "title": "Mất kết nối với hộp động cơ (ECM/PCM)",
+    "desc": "Kiểm tra nguồn ắc quy, cầu chì và dây mạng CAN.",
+    "severity": "Cao"
+  },
+  "U0101": {
+    "title": "Mất kết nối với hộp điều khiển hộp số (TCM)",
+    "desc": "Kiểm tra giắc hộp số, cầu chì và nguồn ắc quy.",
+    "severity": "Cao"
+  },
+  "U0121": {
+    "title": "Mất kết nối với hộp phanh ABS",
+    "desc": "Kiểm tra cầu chì ABS và giắc kết nối.",
+    "severity": "Trung bình"
+  }
+}
