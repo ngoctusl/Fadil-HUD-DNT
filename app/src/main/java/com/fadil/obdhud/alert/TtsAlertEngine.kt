@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.fadil.obdhud.data.AlertLevel
+import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import java.util.Calendar
@@ -192,18 +193,28 @@ class TtsAlertEngine(
             }
         }
 
-        // 0E. Nhắc lịch bảo dưỡng offline theo km OBD2 (dầu máy / dầu CVT)
-        if (prefs.maintenanceReminderEnabled && isEngineRunning && !maintenanceWarnedThisTrip) {
+        // 0E. Nhắc lịch bảo dưỡng offline theo km OBD2 (dầu máy / dầu CVT) + Đếm ngược Đăng kiểm / Bảo hiểm TNDS
+        if ((prefs.maintenanceReminderEnabled || prefs.dateCountdownEnabled) && isEngineRunning && !maintenanceWarnedThisTrip) {
             maintenanceWarnedThisTrip = true
-            val oilDue = prefs.totalOdoKm - prefs.lastOilChangeKm
-            val cvtDue = prefs.totalOdoKm - prefs.lastCvtChangeKm
-            when {
-                oilDue >= prefs.oilIntervalKm -> {
-                    speak("Nhắc bảo dưỡng: Xe đã chạy quá ${prefs.oilIntervalKm} ki-lô-mét từ lần thay dầu máy gần nhất.")
+            val reminders = mutableListOf<String>()
+            if (prefs.dateCountdownEnabled) {
+                DateReminderHelper.buildDueVoiceReminder("đăng kiểm", prefs.inspectionDueDate)?.let { reminders.add(it) }
+                DateReminderHelper.buildDueVoiceReminder("bảo hiểm trách nhiệm dân sự", prefs.insuranceDueDate)?.let { reminders.add(it) }
+            }
+            if (prefs.maintenanceReminderEnabled) {
+                val oilDue = prefs.totalOdoKm - prefs.lastOilChangeKm
+                val cvtDue = prefs.totalOdoKm - prefs.lastCvtChangeKm
+                when {
+                    oilDue >= prefs.oilIntervalKm -> {
+                        reminders.add("Xe đã chạy quá ${prefs.oilIntervalKm} ki-lô-mét từ lần thay dầu máy gần nhất.")
+                    }
+                    cvtDue >= prefs.cvtIntervalKm -> {
+                        reminders.add("Đã đến hạn kiểm tra và thay dầu hộp số CVT.")
+                    }
                 }
-                cvtDue >= prefs.cvtIntervalKm -> {
-                    speak("Nhắc bảo dưỡng: Đã đến hạn kiểm tra và thay dầu hộp số CVT.")
-                }
+            }
+            if (reminders.isNotEmpty()) {
+                speak(reminders.joinToString(" "))
             }
         }
 

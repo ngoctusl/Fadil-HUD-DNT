@@ -302,6 +302,15 @@
                         android:textSize="13sp" />
 
                     <Button
+                        android:id="@+id/btnMonthlyReport"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="6dp"
+                        android:backgroundTint="#0F766E"
+                        android:text="Sổ tháng"
+                        android:textSize="12sp" />
+
+                    <Button
                         android:id="@+id/btnResetTrip"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"

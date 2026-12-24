@@ -50,6 +50,8 @@ class FloatingOverlayController(
     private var userManuallyExpanded = false
     private var lastData = TelemetryData()
     private var lastState = ConnectionState.DISCONNECTED
+    private var goodbyeCardText: String? = null
+    private var goodbyeUntilMs: Long = 0L
 
     val isShowing: Boolean
         get() = rootView != null
@@ -106,6 +108,12 @@ class FloatingOverlayController(
     fun update(state: ConnectionState, data: TelemetryData) {
         lastState = state
         lastData = data
+        if (rootView != null) applyStyleAndRender()
+    }
+
+    fun showTripGoodbyeCard(summaryText: String, durationMs: Long = 8000L) {
+        goodbyeCardText = summaryText
+        goodbyeUntilMs = System.currentTimeMillis() + durationMs
         if (rootView != null) applyStyleAndRender()
     }
 
@@ -191,6 +199,26 @@ class FloatingOverlayController(
             AlertLevel.NORMAL -> 0xDD0F172A.toInt() to 0xFF38BDF8.toInt()
         }
 
+
+        val goodbyeActive = goodbyeCardText != null && System.currentTimeMillis() < goodbyeUntilMs
+        if (!goodbyeActive && goodbyeCardText != null) {
+            goodbyeCardText = null
+        }
+        if (goodbyeActive) {
+            collapsedBubble?.visibility = View.GONE
+            expandedContainer?.visibility = View.VISIBLE
+            expandedContainer?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 22f
+                setColor(0xF00F172A.toInt())
+                setStroke(4, 0xFF4ADE80.toInt())
+            }
+            tvHeaderStatus?.visibility = View.VISIBLE
+            tvHeaderStatus?.text = "◆ TỔNG KẾT CHUYẾN ĐI (Tự ẩn sau 8s)"
+            tvMetricsBody?.text = goodbyeCardText ?: ""
+            tvAlertBanner?.visibility = View.GONE
+            return
+        }
 
         // Smart Auto-HUD: bình thường tự thu gọn thành nút tròn, có cảnh báo tự bung rộng nổi bật
         if (prefs.smartAutoHudEnabled && !userManuallyExpanded) {

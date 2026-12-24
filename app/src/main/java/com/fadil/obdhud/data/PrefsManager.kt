@@ -314,6 +314,18 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_INSPECTION_DATE, "") ?: ""
         set(value) = prefs.edit().putString(KEY_INSPECTION_DATE, value.trim()).apply()
 
+    var insuranceDueDate: String
+        get() = prefs.getString(KEY_INSURANCE_DATE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_INSURANCE_DATE, value.trim()).apply()
+
+    var dateCountdownEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DATE_COUNTDOWN_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_DATE_COUNTDOWN_ENABLED, value).apply()
+
+    var tripGoodbyeCardEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TRIP_GOODBYE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TRIP_GOODBYE_ENABLED, value).apply()
+
     // --- Tự cập nhật ứng dụng ---
     var autoDownloadUpdate: Boolean
         get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_UPDATE, true)
@@ -413,6 +425,9 @@ class PrefsManager(context: Context) {
         private const val KEY_LAST_CVT_KM = "last_cvt_km"
         private const val KEY_CVT_INTERVAL_KM = "cvt_interval_km"
         private const val KEY_INSPECTION_DATE = "inspection_date"
+        private const val KEY_INSURANCE_DATE = "insurance_date"
+        private const val KEY_DATE_COUNTDOWN_ENABLED = "date_countdown_enabled"
+        private const val KEY_TRIP_GOODBYE_ENABLED = "trip_goodbye_enabled"
         private const val KEY_AUTO_DOWNLOAD_UPDATE = "auto_download_update"
         private const val KEY_UPDATE_ETAG = "update_etag"
         private const val KEY_UPDATE_CACHED_JSON = "update_cached_json"

@@ -22,6 +22,7 @@ import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.data.DtcScanResult
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripHistoryRepository
 import com.fadil.obdhud.data.TripStats
 import com.fadil.obdhud.dtc.DtcOfflineRepository
 import com.fadil.obdhud.dtc.DtcParser
@@ -67,6 +68,8 @@ class ObdForegroundService : Service() {
     private lateinit var demoSimulator: DemoSimulator
     private lateinit var gpsTracker: GpsElevationTracker
     private var lastKnownDtcCount = 0
+    private lateinit var tripHistoryRepo: TripHistoryRepository
+    private var tripSavedThisRun = false
 
     private val _telemetry = MutableStateFlow(TelemetryData())
     val telemetry: StateFlow<TelemetryData> = _telemetry.asStateFlow()
@@ -89,6 +92,7 @@ class ObdForegroundService : Service() {
         overlayController = FloatingOverlayController(this, prefs)
         dtcRepo = DtcOfflineRepository(this)
         csvLogger = TripCsvLogger(this)
+        tripHistoryRepo = TripHistoryRepository(this)
         if (prefs.csvLoggingEnabled) csvLogger.startNewTrip()
         elmManager = Elm327Manager(this, prefs) { raw -> processTelemetry(raw) }
         demoSimulator = DemoSimulator { raw -> processTelemetry(raw) }
@@ -137,6 +141,10 @@ class ObdForegroundService : Service() {
             lastPersistedTripKm = trip.distanceKm
             prefs.totalOdoKm = prefs.totalOdoKm + delta
         }
+        // Tự kết thúc & lưu chuyến đi (>= 1.0 km) khi xe dừng hẳn >= 20s sau khi chạy
+        if (!demoSimulator.isRunning && !tripSavedThisRun && trip.distanceKm >= 1.0 && enriched.idlingDurationSec >= 20L) {
+            finalizeAndShowGoodbyeCard(trip)
+        }
         val curState = _effectiveConnState.value
         mainHandler.post {
             overlayController.update(curState, enriched)
@@ -147,6 +155,9 @@ class ObdForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                if (!demoSimulator.isRunning && _tripStats.value.distanceKm >= 1.0 && !tripSavedThisRun) {
+                    finalizeAndShowGoodbyeCard(_tripStats.value)
+                }
                 demoSimulator.stop()
                 overlayController.hide()
                 elmManager.stop()
@@ -246,8 +257,34 @@ class ObdForegroundService : Service() {
         }
     }
 
+    fun finalizeAndShowGoodbyeCard(stats: TripStats = _tripStats.value) {
+        if (stats.distanceKm < 1.0 || tripSavedThisRun) return
+        tripSavedThisRun = true
+        val record = tripHistoryRepo.saveTrip(stats)
+        if (prefs.tripGoodbyeCardEnabled) {
+            val costStr = String.format(Locale.US, "%,d", record.fuelCostVnd).replace(',', '.')
+            val kmStr = String.format(Locale.US, "%.1f", record.distanceKm)
+            val lStr = String.format(Locale.US, "%.2f", record.fuelLiters)
+            val ectStr = record.peakEctC?.let { "${it}°C" } ?: "--"
+            val summary = "${kmStr} km  •  ${lStr}L (${costStr}đ)
+Đỉnh nước: $ectStr  •  Eco: ${record.ecoScore}"
+            mainHandler.post { overlayController.showTripGoodbyeCard(summary, 8000L) }
+        }
+    }
+
+    fun getMonthlyTripReport(): String = tripHistoryRepo.formatReportText()
+
+    fun clearTripHistory() {
+        tripHistoryRepo.clearAll()
+    }
+
     fun resetTrip() {
+        if (!demoSimulator.isRunning && _tripStats.value.distanceKm >= 1.0 && !tripSavedThisRun) {
+            finalizeAndShowGoodbyeCard(_tripStats.value)
+        }
         tripTracker.reset()
+        lastPersistedTripKm = 0.0
+        tripSavedThisRun = false
         _tripStats.value = TripStats()
     }
 

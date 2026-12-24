@@ -149,6 +149,15 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
+        binding.btnMonthlyReport.setOnClickListener {
+            val report = obdService?.getMonthlyTripReport() ?: "Chưa kết nối dịch vụ OBD"
+            AlertDialog.Builder(this)
+                .setTitle("Sổ thống kê chuyến đi & tiền xăng theo tháng")
+                .setMessage(report)
+                .setPositiveButton("Đóng", null)
+                .show()
+        }
+
         binding.btnResetTrip.setOnClickListener {
             obdService?.resetTrip()
             Toast.makeText(this, "Đã đặt lại thống kê hành trình", Toast.LENGTH_SHORT).show()

@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.fadil.obdhud.data.ConnectionMode
+import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.HudStyle
 import com.fadil.obdhud.data.ObdProtocol
 import android.view.View
@@ -139,6 +140,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.etOilInterval.setText(prefs.oilIntervalKm.toString())
         binding.etCvtInterval.setText(prefs.cvtIntervalKm.toString())
         binding.etInspectionDate.setText(prefs.inspectionDueDate)
+        binding.etInsuranceDate.setText(prefs.insuranceDueDate)
+        binding.swDateCountdown.isChecked = prefs.dateCountdownEnabled
+        binding.swTripGoodbyeCard.isChecked = prefs.tripGoodbyeCardEnabled
+        refreshCountdownSummary()
         binding.tvCrankingInfo.text = if (prefs.lastCrankingVoltV > 0f) {
             "Điện áp ắc quy lúc đề nổ gần nhất: %.2fV".format(prefs.lastCrankingVoltV)
         } else {
@@ -175,6 +180,20 @@ class SettingsActivity : AppCompatActivity() {
         tabs.forEachIndexed { idx, (btn, _) -> btn.setOnClickListener { selectTab(idx) } }
         selectTab(0)
 
+        binding.btnResetOilChange.setOnClickListener {
+            val curOdo = binding.etTotalOdo.text.toString().toFloatOrNull() ?: prefs.totalOdoKm
+            prefs.totalOdoKm = curOdo
+            prefs.lastOilChangeKm = curOdo
+            refreshCountdownSummary()
+            Toast.makeText(this, "Đã đặt lại mốc thay dầu máy tại ${curOdo.toInt()} km", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnResetCvtChange.setOnClickListener {
+            val curOdo = binding.etTotalOdo.text.toString().toFloatOrNull() ?: prefs.totalOdoKm
+            prefs.totalOdoKm = curOdo
+            prefs.lastCvtChangeKm = curOdo
+            refreshCountdownSummary()
+            Toast.makeText(this, "Đã đặt lại mốc thay dầu CVT tại ${curOdo.toInt()} km", Toast.LENGTH_SHORT).show()
+        }
         binding.btnExportBackup.setOnClickListener {
             SettingsBackupManager.exportToJson(this).fold(
                 onSuccess = { f ->
@@ -310,6 +329,15 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
     }
 
+    private fun refreshCountdownSummary() {
+        val dk = DateReminderHelper.formatCountdownLabel("Đăng kiểm", prefs.inspectionDueDate)
+        val bh = DateReminderHelper.formatCountdownLabel("BH TNDS", prefs.insuranceDueDate)
+        val oilRem = (prefs.oilIntervalKm - (prefs.totalOdoKm - prefs.lastOilChangeKm)).toInt()
+        val cvtRem = (prefs.cvtIntervalKm - (prefs.totalOdoKm - prefs.lastCvtChangeKm)).toInt()
+        binding.tvCountdownSummary.text = "$dk  |  $bh
+Dầu máy còn: ${oilRem} km  •  Dầu CVT còn: ${cvtRem} km"
+    }
+
     private fun updatePermissionStatusTexts() {
         val overlayOk = Settings.canDrawOverlays(this)
         binding.btnGrantOverlay.text = if (overlayOk) "Quyền Cửa sổ nổi: ĐÃ CẤP ✓" else "Cấp quyền Cửa sổ nổi"
@@ -408,6 +436,9 @@ class SettingsActivity : AppCompatActivity() {
         prefs.oilIntervalKm = binding.etOilInterval.text.toString().toIntOrNull() ?: 5000
         prefs.cvtIntervalKm = binding.etCvtInterval.text.toString().toIntOrNull() ?: 40000
         prefs.inspectionDueDate = binding.etInspectionDate.text.toString()
+        prefs.insuranceDueDate = binding.etInsuranceDate.text.toString()
+        prefs.dateCountdownEnabled = binding.swDateCountdown.isChecked
+        prefs.tripGoodbyeCardEnabled = binding.swTripGoodbyeCard.isChecked
         prefs.ectWarnTempC = binding.etEctWarn.text.toString().toIntOrNull() ?: 100
         prefs.ectDangerTempC = binding.etEctDanger.text.toString().toIntOrNull() ?: 105
         prefs.voltRunningMin = binding.etVoltRun.text.toString().toFloatOrNull() ?: 12.8f

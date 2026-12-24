@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Cài đặt Fadil HUD - DNT (v2.4.1)"
+            android:text="Cài đặt Fadil HUD - DNT (v2.5.0)"
             android:textColor="@color/accent_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -216,7 +216,18 @@
                     <EditText android:id="@+id/etTotalOdo" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ODO (km)" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etOilInterval" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Dầu máy (km)" android:inputType="number" android:textColor="@color/text_primary" />
                     <EditText android:id="@+id/etCvtInterval" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Dầu CVT (km)" android:inputType="number" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etInspectionDate" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Hạn đăng kiểm" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etInspectionDate" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Đăng kiểm (dd/MM/yyyy)" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etInsuranceDate" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="BH TNDS (dd/MM/yyyy)" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/tvCountdownSummary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="#38BDF8" android:textSize="13sp" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swDateCountdown" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Nhắc Đăng kiểm/BH (15/7/3 ngày)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swTripGoodbyeCard" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thẻ tổng kết chuyến đi 8s" android:textColor="@color/text_primary" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+                    <Button android:id="@+id/btnResetOilChange" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_weight="1" android:backgroundTint="#0F766E" android:text="Đã thay dầu máy (1 chạm)" android:textSize="12sp" />
+                    <Button android:id="@+id/btnResetCvtChange" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:backgroundTint="#0F766E" android:text="Đã thay dầu CVT (1 chạm)" android:textSize="12sp" />
                 </LinearLayout>
 
                 <TextView android:id="@+id/tvCrankingInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_secondary" android:textSize="13sp" />
@@ -233,7 +244,7 @@
                     <EditText android:id="@+id/etAiKey" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:hint="Dán Gemini API Key hoặc Groq API Key" android:inputType="textPassword" android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary" />
                 </LinearLayout>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v2.4.1)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v2.5.0)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
                 <Switch android:id="@+id/swAutoDownloadUpdate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự động tải phiên bản mới" android:textColor="@color/text_primary" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tự tải sẵn bản cập nhật ở nền và nhắc bạn ấn nút Cập nhật để cài đặt" android:textColor="@color/text_secondary" android:textSize="12sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
