@@ -15,6 +15,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract App Version from build.gradle.kts
+        id: ver
+        run: |
+          VER_NAME=$(grep -E 'versionName\s*=\s*"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VER_CODE=$(grep -E 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Detected Fadil-HUD-DNT v${VER_NAME} (Build ${VER_CODE})"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -30,19 +39,20 @@ jobs:
         run: |
           gradle assembleRelease --stacktrace
           APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          APK_OUT="Fadil-HUD-DNT-v2.3.2.apk"
+          APK_OUT="Fadil-HUD-DNT-v${{ steps.ver.outputs.version_name }}.apk"
           cp "$APK_SRC" "$APK_OUT"
           sha256sum "$APK_OUT" > "${APK_OUT}.sha256"
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.2
-          name: "Fadil-HUD-DNT v2.3.2 (Build 10)"
+          tag_name: v${{ steps.ver.outputs.version_name }}
+          name: "Fadil-HUD-DNT v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }})"
+          make_latest: true
           body: |
-            - Tích hợp bộ tự cập nhật 4 lớp trong ứng dụng (tự kiểm tra, tải ngầm có Range-resume, kiểm định SHA-256 & cài đặt 1 chạm).
-            - Ký bằng khóa cố định 25 năm để cập nhật đè không mất cài đặt trên màn hình OXPRO X360.
+            - Phiên bản **v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }})** cho VinFast Fadil & đầu Android OXPRO X360.
+            - Ký bằng khóa cố định 25 năm để cập nhật đè không mất cài đặt và tự nhận bản mới qua In-App Self-Updater.
           files: |
-            Fadil-HUD-DNT-v2.3.2.apk
-            Fadil-HUD-DNT-v2.3.2.apk.sha256
+            Fadil-HUD-DNT-v${{ steps.ver.outputs.version_name }}.apk
+            Fadil-HUD-DNT-v${{ steps.ver.outputs.version_name }}.apk.sha256
           token: ${{ secrets.GITHUB_TOKEN }}
