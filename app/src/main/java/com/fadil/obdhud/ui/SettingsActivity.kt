@@ -137,6 +137,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAcCutoffWarn.isChecked = prefs.acCutoffEarlyWarnEnabled
         binding.swFuelTrimWatch.isChecked = prefs.fuelTrimWatchEnabled
         binding.swFatigueReminder.isChecked = prefs.fatigueReminderEnabled
+        binding.swCompanionMode.isChecked = prefs.companionModeEnabled
+        binding.swAmbientMicWatch.isChecked = prefs.ambientMicWatchEnabled
         binding.swSpeedAutoVolume.isChecked = prefs.speedAutoVolumeEnabled
         binding.swAutoNightMood.isChecked = prefs.autoNightMoodEnabled
         binding.swReverseAutoHide.isChecked = prefs.reverseAutoHideEnabled
@@ -472,6 +474,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.acCutoffEarlyWarnEnabled = binding.swAcCutoffWarn.isChecked
         prefs.fuelTrimWatchEnabled = binding.swFuelTrimWatch.isChecked
         prefs.fatigueReminderEnabled = binding.swFatigueReminder.isChecked
+        prefs.companionModeEnabled = binding.swCompanionMode.isChecked
+        prefs.ambientMicWatchEnabled = binding.swAmbientMicWatch.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
         prefs.autoNightMoodEnabled = binding.swAutoNightMood.isChecked
         prefs.reverseAutoHideEnabled = binding.swReverseAutoHide.isChecked

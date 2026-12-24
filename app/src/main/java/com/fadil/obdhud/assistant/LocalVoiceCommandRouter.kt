@@ -264,6 +264,31 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 
+        // 6H. Bạn đồng hành Offline: Đố vui, Đáp án, Trí nhớ lịch sử mở máy, Bật/tắt lắng nghe
+        if (lower.contains("đố vui") || lower.contains("câu đố") || lower.contains("chán quá") || lower.contains("buồn quá")) {
+            val reply = CompanionMemoryStore(context).pickNextRiddle()
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("đáp án") || lower.contains("bật mí") || lower.contains("trả lời đi")) {
+            val reply = CompanionMemoryStore(context).consumePendingRiddleAnswer()
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("fadil nhớ gì") || lower.contains("hôm nay đi mấy chuyến") || lower.contains("mở máy mấy lần")) {
+            val reply = CompanionMemoryStore(context).buildMemorySummaryReply()
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("bạn đồng hành") || lower.contains("lắng nghe không gian")) {
+            val prefs = PrefsManager(context)
+            val turnOn = lower.contains("bật") || lower.contains("mở")
+            val turnOff = lower.contains("tắt")
+            if (turnOn || turnOff) {
+                if (lower.contains("lắng nghe")) prefs.ambientMicWatchEnabled = turnOn else prefs.companionModeEnabled = turnOn
+                context.startService(Intent(context, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
+                val reply = if (turnOn) "Fadil đã bật chế độ bạn đồng hành lắng nghe thông minh cho quý khách." else "Fadil đã tạm tắt chế độ bạn đồng hành tự gợi chuyện."
+                return CommandResult(true, reply, shouldAutoMinimize = true)
+            }
+        }
+
         // 7. Hỏi tình trạng sức khỏe xe hoàn toàn OFFLINE
         if (lower.contains("tình trạng xe") || lower.contains("xe khỏe không") || lower.contains("xe thế nào") ||
             lower.contains("nhiệt độ nước") || lower.contains("ắc quy bao nhiêu") || lower.contains("kiểm tra xe")

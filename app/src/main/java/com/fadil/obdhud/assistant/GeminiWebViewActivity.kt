@@ -103,6 +103,16 @@ class GeminiWebViewActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_PAUSE_AMBIENT_MIC))
+    }
+
+    override fun onPause() {
+        super.onPause()
+        startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_RESUME_AMBIENT_MIC))
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { speechRecognizer?.destroy() }
@@ -403,7 +413,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         if (intent == null) return false
         return intent.getBooleanExtra(EXTRA_AUTO_LISTEN, false) ||
             intent.action == Intent.ACTION_ASSIST ||
-            intent.action == Intent.ACTION_VOICE_ASSIST
+            intent.action == "android.intent.action.VOICE_ASSIST"
     }
 
     private fun isOnline(): Boolean {

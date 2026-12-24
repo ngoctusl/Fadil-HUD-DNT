@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.fadil.obdhud.assistant.CompanionMemoryStore
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.PrefsManager
@@ -31,6 +32,8 @@ class TtsAlertEngine(
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var tts: TextToSpeech? = TextToSpeech(appContext, this)
     private var isTtsReady = false
+    private val companionMemory = CompanionMemoryStore(appContext)
+    var onTtsSpeakingChanged: ((Boolean) -> Unit)? = null
 
     private val audioAttrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -101,11 +104,11 @@ class TtsAlertEngine(
         engine.setAudioAttributes(audioAttrs)
         engine.setSpeechRate(1.02f)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) = abandonFocus()
+            override fun onStart(utteranceId: String?) { onTtsSpeakingChanged?.invoke(true) }
+            override fun onDone(utteranceId: String?) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = abandonFocus()
-            override fun onError(utteranceId: String?, errorCode: Int) = abandonFocus()
+            override fun onError(utteranceId: String?) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
+            override fun onError(utteranceId: String?, errorCode: Int) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
         })
         if (isTtsReady && pendingStandaloneGreeting) {
             pendingStandaloneGreeting = false
@@ -142,7 +145,10 @@ class TtsAlertEngine(
                 .replace(Regex("\\s+"), " ")
                 .trim()
         }
-        return "Fadil kính chào $period $name!$healthPart Xin quý khách kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay trước khi di chuyển. Fadil kính chúc $name thượng lộ bình an!"
+        if (prefs.companionModeEnabled) {
+            return companionMemory.buildSmartStartupGreeting(name, healthPart)
+        }
+        return "Fadil kính chào $period $name!$healthPart Xin quý khách kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay trước khi di chuyển. Fadil kính chúc $name thượng lộ bình an!" 
     }
 
     private fun buildMaintenanceAndDateReminders(): String {

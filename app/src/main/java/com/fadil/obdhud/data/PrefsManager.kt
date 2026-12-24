@@ -166,6 +166,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_NIGHT_MOOD, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_NIGHT_MOOD, value).apply()
 
+    var companionModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_COMPANION_MODE, true)
+        set(value) = prefs.edit().putBoolean(KEY_COMPANION_MODE, value).apply()
+
+    var ambientMicWatchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AMBIENT_MIC_WATCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_AMBIENT_MIC_WATCH, value).apply()
+
     var reverseAutoHideEnabled: Boolean
         get() = prefs.getBoolean(KEY_REVERSE_AUTO_HIDE, true)
         set(value) = prefs.edit().putBoolean(KEY_REVERSE_AUTO_HIDE, value).apply()
@@ -474,6 +482,8 @@ class PrefsManager(context: Context) {
         private const val KEY_AUTO_NIGHT_MOOD = "auto_night_mood"
         private const val KEY_SPEED_AUTO_VOLUME = "speed_auto_volume"
         private const val KEY_REVERSE_AUTO_HIDE = "reverse_auto_hide"
+        private const val KEY_COMPANION_MODE = "companion_mode"
+        private const val KEY_AMBIENT_MIC_WATCH = "ambient_mic_watch"
         private const val KEY_FUEL_VE_MULT = "fuel_ve_mult"
         private const val KEY_PARKED_LAT = "parked_lat"
         private const val KEY_PARKED_LON = "parked_lon"

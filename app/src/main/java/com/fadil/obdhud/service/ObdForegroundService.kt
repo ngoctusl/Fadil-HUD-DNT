@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
@@ -20,6 +19,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.R
 import com.fadil.obdhud.alert.TtsAlertEngine
+import com.fadil.obdhud.assistant.AmbientCompanionEngine
+import com.fadil.obdhud.assistant.CompanionMemoryStore
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.DriveMood
@@ -81,6 +82,8 @@ class ObdForegroundService : Service() {
     private lateinit var speedAutoVol: SpeedAutoVolumeController
     private lateinit var sensorHub: HeadUnitSensorHub
     private lateinit var reverseDetector: FytCanbusReverseDetector
+    private lateinit var companionMemory: CompanionMemoryStore
+    private lateinit var ambientCompanion: AmbientCompanionEngine
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
     private var powerReceiverRegistered = false
@@ -152,6 +155,14 @@ class ObdForegroundService : Service() {
         gpsTracker.start()
         sensorHub.start()
         reverseDetector.start()
+        companionMemory = CompanionMemoryStore(this)
+        ambientCompanion = AmbientCompanionEngine(this, prefs, companionMemory) { msg ->
+            ttsEngine.speak(msg)
+        }
+        ttsEngine.onTtsSpeakingChanged = { speaking ->
+            ambientCompanion.setPausedForVoice(speaking)
+        }
+        ambientCompanion.start()
         applyAutoNightMoodIfEnabled()
         runCatching {
             val filter = IntentFilter().apply {
@@ -261,6 +272,7 @@ class ObdForegroundService : Service() {
         _telemetry.value = enriched
         _tripStats.value = trip
         speedAutoVol.onSpeedSample(enriched.speedKmh)
+        ambientCompanion.onTelemetryTick(enriched, trip)
         csvLogger.appendSample(enriched, prefs.csvLoggingEnabled && !demoSimulator.isRunning)
         if (!demoSimulator.isRunning && trip.distanceKm - lastPersistedTripKm >= 0.5) {
             val delta = (trip.distanceKm - lastPersistedTripKm).toFloat()
@@ -311,6 +323,7 @@ class ObdForegroundService : Service() {
                 edgeLedController.refreshPreferences()
                 gpsTracker.start()
                 applyAutoNightMoodIfEnabled()
+                if (prefs.companionModeEnabled && prefs.ambientMicWatchEnabled) ambientCompanion.start() else ambientCompanion.stop()
             }
             ACTION_RECONNECT -> {
                 if (!demoSimulator.isRunning) elmManager.reconnectNow()
@@ -320,6 +333,12 @@ class ObdForegroundService : Service() {
             }
             ACTION_TEST_GREETING -> {
                 ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
+            }
+            ACTION_PAUSE_AMBIENT_MIC -> {
+                ambientCompanion.setPausedForVoice(true)
+            }
+            ACTION_RESUME_AMBIENT_MIC -> {
+                ambientCompanion.setPausedForVoice(false)
             }
             ACTION_SPEAK_TEXT -> {
                 val msg = intent?.getStringExtra(EXTRA_SPEAK_TEXT).orEmpty()
@@ -345,12 +364,13 @@ class ObdForegroundService : Service() {
         val targetMood = if (isNight) DriveMood.NIGHT_CALM else prefs.dayDriveMood
         if (prefs.driveMood != targetMood) {
             prefs.applyDriveMood(targetMood)
-            edgeLedController.applyPrefs()
+            edgeLedController.refreshPreferences()
         }
     }
 
     override fun onDestroy() {
         speedAutoVol.restoreBaseline()
+        ambientCompanion.stop()
         reverseDetector.stop()
         sensorHub.stop()
         if (powerReceiverRegistered) {
@@ -389,6 +409,7 @@ class ObdForegroundService : Service() {
             elmManager.stop()
             tripTracker.reset()
         sensorHub.resetTripPeaks()
+        ambientCompanion.resetTrip()
             ttsEngine.resetStates()
             _effectiveConnState.value = ConnectionState.DEMO
             demoSimulator.start()
@@ -427,6 +448,7 @@ class ObdForegroundService : Service() {
             prefs.lastParkedLon = lon
             prefs.lastParkedTimeMs = System.currentTimeMillis()
         }
+        companionMemory.recordCompletedTrip(stats)
         val record = tripHistoryRepo.saveTrip(stats)
         if (prefs.tripGoodbyeCardEnabled) {
             val costStr = String.format(Locale.US, "%,d", record.fuelCostVnd).replace(',', '.')
@@ -582,5 +604,7 @@ class ObdForegroundService : Service() {
         const val EXTRA_SPEAK_TEXT = "extra_speak_text"
         const val ACTION_APPLY_MOOD = "com.fadil.obdhud.ACTION_APPLY_MOOD"
         const val ACTION_SNOOZE_OVERLAY = "com.fadil.obdhud.ACTION_SNOOZE_OVERLAY"
+        const val ACTION_PAUSE_AMBIENT_MIC = "com.fadil.obdhud.ACTION_PAUSE_AMBIENT_MIC"
+        const val ACTION_RESUME_AMBIENT_MIC = "com.fadil.obdhud.ACTION_RESUME_AMBIENT_MIC" 
     }
 }

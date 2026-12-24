@@ -202,6 +202,11 @@
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swCompanionMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Bạn đồng hành Fadil Offline (nhớ lịch sử, chống lặp)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swAmbientMicWatch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Lắng nghe không gian cabin (gợi ý khi yên ắng)" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động tăng âm lượng theo tốc độ" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swAutoNightMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự chuyển Lái đêm (18h-6h)" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swReverseAutoHide" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự ẩn HUD/LED khi vào số lùi (Cam 360)" android:textColor="@color/text_primary" />
@@ -273,7 +278,7 @@
                     <Button android:id="@+id/btnImportBackup" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Khôi phục cài đặt" android:textSize="12sp" />
                 </LinearLayout>
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v3.1.0)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Cập nhật ứng dụng (Hiện tại: v3.2.1)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
                 <Switch android:id="@+id/swAutoDownloadUpdate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự động tải phiên bản mới" android:textColor="@color/text_primary" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tự tải sẵn bản cập nhật ở nền và nhắc bạn ấn nút Cập nhật để cài đặt" android:textColor="@color/text_secondary" android:textSize="12sp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
