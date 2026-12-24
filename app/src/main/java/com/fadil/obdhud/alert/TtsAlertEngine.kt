@@ -157,7 +157,7 @@ class TtsAlertEngine(
         if (prefs.companionModeEnabled) {
             return companionMemory.buildSmartStartupGreeting(name, healthPart)
         }
-        return "Fadil kính chào $period $name!$healthPart Xin quý khách kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay trước khi di chuyển. Fadil kính chúc $name thượng lộ bình an!" 
+        return "VinFast Fadil kính chào $name một $period thật là vui vẻ!$healthPart Xin quý khách kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay trước khi di chuyển. VinFast Fadil kính chúc $name thượng lộ bình an!"
     }
 
     private fun buildMaintenanceAndDateReminders(): String {
@@ -698,6 +698,12 @@ class TtsAlertEngine(
         isTtsReady = false
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = runCatching { TextToSpeech(appContext, this) }.getOrNull()
+    }
+
+    fun stopSpeaking() {
+        runCatching { tts?.stop() }
+        onTtsSpeakingChanged?.invoke(false)
+        abandonFocus()
     }
 
     fun resetStates() {

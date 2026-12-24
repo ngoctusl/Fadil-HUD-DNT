@@ -1,2 +1,4 @@
 -keepattributes *Annotation*
 -keep class com.fadil.obdhud.data.** { *; }
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

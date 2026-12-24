@@ -58,7 +58,7 @@ class CompanionMemoryStore(context: Context) {
     private fun save(st: State) {
         runCatching {
             val arr = JSONArray()
-            st.recentSpokenIds.takeLast(30).forEach { arr.put(it) }
+            st.recentSpokenIds.takeLast(45).forEach { arr.put(it) }
             val o = JSONObject().apply {
                 put("totalBootCount", st.totalBootCount)
                 put("bootCountToday", st.bootCountToday)
@@ -130,27 +130,57 @@ class CompanionMemoryStore(context: Context) {
 
         val intro = when {
             gapMs >= 3L * 24 * 3600 * 1000L -> {
-                "Fadil kính chào $period $driverName! Mấy hôm rồi Fadil mới lại được đồng hành cùng $driverName, cảm giác lăn bánh thật tuyệt ạ."
-            }
-            st.bootCountToday >= 3 -> {
-                "Chào mừng $driverName quay lại xe lần thứ ${st.bootCountToday} trong ngày hôm nay! Hôm nay lịch trình của $driverName khá bận rộn, nhớ giữ gìn sức khỏe nhé."
-            }
-            st.bootCountToday == 2 -> {
-                "Fadil chào $driverName quay lại hành trình tiếp theo trong ngày!"
+                pickNonRepeating(
+                    listOf(
+                        "away_1" to "VinFast Fadil kính chào $driverName một $period thật là vui vẻ! Mấy hôm rồi mới lại được đồng hành cùng $driverName, cảm giác lăn bánh thật tuyệt ạ.",
+                        "away_2" to "VinFast Fadil rất vui được gặp lại $driverName! Chúc $driverName một $period thật nhiều năng lượng và niềm vui.",
+                        "away_3" to "Chào mừng $driverName trở lại khoang lái! VinFast Fadil kính chào $driverName một $period thật êm ái và trọn vẹn."
+                    )
+                )
             }
             hour >= 22 || hour < 5 -> {
-                "Fadil kính chào $driverName! Trời đã khuya rồi, Fadil sẽ đồng hành thật êm ái và giữ ánh sáng dịu mắt cho $driverName."
+                pickNonRepeating(
+                    listOf(
+                        "night_1" to "VinFast Fadil kính chào $driverName một buổi tối thật nhẹ nhàng và bình an! Trời đã khuya rồi, xe sẽ đồng hành thật êm ái cùng $driverName.",
+                        "night_2" to "Trời đã về khuya, VinFast Fadil kính chào $driverName và giữ ánh sáng dịu mắt để $driverName chạy xe thật thư thái.",
+                        "night_3" to "VinFast Fadil xin chào $driverName! Đường đêm thoáng đãng, chúc $driverName chạy thật êm và sớm về nghỉ ngơi ạ.",
+                        "night_4" to "VinFast Fadil kính chào $driverName một buổi tối thật yên bình! Có em đồng hành suốt chặng đường đêm rồi nhé."
+                    )
+                )
             }
             dow == Calendar.SATURDAY || dow == Calendar.SUNDAY -> {
-                "Fadil kính chào $period cuối tuần $driverName! Chúc $driverName một ngày nghỉ thật thư thái và nhiều niềm vui."
+                pickNonRepeating(
+                    listOf(
+                        "wknd_1" to "VinFast Fadil kính chào $driverName một $period cuối tuần thật là vui vẻ và thư thái!",
+                        "wknd_2" to "Cuối tuần tuyệt đẹp! VinFast Fadil kính chào $driverName một $period ngập tràn niềm vui và tiếng cười.",
+                        "wknd_3" to "VinFast Fadil kính chào $driverName! Chúc $driverName một $period cuối tuần thật nhẹ nhàng và nhiều kỷ niệm đẹp.",
+                        "wknd_4" to "Chào $period cuối tuần tuyệt vời! VinFast Fadil đã sẵn sàng đưa $driverName vi vu thật êm ái ạ."
+                    )
+                )
             }
             else -> {
                 pickNonRepeating(
                     listOf(
-                        "greet_1" to "Fadil kính chào $period $driverName! Rất vui được đồng hành cùng $driverName trên hành trình hôm nay.",
-                        "greet_2" to "Fadil chào $period $driverName! Mọi hệ thống đã sẵn sàng phục vụ $driverName.",
-                        "greet_3" to "Kính chào $period $driverName! Fadil chúc $driverName một hành trình thật êm ái và tràn đầy năng lượng.",
-                        "greet_4" to "Fadil xin chào $period $driverName! Hôm nay mình đi đâu đây ạ?"
+                        "greet_1" to "VinFast Fadil kính chào $driverName một $period thật là vui vẻ!",
+                        "greet_2" to "VinFast Fadil kính chào $driverName một $period thật nhiều niềm vui và năng lượng!",
+                        "greet_3" to "VinFast Fadil kính chào $driverName một $period thật êm ái và thư thái!",
+                        "greet_4" to "VinFast Fadil kính chào $driverName một $period thật suôn sẻ và may mắn!",
+                        "greet_5" to "VinFast Fadil kính chào $driverName một $period rực rỡ và đầy hứng khởi!",
+                        "greet_6" to "VinFast Fadil xin kính chào $driverName! Chúc $driverName một $period thật nhẹ nhàng và thuận lợi.",
+                        "greet_7" to "VinFast Fadil kính chào $driverName một $period an lành và tràn ngập tiếng cười!",
+                        "greet_8" to "Kính chào $driverName một $period thật tuyệt vời! VinFast Fadil đã sẵn sàng đồng hành cùng $driverName.",
+                        "greet_9" to "VinFast Fadil kính chào $driverName một $period thật thoải mái và nhiều điều tốt đẹp!",
+                        "greet_10" to "VinFast Fadil kính chào $driverName một $period thật rạng rỡ! Mọi hệ thống trên xe đều đang sẵn sàng.",
+                        "greet_11" to "VinFast Fadil kính chào $driverName một $period bình an và mọi việc hanh thông!",
+                        "greet_12" to "VinFast Fadil kính chào $driverName một $period thật vui tươi! Rất hân hạnh được đồng hành cùng $driverName.",
+                        "greet_13" to "VinFast Fadil kính chào $driverName một $period thật khoan khoái và tràn đầy sức sống!",
+                        "greet_14" to "VinFast Fadil kính chào $driverName một $period thật nhiều may mắn và nụ cười!",
+                        "greet_15" to "VinFast Fadil kính chào $driverName một $period thật dịu êm và dễ chịu!",
+                        "greet_16" to "VinFast Fadil kính chào $driverName một $period thật hứng khởi! Chúc $driverName công việc thuận buồm xuôi gió.",
+                        "greet_17" to "VinFast Fadil kính chào $driverName một $period thật ấm áp và trọn vẹn niềm vui!",
+                        "greet_18" to "VinFast Fadil kính chào $driverName một $period thật khỏe khoắn và đầy năng lượng tích cực!",
+                        "greet_19" to "VinFast Fadil kính chào $driverName một $period thật thảnh thơi! Hôm nay mình cùng lăn bánh thật êm nhé.",
+                        "greet_20" to "VinFast Fadil kính chào $driverName một $period thật rộn ràng niềm vui và bình an trên mọi nẻo đường!"
                     )
                 )
             }
@@ -165,10 +195,16 @@ class CompanionMemoryStore(context: Context) {
 
         val wish = pickNonRepeating(
             listOf(
-                "wish_1" to "Xin $driverName kiểm tra thắt dây an toàn, đóng chặt cửa xe và hạ phanh tay. Fadil kính chúc $driverName thượng lộ bình an!",
-                "wish_2" to "Nhớ cài dây an toàn trước khi lăn bánh nhé $driverName. Fadil kính chúc $driverName vạn dặm bình an!",
-                "wish_3" to "Xin $driverName kiểm tra gương, dây an toàn và cửa xe. Chúc $driverName lái xe an toàn và thật nhiều niềm vui!",
-                "wish_4" to "Mọi thứ đã sẵn sàng, xin $driverName thắt dây an toàn nhé. Fadil chúc $driverName có một chuyến đi suôn sẻ!"
+                "wish_1" to "Xin $driverName thắt dây an toàn, kiểm tra cửa xe và hạ phanh tay. Kính chúc $driverName thượng lộ bình an!",
+                "wish_2" to "Nhớ cài dây an toàn trước khi lăn bánh nhé $driverName. Kính chúc $driverName vạn dặm bình an!",
+                "wish_3" to "Xin $driverName kiểm tra gương và dây an toàn. Chúc $driverName lái xe thật êm và nhiều niềm vui!",
+                "wish_4" to "Mọi thứ đã sẵn sàng, xin $driverName thắt dây an toàn nhé. Chúc $driverName có một chuyến đi suôn sẻ!",
+                "wish_5" to "Chúc $driverName tay lái vững vàng, đường đi thông thoáng và mọi điều tốt đẹp ạ!",
+                "wish_6" to "Xin $driverName cài dây an toàn cho yên tâm nhé. Chúc $driverName hành trình thật thoải mái và bình an!",
+                "wish_7" to "Cần mở nhạc hay trò chuyện dọc đường, $driverName cứ bấm nút mic trên thanh HUD nhé. Chúc $driverName thượng lộ bình an!",
+                "wish_8" to "Chúc $driverName một chặng đường thật êm ái, an toàn và gặp nhiều niềm vui bất ngờ ạ!",
+                "wish_9" to "Nhớ kiểm tra dây an toàn và gương chiếu hậu trước khi xuất phát nhé $driverName. Chúc $driverName vạn sự hanh thông!",
+                "wish_10" to "Xe đã sẵn sàng lăn bánh. Kính chúc $driverName đi đến nơi, về đến chốn thật an toàn và vui vẻ ạ!"
             )
         )
 
@@ -211,7 +247,7 @@ class CompanionMemoryStore(context: Context) {
         val st = load()
         val fresh = riddles.filterNot { it.first in st.recentSpokenIds }.ifEmpty { riddles }
         val chosen = fresh.random()
-        val updatedIds = (st.recentSpokenIds + chosen.first).takeLast(30)
+        val updatedIds = (st.recentSpokenIds + chosen.first).takeLast(45)
         save(st.copy(recentSpokenIds = updatedIds, pendingRiddleAnswer = chosen.second.second))
         return chosen.second.first
     }
@@ -228,17 +264,18 @@ class CompanionMemoryStore(context: Context) {
 
     fun buildMemorySummaryReply(): String {
         val st = load()
-        val kmStr = if (st.lastTripKm >= 0.5) {
-            " Chuyến gần nhất quý khách chạy ${String.format(Locale.US, "%.1f", st.lastTripKm).replace(".", " phẩy ")} ki-lô-mét, điểm lái êm ${st.lastTripEco} trên 100."
-        } else ""
-        return "Fadil ghi nhớ hôm nay quý khách đã mở máy ${st.bootCountToday} lần, tổng cộng đã đồng hành cùng Fadil ${st.totalBootCount} lượt.$kmStr"
+        return if (st.lastTripKm >= 0.5) {
+            "Chuyến gần nhất quý khách chạy ${String.format(Locale.US, "%.1f", st.lastTripKm).replace(".", " phẩy ")} ki-lô-mét với điểm lái êm ${st.lastTripEco} trên 100 ạ."
+        } else {
+            "Fadil đang sẵn sàng ghi nhận hành trình mới cùng quý khách ạ."
+        }
     }
 
     private fun pickNonRepeating(options: List<Pair<String, String>>): String {
         val st = load()
         val fresh = options.filterNot { it.first in st.recentSpokenIds }.ifEmpty { options }
         val chosen = fresh.random()
-        val updatedIds = (st.recentSpokenIds + chosen.first).takeLast(30)
+        val updatedIds = (st.recentSpokenIds + chosen.first).takeLast(45)
         save(st.copy(recentSpokenIds = updatedIds))
         return chosen.second
     }

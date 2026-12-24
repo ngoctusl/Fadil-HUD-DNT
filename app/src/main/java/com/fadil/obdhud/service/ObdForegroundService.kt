@@ -21,7 +21,11 @@ import com.fadil.obdhud.R
 import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.assistant.AmbientCompanionEngine
 import com.fadil.obdhud.assistant.CompanionMemoryStore
+import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.HeadlessVoiceAssistant
+import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
+import com.fadil.obdhud.assistant.VoiceConversationCoordinator
+import com.fadil.obdhud.assistant.VoiceModelDownloader
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.DriveMood
@@ -86,6 +90,9 @@ class ObdForegroundService : Service() {
     private lateinit var companionMemory: CompanionMemoryStore
     private lateinit var ambientCompanion: AmbientCompanionEngine
     private lateinit var headlessVoice: HeadlessVoiceAssistant
+    private lateinit var voiceprintStore: SpeakerVoiceprintStore
+    private lateinit var voiceCoordinator: VoiceConversationCoordinator
+    private lateinit var alwaysOnVoiceWatcher: AlwaysOnVoiceWatcher
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
     private var powerReceiverRegistered = false
@@ -139,10 +146,15 @@ class ObdForegroundService : Service() {
         if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
             elmManager.start()
         }
-        // Chờ 2.5 giây để amply & loa màn OXPRO đóng rơ-le tiếng rồi mới phát lời chào
+        // Chờ 10 giây cho đầu OXPRO ổn định hoàn toàn (tránh lag/giật tiếng) rồi mới phát lời chào
+        VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
+            alwaysOnVoiceWatcher.reloadOnnxModels()
+        }
         serviceScope.launch {
-            kotlinx.coroutines.delay(2500L)
+            kotlinx.coroutines.delay(10_000L)
             ttsEngine.onAccWake(_telemetry.value, forceAfterSuspend = fromSuspendJump)
+            kotlinx.coroutines.delay(2_500L)
+            if (prefs.alwaysOnVoiceEnabled) alwaysOnVoiceWatcher.start()
         }
     }
     private var lastKnownDtcCount = 0
@@ -181,7 +193,12 @@ class ObdForegroundService : Service() {
             onVoiceUiClear = {
                 mainHandler.post { overlayController.clearVoiceCard() }
             },
-            onPauseAmbientMic = { paused -> ambientCompanion.setPausedForVoice(paused) }
+            onPauseAmbientMic = { paused -> ambientCompanion.setPausedForVoice(paused) },
+            onActiveListeningChanged = { active ->
+                if (::alwaysOnVoiceWatcher.isInitialized) {
+                    alwaysOnVoiceWatcher.setPausedForActiveVoice(active)
+                }
+            }
         )
         edgeLedController = EdgeLedOverlayController(this, prefs)
         dtcRepo = DtcOfflineRepository(this)
@@ -214,10 +231,42 @@ class ObdForegroundService : Service() {
         ambientCompanion = AmbientCompanionEngine(this, prefs, companionMemory) { msg ->
             ttsEngine.speak(msg)
         }
+        voiceprintStore = SpeakerVoiceprintStore(this)
+        voiceCoordinator = VoiceConversationCoordinator(
+            prefs = prefs,
+            voiceprintStore = voiceprintStore,
+            onSpeak = { text, queueAdd -> ttsEngine.speak(text, force = true, queueAdd = queueAdd) },
+            onUiUpdate = { header, body, dur ->
+                mainHandler.post { overlayController.showVoiceCard(header, body, false, dur) }
+            },
+            onRouteToAssistant = { spokenText, speakerName, isAutoTriggered ->
+                headlessVoice.processUnifiedUtterance(spokenText, speakerName, isAutoTriggered)
+            }
+        )
+        alwaysOnVoiceWatcher = AlwaysOnVoiceWatcher(
+            context = this,
+            prefs = prefs,
+            voiceprintStore = voiceprintStore,
+            scope = serviceScope,
+            onBargeInInterrupt = {
+                mainHandler.post { ttsEngine.stopSpeaking() }
+            },
+            onUnifiedUtterance = { spokenText, sample, match ->
+                voiceCoordinator.onUnifiedUtterance(spokenText, sample, match)
+            },
+            onLegacySpeakerDetected = { speakerName, newlyEnrolledName ->
+                headlessVoice.startAutoDetectedListen(speakerName, newlyEnrolledName)
+            }
+        )
         ttsEngine.onTtsSpeakingChanged = { speaking ->
-            ambientCompanion.setPausedForVoice(speaking)
+            ambientCompanion.setPausedForVoice(speaking || prefs.alwaysOnVoiceEnabled)
+            alwaysOnVoiceWatcher.setPausedForTts(speaking)
         }
-        ambientCompanion.start()
+        if (prefs.alwaysOnVoiceEnabled) {
+            ambientCompanion.setPausedForVoice(true)
+        } else {
+            ambientCompanion.start()
+        }
         applyAutoNightMoodIfEnabled()
         runCatching {
             val filter = IntentFilter().apply {
@@ -245,9 +294,14 @@ class ObdForegroundService : Service() {
         AppUpdater.schedulePeriodicBackgroundCheck(this)
         AppUpdater.checkInBackgroundIfDue(this)
 
+        VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
+            alwaysOnVoiceWatcher.reloadOnnxModels()
+        }
         serviceScope.launch {
-            kotlinx.coroutines.delay(4500L)
+            kotlinx.coroutines.delay(10_000L)
             ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
+            kotlinx.coroutines.delay(2_500L)
+            if (prefs.alwaysOnVoiceEnabled) alwaysOnVoiceWatcher.start()
         }
 
         // Vòng lặp thông minh OXPRO (1 giây/lần) + phát hiện tỉnh dậy từ ngủ sâu ACC S3 (nhảy đồng hồ >= 6 giây)
@@ -395,7 +449,16 @@ class ObdForegroundService : Service() {
                 edgeLedController.refreshPreferences()
                 gpsTracker.start()
                 applyAutoNightMoodIfEnabled()
-                if (prefs.companionModeEnabled && prefs.ambientMicWatchEnabled) ambientCompanion.start() else ambientCompanion.stop()
+                if (prefs.alwaysOnVoiceEnabled) {
+                    ambientCompanion.stop()
+                    VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
+                        alwaysOnVoiceWatcher.reloadOnnxModels()
+                    }
+                    alwaysOnVoiceWatcher.start()
+                } else {
+                    alwaysOnVoiceWatcher.stop()
+                    if (prefs.companionModeEnabled && prefs.ambientMicWatchEnabled) ambientCompanion.start() else ambientCompanion.stop()
+                }
             }
             ACTION_RECONNECT -> {
                 if (!demoSimulator.isRunning) elmManager.reconnectNow()
@@ -417,6 +480,13 @@ class ObdForegroundService : Service() {
             }
             ACTION_VOICE_LISTEN -> {
                 headlessVoice.toggleListen()
+            }
+            ACTION_PAUSE_VOICE_WATCH -> {
+                alwaysOnVoiceWatcher.setPausedForEnrollment(true)
+            }
+            ACTION_RESUME_VOICE_WATCH -> {
+                alwaysOnVoiceWatcher.setPausedForEnrollment(false)
+                if (prefs.alwaysOnVoiceEnabled) alwaysOnVoiceWatcher.start()
             }
             ACTION_SPEAK_TEXT -> {
                 val msg = intent?.getStringExtra(EXTRA_SPEAK_TEXT).orEmpty()
@@ -449,6 +519,7 @@ class ObdForegroundService : Service() {
 
     override fun onDestroy() {
         speedAutoVol.restoreBaseline()
+        alwaysOnVoiceWatcher.stop()
         headlessVoice.shutdown()
         ambientCompanion.stop()
         reverseDetector.stop()
@@ -705,6 +776,8 @@ class ObdForegroundService : Service() {
         const val ACTION_TEST_TTS = "com.fadil.obdhud.ACTION_TEST_TTS"
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
         const val ACTION_VOICE_LISTEN = "com.fadil.obdhud.ACTION_VOICE_LISTEN"
+        const val ACTION_PAUSE_VOICE_WATCH = "com.fadil.obdhud.ACTION_PAUSE_VOICE_WATCH"
+        const val ACTION_RESUME_VOICE_WATCH = "com.fadil.obdhud.ACTION_RESUME_VOICE_WATCH"
         const val ACTION_SPEAK_TEXT = "com.fadil.obdhud.ACTION_SPEAK_TEXT"
         const val EXTRA_SPEAK_TEXT = "extra_speak_text"
         const val EXTRA_SPEAK_QUEUE = "extra_speak_queue"

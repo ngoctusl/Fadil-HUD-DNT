@@ -1,0 +1,812 @@
+[
+  {
+    "id": "geo_son_la",
+    "category": "địa lý",
+    "triggers": [
+      "sơn la ở đâu",
+      "sơn la có gì đẹp",
+      "du lịch sơn la",
+      "đặc sản sơn la"
+    ],
+    "reply": "Sơn La là tỉnh miền núi Tây Bắc nổi tiếng với cao nguyên Mộc Châu, thủy điện Sơn La lớn nhất Đông Nam Á, đèo Pha Đin và đặc sản thịt trâu gác bếp, mận hậu, chè Tà Xùa."
+  },
+  {
+    "id": "geo_moc_chau",
+    "category": "du lịch",
+    "triggers": [
+      "mộc châu có gì đẹp",
+      "du lịch mộc châu",
+      "cao nguyên mộc châu"
+    ],
+    "reply": "Mộc Châu nổi tiếng với đồi chè trái tim, thác Dải Yếm, rừng thông Bản Áng, cầu kính Bạch Long và mùa hoa mận trắng muốt đầu xuân."
+  },
+  {
+    "id": "geo_pha_din",
+    "category": "địa lý",
+    "triggers": [
+      "đèo pha đin",
+      "pha đin dài bao nhiêu",
+      "pha đin ở đâu"
+    ],
+    "reply": "Đèo Pha Đin dài khoảng 32 ki-lô-mét nằm trên Quốc lộ 6 nối Sơn La và Điện Biên, là một trong Tứ Đại Đỉnh Đèo hùng vĩ nhất Tây Bắc."
+  },
+  {
+    "id": "geo_tu_dai_dinh_deo",
+    "category": "địa lý",
+    "triggers": [
+      "tứ đại đỉnh đèo",
+      "bốn đèo lớn nhất việt nam",
+      "đèo nào nổi tiếng"
+    ],
+    "reply": "Tứ Đại Đỉnh Đèo miền Bắc gồm: Ô Quy Hồ (Lào Cai - Lai Châu), Mã Pí Lèng (Hà Giang), Khau Phạ (Yên Bái) và Pha Đin (Sơn La - Điện Biên)."
+  },
+  {
+    "id": "geo_fansipan",
+    "category": "địa lý",
+    "triggers": [
+      "fansipan cao bao nhiêu",
+      "đỉnh núi cao nhất việt nam",
+      "nóc nhà đông dương"
+    ],
+    "reply": "Đỉnh Fansipan thuộc dãy Hoàng Liên Sơn ở Sa Pa, Lào Cai cao 3.143 mét, được mệnh danh là Nóc nhà Đông Dương."
+  },
+  {
+    "id": "geo_ha_noi",
+    "category": "địa lý",
+    "triggers": [
+      "thủ đô việt nam",
+      "hà nội có gì đẹp",
+      "hồ hoàn kiếm",
+      "hồ gươm"
+    ],
+    "reply": "Hà Nội là thủ đô ngàn năm văn hiến của Việt Nam, nổi tiếng với Hồ Hoàn Kiếm, Văn Miếu Quốc Tử Giám, Lăng Bác, Phố cổ 36 phố phường và món phở bò, bún chả trứ danh."
+  },
+  {
+    "id": "geo_sapa",
+    "category": "du lịch",
+    "triggers": [
+      "sa pa ở đâu",
+      "du lịch sa pa",
+      "sapa có gì"
+    ],
+    "reply": "Sa Pa thuộc tỉnh Lào Cai, nổi tiếng với khí hậu mát lạnh quanh năm, đỉnh Fansipan, ruộng bậc thang Mường Hoa, bản Cát Cát và món thắng cố, cá hồi nướng."
+  },
+  {
+    "id": "geo_ha_giang",
+    "category": "du lịch",
+    "triggers": [
+      "hà giang có gì đẹp",
+      "cột cờ lũng cú",
+      "mã pí lèng"
+    ],
+    "reply": "Hà Giang là địa đầu Tổ quốc với Cột cờ Lũng Cú, Cao nguyên đá Đồng Văn, đèo Mã Pí Lèng, sông Nho Quế xanh ngọc và mùa hoa tam giác mạch."
+  },
+  {
+    "id": "geo_ha_long",
+    "category": "du lịch",
+    "triggers": [
+      "vịnh hạ long",
+      "hạ long ở đâu",
+      "du lịch quảng ninh"
+    ],
+    "reply": "Vịnh Hạ Long ở Quảng Ninh có gần 2.000 hòn đảo đá vôi lớn nhỏ, nhiều lần được UNESCO công nhận là Di sản Thiên nhiên Thế giới."
+  },
+  {
+    "id": "geo_da_nang",
+    "category": "du lịch",
+    "triggers": [
+      "đà nẵng có gì đẹp",
+      "cầu rồng đà nẵng",
+      "bà nà hills"
+    ],
+    "reply": "Đà Nẵng nổi tiếng là thành phố đáng sống với bãi biển Mỹ Khê, Cầu Rồng phun lửa cuối tuần, Bà Nà Hills có Cầu Vàng và bán đảo Sơn Trà."
+  },
+  {
+    "id": "geo_hue",
+    "category": "du lịch",
+    "triggers": [
+      "cố đô huế",
+      "huế có gì đẹp",
+      "đặc sản huế"
+    ],
+    "reply": "Huế từng là kinh đô triều Nguyễn, nổi tiếng với Đại Nội, sông Hương, chùa Thiên Mụ và ẩm thực tinh tế như bún bò Huế, cơm hến, bánh bột lọc."
+  },
+  {
+    "id": "geo_da_lat",
+    "category": "du lịch",
+    "triggers": [
+      "đà lạt ở đâu",
+      "đà lạt có gì đẹp",
+      "thành phố ngàn hoa"
+    ],
+    "reply": "Đà Lạt nằm trên cao nguyên Lâm Viên ở độ cao 1.500 mét thuộc tỉnh Lâm Đồng, khí hậu ôn hòa mát mẻ quanh năm, nổi tiếng với hồ Xuân Hương và ngàn loài hoa."
+  },
+  {
+    "id": "geo_phu_quoc",
+    "category": "du lịch",
+    "triggers": [
+      "phú quốc ở đâu",
+      "đảo lớn nhất việt nam",
+      "đảo ngọc"
+    ],
+    "reply": "Phú Quốc thuộc tỉnh Kiên Giang là hòn đảo lớn nhất Việt Nam, được gọi là Đảo Ngọc với biển xanh cát trắng, nước mắm truyền thống và hồ tiêu thơm nồng."
+  },
+  {
+    "id": "geo_tphcm",
+    "category": "địa lý",
+    "triggers": [
+      "thành phố hồ chí minh",
+      "sài gòn",
+      "thành phố lớn nhất việt nam"
+    ],
+    "reply": "Thành phố Hồ Chí Minh (Sài Gòn) là trung tâm kinh tế lớn nhất cả nước, năng động và nổi tiếng với chợ Bến Thành, Nhà thờ Đức Bà, Dinh Độc Lập và món cơm tấm, hủ tiếu."
+  },
+  {
+    "id": "geo_dien_bien",
+    "category": "địa lý",
+    "triggers": [
+      "điện biên phủ",
+      "điện biên có gì",
+      "hoa ban điện biên"
+    ],
+    "reply": "Điện Biên nổi tiếng với quần thể di tích lịch sử Chiến thắng Điện Biên Phủ năm 1954, đồi A1, hầm Đờ Cát và mùa hoa ban nở trắng rừng vào tháng Ba."
+  },
+  {
+    "id": "geo_vn_area",
+    "category": "địa lý",
+    "triggers": [
+      "diện tích việt nam",
+      "việt nam rộng bao nhiêu",
+      "bờ biển việt nam dài bao nhiêu"
+    ],
+    "reply": "Việt Nam có diện tích đất liền khoảng 331.212 ki-lô-mét vuông, đường bờ biển dài khoảng 3.260 ki-lô-mét trải dài hình chữ S từ Móng Cái đến Hà Tiên."
+  },
+  {
+    "id": "geo_rivers_vn",
+    "category": "địa lý",
+    "triggers": [
+      "sông dài nhất việt nam",
+      "sông mê kông",
+      "sông hồng"
+    ],
+    "reply": "Hai hệ thống sông lớn nhất Việt Nam là sông Hồng ở miền Bắc và sông Mê Kông (sông Cửu Long) ở miền Nam, bồi đắp nên hai vựa lúa phì nhiêu nhất cả nước."
+  },
+  {
+    "id": "geo_hoang_sa_truong_sa",
+    "category": "địa lý",
+    "triggers": [
+      "hoàng sa trường sa",
+      "quần đảo việt nam"
+    ],
+    "reply": "Quần đảo Hoàng Sa thuộc thành phố Đà Nẵng và quần đảo Trường Sa thuộc tỉnh Khánh Hòa là hai quần đảo thiêng liêng thuộc chủ quyền Việt Nam trên Biển Đông."
+  },
+  {
+    "id": "hist_quoc_khanh",
+    "category": "lịch sử",
+    "triggers": [
+      "ngày quốc khánh",
+      "mùng 2 tháng 9",
+      "tuyên ngôn độc lập"
+    ],
+    "reply": "Ngày 2 tháng 9 năm 1945 tại Quảng trường Ba Đình, Chủ tịch Hồ Chí Minh đã đọc Tuyên ngôn Độc lập khai sinh ra nước Việt Nam Dân chủ Cộng hòa."
+  },
+  {
+    "id": "hist_dien_bien_phu",
+    "category": "lịch sử",
+    "triggers": [
+      "chiến thắng điện biên phủ",
+      "mùng 7 tháng 5",
+      "đại tướng võ nguyên giáp"
+    ],
+    "reply": "Chiến thắng Điện Biên Phủ ngày 7 tháng 5 năm 1954 dưới sự chỉ huy của Đại tướng Võ Nguyên Giáp đã lừng lẫy năm châu, chấn động địa cầu."
+  },
+  {
+    "id": "hist_giai_phong",
+    "category": "lịch sử",
+    "triggers": [
+      "ngày giải phóng miền nam",
+      "30 tháng 4",
+      "thống nhất đất nước"
+    ],
+    "reply": "Ngày 30 tháng 4 năm 1975 là ngày Giải phóng miền Nam, thống nhất hoàn toàn đất nước Việt Nam."
+  },
+  {
+    "id": "hist_hung_vuong",
+    "category": "lịch sử",
+    "triggers": [
+      "giỗ tổ hùng vương",
+      "mùng 10 tháng 3",
+      "vua hùng"
+    ],
+    "reply": "Giỗ Tổ Hùng Vương diễn ra vào mùng 10 tháng 3 âm lịch hàng năm tại Đền Hùng, Phú Thọ để tưởng nhớ công lao dựng nước của các Vua Hùng."
+  },
+  {
+    "id": "hist_bach_dang",
+    "category": "lịch sử",
+    "triggers": [
+      "chiến thắng bạch đằng",
+      "ngô quyền",
+      "trần hưng đạo"
+    ],
+    "reply": "Sông Bạch Đằng gắn liền với ba chiến thắng lẫy lừng chống ngoại xâm của Ngô Quyền năm 938, Lê Hoàn năm 981 và Trần Hưng Đạo năm 1288."
+  },
+  {
+    "id": "hist_quang_trung",
+    "category": "lịch sử",
+    "triggers": [
+      "vua quang trung",
+      "nguyễn huệ",
+      "ngọc hồi đống đa"
+    ],
+    "reply": "Hoàng đế Quang Trung Nguyễn Huệ nổi tiếng với chiến thắng thần tốc Ngọc Hồi - Đống Đa mùa xuân Kỷ Dậu 1789, đánh tan 29 vạn quân Thanh."
+  },
+  {
+    "id": "hist_bac_ho",
+    "category": "lịch sử",
+    "triggers": [
+      "bác hồ sinh năm nào",
+      "ngày sinh bác hồ",
+      "quê bác hồ"
+    ],
+    "reply": "Chủ tịch Hồ Chí Minh sinh ngày 19 tháng 5 năm 1890 tại làng Kim Liên, huyện Nam Đàn, tỉnh Nghệ An."
+  },
+  {
+    "id": "cult_tet",
+    "category": "văn hóa",
+    "triggers": [
+      "tết nguyên đán",
+      "bánh chưng bánh dày",
+      "phong tục ngày tết"
+    ],
+    "reply": "Tết Nguyên Đán là dịp lễ quan trọng nhất trong năm của người Việt để sum họp gia đình, gói bánh chưng, chúc Tết đầu xuân và tưởng nhớ tổ tiên."
+  },
+  {
+    "id": "cult_trung_thu",
+    "category": "văn hóa",
+    "triggers": [
+      "tết trung thu",
+      "rằm tháng 8",
+      "chị hằng chú cuội"
+    ],
+    "reply": "Tết Trung Thu diễn ra vào rằm tháng 8 âm lịch, là tết thiếu nhi và tết đoàn viên với đèn ông sao, múa lân và bánh nướng bánh dẻo."
+  },
+  {
+    "id": "cult_ao_dai",
+    "category": "văn hóa",
+    "triggers": [
+      "áo dài việt nam",
+      "trang phục truyền thống"
+    ],
+    "reply": "Áo dài là trang phục truyền thống tôn vinh vẻ đẹp duyên dáng, thanh lịch của người phụ nữ Việt Nam, nổi tiếng trên toàn thế giới."
+  },
+  {
+    "id": "sci_light_speed",
+    "category": "khoa học",
+    "triggers": [
+      "tốc độ ánh sáng",
+      "ánh sáng nhanh bao nhiêu"
+    ],
+    "reply": "Ánh sáng truyền trong chân không với tốc độ xấp xỉ 300.000 ki-lô-mét mỗi giây — chỉ mất hơn 8 phút để đi từ Mặt Trời tới Trái Đất."
+  },
+  {
+    "id": "sci_sound_speed",
+    "category": "khoa học",
+    "triggers": [
+      "tốc độ âm thanh",
+      "sấm chớp",
+      "tại sao thấy chớp trước nghe sấm"
+    ],
+    "reply": "Âm thanh truyền trong không khí khoảng 343 mét mỗi giây, chậm hơn ánh sáng rất nhiều nên ta luôn thấy tia chớp trước rồi vài giây sau mới nghe tiếng sấm."
+  },
+  {
+    "id": "sci_rainbow",
+    "category": "khoa học",
+    "triggers": [
+      "tại sao có cầu vồng",
+      "cầu vồng có mấy màu"
+    ],
+    "reply": "Cầu vồng xuất hiện khi ánh sáng mặt trời khúc xạ và phản xạ qua các giọt nước mưa trong không khí, tách thành 7 màu: đỏ, cam, vàng, lục, lam, chàm, tím."
+  },
+  {
+    "id": "sci_solar_system",
+    "category": "khoa học",
+    "triggers": [
+      "hệ mặt trời có mấy hành tinh",
+      "hành tinh lớn nhất",
+      "sao hỏa"
+    ],
+    "reply": "Hệ Mặt Trời có 8 hành tinh: Thủy, Kim, Trái Đất, Hỏa, Mộc, Thổ, Thiên Vương và Hải Vương. Sao Mộc là hành tinh lớn nhất, còn Sao Thổ nổi tiếng với vành đai băng."
+  },
+  {
+    "id": "sci_earth_spin",
+    "category": "khoa học",
+    "triggers": [
+      "trái đất quay quanh mặt trời",
+      "tại sao có ngày và đêm",
+      "năm nhuận"
+    ],
+    "reply": "Trái Đất tự quay quanh trục mất 24 giờ tạo ra ngày và đêm, và quay quanh Mặt Trời mất khoảng 365 ngày 6 giờ — cứ 4 năm cộng dồn lại thành một năm nhuận 366 ngày."
+  },
+  {
+    "id": "sci_water_boil",
+    "category": "khoa học",
+    "triggers": [
+      "nước sôi ở bao nhiêu độ",
+      "nước đóng băng ở bao nhiêu độ"
+    ],
+    "reply": "Ở áp suất chuẩn mực nước biển, nước đóng băng ở 0 độ C và sôi ở 100 độ C. Lên vùng núi cao áp suất thấp hơn thì nước sôi sớm hơn một chút, khoảng 95–97 độ C."
+  },
+  {
+    "id": "sci_human_body",
+    "category": "khoa học",
+    "triggers": [
+      "cơ thể người có bao nhiêu xương",
+      "nhịp tim bình thường",
+      "nhiệt độ cơ thể"
+    ],
+    "reply": "Người trưởng thành có 206 chiếc xương, nhiệt độ cơ thể bình thường khoảng 36 phẩy 5 đến 37 phẩy 2 độ C, và nhịp tim nghỉ ngơi từ 60 đến 100 nhịp mỗi phút."
+  },
+  {
+    "id": "sci_sleep_hours",
+    "category": "khoa học",
+    "triggers": [
+      "ngủ mấy tiếng một ngày",
+      "ngủ bao nhiêu là đủ",
+      "mất ngủ"
+    ],
+    "reply": "Người trưởng thành nên ngủ từ 7 đến 8 tiếng mỗi đêm để não bộ hồi phục hoàn toàn; trước khi lái xe đường dài ngủ đủ giấc giúp phản xạ nhanh hơn rất nhiều."
+  },
+  {
+    "id": "sci_sky_blue",
+    "category": "khoa học",
+    "triggers": [
+      "tại sao bầu trời màu xanh",
+      "mây tạo thành thế nào"
+    ],
+    "reply": "Bầu trời có màu xanh dương vì khí quyển Trái Đất tán xạ ánh sáng bước sóng ngắn màu xanh mạnh hơn các màu khác từ Mặt Trời."
+  },
+  {
+    "id": "sci_lightning_car",
+    "category": "khoa học",
+    "triggers": [
+      "ngồi trong ô tô có bị sét đánh không",
+      "sét đánh vào ô tô"
+    ],
+    "reply": "Ngồi trong ô tô mui cứng khi trời giông sét khá an toàn nhờ hiệu ứng lồng Faraday dẫn dòng điện đi theo vỏ kim loại xuống đất — chỉ cần đóng kín cửa kính và không chạm vào phần kim loại nhé!"
+  },
+  {
+    "id": "health_water",
+    "category": "sức khỏe",
+    "triggers": [
+      "một ngày uống bao nhiêu nước",
+      "uống nước đủ"
+    ],
+    "reply": "Người trưởng thành nên uống khoảng 1 phẩy 5 đến 2 lít nước mỗi ngày, chia nhỏ từng ngụm đều đặn — trên xe luôn nên để sẵn chai nước lọc nhé!"
+  },
+  {
+    "id": "health_back_pain",
+    "category": "sức khỏe",
+    "triggers": [
+      "đau lưng khi lái xe",
+      "mỏi cổ vai gáy",
+      "tư thế ngồi lái"
+    ],
+    "reply": "Để đỡ đau lưng khi lái xe, chỉnh lưng ghế ngả khoảng 100 đến 110 độ, kê thêm gối tựa thắt lưng nhỏ và cứ mỗi 2 tiếng dừng xe vươn vai đi lại 5 phút nhé!"
+  },
+  {
+    "id": "health_eye_strain",
+    "category": "sức khỏe",
+    "triggers": [
+      "mỏi mắt khi lái xe",
+      "khô mắt",
+      "chói mắt"
+    ],
+    "reply": "Khi lái xe đường dài dễ mỏi mắt vì tập trung cao, nhớ chớp mắt thường xuyên, giữ kính lái sạch sẽ và dùng kính râm phân cực khi chạy ngược nắng nhé!"
+  },
+  {
+    "id": "health_coffee_time",
+    "category": "sức khỏe",
+    "triggers": [
+      "uống cà phê khi nào tốt",
+      "cà phê tỉnh ngủ"
+    ],
+    "reply": "Cà phê phát huy tác dụng tỉnh táo rõ nhất sau khi uống khoảng 20 đến 30 phút. Mẹo hay khi buồn ngủ đường dài là uống ly cà phê rồi chợp mắt 15 phút, dậy là tỉnh như sáo!"
+  },
+  {
+    "id": "health_heatstroke",
+    "category": "sức khỏe",
+    "triggers": [
+      "say nắng",
+      "sơ cứu say nắng",
+      "nắng nóng"
+    ],
+    "reply": "Nếu gặp người bị say nắng, đưa ngay vào chỗ râm mát, nới lỏng quần áo, chườm khăn mát vùng cổ, nách, bẹn và cho uống nước lọc từng ngụm nhỏ nếu còn tỉnh táo."
+  },
+  {
+    "id": "health_burn",
+    "category": "sức khỏe",
+    "triggers": [
+      "bị bỏng làm gì",
+      "sơ cứu bỏng"
+    ],
+    "reply": "Khi bị bỏng nhẹ, xả ngay nước mát sạch (không dùng nước đá lạnh hay kem đánh răng) lên vết bỏng từ 15 đến 20 phút rồi băng nhẹ bằng gạc sạch."
+  },
+  {
+    "id": "health_blood_pressure",
+    "category": "sức khỏe",
+    "triggers": [
+      "huyết áp bình thường bao nhiêu",
+      "huyết áp cao"
+    ],
+    "reply": "Huyết áp bình thường ở người trưởng thành khoảng 120 trên 80 milimet thủy ngân; nếu thường xuyên từ 140 trên 90 trở lên thì nên đi kiểm tra bác sĩ nhé!"
+  },
+  {
+    "id": "health_hangover",
+    "category": "sức khỏe",
+    "triggers": [
+      "giải rượu",
+      "uống gì giải rượu",
+      "đau đầu sau khi uống rượu"
+    ],
+    "reply": "Để đỡ mệt sau khi uống rượu bia, uống nhiều nước lọc, nước chanh mật ong, nước gừng ấm hoặc nước dừa để bù điện giải — và tuyệt đối không lái xe khi còn cồn nhé!"
+  },
+  {
+    "id": "car_abs_esc",
+    "category": "ô tô",
+    "triggers": [
+      "abs là gì",
+      "phanh abs",
+      "cân bằng điện tử esc",
+      "ebd là gì"
+    ],
+    "reply": "ABS là hệ thống chống bó cứng phanh giúp xe không trượt bánh khi phanh gấp; EBD phân bổ lực phanh từng bánh; còn ESC là cân bằng điện tử giúp chống văng đuôi khi vào cua trơn trượt — Fadil có đủ cả ba hệ thống này!"
+  },
+  {
+    "id": "car_cvt_meaning",
+    "category": "ô tô",
+    "triggers": [
+      "hộp số cvt là gì",
+      "số vô cấp",
+      "ưu điểm cvt"
+    ],
+    "reply": "Hộp số CVT là hộp số tự động vô cấp dùng dây đai thép và puly, giúp xe tăng tốc cực kỳ mượt không bị giật chuyển số và tiết kiệm xăng hơn khi đi phố."
+  },
+  {
+    "id": "car_gear_l",
+    "category": "ô tô",
+    "triggers": [
+      "số l dùng khi nào",
+      "chế độ l trên fadil",
+      "đổ đèo số mấy"
+    ],
+    "reply": "Chế độ L trên VinFast Fadil dùng để hãm động cơ khi xuống dốc dài hoặc cần sức kéo lớn lúc leo dốc cao, giúp giảm tải cho má phanh và tránh cháy phanh."
+  },
+  {
+    "id": "car_oil_change",
+    "category": "ô tô",
+    "triggers": [
+      "bao lâu thay dầu máy",
+      "thay nhớt xe",
+      "dầu máy fadil"
+    ],
+    "reply": "Dầu máy VinFast Fadil nên thay định kỳ mỗi 5.000 ki-lô-mét (dầu bán tổng hợp) hoặc 7.500 đến 10.000 ki-lô-mét (dầu tổng hợp toàn phần 5W-30), và thay lọc dầu sau mỗi 2 lần thay dầu."
+  },
+  {
+    "id": "car_cvt_oil",
+    "category": "ô tô",
+    "triggers": [
+      "bao lâu thay dầu hộp số",
+      "dầu cvt fadil",
+      "nhớt hộp số"
+    ],
+    "reply": "Dầu hộp số CVT trên VinFast Fadil nên kiểm tra và thay định kỳ mỗi 40.000 ki-lô-mét (hoặc sớm hơn ở mốc 30.000 ki-lô-mét nếu hay đi đèo dốc tải nặng) để hộp số luôn bền êm."
+  },
+  {
+    "id": "car_coolant",
+    "category": "ô tô",
+    "triggers": [
+      "nước làm mát bao nhiêu độ là bình thường",
+      "nhiệt độ nước làm mát",
+      "quá nhiệt"
+    ],
+    "reply": "Nhiệt độ nước làm mát động cơ Fadil bình thường nằm quanh 85 đến 98 độ C. Nếu vượt quá 105 độ C là dấu hiệu quá nhiệt — cần tắt A/C, giảm tải và tấp lề kiểm tra ngay!"
+  },
+  {
+    "id": "car_battery",
+    "category": "ô tô",
+    "triggers": [
+      "điện áp ắc quy bình thường",
+      "ắc quy yếu",
+      "bao lâu thay ắc quy"
+    ],
+    "reply": "Ắc quy ô tô khỏe khi tắt máy khoảng 12 phẩy 4 đến 12 phẩy 7 vôn, lúc nổ máy máy phát sạc lên 13 phẩy 8 đến 14 phẩy 4 vôn. Tuổi thọ bình thường khoảng 2 đến 3 năm."
+  },
+  {
+    "id": "car_brake_pad",
+    "category": "ô tô",
+    "triggers": [
+      "bao lâu thay má phanh",
+      "phanh kêu két két",
+      "dầu phanh"
+    ],
+    "reply": "Má phanh ô tô thường đi được 40.000 đến 60.000 ki-lô-mét tùy cung đường. Nếu đạp phanh nghe tiếng rít kim loại hoặc hành trình phanh sâu hơn bình thường thì nên kiểm tra ngay nhé!"
+  },
+  {
+    "id": "car_wiper",
+    "category": "ô tô",
+    "triggers": [
+      "gạt mưa kêu",
+      "bao lâu thay gạt mưa",
+      "nước rửa kính"
+    ],
+    "reply": "Lưỡi gạt mưa nên thay mỗi 6 đến 12 tháng khi thấy gạt để lại vệt nước hoặc kêu rít; nhớ dùng dung dịch nước rửa kính chuyên dụng thay vì nước rửa bát để không chai cao su."
+  },
+  {
+    "id": "car_warm_up",
+    "category": "ô tô",
+    "triggers": [
+      "sáng ra có cần nổ máy chờ không",
+      "làm ấm máy buổi sáng"
+    ],
+    "reply": "Buổi sáng khởi động xe chỉ cần nổ máy chờ khoảng 30 giây đến 1 phút cho vòng tua hạ xuống dưới 1.000 vòng/phút rồi chạy nhẹ nhàng vài phút đầu, không cần đậu nổ máy quá lâu tốn xăng."
+  },
+  {
+    "id": "car_park_slope",
+    "category": "ô tô",
+    "triggers": [
+      "đỗ xe trên dốc",
+      "về p kéo phanh tay"
+    ],
+    "reply": "Khi đỗ xe trên dốc: đạp phanh chân dừng hẳn, về số N, kéo phanh tay chặt, nhả phanh chân cho xe tựa vào phanh tay trước rồi mới đẩy cần số về P — làm vậy hộp số bền hơn hẳn!"
+  },
+  {
+    "id": "law_safe_distance",
+    "category": "giao thông",
+    "triggers": [
+      "khoảng cách an toàn",
+      "giữ khoảng cách trên cao tốc"
+    ],
+    "reply": "Khoảng cách an toàn tối thiểu trên đường khô ráo: chạy 60 km/h giữ tối thiểu 35 mét; 60–80 km/h giữ 55 mét; 80–100 km/h giữ 70 mét; 100–120 km/h giữ 100 mét."
+  },
+  {
+    "id": "law_seatbelt",
+    "category": "giao thông",
+    "triggers": [
+      "không thắt dây an toàn phạt bao nhiêu",
+      "thắt dây an toàn ghế sau"
+    ],
+    "reply": "Theo quy định giao thông Việt Nam, cả người lái và người ngồi ghế sau có trang bị dây an toàn đều bắt buộc phải thắt dây khi xe chạy, vừa tránh bị phạt vừa giảm hơn 50% nguy cơ chấn thương."
+  },
+  {
+    "id": "law_red_light",
+    "category": "giao thông",
+    "triggers": [
+      "vượt đèn đỏ",
+      "đèn vàng có được đi không"
+    ],
+    "reply": "Đèn vàng báo hiệu phải dừng lại trước vạch dừng, trừ trường hợp xe đã đi quá vạch dừng rồi thì được đi tiếp; tuyệt đối không cố tăng ga vượt đèn đỏ rất nguy hiểm và bị phạt rất nặng."
+  },
+  {
+    "id": "law_highway_lane",
+    "category": "giao thông",
+    "triggers": [
+      "đi làn nào trên cao tốc",
+      "làn khẩn cấp cao tốc"
+    ],
+    "reply": "Trên đường cao tốc, đi đúng tốc độ tối thiểu và tối đa của từng làn, chỉ dùng làn ngoài cùng bên trái để vượt hoặc chạy nhanh, và tuyệt đối không đi vào làn dừng khẩn cấp."
+  },
+  {
+    "id": "tech_obd2",
+    "category": "công nghệ",
+    "triggers": [
+      "obd2 là gì",
+      "cổng obd2 ở đâu",
+      "elm327 là gì"
+    ],
+    "reply": "OBD2 là cổng chẩn đoán điện tử tiêu chuẩn trên ô tô, nằm ngay dưới vô lăng bên trái. Cắm cục Vgate ELM327 vào là đầu OXPRO đọc được trực tiếp nhiệt độ nước, vòng tua, điện áp và mã lỗi động cơ."
+  },
+  {
+    "id": "tech_gps",
+    "category": "công nghệ",
+    "triggers": [
+      "gps hoạt động thế nào",
+      "gps có cần mạng không"
+    ],
+    "reply": "GPS nhận tín hiệu trực tiếp từ các vệ tinh bay quanh Trái Đất nên đo được tốc độ, độ cao và tọa độ 100% không cần mạng 4G; chỉ khi tải bản đồ mới hoặc tìm địa chỉ online mới cần mạng."
+  },
+  {
+    "id": "tech_ai",
+    "category": "công nghệ",
+    "triggers": [
+      "ai là gì",
+      "trí tuệ nhân tạo"
+    ],
+    "reply": "AI hay trí tuệ nhân tạo là công nghệ giúp máy tính học hỏi, nhận diện giọng nói, hình ảnh và trò chuyện thông minh — như bộ AI nhận diện giọng nói trên chính màn hình xe mình đây!"
+  },
+  {
+    "id": "tech_phone_charge",
+    "category": "công nghệ",
+    "triggers": [
+      "sạc điện thoại trên ô tô",
+      "sạc pin đúng cách"
+    ],
+    "reply": "Nên dùng tẩu sạc ô tô loại tốt có ổn áp, rút dây sạc hoặc tắt sạc trước khi đề nổ máy để tránh dòng điện khởi động chập chờn làm chai pin điện thoại."
+  },
+  {
+    "id": "food_pho",
+    "category": "ẩm thực",
+    "triggers": [
+      "phở việt nam",
+      "phở bò",
+      "món ngon việt nam"
+    ],
+    "reply": "Phở bò là quốc hồn quốc túy của ẩm thực Việt Nam, nổi tiếng thế giới với nước dùng ninh từ xương bò cùng quế, hồi, thảo quả thơm nức mũi."
+  },
+  {
+    "id": "food_banh_mi",
+    "category": "ẩm thực",
+    "triggers": [
+      "bánh mì việt nam",
+      "bánh mì kẹp"
+    ],
+    "reply": "Bánh mì Việt Nam từng nhiều lần lọt top những món ăn đường phố ngon nhất thế giới nhờ vỏ giòn rụm kết hợp pate, thịt nguội, đồ chua và rau mùi hài hòa."
+  },
+  {
+    "id": "food_coffee_vn",
+    "category": "ẩm thực",
+    "triggers": [
+      "cà phê việt nam",
+      "cà phê sữa đá",
+      "cà phê trứng"
+    ],
+    "reply": "Việt Nam là nước xuất khẩu cà phê Robusta lớn nhất thế giới, nổi tiếng với cà phê sữa đá đậm đà và món cà phê trứng béo ngậy đặc sản Hà Nội."
+  },
+  {
+    "id": "tip_car_smell",
+    "category": "mẹo vặt",
+    "triggers": [
+      "khử mùi đồ ăn trong xe",
+      "để gì trong xe cho thơm"
+    ],
+    "reply": "Để khử mùi đồ ăn hoặc mùi ẩm trên xe, có thể đặt túi than hoạt tính, vài hạt cà phê rang nguyên hạt hoặc vỏ bưởi, lá dứa tươi — vừa thơm tự nhiên vừa không bị đau đầu như nước hoa hóa học."
+  },
+  {
+    "id": "tip_clean_glass",
+    "category": "mẹo vặt",
+    "triggers": [
+      "lau kính ô tô sạch",
+      "kính bị ố mốc"
+    ],
+    "reply": "Để kính lái luôn trong suốt khi đi mưa ban đêm, định kỳ lau sạch bằng dung dịch tẩy ố kính và kiểm tra phủ nano chống bám nước cho tầm nhìn rõ hơn hẳn."
+  },
+  {
+    "id": "sport_offside",
+    "category": "thể thao",
+    "triggers": [
+      "luật việt vị là gì",
+      "việt vị trong bóng đá"
+    ],
+    "reply": "Một cầu thủ bị tính là việt vị khi đứng ở phần sân đối phương, gần đường biên ngang hơn cả bóng và cầu thủ phòng ngự áp chót vào thời điểm đồng đội chuyền bóng."
+  },
+  {
+    "id": "sport_worldcup",
+    "category": "thể thao",
+    "triggers": [
+      "world cup mấy năm một lần",
+      "đội nào vô địch world cup nhiều nhất"
+    ],
+    "reply": "World Cup diễn ra 4 năm một lần. Đội tuyển Brazil đang giữ kỷ lục vô địch nhiều nhất với 5 lần đăng quang."
+  },
+  {
+    "id": "sport_exercise",
+    "category": "thể thao",
+    "triggers": [
+      "chạy bộ có tác dụng gì",
+      "tập thể dục mỗi ngày"
+    ],
+    "reply": "Chỉ cần đi bộ nhanh hoặc chạy bộ nhẹ 30 phút mỗi ngày giúp tim mạch khỏe mạnh, giảm stress rõ rệt và ngủ sâu giấc hơn hẳn."
+  },
+  {
+    "id": "life_stress",
+    "category": "tâm lý",
+    "triggers": [
+      "làm sao hết stress",
+      "cách giảm căng thẳng",
+      "áp lực quá"
+    ],
+    "reply": "Khi thấy căng thẳng quá, thử kỹ thuật thở 4-7-8: hít sâu 4 giây, giữ nhẹ 7 giây rồi thở ra chậm 8 giây — lặp lại 3 lần là nhịp tim dịu xuống và đầu óc nhẹ hẳn ngay!"
+  },
+  {
+    "id": "life_calm",
+    "category": "tâm lý",
+    "triggers": [
+      "làm sao giữ bình tĩnh",
+      "nóng tính"
+    ],
+    "reply": "Mẹo giữ bình tĩnh cực dễ là đếm thầm từ 1 đến 5 trước khi phản ứng — chỉ 5 giây đó đủ để lý trí thắng cảm xúc và tránh những quyết định vội vàng."
+  },
+  {
+    "id": "life_time_mgmt",
+    "category": "tâm lý",
+    "triggers": [
+      "quản lý thời gian",
+      "làm việc hiệu quả",
+      "trì hoãn"
+    ],
+    "reply": "Quy tắc 2 phút rất hay: việc gì làm xong trong dưới 2 phút thì làm luôn ngay lập tức, còn việc lớn thì chia thành từng bước nhỏ 15 phút để bắt đầu nhẹ nhàng."
+  },
+  {
+    "id": "life_savings",
+    "category": "tài chính",
+    "triggers": [
+      "cách tiết kiệm tiền",
+      "quy tắc 50 30 20"
+    ],
+    "reply": "Quy tắc tài chính cá nhân phổ biến là 50-30-20: 50% thu nhập cho nhu cầu thiết yếu, 30% cho sở thích cá nhân và 20% để tiết kiệm hoặc đầu tư dự phòng."
+  },
+  {
+    "id": "life_gratitude",
+    "category": "tâm lý",
+    "triggers": [
+      "bí quyết hạnh phúc",
+      "làm sao để vui hơn"
+    ],
+    "reply": "Bí quyết đơn giản nhất để thấy vui mỗi ngày là tối trước khi ngủ nghĩ lại 3 điều nhỏ bé tốt đẹp vừa xảy ra trong ngày — dù chỉ là một bữa cơm ngon hay một chuyến xe về nhà bình an."
+  },
+  {
+    "id": "cal_leap_year",
+    "category": "kiến thức",
+    "triggers": [
+      "năm nhuận là gì",
+      "tháng 2 có bao nhiêu ngày"
+    ],
+    "reply": "Năm nhuận có 366 ngày, trong đó tháng 2 có 29 ngày thay vì 28 ngày, xuất hiện mỗi 4 năm một lần ở những năm chia hết cho 4."
+  },
+  {
+    "id": "cal_lunar",
+    "category": "kiến thức",
+    "triggers": [
+      "lịch âm là gì",
+      "rằm là ngày mấy"
+    ],
+    "reply": "Lịch âm tính theo chu kỳ quay của Mặt Trăng quanh Trái Đất, mỗi tháng khoảng 29 hoặc 30 ngày, ngày rằm là ngày 15 khi trăng tròn nhất."
+  },
+  {
+    "id": "conv_units_basic",
+    "category": "kiến thức",
+    "triggers": [
+      "1 dặm bằng bao nhiêu km",
+      "1 inch bằng bao nhiêu cm",
+      "1 hải lý bao nhiêu km"
+    ],
+    "reply": "1 dặm (mile) bằng khoảng 1 phẩy 61 ki-lô-mét; 1 hải lý bằng 1 phẩy 85 ki-lô-mét; còn 1 inch bằng 2 phẩy 54 xăng-ti-mét nhé!"
+  },
+  {
+    "id": "conv_temp_basic",
+    "category": "kiến thức",
+    "triggers": [
+      "đổi độ f sang độ c",
+      "độ f là gì"
+    ],
+    "reply": "Để đổi từ độ F sang độ C, lấy độ F trừ 32 rồi chia cho 1 phẩy 8. Ví dụ 68 độ F tương đương đúng 20 độ C mát mẻ."
+  },
+  {
+    "id": "conv_weight_basic",
+    "category": "kiến thức",
+    "triggers": [
+      "1 tạ bằng bao nhiêu cân",
+      "1 tấn bằng bao nhiêu cân",
+      "1 yến bao nhiêu cân"
+    ],
+    "reply": "1 yến bằng 10 cân, 1 tạ bằng 100 cân, và 1 tấn bằng 1.000 cân (ki-lô-gam) nhé!"
+  },
+  {
+    "id": "conv_gold_unit",
+    "category": "kiến thức",
+    "triggers": [
+      "1 cây vàng mấy chỉ",
+      "1 lượng vàng mấy gam"
+    ],
+    "reply": "1 cây vàng (1 lượng vàng) bằng đúng 10 chỉ vàng, nặng 37 phẩy 5 gam nhé!"
+  }
+]

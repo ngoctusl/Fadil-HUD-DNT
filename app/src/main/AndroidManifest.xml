@@ -45,14 +45,28 @@
 
     <queries>
         <package android:name="com.zing.mp3" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.spotify.music" />
+        <package android:name="ht.nct" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="app.revanced.android.youtube" />
+        <package android:name="com.vanced.android.youtube" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.liskovsoft.smarttubetv.beta" />
+        <package android:name="com.teamsmart.videomanager.tv" />
         <package android:name="vn.vietmap.live" />
         <package android:name="vn.vietmap.s2" />
         <package android:name="vn.vietmap.s1" />
-        <package android:name="com.google.android.youtube" />
-        <package android:name="app.revanced.android.youtube" />
         <package android:name="com.google.android.apps.maps" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 

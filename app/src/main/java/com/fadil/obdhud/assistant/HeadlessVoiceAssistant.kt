@@ -33,13 +33,16 @@ class HeadlessVoiceAssistant(
     private val onSpeak: (text: String, queueAdd: Boolean) -> Unit,
     private val onVoiceUiUpdate: (header: String, body: String, isListening: Boolean, durationMs: Long) -> Unit,
     private val onVoiceUiClear: () -> Unit,
-    private val onPauseAmbientMic: (paused: Boolean) -> Unit
+    private val onPauseAmbientMic: (paused: Boolean) -> Unit,
+    private val onActiveListeningChanged: (active: Boolean) -> Unit = {}
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private var hasCommittedTurn = false
+    private var currentSpeakerName: String? = null
+    private var isAutoTriggeredTurn = false
     private var lastPartialText = ""
     private var partialCommitRunnable: Runnable? = null
 
@@ -48,8 +51,28 @@ class HeadlessVoiceAssistant(
             if (isListening) {
                 stopListening(showCancelUi = true)
             } else {
+                currentSpeakerName = null
+                isAutoTriggeredTurn = false
                 startListening()
             }
+        }
+    }
+
+    fun startAutoDetectedListen(speakerName: String?, newlyEnrolledName: String?) {
+        mainHandler.post {
+            if (isListening) return@post
+            currentSpeakerName = speakerName
+            isAutoTriggeredTurn = true
+            startListening(newlyEnrolledName = newlyEnrolledName)
+        }
+    }
+
+    fun processUnifiedUtterance(spoken: String, speakerName: String?, isAutoTriggered: Boolean) {
+        mainHandler.post {
+            if (isListening) return@post
+            currentSpeakerName = speakerName
+            isAutoTriggeredTurn = isAutoTriggered
+            handleSpokenText(spoken)
         }
     }
 
@@ -64,7 +87,7 @@ class HeadlessVoiceAssistant(
         }
     }
 
-    private fun startListening() {
+    private fun startListening(newlyEnrolledName: String? = null) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(context, "Quý khách cần cấp quyền Micro trong ứng dụng để nói chuyện rảnh tay.", Toast.LENGTH_LONG).show()
             runCatching {
@@ -84,12 +107,19 @@ class HeadlessVoiceAssistant(
         }
 
         onPauseAmbientMic(true)
+        onActiveListeningChanged(true)
         clearPartialCommitTimer()
         hasCommittedTurn = false
         lastPartialText = ""
         isListening = true
 
-        onVoiceUiUpdate("🎤 Fadil đang nghe...", "Hãy nói yêu cầu hoặc trò chuyện ngay...", true, 15_000L)
+        val spkTag = currentSpeakerName?.let { " ($it)" } ?: ""
+        val subHint = if (!newlyEnrolledName.isNullOrBlank()) {
+            "Đã lưu mẫu $newlyEnrolledName (vào Cài đặt để đặt tên) • Đang nghe..."
+        } else {
+            "Hãy nói yêu cầu hoặc trò chuyện ngay..."
+        }
+        onVoiceUiUpdate("🎤 Fadil đang nghe$spkTag...", subHint, true, 15_000L)
 
         val recognizer = ensureWarmRecognizer()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -123,6 +153,7 @@ class HeadlessVoiceAssistant(
         isListening = false
         runCatching { speechRecognizer?.cancel() }
         onPauseAmbientMic(false)
+        onActiveListeningChanged(false)
         if (showCancelUi) {
             onVoiceUiClear()
         }
@@ -150,11 +181,16 @@ class HeadlessVoiceAssistant(
                 clearPartialCommitTimer()
                 isListening = false
                 onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
                 if (hasCommittedTurn) return
                 if (lastPartialText.length >= 2) {
                     val committed = lastPartialText
                     hasCommittedTurn = true
                     handleSpokenText(committed)
+                    return
+                }
+                if (isAutoTriggeredTurn) {
+                    onVoiceUiClear()
                     return
                 }
                 val errMsg = when (error) {
@@ -170,6 +206,7 @@ class HeadlessVoiceAssistant(
                 clearPartialCommitTimer()
                 isListening = false
                 onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
                 if (hasCommittedTurn) return
                 val spoken = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -213,6 +250,7 @@ class HeadlessVoiceAssistant(
                 isListening = false
                 runCatching { speechRecognizer?.stopListening() }
                 onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
                 handleSpokenText(partial)
             }
         }
@@ -229,12 +267,23 @@ class HeadlessVoiceAssistant(
         val telemetry = telemetryProvider()
         val trip = tripStatsProvider()
 
-        // Tầng 1: Lệnh điều khiển cục bộ tức thì (không mở tab)
-        val localRes = LocalVoiceCommandRouter.tryHandleLocalCommand(context, spoken, telemetry)
+        // Tầng 1: Lệnh điều khiển cục bộ & dẫn đường thông minh tức thì (không mở tab)
+        val localRes = LocalVoiceCommandRouter.tryHandleLocalCommand(
+            context = context,
+            rawText = spoken,
+            telemetry = telemetry,
+            onAsyncStatus = { header, body, speakNow ->
+                mainHandler.post {
+                    val dur = (body.length * 65L).coerceIn(5_500L, 10_000L)
+                    onVoiceUiUpdate(header, body, false, dur)
+                    if (speakNow && body.isNotBlank()) onSpeak(body, false)
+                }
+            }
+        )
         if (localRes.handled) {
             val reply = localRes.spokenReply
             if (reply.isNotBlank()) {
-                onVoiceUiUpdate("⚡ Lệnh nhanh", "“$spoken” → $reply", false, 5_500L)
+                onVoiceUiUpdate("⚡ Lệnh nhanh", "“$spoken” → $reply", false, 6_000L)
                 onSpeak(reply, false)
             } else {
                 onVoiceUiUpdate("⚡ Lệnh nhanh", "Đã thực hiện: $spoken", false, 3_500L)
@@ -243,15 +292,31 @@ class HeadlessVoiceAssistant(
         }
 
         // Tầng 1.5: Bộ não Tiếng Việt 100% OFFLINE (< 5ms, KHÔNG MỞ TAB!)
-        val offlineReply = OfflineVietnameseBrain.tryReply(context, spoken, telemetry, trip)
+        val offlineReply = OfflineVietnameseBrain.tryReply(
+            context = context,
+            rawText = spoken,
+            telemetry = telemetry,
+            tripStats = trip,
+            speakerOverride = currentSpeakerName,
+            requireHighConfidence = isAutoTriggeredTurn
+        )
         if (!offlineReply.isNullOrBlank()) {
             val showDuration = (offlineReply.length * 65L).coerceIn(5_500L, 11_000L)
-            onVoiceUiUpdate("🤖 Fadil Offline", offlineReply, false, showDuration)
+            val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
+            onVoiceUiUpdate("🤖 Fadil Offline$spkBadge", offlineReply, false, showDuration)
             onSpeak(offlineReply, false)
             return
         }
 
-        // Tầng 2: Chỉ mở Gemini WebView khi thực sự cần tra mạng / dữ liệu trực tuyến
+        // Nếu kích hoạt tự động từ mic rảnh tay mà không khớp lệnh hay câu hỏi rõ ràng -> im lặng tuyệt đối
+        if (isAutoTriggeredTurn && !spoken.lowercase().let {
+                it.contains("gemini") || it.contains("tra mạng") || it.contains("thời tiết") || it.contains("giá vàng")
+            }) {
+            onVoiceUiClear()
+            return
+        }
+
+        // Tầng 2: Tra cứu online chính xác (luôn có câu yêu cầu đợi -> tra nhanh trên HUD trước, cần chuyên sâu mới mở Gemini)
         if (!isOnline()) {
             val noNetMsg = "Hiện xe chưa có mạng 4G để tra trực tuyến. Quý khách vẫn có thể hỏi chuyện xe, bảo dưỡng, luật giao thông, tính nhẩm, đố vui hoặc trò chuyện offline ngay trên thanh HUD ạ."
             onVoiceUiUpdate("📡 Chế độ Offline", noNetMsg, false, 7_500L)
@@ -259,16 +324,34 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        onVoiceUiUpdate("✨ Đang mở Gemini tra mạng...", "“$spoken”", false, 4_000L)
-        onSpeak("Để em mở Gemini tra mạng cho quý khách ngay nhé.", false)
-        runCatching {
-            context.startActivity(
-                Intent(context, GeminiWebViewActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra(GeminiWebViewActivity.EXTRA_INITIAL_PROMPT, spoken)
+        val who = currentSpeakerName ?: "quý khách"
+        val waitMsg = "Dạ câu này để em tra nhanh trên mạng cho chính xác, $who đợi em một chút nhé!"
+        onVoiceUiUpdate("🌐 Đang tra mạng...", "“$spoken” • $waitMsg", false, 8_000L)
+        onSpeak(waitMsg, false)
+
+        val appCtx = context.applicationContext
+        val forceGemini = spoken.lowercase().contains("gemini")
+        Thread {
+            val quickAns = if (forceGemini) null else OnlineQuickLookupEngine.quickSearchAnswer(appCtx, spoken)
+            mainHandler.post {
+                if (!quickAns.isNullOrBlank()) {
+                    val dur = (quickAns.length * 65L).coerceIn(6_500L, 12_000L)
+                    onVoiceUiUpdate("🌐 Tra cứu nhanh", quickAns, false, dur)
+                    onSpeak(quickAns, false)
+                } else {
+                    onVoiceUiUpdate("✨ Đang mở Gemini tra chi tiết...", "“$spoken”", false, 4_500L)
+                    onSpeak("Để em mở Gemini tra chi tiết cho $who ngay nhé!", false)
+                    runCatching {
+                        appCtx.startActivity(
+                            Intent(appCtx, GeminiWebViewActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                putExtra(GeminiWebViewActivity.EXTRA_INITIAL_PROMPT, spoken)
+                            }
+                        )
+                    }
                 }
-            )
-        }
+            }
+        }.start()
     }
 
     private fun isOnline(): Boolean {

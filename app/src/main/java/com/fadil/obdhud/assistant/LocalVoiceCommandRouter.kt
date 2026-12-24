@@ -15,6 +15,8 @@ import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.service.ObdForegroundService
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -39,7 +41,8 @@ object LocalVoiceCommandRouter {
     fun tryHandleLocalCommand(
         context: Context,
         rawText: String,
-        telemetry: TelemetryData? = null
+        telemetry: TelemetryData? = null,
+        onAsyncStatus: ((header: String, body: String, speakNow: Boolean) -> Unit)? = null
     ): CommandResult {
         val text = rawText.trim()
         val lower = text.lowercase(Locale.ROOT)
@@ -81,66 +84,138 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // 3. Mở Zing MP3 (kèm tìm & phát bài hát nếu có)
-        if (lower.contains("zing") || lower.startsWith("mở nhạc") || lower.startsWith("bật nhạc") || lower.startsWith("phát nhạc") || lower.startsWith("nghe nhạc")) {
-            if (!lower.contains("youtube") && !lower.contains("du túp")) {
-                val query = extractQuery(
-                    text,
-                    listOf(
-                        "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát",
-                        "mở bài", "bật bài", "phát bài", "nghe bài",
-                        "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc",
-                        "mở zing mp3", "mở zing", "trên zing mp3", "trên zing", "zing mp3", "zing"
-                    )
-                )
-                val ok = openZingMp3(context, query)
-                val reply = if (!ok) {
-                    "Chưa thấy ứng dụng Zing MP3 trên màn hình xe."
-                } else if (query.isNotBlank()) {
-                    "Đang mở Zing MP3 tìm bài $query."
-                } else {
-                    "Đang mở Zing MP3."
-                }
-                return CommandResult(true, reply, shouldAutoMinimize = ok)
-            }
-        }
+        // 3 & 4. Mở bài hát / nhạc / video kiểu Kiki Auto (tự động phát ngay trên Zing MP3 / YouTube / ReVanced / Spotify)
+        val isYouTubeIntent = lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video") || lower.contains("xem video")
+        val isSpotifyIntent = lower.contains("spotify")
+        val isZingIntent = lower.contains("zing")
+        val isSongOrMusicIntent = isZingIntent || isSpotifyIntent || isYouTubeIntent ||
+            listOf(
+                "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
+                "mở bài ", "bật bài ", "phát bài ", "nghe bài ", "cho nghe bài",
+                "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc", "cho nghe nhạc", "mở ca khúc", "bật ca khúc"
+            ).any { lower.contains(it) }
 
-        // 4. Mở YouTube
-        if (lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video")) {
+        if (isSongOrMusicIntent) {
             val query = extractQuery(
                 text,
-                listOf("mở youtube", "mở video", "trên youtube", "youtube", "du túp", "tìm")
+                listOf(
+                    "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp mình", "giúp em", "hãy",
+                    "cho nghe bài hát", "cho nghe bài", "cho nghe nhạc", "cho nghe",
+                    "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
+                    "mở ca khúc", "bật ca khúc", "mở bài", "bật bài", "phát bài", "nghe bài",
+                    "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc",
+                    "mở video", "xem video", "mở youtube", "trên youtube", "youtube", "du túp",
+                    "mở zing mp3", "mở zing", "trên zing mp3", "trên zing", "zing mp3", "zing",
+                    "mở spotify", "trên spotify", "spotify", "tìm bài", "tìm"
+                )
             )
-            val ok = openYouTube(context, query)
-            val reply = if (!ok) {
-                "Không tìm thấy ứng dụng YouTube trên màn hình."
-            } else if (query.isNotBlank()) {
-                "Đang mở YouTube tìm $query."
-            } else {
-                "Đang mở YouTube."
+            val appUsed = playMusicLikeKiki(
+                context = context,
+                query = query,
+                preferYouTube = isYouTubeIntent,
+                preferZing = isZingIntent,
+                preferSpotify = isSpotifyIntent
+            )
+            val reply = when {
+                appUsed == null -> "Chưa tìm thấy ứng dụng nghe nhạc hoặc YouTube trên màn hình xe."
+                query.isNotBlank() -> "Đang mở $appUsed phát bài $query cho quý khách."
+                else -> "Đang mở $appUsed cho quý khách."
             }
-            return CommandResult(true, reply, shouldAutoMinimize = ok)
+            return CommandResult(true, reply, shouldAutoMinimize = appUsed != null)
         }
 
-        // 5. Mở Vietmap Live / Dẫn đường Google Maps
-        if (lower.contains("vietmap") || lower.contains("việt map") || lower.contains("bản đồ")) {
+        // 5. Dẫn đường & tìm địa điểm gần đây thông minh (ƯU TIÊN Vietmap Live -> Google Maps)
+        val wantsGoogleMapsExplicit = lower.contains("google map") || lower.contains("gú gồ") || lower.contains("gu gồ")
+        val wantsVietmapExplicit = lower.contains("vietmap") || lower.contains("việt map")
+        val isNearbySearch = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) } &&
+            listOf(
+                "quán ăn", "nhà hàng", "quán phở", "quán cơm", "cà phê", "cafe", "trà sữa",
+                "cây xăng", "trạm xăng", "đổ xăng", "gara", "sửa xe", "rửa xe", "lốp",
+                "bệnh viện", "hiệu thuốc", "nhà thuốc", "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "chợ", "siêu thị"
+            ).any { lower.contains(it) }
+        val isNavIntent = isNearbySearch ||
+            listOf(
+                "dẫn đường", "chỉ đường", "đưa anh đến", "đưa em đến", "đưa mình đến",
+                "đưa anh tới", "đưa em tới", "đưa mình tới", "đi đến ", "đi tới ", "tìm đường"
+            ).any { lower.contains(it) }
+
+        if (isNavIntent) {
+            val dest = extractQuery(
+                text,
+                listOf(
+                    "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy",
+                    "dẫn đường cho anh đến", "dẫn đường cho em đến", "dẫn đường cho mình đến",
+                    "dẫn đường cho anh tới", "dẫn đường cho em tới", "dẫn đường cho mình tới",
+                    "dẫn đường đến", "dẫn đường tới", "dẫn đường về", "dẫn đường ra", "dẫn đường đi", "dẫn đường",
+                    "chỉ đường cho anh đến", "chỉ đường đến", "chỉ đường tới", "chỉ đường về", "chỉ đường ra", "chỉ đường",
+                    "đưa anh đến", "đưa em đến", "đưa mình đến", "đưa anh tới", "đưa em tới", "đưa mình tới",
+                    "tìm đường đến", "tìm đường tới", "đi đến", "đi tới", "tìm cho anh", "tìm giúp anh", "tìm",
+                    "bằng vietmap live", "bằng vietmap", "trên vietmap", "vietmap live", "vietmap", "việt map",
+                    "bằng google maps", "bằng google map", "google maps", "google map"
+                )
+            )
+            if (dest.isNotBlank()) {
+                val appCtx = context.applicationContext
+                if (OnlineQuickLookupEngine.isOnline(appCtx)) {
+                    // Đọc câu yêu cầu đợi ngay lập tức, sau đó tìm tọa độ chính xác trên mạng rồi ưu tiên mở Vietmap Live
+                    Thread {
+                        val found = OnlineQuickLookupEngine.findNearestPlace(appCtx, dest, preferNearby = isNearbySearch)
+                        mainHandler.post {
+                            val openedApp = if (found != null) {
+                                openNavigationSmart(
+                                    context = appCtx,
+                                    destination = found.name,
+                                    lat = found.lat,
+                                    lon = found.lon,
+                                    preferGoogleMaps = wantsGoogleMapsExplicit
+                                )
+                            } else {
+                                openNavigationSmart(
+                                    context = appCtx,
+                                    destination = dest,
+                                    lat = null,
+                                    lon = null,
+                                    preferGoogleMaps = wantsGoogleMapsExplicit
+                                )
+                            }
+                            val msg = when {
+                                openedApp == null -> "Chưa tìm thấy Vietmap Live hay Google Maps trên màn hình xe ạ."
+                                found != null -> {
+                                    val distTxt = found.distanceKm?.let {
+                                        val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
+                                        ", cách đây khoảng $kmStr ki-lô-mét"
+                                    } ?: ""
+                                    "Em tìm thấy ${found.name}$distTxt. Đang mở $openedApp dẫn đường ngay cho quý khách!"
+                                }
+                                else -> "Đang mở $openedApp dẫn đường đến $dest cho quý khách!"
+                            }
+                            onAsyncStatus?.invoke("🗺️ Dẫn đường $openedApp", msg, true)
+                        }
+                    }.start()
+                    return CommandResult(
+                        handled = true,
+                        spokenReply = "Dạ để em tìm địa chỉ $dest trên mạng cho chính xác, quý khách đợi em mấy giây nhé!",
+                        shouldAutoMinimize = false
+                    )
+                } else {
+                    val openedApp = openNavigationSmart(context, dest, null, null, preferGoogleMaps = wantsGoogleMapsExplicit)
+                    val reply = if (openedApp != null) {
+                        "Đang mở $openedApp dẫn đường đến $dest."
+                    } else {
+                        "Không mở được Vietmap Live hoặc Google Maps trên màn hình."
+                    }
+                    return CommandResult(true, reply, shouldAutoMinimize = openedApp != null)
+                }
+            }
+        }
+
+        if (wantsVietmapExplicit || lower.contains("mở bản đồ")) {
             val ok = openVietmap(context)
             return CommandResult(
                 true,
                 if (ok) "Đang mở Vietmap Live." else "Không tìm thấy Vietmap trên màn hình.",
                 shouldAutoMinimize = ok
             )
-        }
-        if (lower.startsWith("dẫn đường") || lower.startsWith("chỉ đường") || lower.contains("đi đến ") || lower.contains("về ")) {
-            if (lower.contains("dẫn đường") || lower.contains("chỉ đường") || lower.contains("google map")) {
-                val dest = extractQuery(
-                    text,
-                    listOf("dẫn đường đến", "dẫn đường tới", "dẫn đường về", "dẫn đường", "chỉ đường đến", "chỉ đường tới", "chỉ đường về", "chỉ đường", "bằng google maps", "google maps")
-                )
-                val ok = openNavigation(context, dest)
-                val reply = if (dest.isNotBlank() && ok) "Đang mở dẫn đường đến $dest." else if (ok) "Đang mở bản đồ dẫn đường." else "Không mở được ứng dụng bản đồ."
-                return CommandResult(true, reply, shouldAutoMinimize = ok)
-            }
         }
 
         // 5B. Chuyển 3 Chế độ Khoang lái xe sang (Drive Moods)
@@ -452,13 +527,65 @@ object LocalVoiceCommandRouter {
         return sb.toString()
     }
 
-    private fun openZingMp3(context: Context, query: String): Boolean {
-        val pkg = "com.zing.mp3"
+    private fun isPackageInstalled(context: Context, pkg: String): Boolean {
+        return runCatching {
+            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Mở & TỰ ĐỘNG PHÁT bài hát kiểu Kiki Auto trên đầu Android ô tô:
+     * - Nếu chỉ định Zing MP3 / Spotify -> ưu tiên mở app đó bằng MEDIA_PLAY_FROM_SEARCH.
+     * - Nếu chỉ định YouTube/Video hoặc gọi mở bài hát chung -> tìm trực tiếp videoId YouTube đầu tiên
+     *   và mở thẳng link `watch?v=...` trong YouTube / ReVanced / SmartTube để TỰ PHÁT NGAY (không chỉ dừng ở trang tìm kiếm),
+     *   hoặc ưu tiên Zing MP3 / YouTube Music / Spotify / trình nghe nhạc offline nếu có sẵn.
+     */
+    private fun playMusicLikeKiki(
+        context: Context,
+        query: String,
+        preferYouTube: Boolean = false,
+        preferZing: Boolean = false,
+        preferSpotify: Boolean = false
+    ): String? {
+        if (preferZing && openMediaAppPlayFromSearch(context, "com.zing.mp3", query)) return "Zing MP3"
+        if (preferSpotify && openMediaAppPlayFromSearch(context, "com.spotify.music", query)) return "Spotify"
+        if (preferYouTube && openYouTube(context, query)) return "YouTube"
+
+        // Không chỉ định app cụ thể -> ưu tiên mở bài hát tự phát giống Kiki nhất
         if (query.isNotBlank()) {
-            // Ưu tiên chuẩn MEDIA_PLAY_FROM_SEARCH cho Zing MP3 tự tìm & phát
+            // 1. Nếu có Zing MP3 và gọi "nhạc" -> thử Zing MP3 MEDIA_PLAY_FROM_SEARCH
+            if (isPackageInstalled(context, "com.zing.mp3") && openMediaAppPlayFromSearch(context, "com.zing.mp3", query)) {
+                return "Zing MP3"
+            }
+            // 2. Nếu có YouTube / ReVanced / SmartTube -> tìm thẳng videoId và mở tự phát ngay!
+            if (openYouTube(context, query)) return "YouTube"
+            // 3. Thử YouTube Music / Spotify / NhacCuaTui
+            if (openMediaAppPlayFromSearch(context, "com.google.android.apps.youtube.music", query)) return "YouTube Music"
+            if (openMediaAppPlayFromSearch(context, "com.spotify.music", query)) return "Spotify"
+            if (openMediaAppPlayFromSearch(context, "ht.nct", query)) return "NhacCuaTui"
+            // 4. Fallback hệ thống (mở trình nghe nhạc offline/USB trên đầu OXPRO)
+            val genericPlay = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                putExtra(SearchManager.QUERY, query)
+                putExtra(MediaStore.EXTRA_MEDIA_TITLE, query)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, genericPlay)) return "trình phát nhạc"
+        } else {
+            if (openMediaAppPlayFromSearch(context, "com.zing.mp3", "")) return "Zing MP3"
+            if (openYouTube(context, "")) return "YouTube"
+            if (openMediaAppPlayFromSearch(context, "com.google.android.apps.youtube.music", "")) return "YouTube Music"
+            if (openMediaAppPlayFromSearch(context, "com.spotify.music", "")) return "Spotify"
+        }
+        return null
+    }
+
+    private fun openMediaAppPlayFromSearch(context: Context, pkg: String, query: String): Boolean {
+        if (!isPackageInstalled(context, pkg)) return false
+        if (query.isNotBlank()) {
             val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 setPackage(pkg)
-                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
                 putExtra(SearchManager.QUERY, query)
                 putExtra(MediaStore.EXTRA_MEDIA_TITLE, query)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -482,29 +609,95 @@ object LocalVoiceCommandRouter {
         return false
     }
 
+    private fun openZingMp3(context: Context, query: String): Boolean {
+        return playMusicLikeKiki(context, query, preferZing = true) != null
+    }
+
     private fun openYouTube(context: Context, query: String): Boolean {
-        val candidates = listOf("com.google.android.youtube", "app.revanced.android.youtube", "com.liskovsoft.smarttubetv.beta")
+        val candidates = listOf(
+            "app.revanced.android.youtube",
+            "com.google.android.youtube",
+            "com.vanced.android.youtube",
+            "com.liskovsoft.smarttubetv.beta",
+            "com.teamsmart.videomanager.tv",
+            "com.google.android.youtube.tv"
+        )
+        val installedPkg = candidates.firstOrNull { isPackageInstalled(context, it) }
+
         if (query.isNotBlank()) {
-            for (pkg in candidates) {
-                val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
-                    setPackage(pkg)
-                    putExtra(SearchManager.QUERY, query)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Tìm nhanh videoId đầu tiên ở luồng nền rồi mở thẳng link watch?v=... để TỰ PHÁT NGAY như Kiki
+            val appCtx = context.applicationContext
+            Thread {
+                val videoId = fetchFirstYouTubeVideoId(query)
+                mainHandler.post {
+                    if (!videoId.isNullOrBlank()) {
+                        val watchUri = Uri.parse("https://www.youtube.com/watch?v=$videoId")
+                        val watchIntent = Intent(Intent.ACTION_VIEW, watchUri).apply {
+                            if (installedPkg != null) setPackage(installedPkg)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (tryStartActivity(appCtx, watchIntent)) return@post
+                        val fallbackWatch = Intent(Intent.ACTION_VIEW, watchUri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (tryStartActivity(appCtx, fallbackWatch)) return@post
+                    }
+                    // Fallback nếu mất mạng hoặc không lấy được videoId
+                    if (installedPkg != null) {
+                        val playSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                            setPackage(installedPkg)
+                            putExtra(SearchManager.QUERY, query)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (tryStartActivity(appCtx, playSearch)) return@post
+                        val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                            setPackage(installedPkg)
+                            putExtra(SearchManager.QUERY, query)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        if (tryStartActivity(appCtx, searchIntent)) return@post
+                    }
+                    val webIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    tryStartActivity(appCtx, webIntent)
                 }
-                if (tryStartActivity(context, searchIntent)) return true
-            }
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            return tryStartActivity(context, webIntent)
+            }.start()
+            return true
         }
-        for (pkg in candidates) {
-            val launch = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+
+        if (installedPkg != null) {
+            val launch = context.packageManager.getLaunchIntentForPackage(installedPkg)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (launch != null && tryStartActivity(context, launch)) return true
         }
         return false
+    }
+
+    private fun fetchFirstYouTubeVideoId(query: String): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 2_500
+                readTimeout = 2_500
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val html = conn.inputStream.bufferedReader().use { reader ->
+                val buf = CharArray(120_000)
+                val n = reader.read(buf)
+                if (n > 0) String(buf, 0, n) else ""
+            }
+            val match = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(html)
+            match?.groupValues?.getOrNull(1)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     private fun openVietmap(context: Context): Boolean {
@@ -518,23 +711,74 @@ object LocalVoiceCommandRouter {
         return false
     }
 
-    private fun openNavigation(context: Context, destination: String): Boolean {
-        if (destination.isNotBlank()) {
-            val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(destination)}")).apply {
+    /**
+     * Dẫn đường ưu tiên số 1: Vietmap Live (kèm tọa độ lat,lon hoặc tên địa điểm),
+     * nếu Vietmap Live chưa cài hoặc không nhận intent -> tự chuyển sang Google Maps chế độ lái xe.
+     */
+    private fun openNavigationSmart(
+        context: Context,
+        destination: String,
+        lat: Double?,
+        lon: Double?,
+        preferGoogleMaps: Boolean = false
+    ): String? {
+        val vietmapPkgs = listOf("vn.vietmap.live", "vn.vietmap.s2", "vn.vietmap.s1")
+        val geoUri = if (lat != null && lon != null) {
+            Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(destination)})")
+        } else {
+            Uri.parse("geo:0,0?q=${Uri.encode(destination)}")
+        }
+
+        fun tryVietmapWithDest(): Boolean {
+            for (pkg in vietmapPkgs) {
+                if (!isPackageInstalled(context, pkg)) continue
+                val vmIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (tryStartActivity(context, vmIntent)) return true
+            }
+            return false
+        }
+
+        fun tryGoogleMapsWithDest(): Boolean {
+            if (!isPackageInstalled(context, "com.google.android.apps.maps")) return false
+            val navUri = if (lat != null && lon != null) {
+                Uri.parse("google.navigation:q=$lat,$lon&mode=d")
+            } else {
+                Uri.parse("google.navigation:q=${Uri.encode(destination)}&mode=d")
+            }
+            val gmapNav = Intent(Intent.ACTION_VIEW, navUri).apply {
                 setPackage("com.google.android.apps.maps")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (tryStartActivity(context, navIntent)) return true
+            if (tryStartActivity(context, gmapNav)) return true
 
-            val genericGeo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(destination)}")).apply {
+            val gmapGeo = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                setPackage("com.google.android.apps.maps")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (tryStartActivity(context, genericGeo)) return true
+            return tryStartActivity(context, gmapGeo)
         }
-        return openVietmap(context) || (context.packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            tryStartActivity(context, it)
-        } ?: false)
+
+        if (!preferGoogleMaps) {
+            if (tryVietmapWithDest()) return "Vietmap Live"
+            if (tryGoogleMapsWithDest()) return "Google Maps"
+        } else {
+            if (tryGoogleMapsWithDest()) return "Google Maps"
+            if (tryVietmapWithDest()) return "Vietmap Live"
+        }
+
+        val genericGeo = Intent(Intent.ACTION_VIEW, geoUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (tryStartActivity(context, genericGeo)) return "bản đồ"
+        if (openVietmap(context)) return "Vietmap Live"
+        return null
+    }
+
+    private fun openNavigation(context: Context, destination: String): Boolean {
+        return openNavigationSmart(context, destination, null, null, preferGoogleMaps = false) != null
     }
 
     private fun tryStartActivity(context: Context, intent: Intent): Boolean {

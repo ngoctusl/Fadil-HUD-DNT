@@ -207,6 +207,22 @@
                     <Switch android:id="@+id/swAmbientMicWatch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Lắng nghe không gian cabin (gợi ý khi yên ắng)" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swAlwaysOnVoice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Tự nhận mic khi lên xe (rảnh tay, lọc tiếng ồn)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swAutoLearnVoices" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Tự lưu mẫu giọng mới trên xe" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swOnlyReplyNamedVoices" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Chỉ trả lời giọng đã đặt tên" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swWakeWordOnly" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Chỉ trả lời khi gọi «Fadil» (tắt = rảnh tay tự nhiên)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swCuriousStrangerNaming" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:text="Tò mò hỏi người lạ (chỉ Chủ xe được đặt tên)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swBargeInListen" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ưu tiên lắng nghe kiểu Gemini Live" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Button android:id="@+id/btnManageVoiceProfiles" android:layout_width="wrap_content" android:layout_height="38dp" android:backgroundTint="#0EA5E9" android:text="🎙️ Quản lý Chủ xe &amp; mẫu giọng nói" android:textColor="#FFFFFF" android:textSize="12sp" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động tăng âm lượng theo tốc độ" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swAutoNightMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự chuyển Lái đêm (18h-6h)" android:textColor="@color/text_primary" />

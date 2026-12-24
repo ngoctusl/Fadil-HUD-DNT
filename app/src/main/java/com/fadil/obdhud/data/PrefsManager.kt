@@ -178,6 +178,30 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_AMBIENT_MIC_WATCH, true)
         set(value) = prefs.edit().putBoolean(KEY_AMBIENT_MIC_WATCH, value).apply()
 
+    var alwaysOnVoiceEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ALWAYS_ON_VOICE, true)
+        set(value) = prefs.edit().putBoolean(KEY_ALWAYS_ON_VOICE, value).apply()
+
+    var autoLearnNewVoices: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_LEARN_VOICES, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_LEARN_VOICES, value).apply()
+
+    var onlyReplyNamedVoices: Boolean
+        get() = prefs.getBoolean(KEY_ONLY_REPLY_NAMED_VOICES, true)
+        set(value) = prefs.edit().putBoolean(KEY_ONLY_REPLY_NAMED_VOICES, value).apply()
+
+    var wakeWordOnlyMode: Boolean
+        get() = prefs.getBoolean(KEY_WAKE_WORD_ONLY_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_WAKE_WORD_ONLY_MODE, value).apply()
+
+    var curiousStrangerNamingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CURIOUS_STRANGER_NAMING, true)
+        set(value) = prefs.edit().putBoolean(KEY_CURIOUS_STRANGER_NAMING, value).apply()
+
+    var bargeInPriorityListenEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, true)
+        set(value) = prefs.edit().putBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, value).apply()
+
     var reverseAutoHideEnabled: Boolean
         get() = prefs.getBoolean(KEY_REVERSE_AUTO_HIDE, true)
         set(value) = prefs.edit().putBoolean(KEY_REVERSE_AUTO_HIDE, value).apply()
@@ -550,5 +574,11 @@ class PrefsManager(context: Context) {
         private const val KEY_UPDATE_ETAG = "update_etag"
         private const val KEY_UPDATE_CACHED_JSON = "update_cached_json"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+        private const val KEY_ALWAYS_ON_VOICE = "always_on_voice_enabled"
+        private const val KEY_AUTO_LEARN_VOICES = "auto_learn_new_voices"
+        private const val KEY_ONLY_REPLY_NAMED_VOICES = "only_reply_named_voices"
+        private const val KEY_WAKE_WORD_ONLY_MODE = "wake_word_only_mode"
+        private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
+        private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen"
     }
 }

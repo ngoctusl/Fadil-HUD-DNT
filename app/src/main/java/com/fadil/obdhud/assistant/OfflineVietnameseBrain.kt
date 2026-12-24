@@ -110,6 +110,81 @@ object OfflineVietnameseBrain {
             "Cái gì mua về màu đen, dùng xong màu đỏ, bỏ đi màu xám ạ?",
             "Đáp án là cục than đó {driver} ạ!",
             listOf("than", "cuc than")
+        ),
+        RiddleItem(
+            "Con gì không chân mà leo núi cực giỏi ạ?",
+            "Đáp án là con rắn đó {driver} ơi!",
+            listOf("con ran", "ran")
+        ),
+        RiddleItem(
+            "Cái gì có răng mà không bao giờ biết cắn ạ?",
+            "Đáp án là cái lược hoặc cái cưa đó {driver} ạ!",
+            listOf("cai luoc", "luoc", "cai cua", "cua")
+        ),
+        RiddleItem(
+            "Tháng nào trong năm ngắn nhất ạ?",
+            "Đáp án là tháng Hai — chỉ có 28 hoặc 29 ngày thôi ạ!",
+            listOf("thang hai", "thang 2")
+        ),
+        RiddleItem(
+            "Cái gì càng kéo càng ngắn ạ?",
+            "Đáp án là điếu thuốc lá đó {driver} ơi!",
+            listOf("dieu thuoc", "thuoc la")
+        ),
+        RiddleItem(
+            "Con gì sáng đi 4 chân, trưa đi 2 chân, tối đi 3 chân ạ?",
+            "Đáp án kinh điển là con người — lúc nhỏ bò 4 chân, trưởng thành đi 2 chân, về già chống gậy thành 3 chân ạ!",
+            listOf("con nguoi", "nguoi")
+        ),
+        RiddleItem(
+            "Cái gì chứa đầy nước mà vẫn có lỗ thủng khắp nơi ạ?",
+            "Đáp án là miếng bọt biển đó {driver} ạ!",
+            listOf("bot bien", "mieng bot bien")
+        ),
+        RiddleItem(
+            "Quả gì không bao giờ ăn được mà ai cũng thích ạ?",
+            "Đáp án là quả địa cầu hoặc quả tim... hay quả bóng đá cũng chuẩn luôn {driver} ơi!",
+            listOf("qua bong", "qua tim", "dia cau", "bong da")
+        ),
+        RiddleItem(
+            "Cái gì có mắt mà không nhìn thấy gì ạ?",
+            "Đáp án là quả dứa, quả na hoặc cây kim khâu đó {driver} ạ!",
+            listOf("qua dua", "qua na", "cay kim", "kim")
+        ),
+        RiddleItem(
+            "Con gì mang được cả khúc gỗ lớn nhưng không mang nổi một viên sỏi nhỏ ạ?",
+            "Đáp án là con sông đó {driver} ơi, sông cuốn trôi gỗ còn sỏi thì chìm xuống đáy!",
+            listOf("con song", "song")
+        ),
+        RiddleItem(
+            "Cái gì bạn giữ mãi thì mất, mà cho đi thì vẫn còn nguyên ạ?",
+            "Đáp án là lời hứa hoặc nụ cười đó {driver} ạ!",
+            listOf("loi hua", "nu cuoi")
+        ),
+        RiddleItem(
+            "Nơi nào có sông mà không có nước, có thành phố mà không có nhà ạ?",
+            "Đáp án là trên bản đồ đó {driver} ơi!",
+            listOf("ban do")
+        ),
+        RiddleItem(
+            "Cái gì càng thêm vào thì lại càng nhẹ đi ạ?",
+            "Đáp án là cái lỗ thủng đó {driver} ạ!",
+            listOf("lo thung", "cai lo")
+        ),
+        RiddleItem(
+            "Con gì đập vào lưng thì chạy, không đập thì đứng yên ạ?",
+            "Đáp án là cái đinh hoặc con quay đó {driver} ơi!",
+            listOf("cai dinh", "dinh", "con quay")
+        ),
+        RiddleItem(
+            "Cái gì càng lau càng ướt ạ?",
+            "Đáp án là cái khăn lau đó {driver} ạ!",
+            listOf("khan", "cai khan")
+        ),
+        RiddleItem(
+            "Cái gì của ô tô lúc nào cũng quay vòng tròn nhưng lại giúp xe đi thẳng ạ?",
+            "Đáp án là bốn cái bánh xe đó {driver} ơi!",
+            listOf("banh xe", "lop xe")
         )
     )
 
@@ -142,7 +217,9 @@ object OfflineVietnameseBrain {
         context: Context,
         rawText: String,
         telemetry: TelemetryData? = null,
-        tripStats: TripStats? = null
+        tripStats: TripStats? = null,
+        speakerOverride: String? = null,
+        requireHighConfidence: Boolean = false
     ): String? {
         val raw = rawText.trim()
         if (raw.isBlank()) return null
@@ -156,7 +233,7 @@ object OfflineVietnameseBrain {
         }
 
         val prefs = PrefsManager(context)
-        val driver = prefs.driverName.ifBlank { "quý khách" }
+        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "quý khách" }
         val now = System.currentTimeMillis()
         val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 120_000L
 
@@ -215,6 +292,23 @@ object OfflineVietnameseBrain {
 
         // 10. Khớp kho hội thoại tự nhiên offline_chat_vi.json (Exact + Whole-Phrase + Fuzzy Token Overlap)
         matchOfflineChatTopic(context, norm, driver)?.let { return it }
+
+        // 10B. Động cơ tìm kiếm tri thức & hội thoại SQLite FTS4 + BM25 + Đồ thị đồng nghĩa Tiếng Việt (< 3ms)
+        OfflineKnowledgeFtsEngine.searchAndCompose(context, norm, driver, requireHighConfidence)?.let {
+            recordTurn("none")
+            return it
+        }
+
+        // 10C. Bộ sinh câu trả lời linh hoạt theo mẫu (tung đồng xu, chọn A hay B, chọn số, nhắc lại ý tự nhiên)
+        trySmartPatternReply(rawText, norm, driver)?.let {
+            recordTurn("none")
+            return it
+        }
+
+        // Khi ở chế độ tự nghe rảnh tay trên xe, bỏ qua câu nói vẩn vơ không rõ ý để tránh chen ngang
+        if (requireHighConfidence && !containsAny(norm, "fadil", "em oi", "tro ly", "o to oi", "alo")) {
+            return null
+        }
 
         // 11. Phản hồi trò chuyện tự nhiên 100% OFFLINE cho mọi câu tán gẫu đời thường
         val casualReply = buildNaturalOfflineConversation(norm, driver, telemetry)
@@ -891,4 +985,60 @@ object OfflineVietnameseBrain {
         val stripped = DIACRITICS_REGEX.replace(decomposed, "")
         return MULTI_SPACE_REGEX.replace(NON_ALNUM_REGEX.replace(stripped, " "), " ").trim()
     }
+
+    private fun trySmartPatternReply(rawText: String, norm: String, driver: String): String? {
+        // 1. Tung đồng xu sấp / ngửa
+        if (norm.contains("tung dong xu") || norm.contains("sap hay ngua") || norm.contains("sap ngua")) {
+            val side = if (kotlin.random.Random.nextBoolean()) "mặt Sấp" else "mặt Ngửa"
+            return "Tung đồng xu xong rồi — ra $side đó $driver ơi!"
+        }
+
+        // 2. Chọn số ngẫu nhiên từ A đến B
+        if (norm.contains("so ngau nhien") || norm.contains("boc tham so") || norm.contains("chon mot so")) {
+            val m = Regex("""(\d+)\s*(?:den|toi|-)\s*(\d+)""").find(norm)
+            val a = m?.groupValues?.get(1)?.toIntOrNull() ?: 1
+            val b = m?.groupValues?.get(2)?.toIntOrNull() ?: 10
+            val lo = minOf(a, b)
+            val hi = maxOf(a, b).coerceAtLeast(lo + 1)
+            val picked = kotlin.random.Random.nextInt(lo, hi + 1)
+            return "Em chọn ngẫu nhiên từ $lo đến $hi thì ra số $picked nhé $driver!"
+        }
+
+        // 3. Phân vân chọn giữa A hay B ("chọn giúp anh phở hay bún", "nên ăn cơm hay phở")
+        val choiceMatch = Regex("""(?i)(?:chọn giúp|chọn|nên|ăn|uống|đi|mua)\s+(?:anh|em|mình|cho anh|cho em|giữa)?\s*(.{2,35}?)\s+(?:hay là|hay|hoặc)\s+(.{2,35}?)(?:[?!.]|$)""").find(rawText.trim())
+        if (choiceMatch != null) {
+            val optA = choiceMatch.groupValues[1].trim().trim(',', '.', '?', '!')
+            val optB = choiceMatch.groupValues[2].trim().trim(',', '.', '?', '!')
+            if (optA.length >= 2 && optB.length >= 2 && !optA.equals(optB, ignoreCase = true)) {
+                val chosen = if (kotlin.random.Random.nextBoolean()) optA else optB
+                val variants = listOf(
+                    "Nếu phân vân giữa $optA và $optB thì em bỏ phiếu cho $chosen nhé $driver ơi — nghe là thấy hợp lý rồi!",
+                    "Giữa $optA với $optB, em chọn $chosen cho $driver nha! Triển luôn khỏi phải nghĩ nhiều ạ!",
+                    "Thử $chosen đi $driver ơi, hôm sau mình quay lại làm nốt $optA hoặc $optB là vẹn cả đôi đường!"
+                )
+                return variants.random()
+            }
+        }
+
+        // 4. Người nói chia sẻ sở thích ("anh thích...", "tôi thích...", "mình thích...")
+        val likeMatch = Regex("""(?i)(?:anh|em|tôi|mình)\s+(?:rất\s+|cực\s+)?thích\s+(.{3,45})""").find(rawText.trim())
+        if (likeMatch != null) {
+            val thing = likeMatch.groupValues[1].trim().trim(',', '.', '?', '!')
+            if (thing.length >= 3) {
+                return "Ồ, $driver thích $thing à! Gu đỉnh đấy, hôm nào rảnh làm ngay cho thoải mái nhé!"
+            }
+        }
+
+        // 5. Người nói kể đang đi / sắp đi đâu ("anh đang đi...", "mình chuẩn bị đi...")
+        val tripMatch = Regex("""(?i)(?:anh|em|tôi|mình)\s+(?:đang|sắp|chuẩn bị)\s+đi\s+(.{2,40})""").find(rawText.trim())
+        if (tripMatch != null) {
+            val place = tripMatch.groupValues[1].trim().trim(',', '.', '?', '!')
+            if (place.length >= 2 && !norm.contains("dan duong") && !norm.contains("chi duong")) {
+                return "Đi $place thích quá còn gì! $driver cứ cầm lái thật êm, em luôn theo dõi xe và trò chuyện cùng $driver nhé!"
+            }
+        }
+
+        return null
+    }
+
 }
