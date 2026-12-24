@@ -56,6 +56,7 @@ class FloatingOverlayController(
 
     private var isCollapsed = false
     private var userManuallyExpanded = false
+    private var lastShowingBubble: Boolean? = null
     private var lastData = TelemetryData()
     private var lastState = ConnectionState.DISCONNECTED
     private var goodbyeCardText: String? = null
@@ -93,25 +94,34 @@ class FloatingOverlayController(
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val safeTopY = computeMinSafeTopY()
         val dm = context.resources.displayMetrics
         val maxSafeX = (dm.widthPixels - dpToPx(56)).coerceAtLeast(0)
-        val maxSafeY = (dm.heightPixels - dpToPx(56)).coerceAtLeast(safeTopY)
+        val maxSafeY = (dm.heightPixels - dpToPx(56)).coerceAtLeast(0)
         val clampedX = prefs.overlayX.coerceIn(0, maxSafeX)
-        val clampedY = prefs.overlayY.coerceIn(safeTopY, maxSafeY)
+        val clampedY = prefs.overlayY.coerceIn(0, maxSafeY)
         if (clampedX != prefs.overlayX) prefs.overlayX = clampedX
         if (clampedY != prefs.overlayY) prefs.overlayY = clampedY
+
+        val initialWindowY = if (isCollapsed) {
+            maxOf(clampedY, computeMinBubbleTopY()).coerceIn(0, maxSafeY)
+        } else {
+            clampedY
+        }
+        lastShowingBubble = isCollapsed
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = clampedX
-            y = clampedY
+            y = initialWindowY
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
         setupDragAndTap(view, params, btnMic)
@@ -127,6 +137,7 @@ class FloatingOverlayController(
         rootView?.let { v -> runCatching { windowManager.removeView(v) } }
         rootView = null
         layoutParams = null
+        lastShowingBubble = null
     }
 
     fun update(state: ConnectionState, data: TelemetryData) {
@@ -220,7 +231,7 @@ class FloatingOverlayController(
                         if (isDragging || abs(dx) > 8 || abs(dy) > 8) {
                             isDragging = true
                             val dm = context.resources.displayMetrics
-                            val minY = computeMinSafeTopY()
+                            val minY = 0
                             val w = root.width.coerceAtLeast(dpToPx(48))
                             val h = root.height.coerceAtLeast(dpToPx(48))
                             val maxX = (dm.widthPixels - w).coerceAtLeast(0)
@@ -292,13 +303,31 @@ class FloatingOverlayController(
     }
 
     /**
-     * Tính mép trên an toàn dưới thanh trạng thái / thông báo của đầu Android OXPRO X360
-     * để nút tròn thu gọn không bao giờ chui lên dưới thanh thông báo gây mất cảm ứng.
+     * Khi thu gọn thành nút tròn, hạ nhẹ xuống dưới thanh thông báo trên cùng để dễ chạm kéo;
+     * khi bung rộng thanh HUD vẫn giữ nguyên vị trí ở khu vực thông báo top mà người dùng đã kéo lên.
      */
-    private fun computeMinSafeTopY(): Int {
+    private fun computeMinBubbleTopY(): Int {
         val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusBarPx = if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
-        return maxOf(statusBarPx + dpToPx(12), dpToPx(56))
+        return maxOf(statusBarPx + dpToPx(10), dpToPx(48))
+    }
+
+    private fun syncBubbleWindowY(showingBubble: Boolean) {
+        if (lastShowingBubble == showingBubble) return
+        lastShowingBubble = showingBubble
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        val dm = context.resources.displayMetrics
+        val maxY = (dm.heightPixels - dpToPx(48)).coerceAtLeast(0)
+        val targetY = if (showingBubble) {
+            maxOf(prefs.overlayY, computeMinBubbleTopY()).coerceIn(0, maxY)
+        } else {
+            prefs.overlayY.coerceIn(0, maxY)
+        }
+        if (params.y != targetY) {
+            params.y = targetY
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
     }
 
     private fun isNightHour(): Boolean {
@@ -332,6 +361,7 @@ class FloatingOverlayController(
             voiceIsListening = false
         }
         if (voiceActive) {
+            syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
             expandedContainer?.background = GradientDrawable().apply {
@@ -355,6 +385,7 @@ class FloatingOverlayController(
             goodbyeCardText = null
         }
         if (goodbyeActive) {
+            syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
             expandedContainer?.background = GradientDrawable().apply {
@@ -375,6 +406,7 @@ class FloatingOverlayController(
             isCollapsed = (lastData.alertLevel == AlertLevel.NORMAL)
         }
 
+        syncBubbleWindowY(isCollapsed)
         if (isCollapsed) {
             expandedContainer?.visibility = View.GONE
             collapsedContainer?.visibility = View.VISIBLE
