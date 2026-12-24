@@ -626,7 +626,7 @@ object AppUpdater {
         return prefix.startsWith("<!doc") ||
             prefix.startsWith("<html") ||
             prefix.startsWith("<?xml") ||
-            prefix.startsWith("{"")
+            prefix.startsWith("{\"")
     }
 
     /**

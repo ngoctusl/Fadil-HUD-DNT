@@ -129,11 +129,11 @@ object PidParser {
  * Bộ tính toán biểu thức số học nhẹ (hỗ trợ +, -, *, /, dấu ngoặc, biến A/B/C/D).
  */
 object SimpleFormulaEvaluator {
-    fun evaluate(expression: String, vars: Map<Char, Double>): Double {
-        val expr = expression.uppercase().replace(" ", "")
-        var pos = 0
 
-        fun peek(): Char? = if (pos < expr.length) expr[pos] else null
+    private class Parser(private val expr: String, private val vars: Map<Char, Double>) {
+        private var pos = 0
+
+        private fun peek(): Char? = if (pos < expr.length) expr[pos] else null
 
         fun parseExpression(): Double {
             var value = parseTerm()
@@ -146,7 +146,7 @@ object SimpleFormulaEvaluator {
             }
         }
 
-        fun parseTerm(): Double {
+        private fun parseTerm(): Double {
             var value = parseFactor()
             while (true) {
                 when (peek()) {
@@ -161,7 +161,7 @@ object SimpleFormulaEvaluator {
             }
         }
 
-        fun parseFactor(): Double {
+        private fun parseFactor(): Double {
             val ch = peek() ?: return 0.0
             if (ch == '+') { pos++; return parseFactor() }
             if (ch == '-') { pos++; return -parseFactor() }
@@ -181,7 +181,10 @@ object SimpleFormulaEvaluator {
             }
             return expr.substring(start, pos).toDoubleOrNull() ?: 0.0
         }
+    }
 
-        return parseExpression()
+    fun evaluate(expression: String, vars: Map<Char, Double>): Double {
+        val expr = expression.uppercase().replace(" ", "")
+        return Parser(expr, vars).parseExpression()
     }
 }
