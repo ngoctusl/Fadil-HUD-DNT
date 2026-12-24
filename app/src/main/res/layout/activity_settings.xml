@@ -136,6 +136,23 @@
                     <Button android:id="@+id/btnGrantAudio" android:layout_width="wrap_content" android:layout_height="38dp" android:text="Cấp quyền Nhạc (Visualizer)" android:textSize="12sp" />
                 </LinearLayout>
                 <Spinner android:id="@+id/spEdgeLedMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="@color/card_dark" android:padding="8dp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                    <Switch android:id="@+id/swEdgeLedAutoCycle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tự động đổi hiệu ứng" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swEdgeLedCombo" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Kết hợp nhiều kiểu cùng lúc" android:textColor="@color/text_primary" />
+                </LinearLayout>
+                <TextView android:id="@+id/tvLedCycleSecLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" />
+                <SeekBar android:id="@+id/sbLedCycleSec" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="22" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Chọn các hiệu ứng để tự đổi hoặc kết hợp cùng lúc:" android:textColor="#94A3B8" android:textSize="12sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <CheckBox android:id="@+id/cbLedRgb" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Viền RGB 4 cạnh" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <CheckBox android:id="@+id/cbLedEq" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Cột sóng Equalizer" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <CheckBox android:id="@+id/cbLedWave" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Sóng lụa mờ" android:textColor="@color/text_primary" android:textSize="12sp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <CheckBox android:id="@+id/cbLedAurora" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Cực quang Maybach" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <CheckBox android:id="@+id/cbLedComet" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tia sao chổi" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <CheckBox android:id="@+id/cbLedEngine" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Theo vòng tua máy" android:textColor="@color/text_primary" android:textSize="12sp" />
+                </LinearLayout>
                 <TextView android:id="@+id/tvLedThicknessLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_primary" />
                 <SeekBar android:id="@+id/sbLedThickness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="9" />
                 <TextView android:id="@+id/tvLedBrightnessLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />

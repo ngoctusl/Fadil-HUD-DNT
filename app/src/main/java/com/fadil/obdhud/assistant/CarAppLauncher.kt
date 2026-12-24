@@ -1,0 +1,475 @@
+package com.fadil.obdhud.assistant
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import com.fadil.obdhud.data.PrefsManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Bộ điều khiển & mở ứng dụng thông minh dành riêng cho màn hình Android ô tô (OXPRO X360 / FYT UIS7862):
+ * - Mở Camera 360 (tự dò các gói AVM/360 của FYT/OXPRO + ghi nhớ gói đã khớp + gửi broadcast fallback).
+ * - Mở Camera hành trình (DVR/ADAS), Radio FM, CarPlay/ZLink/Android Auto.
+ * - Mở bất kỳ ứng dụng nào đã cài trên màn hình bằng tên nói tiếng Việt/tiếng Anh (khớp mờ không dấu).
+ * - Điều khiển nhanh: về màn hình chính, tăng/giảm độ sáng, mở cài đặt Wi-Fi/Bluetooth, gọi số điện thoại.
+ * - Hẹn giờ đếm ngược / nhắc việc nhanh và Sổ ghi chú giọng nói offline trên xe.
+ */
+object CarAppLauncher {
+
+    data class LaunchOutcome(
+        val opened: Boolean,
+        val appLabel: String = ""
+    )
+
+    private data class InstalledApp(
+        val packageName: String,
+        val label: String,
+        val labelNorm: String
+    )
+
+    private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
+    private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val activeTimerRunnables = mutableListOf<Runnable>()
+
+    // Các gói Camera 360 phổ biến trên đầu Android ô tô FYT / SYU / UIS7862 / OXPRO / TS10
+    private val CAM360_PACKAGES = listOf(
+        "com.syu.avm",
+        "com.syu.camera360",
+        "com.syu.panorama",
+        "com.fyt.avm",
+        "com.android.avm",
+        "com.baony.avm",
+        "com.hz.avm",
+        "com.tw.avm",
+        "com.tw.car360",
+        "com.ts.avm",
+        "com.car.avm",
+        "com.oxpro.avm",
+        "com.junsun.avm",
+        "com.xyauto.avm",
+        "com.autochips.avm",
+        "com.microntek.avm",
+        "com.forfan.avm",
+        "com.qf.avm"
+    )
+
+    private val CAM360_BROADCASTS = listOf(
+        "com.syu.avm.open",
+        "com.fyt.avm.open",
+        "com.android.avm.open",
+        "com.xyauto.avm.open"
+    )
+
+    // Các gói Camera hành trình (DVR / ADAS) phổ biến
+    private val DASHCAM_PACKAGES = listOf(
+        "com.syu.dvr",
+        "com.fyt.dvr",
+        "com.car.dvr",
+        "com.hd.dvr",
+        "com.adas.dvr",
+        "vn.vietmap.rec",
+        "com.dvr",
+        "com.autochips.dvr",
+        "com.tw.dvr",
+        "com.xyauto.dvr",
+        "com.ankai.cardvr",
+        "com.ligo.dvr"
+    )
+
+    // Các gói Radio FM trên đầu Android ô tô
+    private val RADIO_PACKAGES = listOf(
+        "com.syu.radio",
+        "com.fyt.radio",
+        "com.android.fmradio",
+        "com.ts.radio",
+        "com.tw.radio",
+        "com.microntek.radio",
+        "com.xyauto.radio"
+    )
+
+    // Các gói CarPlay / Android Auto (ZLink / CarLink / TLink / SpeedPlay)
+    private val CARPLAY_PACKAGES = listOf(
+        "com.zjinnova.zlink",
+        "com.zjinnova.zlink5",
+        "com.carlinkit.autokit",
+        "com.suding.speedplay",
+        "com.syu.carlink",
+        "com.tlink",
+        "com.carletter.car"
+    )
+
+    // Từ điển ánh xạ tên gọi phổ biến tiếng Việt -> danh sách package ưu tiên
+    private val APP_ALIAS_PACKAGES: List<Pair<List<String>, List<String>>> = listOf(
+        listOf("zalo", "da lo") to listOf("com.zing.zalo"),
+        listOf("facebook", "phay buc", "phây búc", "fb") to listOf("com.facebook.katana", "com.facebook.lite"),
+        listOf("messenger", "tin nhan facebook") to listOf("com.facebook.orca"),
+        listOf("tiktok", "tic toc", "tíc tóc") to listOf("com.ss.android.ugc.trill", "com.zhiliaoapp.musically"),
+        listOf("vtvgo", "vtv go", "tivi", "ti vi", "xem tivi") to listOf("com.vtv.vtvgo", "com.fptplay.activity", "com.vieon.android"),
+        listOf("fpt play", "fpt") to listOf("com.fptplay.activity"),
+        listOf("vieon", "vi on") to listOf("com.vieon.android"),
+        listOf("netflix", "net flix") to listOf("com.netflix.mediaclient"),
+        listOf("chrome", "trinh duyet", "web") to listOf("com.android.chrome", "org.mozilla.firefox"),
+        listOf("telegram", "te le gram") to listOf("org.telegram.messenger"),
+        listOf("gmail", "thu dien tu", "mail") to listOf("com.google.android.gm"),
+        listOf("google maps", "google map", "ban do google") to listOf("com.google.android.apps.maps"),
+        listOf("vietmap", "vietmap live", "viet map") to listOf("vn.vietmap.live", "vn.vietmap.s2", "vn.vietmap.s1"),
+        listOf("zing mp3", "zing") to listOf("com.zing.mp3"),
+        listOf("spotify") to listOf("com.spotify.music"),
+        listOf("youtube", "du tup") to listOf(
+            "app.revanced.android.youtube",
+            "com.vanced.android.youtube",
+            "com.google.android.youtube",
+            "com.liskovsoft.smarttubetv.beta",
+            "com.teamsmart.videomanager.tv"
+        ),
+        listOf("ch play", "cua hang play", "play store") to listOf("com.android.vending")
+    )
+
+    fun openCamera360(context: Context): LaunchOutcome {
+        val prefs = PrefsManager(context)
+        val savedPkg = prefs.cam360Package
+        if (savedPkg.isNotBlank() && launchPackage(context, savedPkg)) {
+            return LaunchOutcome(true, "Camera 360")
+        }
+
+        for (pkg in CAM360_PACKAGES) {
+            if (launchPackage(context, pkg)) {
+                prefs.cam360Package = pkg
+                return LaunchOutcome(true, "Camera 360")
+            }
+        }
+
+        // Quét toàn bộ app có icon trên màn hình tìm tên/gói chứa 360 / AVM / Toàn cảnh / Panorama
+        val installed = listLauncherApps(context)
+        val matched = installed.firstOrNull { app ->
+            val pkgLow = app.packageName.lowercase(Locale.ROOT)
+            app.labelNorm.contains("360") ||
+                app.labelNorm.contains("avm") ||
+                app.labelNorm.contains("toan canh") ||
+                app.labelNorm.contains("panorama") ||
+                app.labelNorm.contains("birdview") ||
+                pkgLow.contains("avm") ||
+                pkgLow.contains("cam360") ||
+                pkgLow.contains("camera360") ||
+                pkgLow.contains("360")
+        }
+        if (matched != null && launchPackage(context, matched.packageName)) {
+            prefs.cam360Package = matched.packageName
+            return LaunchOutcome(true, matched.label.ifBlank { "Camera 360" })
+        }
+
+        // Fallback broadcast chuẩn đầu Android FYT / SYU (nhiều màn ẩn icon AVM nhưng nhận broadcast)
+        var sentBroadcast = false
+        for (action in CAM360_BROADCASTS) {
+            runCatching {
+                context.sendBroadcast(Intent(action))
+                sentBroadcast = true
+            }
+        }
+        return if (sentBroadcast) LaunchOutcome(false, "") else LaunchOutcome(false, "")
+    }
+
+    fun openDashcam(context: Context): LaunchOutcome {
+        for (pkg in DASHCAM_PACKAGES) {
+            if (launchPackage(context, pkg)) {
+                return LaunchOutcome(true, "Camera hành trình")
+            }
+        }
+        val installed = listLauncherApps(context)
+        val matched = installed.firstOrNull { app ->
+            val pkgLow = app.packageName.lowercase(Locale.ROOT)
+            app.labelNorm.contains("hanh trinh") ||
+                app.labelNorm.contains("dvr") ||
+                app.labelNorm.contains("dashcam") ||
+                app.labelNorm.contains("adas") ||
+                pkgLow.contains("dvr") ||
+                pkgLow.contains("dashcam")
+        }
+        if (matched != null && launchPackage(context, matched.packageName)) {
+            return LaunchOutcome(true, matched.label.ifBlank { "Camera hành trình" })
+        }
+        return LaunchOutcome(false)
+    }
+
+    fun openRadio(context: Context): LaunchOutcome {
+        for (pkg in RADIO_PACKAGES) {
+            if (launchPackage(context, pkg)) return LaunchOutcome(true, "Radio FM")
+        }
+        val installed = listLauncherApps(context)
+        val matched = installed.firstOrNull { app ->
+            app.labelNorm.contains("radio") || app.labelNorm == "fm" || app.labelNorm.startsWith("fm ")
+        }
+        if (matched != null && launchPackage(context, matched.packageName)) {
+            return LaunchOutcome(true, matched.label.ifBlank { "Radio" })
+        }
+        return LaunchOutcome(false)
+    }
+
+    fun openCarPlay(context: Context): LaunchOutcome {
+        for (pkg in CARPLAY_PACKAGES) {
+            if (launchPackage(context, pkg)) return LaunchOutcome(true, "CarPlay / Android Auto")
+        }
+        val installed = listLauncherApps(context)
+        val matched = installed.firstOrNull { app ->
+            listOf("zlink", "carlink", "carplay", "tlink", "speedplay", "autokit", "android auto").any {
+                app.labelNorm.contains(it) || app.packageName.lowercase(Locale.ROOT).contains(it)
+            }
+        }
+        if (matched != null && launchPackage(context, matched.packageName)) {
+            return LaunchOutcome(true, matched.label)
+        }
+        return LaunchOutcome(false)
+    }
+
+    fun openAppBySpokenName(context: Context, spokenNameRaw: String): LaunchOutcome {
+        val norm = foldVi(spokenNameRaw)
+        if (norm.length < 2) return LaunchOutcome(false)
+
+        // 1. Phím tắt hệ thống
+        when {
+            norm in setOf("cai dat", "setting", "settings", "thiet lap") -> {
+                val ok = startSafe(context, Intent(Settings.ACTION_SETTINGS))
+                return LaunchOutcome(ok, "Cài đặt")
+            }
+            norm.contains("wifi") || norm.contains("wi fi") -> {
+                val ok = startSafe(context, Intent(Settings.ACTION_WIFI_SETTINGS))
+                return LaunchOutcome(ok, "Cài đặt Wi-Fi")
+            }
+            norm.contains("bluetooth") || norm.contains("blu tut") -> {
+                val ok = startSafe(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                return LaunchOutcome(ok, "Cài đặt Bluetooth")
+            }
+            norm.contains("dien thoai") || norm.contains("danh ba") || norm.contains("goi dien") -> {
+                val ok = startSafe(context, Intent(Intent.ACTION_DIAL))
+                return LaunchOutcome(ok, "Điện thoại")
+            }
+            norm.contains("man hinh chinh") || norm.contains("trang chu") -> {
+                return LaunchOutcome(goHome(context), "Màn hình chính")
+            }
+            norm.contains("radio") || norm == "fm" || norm.contains("dai fm") -> {
+                return openRadio(context)
+            }
+            norm.contains("carplay") || norm.contains("zlink") || norm.contains("carlink") || norm.contains("android auto") -> {
+                return openCarPlay(context)
+            }
+        }
+
+        // 2. Bảng ánh xạ tên ứng dụng quen thuộc
+        for ((aliases, pkgs) in APP_ALIAS_PACKAGES) {
+            if (aliases.any { norm == it || norm.contains(it) }) {
+                for (pkg in pkgs) {
+                    if (launchPackage(context, pkg)) {
+                        return LaunchOutcome(true, spokenNameRaw.trim())
+                    }
+                }
+            }
+        }
+
+        // 3. Khớp mờ trên toàn bộ ứng dụng có icon trong màn hình Android
+        val installed = listLauncherApps(context)
+        val queryTokens = norm.split(' ').filter { it.length >= 2 }.toSet()
+        var bestApp: InstalledApp? = null
+        var bestScore = 0
+
+        for (app in installed) {
+            if (app.packageName == context.packageName) continue
+            val lbl = app.labelNorm
+            if (lbl.isBlank()) continue
+            val score = when {
+                lbl == norm -> 100
+                lbl.startsWith(norm) -> 82
+                lbl.contains(norm) -> 70
+                norm.contains(lbl) && lbl.length >= 3 -> 64
+                else -> {
+                    val appTokens = lbl.split(' ').filter { it.length >= 2 }.toSet()
+                    if (queryTokens.isNotEmpty() && appTokens.isNotEmpty()) {
+                        val overlap = queryTokens.count { qt -> appTokens.any { at -> at == qt || at.startsWith(qt) } }
+                        val ratio = overlap.toDouble() / queryTokens.size.toDouble()
+                        if (overlap >= 1 && ratio >= 0.65) (overlap * 22 + (ratio * 20).toInt()) else 0
+                    } else 0
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score
+                bestApp = app
+            }
+        }
+
+        if (bestApp != null && bestScore >= 40 && launchPackage(context, bestApp.packageName)) {
+            return LaunchOutcome(true, bestApp.label)
+        }
+        return LaunchOutcome(false)
+    }
+
+    fun goHome(context: Context): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startSafe(context, intent)
+    }
+
+    fun openDialer(context: Context, rawDigits: String): Boolean {
+        val clean = rawDigits.filter { it.isDigit() || it == '+' }
+        if (clean.length < 3) return false
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startSafe(context, intent)
+    }
+
+    /**
+     * Điều chỉnh độ sáng màn hình (trả về thông báo phản hồi tự nhiên).
+     */
+    fun adjustScreenBrightness(context: Context, increase: Boolean): String {
+        return runCatching {
+            if (!Settings.System.canWrite(context)) {
+                return "Để chỉnh độ sáng màn hình bằng giọng nói, quý khách cần cấp quyền Thay đổi cài đặt hệ thống cho Fadil trong Cài đặt Android nhé."
+            }
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val current = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
+            val next = (if (increase) current + 55 else current - 55).coerceIn(25, 255)
+            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
+            val pct = (next * 100 / 255).coerceIn(10, 100)
+            if (increase) "Đã tăng độ sáng màn hình lên khoảng $pct phần trăm."
+            else "Đã giảm độ sáng màn hình xuống khoảng $pct phần trăm."
+        }.getOrElse {
+            "Đầu màn hình chưa cho phép ứng dụng chỉnh độ sáng tự động ạ."
+        }
+    }
+
+    /**
+     * Hẹn giờ đếm ngược / nhắc việc nhanh bằng giọng nói trên xe (100% offline).
+     */
+    fun scheduleVoiceTimer(
+        delayMs: Long,
+        labelText: String,
+        driverName: String,
+        onRing: (String) -> Unit
+    ) {
+        val runnable = Runnable {
+            val reminderMsg = if (labelText.isNotBlank()) {
+                "Đã đến giờ hẹn rồi $driverName ơi: nhớ $labelText nhé!"
+            } else {
+                "Đã hết thời gian hẹn giờ rồi $driverName ơi!"
+            }
+            onRing(reminderMsg)
+        }
+        synchronized(activeTimerRunnables) {
+            activeTimerRunnables.add(runnable)
+        }
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    fun cancelAllVoiceTimers(): Int {
+        synchronized(activeTimerRunnables) {
+            val count = activeTimerRunnables.size
+            for (r in activeTimerRunnables) {
+                mainHandler.removeCallbacks(r)
+            }
+            activeTimerRunnables.clear()
+            return count
+        }
+    }
+
+    /**
+     * Sổ ghi chú nhanh bằng giọng nói (lưu bền vững trong PrefsManager, tối đa 20 ghi chú gần nhất).
+     */
+    fun addVoiceNote(context: Context, noteText: String) {
+        val clean = noteText.trim()
+        if (clean.isBlank()) return
+        val prefs = PrefsManager(context)
+        val arr = runCatching { JSONArray(prefs.voiceNotesJson) }.getOrDefault(JSONArray())
+        val item = JSONObject().apply {
+            put("text", clean)
+            put("time", SimpleDateFormat("HH:mm dd/MM", Locale.getDefault()).format(Date()))
+        }
+        val next = JSONArray()
+        next.put(item)
+        for (i in 0 until minOf(arr.length(), 19)) {
+            next.put(arr.getJSONObject(i))
+        }
+        prefs.voiceNotesJson = next.toString()
+    }
+
+    fun readVoiceNotesSummary(context: Context, driverName: String): String {
+        val prefs = PrefsManager(context)
+        val arr = runCatching { JSONArray(prefs.voiceNotesJson) }.getOrDefault(JSONArray())
+        if (arr.length() == 0) {
+            return "Hiện chưa có ghi chú nào được lưu $driverName ạ. Khi cần nhớ gì dọc đường, $driverName cứ nói ghi chú kèm nội dung nhé."
+        }
+        val count = minOf(arr.length(), 3)
+        val items = mutableListOf<String>()
+        for (i in 0 until count) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val text = obj.optString("text", "").trim()
+            val time = obj.optString("time", "").trim()
+            if (text.isNotBlank()) {
+                items.add(if (time.isNotBlank()) "$text (lúc $time)" else text)
+            }
+        }
+        val extra = if (arr.length() > 3) " và còn ${arr.length() - 3} ghi chú cũ hơn" else ""
+        return "Ghi chú gần nhất của $driverName gồm: ${items.joinToString("; ")}$extra ạ."
+    }
+
+    fun clearVoiceNotes(context: Context): Int {
+        val prefs = PrefsManager(context)
+        val arr = runCatching { JSONArray(prefs.voiceNotesJson) }.getOrDefault(JSONArray())
+        val n = arr.length()
+        prefs.voiceNotesJson = "[]"
+        return n
+    }
+
+    private fun listLauncherApps(context: Context): List<InstalledApp> {
+        return runCatching {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+            val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            resolved.mapNotNull { ri ->
+                val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty()
+                InstalledApp(pkg, label, foldVi(label))
+            }.distinctBy { it.packageName }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun launchPackage(context: Context, pkg: String): Boolean {
+        return runCatching {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun startSafe(context: Context, intent: Intent): Boolean {
+        return runCatching {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun foldVi(input: String): String {
+        val lower = input.lowercase(Locale.ROOT).replace('đ', 'd')
+        val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)
+        val stripped = DIACRITICS_REGEX.replace(decomposed, "")
+        return MULTI_SPACE_REGEX.replace(NON_ALNUM_REGEX.replace(stripped, " "), " ").trim()
+    }
+}

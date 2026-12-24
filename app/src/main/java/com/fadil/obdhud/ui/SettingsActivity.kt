@@ -124,7 +124,18 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbLedThickness.progress = prefs.edgeLedThicknessDp - 3
         binding.tvLedThicknessLabel.text = "Độ dày viền LED: ${prefs.edgeLedThicknessDp} dp"
         binding.sbLedBrightness.progress = prefs.edgeLedBrightnessPct - 25
-        binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${prefs.edgeLedBrightnessPct}%" 
+        binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${prefs.edgeLedBrightnessPct}%"
+        binding.swEdgeLedAutoCycle.isChecked = prefs.edgeLedAutoCycle
+        binding.swEdgeLedCombo.isChecked = prefs.edgeLedComboEnabled
+        binding.sbLedCycleSec.progress = ((prefs.edgeLedAutoCycleSec - 10) / 5).coerceIn(0, 22)
+        binding.tvLedCycleSecLabel.text = "Chu kỳ tự đổi hiệu ứng: ${prefs.edgeLedAutoCycleSec} giây"
+        val selModes = prefs.edgeLedSelectedModes.toSet()
+        binding.cbLedRgb.isChecked = EdgeLedMode.MUSIC_REACTIVE in selModes
+        binding.cbLedEq.isChecked = EdgeLedMode.MUSIC_EQ_OVERLAY in selModes
+        binding.cbLedWave.isChecked = EdgeLedMode.MUSIC_WAVE_OVERLAY in selModes
+        binding.cbLedAurora.isChecked = EdgeLedMode.VIP_AURORA_PULSE in selModes
+        binding.cbLedComet.isChecked = EdgeLedMode.VIP_STROBE_BEAM in selModes
+        binding.cbLedEngine.isChecked = EdgeLedMode.ENGINE_AMBIENT in selModes 
 
         // TTS Alerts
         binding.swTtsEnabled.isChecked = prefs.ttsEnabled
@@ -295,6 +306,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbLedBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${p + 25}%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        binding.sbLedCycleSec.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) {
+                binding.tvLedCycleSecLabel.text = "Chu kỳ tự đổi hiệu ứng: ${10 + p * 5} giây"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -473,6 +491,17 @@ class SettingsActivity : AppCompatActivity() {
         prefs.edgeLedMode = EdgeLedMode.entries[binding.spEdgeLedMode.selectedItemPosition]
         prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
         prefs.edgeLedBrightnessPct = binding.sbLedBrightness.progress + 25
+        prefs.edgeLedAutoCycle = binding.swEdgeLedAutoCycle.isChecked
+        prefs.edgeLedComboEnabled = binding.swEdgeLedCombo.isChecked
+        prefs.edgeLedAutoCycleSec = 10 + binding.sbLedCycleSec.progress * 5
+        val pickedModes = mutableListOf<EdgeLedMode>()
+        if (binding.cbLedRgb.isChecked) pickedModes.add(EdgeLedMode.MUSIC_REACTIVE)
+        if (binding.cbLedEq.isChecked) pickedModes.add(EdgeLedMode.MUSIC_EQ_OVERLAY)
+        if (binding.cbLedWave.isChecked) pickedModes.add(EdgeLedMode.MUSIC_WAVE_OVERLAY)
+        if (binding.cbLedAurora.isChecked) pickedModes.add(EdgeLedMode.VIP_AURORA_PULSE)
+        if (binding.cbLedComet.isChecked) pickedModes.add(EdgeLedMode.VIP_STROBE_BEAM)
+        if (binding.cbLedEngine.isChecked) pickedModes.add(EdgeLedMode.ENGINE_AMBIENT)
+        if (pickedModes.isNotEmpty()) prefs.edgeLedSelectedModes = pickedModes
 
         prefs.ttsEnabled = binding.swTtsEnabled.isChecked
         prefs.warmupAlertEnabled = binding.swWarmupAlert.isChecked

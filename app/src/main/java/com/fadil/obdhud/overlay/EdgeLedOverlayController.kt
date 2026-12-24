@@ -51,7 +51,7 @@ class EdgeLedOverlayController(
             val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
             val visualizerSilent = (now - lastRealAudioMs) > 1500L
 
-            if (prefs.edgeLedMode.usesMusicAudio && visualizerSilent) {
+            if (prefs.usesAnyMusicAudio() && visualizerSilent) {
                 if (musicActive) {
                     // Nhịp bass VIP mượt cho đầu OXPRO DSP khi đang phát nhạc (Zing MP3 / YouTube / BT)
                     fallbackTickCount++
@@ -89,7 +89,11 @@ class EdgeLedOverlayController(
                 thicknessDp = prefs.edgeLedThicknessDp,
                 brightnessPct = prefs.edgeLedBrightnessPct,
                 nightDimEnabled = prefs.nightDimmingEnabled,
-                driveMood = prefs.driveMood
+                driveMood = prefs.driveMood,
+                autoCycle = prefs.edgeLedAutoCycle,
+                autoCycleSec = prefs.edgeLedAutoCycleSec,
+                comboEnabled = prefs.edgeLedComboEnabled,
+                selectedModes = prefs.edgeLedSelectedModes
             )
             updateTelemetry(
                 alertLevel = lastData.alertLevel,
@@ -170,7 +174,11 @@ class EdgeLedOverlayController(
             thicknessDp = prefs.edgeLedThicknessDp,
             brightnessPct = prefs.edgeLedBrightnessPct,
             nightDimEnabled = prefs.nightDimmingEnabled,
-            driveMood = prefs.driveMood
+            driveMood = prefs.driveMood,
+            autoCycle = prefs.edgeLedAutoCycle,
+            autoCycleSec = prefs.edgeLedAutoCycleSec,
+            comboEnabled = prefs.edgeLedComboEnabled,
+            selectedModes = prefs.edgeLedSelectedModes
         )
         syncVisualizerState()
     }
@@ -184,7 +192,7 @@ class EdgeLedOverlayController(
 
     private fun syncVisualizerState() {
         val wantMusic = prefs.edgeLedEnabled &&
-            prefs.edgeLedMode.usesMusicAudio &&
+            prefs.usesAnyMusicAudio() &&
             ledView != null
         if (wantMusic) {
             startFallbackLoop()

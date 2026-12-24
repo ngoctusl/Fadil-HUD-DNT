@@ -313,7 +313,7 @@ class MainActivity : AppCompatActivity() {
                 needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }
-        if (prefs.edgeLedEnabled && prefs.edgeLedMode.usesMusicAudio) {
+        if (prefs.edgeLedEnabled && prefs.usesAnyMusicAudio()) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.RECORD_AUDIO)
             }

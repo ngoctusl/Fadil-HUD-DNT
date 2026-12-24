@@ -152,8 +152,13 @@ class AlwaysOnVoiceWatcher(
 
         try {
             while (scope.isActive && prefs.alwaysOnVoiceEnabled) {
+                val audioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+                val inPhoneOrVoipCall = audioMode == AudioManager.MODE_IN_CALL ||
+                    audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+                    audioMode == AudioManager.MODE_RINGTONE
                 val mustHardPause = pausedForActiveVoice ||
                     pausedForEnrollment ||
+                    inPhoneOrVoipCall ||
                     (pausedForTts && !prefs.bargeInPriorityListenEnabled)
 
                 if (mustHardPause) {
@@ -165,9 +170,10 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 if (recorder == null) {
+                    // Ưu tiên VOICE_RECOGNITION trước để đầu Android ô tô FYT/OXPRO không bị giảm chất lượng nhạc
                     val rec = runCatching {
                         AudioRecord(
-                            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                            MediaRecorder.AudioSource.VOICE_RECOGNITION,
                             SpeakerVoiceprintEngine.SAMPLE_RATE,
                             AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT,
@@ -175,7 +181,7 @@ class AlwaysOnVoiceWatcher(
                         )
                     }.getOrNull() ?: runCatching {
                         AudioRecord(
-                            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                             SpeakerVoiceprintEngine.SAMPLE_RATE,
                             AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT,

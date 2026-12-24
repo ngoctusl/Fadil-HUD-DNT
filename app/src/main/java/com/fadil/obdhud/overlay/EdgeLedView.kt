@@ -44,6 +44,18 @@ class EdgeLedView(context: Context) : View(context) {
     private var thicknessDp: Float = 7f
     private var brightnessPct: Int = 80
     private var nightDimEnabled: Boolean = true
+    private var autoCycleEnabled: Boolean = false
+    private var autoCycleSec: Int = 30
+    private var comboEnabled: Boolean = false
+    private var selectedModes: List<EdgeLedMode> = listOf(
+        EdgeLedMode.MUSIC_REACTIVE,
+        EdgeLedMode.MUSIC_EQ_OVERLAY,
+        EdgeLedMode.MUSIC_WAVE_OVERLAY,
+        EdgeLedMode.VIP_AURORA_PULSE,
+        EdgeLedMode.VIP_STROBE_BEAM
+    )
+    private var cycleIndex: Int = 0
+    private var lastCycleSwitchMs: Long = 0L
 
     @Volatile
     private var targetAudioLevel: Float = 0f
@@ -136,11 +148,25 @@ class EdgeLedView(context: Context) : View(context) {
                 }
             }
 
+            val nowMs = System.currentTimeMillis()
+            if (autoCycleEnabled && selectedModes.size > 1) {
+                val intervalMs = autoCycleSec.coerceIn(10, 120) * 1000L
+                if (lastCycleSwitchMs == 0L) {
+                    lastCycleSwitchMs = nowMs
+                } else if (nowMs - lastCycleSwitchMs >= intervalMs) {
+                    cycleIndex = (cycleIndex + 1) % selectedModes.size
+                    lastCycleSwitchMs = nowMs
+                }
+            }
+
+            val activeModes = resolveActiveModes()
+            val hasComet = activeModes.contains(EdgeLedMode.VIP_STROBE_BEAM)
+            val hasMusic = activeModes.any { it.usesMusicAudio }
             val speedStep = when {
                 alertLevel == AlertLevel.DANGER -> 9.5f
                 alertLevel == AlertLevel.WARNING -> 5.0f
-                mode == EdgeLedMode.VIP_STROBE_BEAM -> 4.2f + smoothedAudioLevel * 9.5f
-                mode.usesMusicAudio -> 2.0f + smoothedAudioLevel * 6.5f
+                hasComet -> 4.2f + smoothedAudioLevel * 9.5f
+                hasMusic -> 2.0f + smoothedAudioLevel * 6.5f
                 else -> 1.6f
             }
             phaseDeg = (phaseDeg + speedStep) % 360f
@@ -154,15 +180,40 @@ class EdgeLedView(context: Context) : View(context) {
         thicknessDp: Int,
         brightnessPct: Int,
         nightDimEnabled: Boolean,
-        driveMood: DriveMood = DriveMood.CHILL
+        driveMood: DriveMood = DriveMood.CHILL,
+        autoCycle: Boolean = false,
+        autoCycleSec: Int = 30,
+        comboEnabled: Boolean = false,
+        selectedModes: List<EdgeLedMode> = emptyList()
     ) {
         this.mode = mode
         this.thicknessDp = thicknessDp.toFloat().coerceIn(3f, 14f)
         this.brightnessPct = brightnessPct.coerceIn(25, 100)
         this.nightDimEnabled = nightDimEnabled
         this.driveMood = driveMood
+        this.autoCycleEnabled = autoCycle
+        this.autoCycleSec = autoCycleSec.coerceIn(10, 120)
+        this.comboEnabled = comboEnabled
+        val cleaned = selectedModes.filter { it != EdgeLedMode.ALERT_ONLY }.distinct()
+        this.selectedModes = cleaned.ifEmpty { listOf(mode) }
+        if (cycleIndex >= this.selectedModes.size) cycleIndex = 0
+        lastCycleSwitchMs = System.currentTimeMillis()
         updateAnimState()
         invalidate()
+    }
+
+    private fun resolveActiveModes(): List<EdgeLedMode> {
+        val pool = selectedModes.filter { it != EdgeLedMode.ALERT_ONLY }
+        return when {
+            comboEnabled && autoCycleEnabled && pool.size >= 2 -> {
+                val first = pool[cycleIndex % pool.size]
+                val second = pool[(cycleIndex + 1) % pool.size]
+                listOf(first, second)
+            }
+            comboEnabled && pool.isNotEmpty() -> pool
+            autoCycleEnabled && pool.isNotEmpty() -> listOf(pool[cycleIndex % pool.size])
+            else -> listOf(mode)
+        }
     }
 
     fun triggerWelcomeSweep(durationMs: Long = 2600L) {
@@ -218,7 +269,7 @@ class EdgeLedView(context: Context) : View(context) {
     private fun shouldDrawAnything(): Boolean {
         if (alertLevel != AlertLevel.NORMAL) return true
         if (System.currentTimeMillis() < welcomeUntilMs) return true
-        return mode != EdgeLedMode.ALERT_ONLY
+        return resolveActiveModes().any { it != EdgeLedMode.ALERT_ONLY }
     }
 
     private fun updateAnimState() {
@@ -308,71 +359,111 @@ class EdgeLedView(context: Context) : View(context) {
                     alphaFactor = intensity.coerceIn(0f, 1f)
                 )
             }
-            mode == EdgeLedMode.MUSIC_REACTIVE -> {
+            else -> {
+                val activeModes = resolveActiveModes()
+                val isCombo = activeModes.size >= 2
+                val layerScale = when {
+                    activeModes.size >= 3 -> 0.72f
+                    activeModes.size == 2 -> 0.85f
+                    else -> 1.0f
+                }
+                for (m in activeModes) {
+                    drawSingleMode(
+                        canvas = canvas,
+                        targetMode = m,
+                        w = w,
+                        h = h,
+                        cornerR = cornerR,
+                        baseStrokePx = baseStrokePx,
+                        baseAlpha = baseAlpha * layerScale,
+                        nightScale = nightScale,
+                        pulse01 = pulse01,
+                        skipBorderBackdrop = isCombo && activeModes.contains(EdgeLedMode.MUSIC_REACTIVE)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun drawSingleMode(
+        canvas: Canvas,
+        targetMode: EdgeLedMode,
+        w: Float,
+        h: Float,
+        cornerR: Float,
+        baseStrokePx: Float,
+        baseAlpha: Float,
+        nightScale: Float,
+        pulse01: Float,
+        skipBorderBackdrop: Boolean
+    ) {
+        when (targetMode) {
+            EdgeLedMode.MUSIC_REACTIVE -> {
                 val sweep = musicSweep ?: return
                 matrix.setRotate(phaseDeg, w / 2f, h / 2f)
                 sweep.setLocalMatrix(matrix)
                 val reactivity = smoothedAudioLevel
                 val dynScale = (0.85f + reactivity * 0.95f) * nightScale
-                val alphaFactor = ((0.45f + reactivity * 0.55f) * baseAlpha * nightScale).coerceIn(0.28f, 1f)
+                val alphaFactor = ((0.45f + reactivity * 0.55f) * baseAlpha * nightScale).coerceIn(0.24f, 1f)
                 drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * dynScale, alphaFactor)
             }
-            mode == EdgeLedMode.MUSIC_EQ_OVERLAY -> {
-                // Viền nền nhẹ 4 cạnh + 24 cột sóng Equalizer mờ trong suốt ở cạnh dưới màn hình
-                val sweep = musicSweep ?: return
-                matrix.setRotate(phaseDeg, w / 2f, h / 2f)
-                sweep.setLocalMatrix(matrix)
-                drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * 0.65f, (0.32f * baseAlpha * nightScale).coerceIn(0.18f, 0.6f))
+            EdgeLedMode.MUSIC_EQ_OVERLAY -> {
+                if (!skipBorderBackdrop) {
+                    val sweep = musicSweep ?: return
+                    matrix.setRotate(phaseDeg, w / 2f, h / 2f)
+                    sweep.setLocalMatrix(matrix)
+                    drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * 0.65f, (0.32f * baseAlpha * nightScale).coerceIn(0.16f, 0.6f))
+                }
                 drawTranslucentEqualizer(canvas, w, h, baseAlpha * nightScale)
             }
-            mode == EdgeLedMode.MUSIC_WAVE_OVERLAY -> {
-                // Viền nền dịu + 3 dải sóng âm lụa mờ phát quang uốn lượn dọc màn hình
-                val sweep = musicSweep ?: return
-                matrix.setRotate(phaseDeg, w / 2f, h / 2f)
-                sweep.setLocalMatrix(matrix)
-                drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * 0.55f, (0.28f * baseAlpha * nightScale).coerceIn(0.15f, 0.55f))
+            EdgeLedMode.MUSIC_WAVE_OVERLAY -> {
+                if (!skipBorderBackdrop) {
+                    val sweep = musicSweep ?: return
+                    matrix.setRotate(phaseDeg, w / 2f, h / 2f)
+                    sweep.setLocalMatrix(matrix)
+                    drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * 0.55f, (0.28f * baseAlpha * nightScale).coerceIn(0.14f, 0.55f))
+                }
                 drawTranslucentSilkWaves(canvas, w, h, baseAlpha * nightScale)
             }
-            mode == EdgeLedMode.VIP_AURORA_PULSE -> {
-                // Cực quang 4 góc tỏa mờ phong cách khoang lái Maybach
+            EdgeLedMode.VIP_AURORA_PULSE -> {
                 drawMaybachAurora(canvas, w, h, baseAlpha * nightScale)
             }
-            mode == EdgeLedMode.VIP_STROBE_BEAM -> {
-                // 2 tia sao chổi ánh sáng tốc độ cao đua đuổi quanh 4 cạnh màn hình
+            EdgeLedMode.VIP_STROBE_BEAM -> {
                 val comet = cometSweep ?: return
                 matrix.setRotate(phaseDeg, w / 2f, h / 2f)
                 comet.setLocalMatrix(matrix)
                 val reactivity = smoothedAudioLevel
                 val dynScale = (0.95f + reactivity * 0.90f) * nightScale
-                val alphaFactor = ((0.55f + reactivity * 0.45f) * baseAlpha * nightScale).coerceIn(0.35f, 1f)
+                val alphaFactor = ((0.55f + reactivity * 0.45f) * baseAlpha * nightScale).coerceIn(0.30f, 1f)
                 drawShaderGlow(canvas, w, h, cornerR, comet, baseStrokePx * dynScale, alphaFactor)
             }
-            driveMood == DriveMood.NIGHT_CALM -> {
-                val calmAlpha = (0.30f + 0.10f * pulse01).coerceIn(0.24f, 0.44f)
-                drawSolidGlow(
-                    canvas, w, h, cornerR,
-                    color = 0xFFD9480F.toInt(),
-                    strokePx = baseStrokePx * 0.90f,
-                    alphaFactor = calmAlpha
-                )
-            }
-            else -> {
-                // ENGINE_AMBIENT: đổi màu theo nhiệt nước & vòng tua máy
-                val ect = coolantTempC
-                val engineColor = when {
-                    isHeavyClimb || (ect != null && ect >= 96) || rpm >= 3400 -> 0xFFF97316.toInt()
-                    ect != null && ect < 65 -> 0xFF38BDF8.toInt()
-                    else -> 0xFF10B981.toInt()
+            EdgeLedMode.ENGINE_AMBIENT -> {
+                if (driveMood == DriveMood.NIGHT_CALM) {
+                    val calmAlpha = (0.30f + 0.10f * pulse01).coerceIn(0.24f, 0.44f)
+                    drawSolidGlow(
+                        canvas, w, h, cornerR,
+                        color = 0xFFD9480F.toInt(),
+                        strokePx = baseStrokePx * 0.90f,
+                        alphaFactor = calmAlpha
+                    )
+                } else {
+                    val ect = coolantTempC
+                    val engineColor = when {
+                        isHeavyClimb || (ect != null && ect >= 96) || rpm >= 3400 -> 0xFFF97316.toInt()
+                        ect != null && ect < 65 -> 0xFF38BDF8.toInt()
+                        else -> 0xFF10B981.toInt()
+                    }
+                    val rpmBoost = (rpm / 4500f).coerceIn(0f, 1f)
+                    val intensity = ((0.38f + rpmBoost * 0.42f + pulse01 * 0.12f) * baseAlpha).coerceIn(0.18f, 1f)
+                    drawSolidGlow(
+                        canvas, w, h, cornerR,
+                        color = engineColor,
+                        strokePx = baseStrokePx * (0.85f + rpmBoost * 0.35f),
+                        alphaFactor = intensity
+                    )
                 }
-                val rpmBoost = (rpm / 4500f).coerceIn(0f, 1f)
-                val intensity = ((0.38f + rpmBoost * 0.42f + pulse01 * 0.12f) * baseAlpha).coerceIn(0.18f, 1f)
-                drawSolidGlow(
-                    canvas, w, h, cornerR,
-                    color = engineColor,
-                    strokePx = baseStrokePx * (0.85f + rpmBoost * 0.35f),
-                    alphaFactor = intensity
-                )
             }
+            EdgeLedMode.ALERT_ONLY -> Unit
         }
     }
 

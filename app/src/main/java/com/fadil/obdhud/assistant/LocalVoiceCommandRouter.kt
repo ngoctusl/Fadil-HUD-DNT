@@ -229,6 +229,26 @@ object LocalVoiceCommandRouter {
             return applyMoodCommand(context, DriveMood.NIGHT_CALM)
         }
 
+        // 6A0. Bật/tắt tự động đổi hiệu ứng sóng nhạc & kết hợp nhiều kiểu cùng lúc bằng giọng nói
+        if (listOf("tự đổi đèn", "tự động đổi đèn", "tự đổi sóng nhạc", "tự động đổi sóng nhạc", "xoay vòng sóng nhạc").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            val turnOff = lower.contains("tắt") || lower.contains("dừng")
+            prefs.edgeLedEnabled = true
+            prefs.edgeLedAutoCycle = !turnOff
+            context.startService(Intent(context, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
+            val msg = if (!turnOff) "Đã bật tự động đổi luân phiên các kiểu sóng nhạc mỗi ${prefs.edgeLedAutoCycleSec} giây." else "Đã tắt tự động đổi hiệu ứng sóng nhạc."
+            return CommandResult(true, msg, shouldAutoMinimize = true)
+        }
+        if (listOf("kết hợp sóng nhạc", "kết hợp đèn", "mix sóng nhạc", "chồng sóng nhạc", "nhiều kiểu sóng nhạc").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            val turnOff = lower.contains("tắt") || lower.contains("dừng")
+            prefs.edgeLedEnabled = true
+            prefs.edgeLedComboEnabled = !turnOff
+            context.startService(Intent(context, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
+            val msg = if (!turnOff) "Đã bật chế độ kết hợp nhiều hiệu ứng sóng nhạc cùng lúc." else "Đã tắt chế độ kết hợp nhiều lớp sóng nhạc."
+            return CommandResult(true, msg, shouldAutoMinimize = true)
+        }
+
         // 6A. Đổi nhanh các chế độ nháy màn & đánh nhạc mờ VIP bằng giọng nói
         val requestedLedMode = when {
             lower.contains("cột sóng") || lower.contains("equalizer") -> EdgeLedMode.MUSIC_EQ_OVERLAY
@@ -401,6 +421,128 @@ object LocalVoiceCommandRouter {
             lower.contains("nhiệt độ nước") || lower.contains("ắc quy bao nhiêu") || lower.contains("kiểm tra xe")
         ) {
             return CommandResult(true, buildVehicleStatusReply(telemetry), shouldAutoMinimize = false)
+        }
+
+        // 8. Mở Camera 360 (OXPRO X360 / FYT / UIS7862 AVM) & Camera hành trình (DVR)
+        if (listOf(
+                "cam 360", "camera 360", "cam ba sau muoi", "xem toàn cảnh", "mở toàn cảnh", "bật toàn cảnh",
+                "mở cam trước", "mở cam sau", "mở cam trái", "mở cam phải", "bật cam trước", "bật cam sau"
+            ).any { lower.contains(it) }
+        ) {
+            val res = CarAppLauncher.openCamera360(context)
+            val msg = if (res.opened) {
+                "Đang mở ${res.appLabel} cho quý khách."
+            } else {
+                "Đã gửi lệnh mở Camera 360 tới màn hình xe, nếu chưa hiện quý khách kiểm tra lại tên ứng dụng 360 trên đầu OXPRO nhé."
+            }
+            return CommandResult(true, msg, shouldAutoMinimize = res.opened)
+        }
+
+        if (listOf("cam hành trình", "camera hành trình", "mở dvr", "bật dvr", "mở dashcam").any { lower.contains(it) }) {
+            val res = CarAppLauncher.openDashcam(context)
+            val msg = if (res.opened) "Đang mở ${res.appLabel}." else "Chưa tìm thấy ứng dụng Camera hành trình trên màn hình xe."
+            return CommandResult(true, msg, shouldAutoMinimize = res.opened)
+        }
+
+        // 9. Radio FM, CarPlay / Android Auto, Độ sáng màn hình & Về màn hình chính
+        if (listOf("mở radio", "bật radio", "nghe radio", "mở đài fm", "bật đài fm").any { lower.contains(it) }) {
+            val res = CarAppLauncher.openRadio(context)
+            val msg = if (res.opened) "Đang mở ${res.appLabel}." else "Chưa tìm thấy ứng dụng Radio FM trên màn hình."
+            return CommandResult(true, msg, shouldAutoMinimize = res.opened)
+        }
+        if (listOf("mở carplay", "mở zlink", "mở carlink", "mở android auto").any { lower.contains(it) }) {
+            val res = CarAppLauncher.openCarPlay(context)
+            val msg = if (res.opened) "Đang mở ${res.appLabel}." else "Chưa tìm thấy ứng dụng CarPlay hoặc ZLink trên màn hình."
+            return CommandResult(true, msg, shouldAutoMinimize = res.opened)
+        }
+        if (listOf("tăng độ sáng", "màn hình sáng lên", "sáng màn hình hơn", "chỉnh sáng lên").any { lower.contains(it) }) {
+            return CommandResult(true, CarAppLauncher.adjustScreenBrightness(context, increase = true), shouldAutoMinimize = true)
+        }
+        if (listOf("giảm độ sáng", "màn hình tối lại", "tối màn hình bớt", "chỉnh tối lại").any { lower.contains(it) }) {
+            return CommandResult(true, CarAppLauncher.adjustScreenBrightness(context, increase = false), shouldAutoMinimize = true)
+        }
+        if (listOf("về màn hình chính", "ra màn hình chính", "về trang chủ", "về home").any { lower.contains(it) }) {
+            val ok = CarAppLauncher.goHome(context)
+            return CommandResult(true, if (ok) "Đang về màn hình chính." else "Không thể về màn hình chính.", shouldAutoMinimize = ok)
+        }
+
+        // 10. Gọi nhanh theo số điện thoại trên đầu Bluetooth (mở trình quay số an toàn)
+        if (lower.startsWith("gọi ") || lower.contains("gọi cho số") || lower.contains("gọi số")) {
+            val digits = text.filter { it.isDigit() }
+            if (digits.length >= 8) {
+                val ok = CarAppLauncher.openDialer(context, digits)
+                return CommandResult(
+                    true,
+                    if (ok) "Đang mở quay số $digits trên màn hình xe." else "Không mở được trình gọi điện.",
+                    shouldAutoMinimize = ok
+                )
+            }
+        }
+
+        // 11. Hẹn giờ đếm ngược & nhắc việc nhanh trên xe (100% offline)
+        if (lower.contains("hủy hẹn giờ") || lower.contains("tắt hẹn giờ") || lower.contains("xóa hẹn giờ")) {
+            val n = CarAppLauncher.cancelAllVoiceTimers()
+            val msg = if (n > 0) "Đã hủy $n lịch hẹn giờ đang chạy ạ." else "Hiện không có lịch hẹn giờ nào đang chạy ạ."
+            return CommandResult(true, msg, shouldAutoMinimize = true)
+        }
+        if (listOf("hẹn giờ", "đếm ngược", "nhắc anh", "nhắc em", "nhắc tôi", "nhắc mình").any { lower.contains(it) }) {
+            val timeMatch = Regex("(\d+)\s*(giờ|tiếng|phút|giây)").find(lower)
+            if (timeMatch != null) {
+                val amount = timeMatch.groupValues[1].toLongOrNull() ?: 0L
+                val unit = timeMatch.groupValues[2]
+                val delayMs = when (unit) {
+                    "giờ", "tiếng" -> amount * 3_600_000L
+                    "phút" -> amount * 60_000L
+                    else -> amount * 1_000L
+                }
+                if (delayMs in 5_000L..12 * 3_600_000L) {
+                    val afterTime = text.substring(timeMatch.range.last + 1)
+                        .trim()
+                        .removePrefix("nữa").removePrefix("sau").removePrefix("thì").removePrefix("nhớ")
+                        .trim(' ', ',', '.', '!')
+                    val driver = PrefsManager(context).driverName.ifBlank { "quý khách" }
+                    CarAppLauncher.scheduleVoiceTimer(delayMs, afterTime, driver) { ringMsg ->
+                        onAsyncStatus?.invoke("⏰ Hẹn giờ Fadil", ringMsg, true)
+                    }
+                    val notePart = if (afterTime.isNotBlank()) " để nhắc $afterTime" else ""
+                    return CommandResult(true, "Dạ em đã đặt hẹn giờ $amount $unit nữa$notePart cho $driver rồi nhé!", shouldAutoMinimize = true)
+                }
+            }
+        }
+
+        // 12. Sổ ghi chú giọng nói nhanh trên xe (lưu / đọc lại / xóa)
+        if (listOf("xóa ghi chú", "xóa hết ghi chú").any { lower.contains(it) }) {
+            val n = CarAppLauncher.clearVoiceNotes(context)
+            return CommandResult(true, if (n > 0) "Đã xóa toàn bộ $n ghi chú đã lưu ạ." else "Sổ ghi chú đang trống ạ.", shouldAutoMinimize = true)
+        }
+        if (listOf("đọc ghi chú", "xem ghi chú", "có ghi chú gì", "mở ghi chú").any { lower.contains(it) }) {
+            val driver = PrefsManager(context).driverName.ifBlank { "quý khách" }
+            return CommandResult(true, CarAppLauncher.readVoiceNotesSummary(context, driver), shouldAutoMinimize = false)
+        }
+        if (listOf("ghi chú ", "lưu ghi chú ", "nhớ giúp anh ", "nhớ giúp em ", "nhớ giúp tôi ", "note lại ").any { lower.contains(it) }) {
+            val noteBody = extractQuery(
+                text,
+                listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "lưu ghi chú", "ghi chú", "nhớ giúp anh", "nhớ giúp em", "nhớ giúp tôi", "note lại")
+            )
+            if (noteBody.length >= 3) {
+                CarAppLauncher.addVoiceNote(context, noteBody)
+                return CommandResult(true, "Dạ em đã lưu ghi chú: $noteBody. Khi nào cần xem lại cứ bảo đọc ghi chú nhé!", shouldAutoMinimize = true)
+            }
+        }
+
+        // 13. Mở bất kỳ ứng dụng nào đã cài trên màn hình Android ("mở Zalo", "mở Cài đặt", "mở VTVgo", "mở Facebook"...)
+        if (lower.startsWith("mở ") || lower.startsWith("bật ") || lower.contains(" mở ") || lower.contains(" bật ")) {
+            val appQuery = extractQuery(
+                text,
+                listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy", "ứng dụng", "app", "mở", "bật", "chạy")
+            )
+            val blockedPhrases = listOf("đèn", "nhạc", "bài", "video", "điều hòa", "cửa", "cốp", "kính", "máy")
+            if (appQuery.length >= 2 && blockedPhrases.none { appQuery.lowercase(Locale.ROOT).startsWith(it) }) {
+                val res = CarAppLauncher.openAppBySpokenName(context, appQuery)
+                if (res.opened) {
+                    return CommandResult(true, "Đang mở ${res.appLabel} cho quý khách.", shouldAutoMinimize = true)
+                }
+            }
         }
 
         return CommandResult(false)

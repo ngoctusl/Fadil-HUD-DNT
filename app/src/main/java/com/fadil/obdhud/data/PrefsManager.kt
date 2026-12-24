@@ -82,6 +82,48 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_EDGE_LED_BRIGHTNESS, 80).coerceIn(25, 100)
         set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHTNESS, value.coerceIn(25, 100)).apply()
 
+    var edgeLedAutoCycle: Boolean
+        get() = prefs.getBoolean(KEY_EDGE_LED_AUTO_CYCLE, false)
+        set(value) = prefs.edit().putBoolean(KEY_EDGE_LED_AUTO_CYCLE, value).apply()
+
+    var edgeLedAutoCycleSec: Int
+        get() = prefs.getInt(KEY_EDGE_LED_AUTO_CYCLE_SEC, 30).coerceIn(10, 120)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_AUTO_CYCLE_SEC, value.coerceIn(10, 120)).apply()
+
+    var edgeLedComboEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EDGE_LED_COMBO_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_EDGE_LED_COMBO_ENABLED, value).apply()
+
+    var edgeLedSelectedModes: List<EdgeLedMode>
+        get() {
+            val raw = prefs.getString(KEY_EDGE_LED_SELECTED_MODES, null)
+            if (raw.isNullOrBlank()) {
+                return listOf(
+                    EdgeLedMode.MUSIC_REACTIVE,
+                    EdgeLedMode.MUSIC_EQ_OVERLAY,
+                    EdgeLedMode.MUSIC_WAVE_OVERLAY,
+                    EdgeLedMode.VIP_AURORA_PULSE,
+                    EdgeLedMode.VIP_STROBE_BEAM
+                )
+            }
+            val parsed = raw.split(',').mapNotNull { token ->
+                runCatching { EdgeLedMode.valueOf(token.trim()) }.getOrNull()
+            }.distinct()
+            return parsed.ifEmpty { listOf(edgeLedMode) }
+        }
+        set(value) {
+            val csv = value.distinct().joinToString(",") { it.name }
+            prefs.edit().putString(KEY_EDGE_LED_SELECTED_MODES, csv).apply()
+        }
+
+    fun usesAnyMusicAudio(): Boolean {
+        if (edgeLedMode.usesMusicAudio) return true
+        if (edgeLedAutoCycle || edgeLedComboEnabled) {
+            return edgeLedSelectedModes.any { it.usesMusicAudio }
+        }
+        return false
+    }
+
     var overlayX: Int
         get() = prefs.getInt(KEY_OVERLAY_X, 24)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
@@ -469,6 +511,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
 
+    var cam360Package: String
+        get() = prefs.getString(KEY_CAM360_PACKAGE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CAM360_PACKAGE, value.trim()).apply()
+
+    var voiceNotesJson: String
+        get() = prefs.getString(KEY_VOICE_NOTES_JSON, "[]") ?: "[]"
+        set(value) = prefs.edit().putString(KEY_VOICE_NOTES_JSON, value).apply()
+
     companion object {
         private const val KEY_CONN_MODE = "conn_mode"
         private const val KEY_BT_ADDRESS = "bt_address"
@@ -487,6 +537,10 @@ class PrefsManager(context: Context) {
         private const val KEY_EDGE_LED_MODE = "edge_led_mode"
         private const val KEY_EDGE_LED_THICKNESS = "edge_led_thickness"
         private const val KEY_EDGE_LED_BRIGHTNESS = "edge_led_brightness"
+        private const val KEY_EDGE_LED_AUTO_CYCLE = "edge_led_auto_cycle"
+        private const val KEY_EDGE_LED_AUTO_CYCLE_SEC = "edge_led_auto_cycle_sec"
+        private const val KEY_EDGE_LED_COMBO_ENABLED = "edge_led_combo_enabled"
+        private const val KEY_EDGE_LED_SELECTED_MODES = "edge_led_selected_modes"
         private const val KEY_OVERLAY_X = "overlay_x"
         private const val KEY_OVERLAY_Y = "overlay_y"
         private const val KEY_OVERLAY_ALPHA = "overlay_alpha"
@@ -580,5 +634,7 @@ class PrefsManager(context: Context) {
         private const val KEY_WAKE_WORD_ONLY_MODE = "wake_word_only_mode"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen"
+        private const val KEY_CAM360_PACKAGE = "cam360_package"
+        private const val KEY_VOICE_NOTES_JSON = "voice_notes_json"
     }
 }
