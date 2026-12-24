@@ -59,6 +59,25 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_NIGHT_DIM, true)
         set(value) = prefs.edit().putBoolean(KEY_NIGHT_DIM, value).apply()
 
+    // --- Viền LED 4 cạnh màn hình (Cảnh báo + Nháy theo nhạc) v2.6.0 ---
+    var edgeLedEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EDGE_LED_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_EDGE_LED_ENABLED, value).apply()
+
+    var edgeLedMode: EdgeLedMode
+        get() = runCatching {
+            EdgeLedMode.valueOf(prefs.getString(KEY_EDGE_LED_MODE, EdgeLedMode.MUSIC_REACTIVE.name)!!)
+        }.getOrDefault(EdgeLedMode.MUSIC_REACTIVE)
+        set(value) = prefs.edit().putString(KEY_EDGE_LED_MODE, value.name).apply()
+
+    var edgeLedThicknessDp: Int
+        get() = prefs.getInt(KEY_EDGE_LED_THICKNESS, 5).coerceIn(3, 12)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_THICKNESS, value.coerceIn(3, 12)).apply()
+
+    var edgeLedBrightnessPct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHTNESS, 80).coerceIn(25, 100)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHTNESS, value.coerceIn(25, 100)).apply()
+
     var overlayX: Int
         get() = prefs.getInt(KEY_OVERLAY_X, 24)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
@@ -356,6 +375,10 @@ class PrefsManager(context: Context) {
 
         private const val KEY_HUD_STYLE = "hud_style"
         private const val KEY_NIGHT_DIM = "night_dim"
+        private const val KEY_EDGE_LED_ENABLED = "edge_led_enabled"
+        private const val KEY_EDGE_LED_MODE = "edge_led_mode"
+        private const val KEY_EDGE_LED_THICKNESS = "edge_led_thickness"
+        private const val KEY_EDGE_LED_BRIGHTNESS = "edge_led_brightness"
         private const val KEY_OVERLAY_X = "overlay_x"
         private const val KEY_OVERLAY_Y = "overlay_y"
         private const val KEY_OVERLAY_ALPHA = "overlay_alpha"

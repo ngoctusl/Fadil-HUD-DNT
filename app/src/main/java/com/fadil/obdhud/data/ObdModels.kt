@@ -29,6 +29,12 @@ enum class HudStyle(val labelVi: String) {
     BUBBLE_ONLY("Nút tròn tối giản")
 }
 
+enum class EdgeLedMode(val labelVi: String) {
+    MUSIC_REACTIVE("Nháy theo nhạc (tự dự phòng êm dịu)"),
+    ENGINE_AMBIENT("Theo vòng tua & nhiệt động cơ"),
+    ALERT_ONLY("Chỉ sáng khi có cảnh báo")
+}
+
 enum class AlertLevel {
     NORMAL,
     WARNING,

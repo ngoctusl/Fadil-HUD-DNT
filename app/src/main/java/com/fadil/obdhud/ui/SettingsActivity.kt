@@ -19,6 +19,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.fadil.obdhud.data.ConnectionMode
 import com.fadil.obdhud.data.DateReminderHelper
+import com.fadil.obdhud.data.EdgeLedMode
 import com.fadil.obdhud.data.HudStyle
 import com.fadil.obdhud.data.ObdProtocol
 import android.view.View
@@ -73,6 +74,9 @@ class SettingsActivity : AppCompatActivity() {
         val hudStyles = HudStyle.entries.map { it.labelVi }
         binding.spHudStyle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, hudStyles)
 
+        val ledModes = EdgeLedMode.entries.map { it.labelVi }
+        binding.spEdgeLedMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ledModes)
+
         val aiProviders = listOf("GEMINI", "GROQ")
         binding.spAiProvider.adapter =
             ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, aiProviders)
@@ -110,6 +114,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.cbFuelTrim.isChecked = prefs.showFuelTrim
         binding.cbFuelEco.isChecked = prefs.showFuelEco
         binding.cbAltitudeSlope.isChecked = prefs.showAltitudeSlope
+        binding.swEdgeLedEnabled.isChecked = prefs.edgeLedEnabled
+        binding.spEdgeLedMode.setSelection(EdgeLedMode.entries.indexOf(prefs.edgeLedMode).coerceAtLeast(0))
+        binding.sbLedThickness.progress = prefs.edgeLedThicknessDp - 3
+        binding.tvLedThicknessLabel.text = "Độ dày viền LED: ${prefs.edgeLedThicknessDp} dp"
+        binding.sbLedBrightness.progress = prefs.edgeLedBrightnessPct - 25
+        binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${prefs.edgeLedBrightnessPct}%" 
 
         // TTS Alerts
         binding.swTtsEnabled.isChecked = prefs.ttsEnabled
@@ -241,6 +251,26 @@ class SettingsActivity : AppCompatActivity() {
             )
         }
 
+        binding.btnGrantAudio.setOnClickListener {
+            btPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+        }
+
+        binding.sbLedThickness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvLedThicknessLabel.text = "Độ dày viền LED: ${p + 3} dp"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        binding.sbLedBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${p + 25}%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
         binding.btnGrantBt.setOnClickListener {
             val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
@@ -334,8 +364,7 @@ class SettingsActivity : AppCompatActivity() {
         val bh = DateReminderHelper.formatCountdownLabel("BH TNDS", prefs.insuranceDueDate)
         val oilRem = (prefs.oilIntervalKm - (prefs.totalOdoKm - prefs.lastOilChangeKm)).toInt()
         val cvtRem = (prefs.cvtIntervalKm - (prefs.totalOdoKm - prefs.lastCvtChangeKm)).toInt()
-        binding.tvCountdownSummary.text = "$dk  |  $bh
-Dầu máy còn: ${oilRem} km  •  Dầu CVT còn: ${cvtRem} km"
+        binding.tvCountdownSummary.text = "$dk  |  $bh\nDầu máy còn: ${oilRem} km  •  Dầu CVT còn: ${cvtRem} km"
     }
 
     private fun updatePermissionStatusTexts() {
@@ -353,6 +382,9 @@ Dầu máy còn: ${oilRem} km  •  Dầu CVT còn: ${cvtRem} km"
         val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
         binding.btnIgnoreBattery.text =
             if (batteryOk) "Tắt tối ưu pin: ĐÃ BẬT ✓" else "Tắt tối ưu pin (Chống kill nền)"
+        val audioOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        binding.btnGrantAudio.text =
+            if (audioOk) "Quyền Nhạc: ĐÃ CẤP ✓" else "Cấp quyền Nhạc (Visualizer)"
     }
 
     @SuppressLint("MissingPermission")
@@ -407,6 +439,10 @@ Dầu máy còn: ${oilRem} km  •  Dầu CVT còn: ${cvtRem} km"
         prefs.showFuelTrim = binding.cbFuelTrim.isChecked
         prefs.showFuelEco = binding.cbFuelEco.isChecked
         prefs.showAltitudeSlope = binding.cbAltitudeSlope.isChecked
+        prefs.edgeLedEnabled = binding.swEdgeLedEnabled.isChecked
+        prefs.edgeLedMode = EdgeLedMode.entries[binding.spEdgeLedMode.selectedItemPosition]
+        prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
+        prefs.edgeLedBrightnessPct = binding.sbLedBrightness.progress + 25
 
         prefs.ttsEnabled = binding.swTtsEnabled.isChecked
         prefs.warmupAlertEnabled = binding.swWarmupAlert.isChecked

@@ -26,6 +26,8 @@
 
     <!-- Cửa sổ nổi đè lên Vietmap Live / Google Maps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Đọc tín hiệu sóng nhạc hệ thống cho Viền LED 4 cạnh nháy theo nhạc (tùy chọn) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Chạy nền bền vững trên màn hình Android ô tô -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

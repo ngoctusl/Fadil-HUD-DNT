@@ -34,6 +34,7 @@ import com.fadil.obdhud.obd.PidScanResult
 import com.fadil.obdhud.obd.TripCsvLogger
 import com.fadil.obdhud.obd.GpsElevationTracker
 import com.fadil.obdhud.obd.TripTracker
+import com.fadil.obdhud.overlay.EdgeLedOverlayController
 import com.fadil.obdhud.overlay.FloatingOverlayController
 import com.fadil.obdhud.ui.MainActivity
 import com.fadil.obdhud.updater.AppUpdater
@@ -60,6 +61,7 @@ class ObdForegroundService : Service() {
     private lateinit var prefs: PrefsManager
     private lateinit var ttsEngine: TtsAlertEngine
     private lateinit var overlayController: FloatingOverlayController
+    private lateinit var edgeLedController: EdgeLedOverlayController
     private lateinit var elmManager: Elm327Manager
     private lateinit var dtcRepo: DtcOfflineRepository
     private val tripTracker = TripTracker()
@@ -90,6 +92,7 @@ class ObdForegroundService : Service() {
         prefs = PrefsManager(this)
         ttsEngine = TtsAlertEngine(this, prefs)
         overlayController = FloatingOverlayController(this, prefs)
+        edgeLedController = EdgeLedOverlayController(this, prefs)
         dtcRepo = DtcOfflineRepository(this)
         csvLogger = TripCsvLogger(this)
         tripHistoryRepo = TripHistoryRepository(this)
@@ -148,6 +151,7 @@ class ObdForegroundService : Service() {
         val curState = _effectiveConnState.value
         mainHandler.post {
             overlayController.update(curState, enriched)
+            edgeLedController.update(enriched)
             updateNotificationThrottled(curState, enriched)
         }
     }
@@ -160,6 +164,7 @@ class ObdForegroundService : Service() {
                 }
                 demoSimulator.stop()
                 overlayController.hide()
+                edgeLedController.hide()
                 elmManager.stop()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -175,6 +180,7 @@ class ObdForegroundService : Service() {
             }
             ACTION_REFRESH_PREFS -> {
                 overlayController.refreshPreferences()
+                edgeLedController.refreshPreferences()
                 if (prefs.altitudeSlopeEnabled) gpsTracker.start() else gpsTracker.stop()
             }
             ACTION_RECONNECT -> {
@@ -191,6 +197,7 @@ class ObdForegroundService : Service() {
                     elmManager.start()
                 }
                 overlayController.show()
+                edgeLedController.show()
             }
         }
         return START_STICKY
@@ -202,6 +209,7 @@ class ObdForegroundService : Service() {
         gpsTracker.stop()
         demoSimulator.stop()
         overlayController.hide()
+        edgeLedController.hide()
         elmManager.stop()
         ttsEngine.shutdown()
         serviceScope.cancel()
@@ -266,8 +274,7 @@ class ObdForegroundService : Service() {
             val kmStr = String.format(Locale.US, "%.1f", record.distanceKm)
             val lStr = String.format(Locale.US, "%.2f", record.fuelLiters)
             val ectStr = record.peakEctC?.let { "${it}°C" } ?: "--"
-            val summary = "${kmStr} km  •  ${lStr}L (${costStr}đ)
-Đỉnh nước: $ectStr  •  Eco: ${record.ecoScore}"
+            val summary = "${kmStr} km  •  ${lStr}L (${costStr}đ)\nĐỉnh nước: $ectStr  •  Eco: ${record.ecoScore}"
             mainHandler.post { overlayController.showTripGoodbyeCard(summary, 8000L) }
         }
     }
