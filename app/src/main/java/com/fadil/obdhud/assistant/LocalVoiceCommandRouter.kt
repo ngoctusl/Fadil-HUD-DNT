@@ -486,7 +486,7 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, msg, shouldAutoMinimize = true)
         }
         if (listOf("hẹn giờ", "đếm ngược", "nhắc anh", "nhắc em", "nhắc tôi", "nhắc mình").any { lower.contains(it) }) {
-            val timeMatch = Regex("(\d+)\s*(giờ|tiếng|phút|giây)").find(lower)
+            val timeMatch = Regex("""(\d+)\s*(giờ|tiếng|phút|giây)""").find(lower)
             if (timeMatch != null) {
                 val amount = timeMatch.groupValues[1].toLongOrNull() ?: 0L
                 val unit = timeMatch.groupValues[2]
