@@ -55,7 +55,7 @@ object PidParser {
     // ATRV: Điện áp đọc trực tiếp từ chân OBD2 (dự phòng), ví dụ "14.1V"
     fun parseAtrvVoltage(raw: String): Double? {
         if (isErrorResponse(raw)) return null
-        val match = Regex("(\d{1,2}\.\d{1,2})").find(raw) ?: return null
+        val match = Regex("""(\d{1,2}\.\d{1,2})""").find(raw) ?: return null
         return match.groupValues[1].toDoubleOrNull()
     }
 

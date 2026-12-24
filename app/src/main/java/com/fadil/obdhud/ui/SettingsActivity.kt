@@ -148,6 +148,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAutoDownloadUpdate.isChecked = prefs.autoDownloadUpdate
     }
 
+    @SuppressLint("BatteryLife")
     private fun setupListeners() {
 
         val tabs = listOf(
@@ -221,7 +222,6 @@ class SettingsActivity : AppCompatActivity() {
             btPermLauncher.launch(perms)
         }
 
-        @SuppressLint("BatteryLife")
         binding.btnIgnoreBattery.setOnClickListener {
             runCatching {
                 startActivity(

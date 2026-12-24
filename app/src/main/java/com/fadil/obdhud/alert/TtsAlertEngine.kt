@@ -61,18 +61,11 @@ class TtsAlertEngine(
     // Trạng thái chào khởi động & nhắc an toàn đầu chuyến
     private var greetingSpokenThisTrip = false
     private var rolloffReminderSpokenThisTrip = false
-        crankingWarnedThisTrip = false
-        thermostatWarnedThisTrip = false
-        fanFailStartMs = 0L
-        fuelTrimAbnormalHits = 0
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
     private var engineStoppedSinceMs = 0L
     private var lastDownhillSpokenMs = 0L
     private var crankingWarnedThisTrip = false
-        thermostatWarnedThisTrip = false
-        fanFailStartMs = 0L
-        fuelTrimAbnormalHits = 0
     private var maintenanceWarnedThisTrip = false
     private var fanFailStartMs = 0L
     private var lastFanTempC = 0
@@ -141,10 +134,6 @@ class TtsAlertEngine(
             if (now - engineStoppedSinceMs > 120_000L) {
                 greetingSpokenThisTrip = false
                 rolloffReminderSpokenThisTrip = false
-        crankingWarnedThisTrip = false
-        thermostatWarnedThisTrip = false
-        fanFailStartMs = 0L
-        fuelTrimAbnormalHits = 0
                 crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L

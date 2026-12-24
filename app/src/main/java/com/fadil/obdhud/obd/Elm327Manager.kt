@@ -45,8 +45,6 @@ class Elm327Manager(
 
     private var latestTelemetry = TelemetryData()
     private var controlModuleVoltUnsupported = false
-        bodySensorUnsupported = false
-        bodyProbeFailCount = 0
     private var bodySensorUnsupported = false
     private var bodyProbeFailCount = 0
     private var pollCycleCount = 0

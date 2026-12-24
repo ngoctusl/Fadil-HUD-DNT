@@ -30,19 +30,19 @@ jobs:
         run: |
           gradle assembleRelease --stacktrace
           APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          APK_OUT="Fadil-HUD-DNT-v2.3.0.apk"
+          APK_OUT="Fadil-HUD-DNT-v2.3.1.apk"
           cp "$APK_SRC" "$APK_OUT"
           sha256sum "$APK_OUT" > "${APK_OUT}.sha256"
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.0
-          name: "Fadil-HUD-DNT v2.3.0 (Build 8)"
+          tag_name: v2.3.1
+          name: "Fadil-HUD-DNT v2.3.1 (Build 9)"
           body: |
             - Tích hợp bộ tự cập nhật 4 lớp trong ứng dụng (tự kiểm tra, tải ngầm có Range-resume, kiểm định SHA-256 & cài đặt 1 chạm).
             - Ký bằng khóa cố định 25 năm để cập nhật đè không mất cài đặt trên màn hình OXPRO X360.
           files: |
-            Fadil-HUD-DNT-v2.3.0.apk
-            Fadil-HUD-DNT-v2.3.0.apk.sha256
+            Fadil-HUD-DNT-v2.3.1.apk
+            Fadil-HUD-DNT-v2.3.1.apk.sha256
           token: ${{ secrets.GITHUB_TOKEN }}

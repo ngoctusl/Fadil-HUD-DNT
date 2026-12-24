@@ -78,7 +78,7 @@ data class AppUpdateDownloadState(
  * 1. GitHub Releases API + ETag / If-None-Match + JSON cache + dự phòng 403/Rate-Limit (GET redirect + HEAD Content-Length).
  * 2. Tải nguyên tử vào filesDir/updates (.apk.part -> .apk) + Range Resume + xử lý HTTP 416 + 3x retry backoff 1.5s-3s.
  * 3. Fail-Fast In-Stream Verification:
- *    - Header (0%): chặn Content-Type text/* hoặc application/json, chặn lệch kích thước existing + Content-Length != expectedSize.
+ *    - Header (0%): chặn Content-Type text/plain or text/html hoặc application/json, chặn lệch kích thước existing + Content-Length != expectedSize.
  *    - Chunk đầu (<1s): kiểm tra magic 4 byte ZIP/APK PK\x03\x04 (0x50 0x4B 0x03 0x04), chặn HTML/XML/JSON.
  *    - Streaming SHA-256 song song trên RAM + ngắt ngay nếu vượt expectedSize.
  *    - verifyApkIntegrity cuối cùng (và kiểm lại cả APK lưu sẵn): khớp size, khớp SHA-256, ZipFile có AndroidManifest.xml, PackageManager.getPackageArchiveInfo != null.
@@ -497,7 +497,7 @@ object AppUpdater {
             existingBytes = 0L
         }
 
-        // Fail-Fast #1 (Header 0%): Chặn Content-Type text/* hoặc application/json (captive portal/error page)
+        // Fail-Fast #1 (Header 0%): Chặn Content-Type text/plain or text/html hoặc application/json (captive portal/error page)
         val contentType = (conn.contentType ?: "").lowercase()
         if (contentType.startsWith("text/") || contentType.contains("application/json")) {
             conn.disconnect()
