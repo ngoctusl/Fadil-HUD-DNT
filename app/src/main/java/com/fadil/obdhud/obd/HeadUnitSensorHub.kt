@@ -46,6 +46,8 @@ class HeadUnitSensorHub(context: Context) {
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
 
     private var started = false
+    val hasImuHardware: Boolean
+        get() = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null || sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
     private var usingLinearAccel = false
     private val gravity = FloatArray(3)
     private var gravityInit = false

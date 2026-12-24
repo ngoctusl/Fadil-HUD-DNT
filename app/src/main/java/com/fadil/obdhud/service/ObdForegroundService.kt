@@ -462,6 +462,24 @@ class ObdForegroundService : Service() {
 
     fun getMonthlyTripReport(): String = tripHistoryRepo.formatReportText()
 
+    fun buildOxproSensorReport(): String {
+        val data = _telemetry.value
+        val hasGpsPerm = gpsTracker.hasLocationPermission()
+        val hasGpsFix = gpsTracker.lastFixTimeMs > 0L
+        val hasImu = sensorHub.hasImuHardware
+        val hasCpu = data.headUnitTempC != null
+        val hasRam = data.freeRamPct != null
+        return buildString {
+            appendLine(if (hasGpsPerm && hasGpsFix) "✓ GPS OXPRO: Đang thu sóng (Tốc ${data.speedKmh ?: 0} km/h, ±${data.gpsAccuracyM ?: 0}m, Cao ${data.altitudeM ?: 0}m)" else if (hasGpsPerm) "⚠ GPS OXPRO: Đã cấp quyền, đang chờ bắt vệ tinh ngoài trời" else "✗ GPS OXPRO: Chưa cấp quyền Vị trí")
+            appendLine(if (hasImu) String.format(Locale.US, "✓ Cảm biến Gia tốc (IMU): Có phần cứng (Hiện tại %.2fg)", data.gForce) else "✗ Cảm biến Gia tốc (IMU): Mạch màn hình không có chip IMU")
+            appendLine(if (hasCpu) "✓ Nhiệt độ CPU/SoC: Đọc được (${data.headUnitTempC}°C)" else "✗ Nhiệt độ CPU/SoC: ROM chặn đọc thermal_zone")
+            appendLine(if (hasRam) "✓ Bộ nhớ RAM: Còn trống ${data.freeRamPct}%" else "✗ Bộ nhớ RAM: Không đọc được")
+            appendLine(if (data.isOnline) "✓ Mạng / Wi-Fi: Đang kết nối (${data.wifiLevel.coerceIn(0, 4)}/4 vạch)" else "○ Mạng / Wi-Fi: Đang chạy 100% Offline")
+            appendLine("✓ Micro không gian cabin: ${ambientCompanion.getCabinNoiseLevelVi()}")
+            appendLine("✓ Canbus số lùi (Cam 360): Đang lắng nghe (${if (reverseDetector.isInReverse) "Đang số R" else "Bình thường"})")
+        }.trim()
+    }
+
     fun clearTripHistory() {
         tripHistoryRepo.clearAll()
     }

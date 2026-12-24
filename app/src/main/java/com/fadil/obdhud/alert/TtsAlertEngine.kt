@@ -630,14 +630,26 @@ class TtsAlertEngine(
         return overallLevel to activeMessages.joinToString(" • ")
     }
 
+    private fun normalizeForVietnameseTts(raw: String): String {
+        return raw
+            .replace(Regex("(?i)vin\s*fast\s+fadil"), "Vin phát Pha đin")
+            .replace(Regex("(?i)\bfadil\b"), "Vin phát Pha đin")
+            .replace(Regex("(?i)\bvin\s*fast\b"), "Vin phát")
+            .replace(Regex("(?i)\boxpro\b"), "Ốc prô")
+            .replace(Regex("(?i)\bvgate\s+icar\s+pro\b"), "Vi gết ai ca prô")
+            .replace(Regex("(?i)\bobd2\b"), "ô bê đê hai")
+            .replace(Regex("(?i)\bcvt\b"), "xê vê tê")
+    }
+
     fun speak(message: String, force: Boolean = false) {
         if (!force && !prefs.ttsEnabled) return
         if (!isTtsReady) return
+        val spoken = normalizeForVietnameseTts(message)
         runCatching { audioManager.requestAudioFocus(focusRequest) }
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
-        tts?.speak(message, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+        tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
     }
 
     fun resetStates() {

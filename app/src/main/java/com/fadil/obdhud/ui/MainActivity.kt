@@ -609,6 +609,14 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Báo cáo Khám xe cho Gara")
             .setMessage(report)
             .setPositiveButton("Đóng", null)
+            .setNegativeButton("📡 Cảm biến OXPRO") { _, _ ->
+                val diag = obdService?.buildOxproSensorReport() ?: "Chưa kết nối dịch vụ nền."
+                AlertDialog.Builder(this)
+                    .setTitle("Kiểm tra cảm biến màn hình OXPRO")
+                    .setMessage(diag)
+                    .setPositiveButton("Đóng", null)
+                    .show()
+            }
         if (prefs.lastParkedLat != 0.0 || prefs.lastParkedLon != 0.0) {
             builder.setNeutralButton("📍 Vị trí đỗ xe") { _, _ ->
                 val lat = prefs.lastParkedLat

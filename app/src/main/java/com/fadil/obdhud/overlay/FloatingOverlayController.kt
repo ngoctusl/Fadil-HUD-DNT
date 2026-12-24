@@ -68,13 +68,7 @@ class FloatingOverlayController(
         tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
         tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
         tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
-        view.findViewById<TextView>(R.id.btnOverlayMic)?.setOnClickListener {
-            val intent = Intent(context, GeminiWebViewActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(GeminiWebViewActivity.EXTRA_AUTO_LISTEN, true)
-            }
-            runCatching { context.startActivity(intent) }
-        }
+        val btnMic = view.findViewById<TextView>(R.id.btnOverlayMic)
 
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
 
@@ -106,7 +100,7 @@ class FloatingOverlayController(
             y = clampedY
         }
 
-        setupDragAndTap(view, params)
+        setupDragAndTap(view, params, btnMic)
         windowManager.addView(view, params)
         rootView = view
         layoutParams = params
@@ -139,62 +133,82 @@ class FloatingOverlayController(
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun setupDragAndTap(view: View, params: WindowManager.LayoutParams) {
-        var initialX = 0
-        var initialY = 0
-        var initialTouchX = 0f
-        var initialTouchY = 0f
-        var downTime = 0L
-        var isDragging = false
+    private fun setupDragAndTap(root: View, params: WindowManager.LayoutParams, btnMic: View?) {
+        fun makeTouchListener(isMicButton: Boolean): View.OnTouchListener {
+            var initialX = 0
+            var initialY = 0
+            var initialTouchX = 0f
+            var initialTouchY = 0f
+            var downTime = 0L
+            var isDragging = false
 
-        view.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialX = params.x
-                    initialY = params.y
-                    initialTouchX = event.rawX
-                    initialTouchY = event.rawY
-                    downTime = System.currentTimeMillis()
-                    isDragging = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - initialTouchX).toInt()
-                    val dy = (event.rawY - initialTouchY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) {
-                        isDragging = true
-                        val dm = context.resources.displayMetrics
-                        val minY = computeMinSafeTopY()
-                        val maxX = (dm.widthPixels - dpToPx(56)).coerceAtLeast(0)
-                        val maxY = (dm.heightPixels - dpToPx(56)).coerceAtLeast(minY)
-                        params.x = (initialX + dx).coerceIn(0, maxX)
-                        params.y = (initialY + dy).coerceIn(minY, maxY)
-                        runCatching { windowManager.updateViewLayout(view, params) }
+            return View.OnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        downTime = System.currentTimeMillis()
+                        isDragging = false
+                        true
                     }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (isDragging) {
-                        prefs.overlayX = params.x
-                        prefs.overlayY = params.y
-                    } else {
-                        val pressDuration = System.currentTimeMillis() - downTime
-                        if (pressDuration >= 500L) {
-                            val intent = Intent(context, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            }
-                            context.startActivity(intent)
-                        } else {
-                            isCollapsed = !isCollapsed
-                            userManuallyExpanded = !isCollapsed
-                            applyStyleAndRender()
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - initialTouchX).toInt()
+                        val dy = (event.rawY - initialTouchY).toInt()
+                        if (isDragging || abs(dx) > 8 || abs(dy) > 8) {
+                            isDragging = true
+                            val dm = context.resources.displayMetrics
+                            val minY = computeMinSafeTopY()
+                            val w = root.width.coerceAtLeast(dpToPx(48))
+                            val h = root.height.coerceAtLeast(dpToPx(48))
+                            val maxX = (dm.widthPixels - w).coerceAtLeast(0)
+                            val maxY = (dm.heightPixels - h).coerceAtLeast(minY)
+                            params.x = (initialX + dx).coerceIn(0, maxX)
+                            params.y = (initialY + dy).coerceIn(minY, maxY)
+                            runCatching { windowManager.updateViewLayout(root, params) }
                         }
+                        true
                     }
-                    true
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (isDragging) {
+                            prefs.overlayX = params.x
+                            prefs.overlayY = params.y
+                        } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            if (isMicButton) {
+                                val intent = Intent(context, GeminiWebViewActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    putExtra(GeminiWebViewActivity.EXTRA_AUTO_LISTEN, true)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            } else {
+                                val pressDuration = System.currentTimeMillis() - downTime
+                                if (pressDuration >= 500L) {
+                                    val intent = Intent(context, MainActivity::class.java).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    }
+                                    context.startActivity(intent)
+                                } else {
+                                    isCollapsed = !isCollapsed
+                                    userManuallyExpanded = !isCollapsed
+                                    applyStyleAndRender()
+                                }
+                            }
+                        }
+                        true
+                    }
+                    else -> false
                 }
-                else -> false
             }
         }
+
+        val bodyListener = makeTouchListener(isMicButton = false)
+        root.setOnTouchListener(bodyListener)
+        expandedContainer?.setOnTouchListener(bodyListener)
+        collapsedBubble?.setOnTouchListener(bodyListener)
+        tvMetricsBody?.setOnTouchListener(bodyListener)
+        tvHeaderStatus?.setOnTouchListener(bodyListener)
+        btnMic?.setOnTouchListener(makeTouchListener(isMicButton = true))
     }
 
     private fun dpToPx(dp: Int): Int {
