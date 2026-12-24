@@ -1,6 +1,8 @@
 package com.fadil.obdhud.service
 
+import android.Manifest
 import android.app.Notification
+import android.content.pm.PackageManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -702,7 +704,22 @@ class ObdForegroundService : Service() {
 
     private fun startForegroundSafe(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            val hasBtConnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val primaryType = if (hasBtConnect) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            }
+            runCatching {
+                startForeground(NOTIFICATION_ID, notification, primaryType)
+            }.onFailure {
+                runCatching {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                }.onFailure {
+                    runCatching { startForeground(NOTIFICATION_ID, notification) }
+                }
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }

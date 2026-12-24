@@ -116,6 +116,8 @@ class MainActivity : AppCompatActivity() {
     private fun shouldAutoHideLaunch(launchIntent: Intent?, fromOnCreate: Boolean): Boolean {
         if (!prefs.autoStartOnBoot || !prefs.silentAutoStartHideUi) return false
         if (launchIntent?.getBooleanExtra(EXTRA_USER_EXPLICIT_OPEN, false) == true) return false
+        // Chưa có quyền Hiển thị trên ứng dụng khác -> PHẢI mở giao diện chính để người dùng cấp quyền
+        if (!Settings.canDrawOverlays(this)) return false
 
         // 1. Khởi động nguội (cold boot) trong 3 phút đầu: ẩn giao diện 1 lần duy nhất
         if (!handledSilentBootThisProcess && SystemClock.elapsedRealtime() < 180_000L) {
@@ -130,9 +132,11 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
-        // 3. Hệ thống "Tự chạy khi khởi động" của OXPRO tự gọi MainActivity khi dịch vụ nền chưa chạy
-        // (không có sourceBounds của thao tác bấm icon). Lần bấm icon tiếp theo sẽ mở bảng điều khiển bình thường.
-        if (fromOnCreate && !ObdForegroundService.isRunning && launchIntent?.sourceBounds == null && !handledSilentServiceStartThisProcess) {
+        // 3. Chỉ ẩn tự động khi đầu màn hình ô tô màn rộng (landscape >= 500dp) tự khởi chạy không qua bấm icon;
+        // trên điện thoại (như HyperOS/MIUI có sourceBounds == null khi bấm icon) luôn mở giao diện ngay.
+        val isCarHeadUnitScreen = resources.configuration.smallestScreenWidthDp >= 500 &&
+            resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+        if (isCarHeadUnitScreen && fromOnCreate && !ObdForegroundService.isRunning && launchIntent?.sourceBounds == null && !handledSilentServiceStartThisProcess) {
             handledSilentServiceStartThisProcess = true
             return true
         }
