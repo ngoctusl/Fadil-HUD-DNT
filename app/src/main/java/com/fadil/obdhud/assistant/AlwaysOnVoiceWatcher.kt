@@ -86,6 +86,7 @@ class AlwaysOnVoiceWatcher(
     }
 
     @Volatile private var pausedForTts = false
+    @Volatile private var ttsMuteUntilMs = 0L
     @Volatile private var pausedForActiveVoice = false
     @Volatile private var pausedForEnrollment = false
     private var watchJob: Job? = null
@@ -96,7 +97,14 @@ class AlwaysOnVoiceWatcher(
     private val zipformerAsr = ZipformerViAsrOnnx(VoiceModelDownloader.viAsrDir(context))
 
     fun setPausedForTts(paused: Boolean) {
-        pausedForTts = paused
+        if (paused) {
+            pausedForTts = true
+            ttsMuteUntilMs = Long.MAX_VALUE
+        } else {
+            pausedForTts = false
+            // Giữ khóa thêm 850ms sau khi TTS dứt câu để dập sạch tiếng vang loa cabin ô tô
+            ttsMuteUntilMs = System.currentTimeMillis() + 850L
+        }
     }
 
     fun setPausedForActiveVoice(paused: Boolean) {
@@ -217,8 +225,7 @@ class AlwaysOnVoiceWatcher(
                     audioMode == AudioManager.MODE_RINGTONE
                 val mustHardPause = pausedForActiveVoice ||
                     pausedForEnrollment ||
-                    inPhoneOrVoipCall ||
-                    (pausedForTts && !prefs.bargeInPriorityListenEnabled)
+                    inPhoneOrVoipCall
 
                 if (mustHardPause) {
                     if (recorder != null) releaseRecorder()
@@ -359,57 +366,38 @@ class AlwaysOnVoiceWatcher(
                     }
                 }
 
+                val inTtsGuard = pausedForTts || System.currentTimeMillis() < ttsMuteUntilMs
+                if (inTtsGuard) {
+                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS + 850ms đuôi vang -> TUYỆT ĐỐI không tự nghe lại mình
+                    if (inSpeech || preRingFilled > 0 || speechFrames > 0) {
+                        resetCapture()
+                        sileroVad.resetState()
+                    }
+                    emitMicLevel(0f)
+                    continue
+                }
+
                 // Phát mức âm thanh giọng nói trực tiếp (0..1) ra HUD để nhận biết ngay khi mic đang bắt tiếng
-                val levelRef = (noiseFloor * 1.45f).coerceAtLeast(240f)
-                val visualVoiceLvl = if (pausedForTts) {
-                    0f
-                } else if (rms > levelRef) {
-                    ((rms - levelRef) / 1850f).coerceIn(0.08f, 1f)
+                val levelRef = (noiseFloor * 1.38f).coerceAtLeast(210f)
+                val visualVoiceLvl = if (rms > levelRef) {
+                    ((rms - levelRef) / 1750f).coerceIn(0.08f, 1f)
                 } else {
                     0f
                 }
                 emitMicLevel(visualVoiceLvl)
                 val musicActive = audioManager?.isMusicActive == true
-                if (!pausedForTts && !musicActive && visualVoiceLvl > 0f) {
+                if (!musicActive && visualVoiceLvl > 0f) {
                     onVoicePcmFrame(frameBuf, read, rms, noiseFloor)
                 }
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(frameBuf) else null
 
-                // Chế độ Gemini Live Barge-In: khi Fadil đang nói TTS, nếu có người thật nói chen rõ ràng -> ngắt TTS nghe ngay!
-                if (pausedForTts) {
-                    val strongVoice = if (sileroProb != null) {
-                        sileroProb >= 0.80f && rms >= 1250f
-                    } else {
-                        val fa = SpeakerVoiceprintEngine.analyzeFrame(frameBuf, 0, read, noiseFloor, true)
-                        fa.isHumanVoice && rms >= 1500f
-                    }
-                    if (strongVoice) {
-                        bargeInStreak++
-                        System.arraycopy(frameBuf, 0, preRing[preRingIdx], 0, chunkSamples)
-                        preRingIdx = (preRingIdx + 1) % preRingCount
-                        if (preRingFilled < preRingCount) preRingFilled++
-                        if (bargeInStreak >= 10) { // ~320ms tiếng người nói thật -> ngắt TTS ưu tiên nghe người
-                            bargeInStreak = 0
-                            pausedForTts = false
-                            onBargeInInterrupt()
-                            inSpeech = true
-                            speechFrames = preRingFilled
-                            silenceFrames = 0
-                            utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
-                        }
-                    } else {
-                        bargeInStreak = (bargeInStreak - 1).coerceAtLeast(0)
-                    }
-                    continue
-                }
-
                 val isHumanVoice = if (sileroProb != null) {
-                    val vadThresh = if (musicActive) 0.62f else 0.50f
-                    sileroProb >= vadThresh && rms >= (if (musicActive) 550f else 280f)
+                    val vadThresh = if (musicActive) 0.56f else 0.44f
+                    sileroProb >= vadThresh && rms >= (if (musicActive) 480f else 210f)
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(frameBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
-                        noiseFloor = (noiseFloor * 0.96f + fa.rms * 0.04f).coerceIn(120f, 1800f)
+                        noiseFloor = (noiseFloor * 0.96f + fa.rms * 0.04f).coerceIn(110f, 1600f)
                     }
                     fa.isHumanVoice
                 }
@@ -422,7 +410,7 @@ class AlwaysOnVoiceWatcher(
 
                     if (isHumanVoice) {
                         speechFrames++
-                        if (speechFrames >= 4) { // ~128ms tiếng người -> bắt đầu gom trọn câu
+                        if (speechFrames >= 3) { // ~96ms tiếng người -> bắt nhạy cả từ gọi ngắn như "Fadil", "Xe ơi"
                             inSpeech = true
                             silenceFrames = 0
                             utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
@@ -566,9 +554,9 @@ class AlwaysOnVoiceWatcher(
     }
 
     companion object {
-        private const val END_OF_SPEECH_SILENCE_FRAMES = 24 // ~770ms im lặng -> chắc chắn người đã nói hết câu
-        private const val MIN_VOICED_FRAMES = 10            // ~320ms giọng nói thật tối thiểu
-        private const val TRIGGER_COOLDOWN_MS = 2_800L
-        private const val UNIFIED_COOLDOWN_MS = 900L
+        private const val END_OF_SPEECH_SILENCE_FRAMES = 14 // ~448ms im lặng -> phản hồi nhanh tức thì sau khi dứt câu
+        private const val MIN_VOICED_FRAMES = 5             // ~160ms giọng nói tối thiểu -> bắt nhạy từ gọi ngắn ("Fadil", "Con vợ")
+        private const val TRIGGER_COOLDOWN_MS = 1_200L
+        private const val UNIFIED_COOLDOWN_MS = 350L
     }
 }

@@ -256,7 +256,8 @@ class ObdForegroundService : Service() {
             },
             onRouteToAssistant = { spokenText, speakerName, isAutoTriggered ->
                 headlessVoice.processUnifiedUtterance(spokenText, speakerName, isAutoTriggered)
-            }
+            },
+            isSelfEchoCheck = { heard -> ttsEngine.isLikelySelfEcho(heard) }
         )
         alwaysOnVoiceWatcher = AlwaysOnVoiceWatcher(
             context = this,
@@ -532,6 +533,7 @@ class ObdForegroundService : Service() {
                 ambientCompanion.setPausedForVoice(false)
             }
             ACTION_VOICE_LISTEN -> {
+                ttsEngine.stopSpeaking()
                 headlessVoice.toggleListen()
             }
             ACTION_PAUSE_VOICE_WATCH -> {

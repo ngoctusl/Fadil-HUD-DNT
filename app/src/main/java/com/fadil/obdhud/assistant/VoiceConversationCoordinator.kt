@@ -1,6 +1,8 @@
 package com.fadil.obdhud.assistant
 
 import com.fadil.obdhud.data.PrefsManager
+import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Bộ điều phối hội thoại thông minh trên xe (Voice Conversation Coordinator):
@@ -17,7 +19,8 @@ class VoiceConversationCoordinator(
     private val voiceprintStore: SpeakerVoiceprintStore,
     private val onSpeak: (text: String, queueAdd: Boolean) -> Unit,
     private val onUiUpdate: (header: String, body: String, durationMs: Long) -> Unit,
-    private val onRouteToAssistant: (spokenText: String, speakerName: String?, isAutoTriggered: Boolean) -> Unit
+    private val onRouteToAssistant: (spokenText: String, speakerName: String?, isAutoTriggered: Boolean) -> Unit,
+    private val isSelfEchoCheck: (String) -> Boolean = { false }
 ) {
 
     private enum class NamingState {
@@ -48,6 +51,8 @@ class VoiceConversationCoordinator(
     ) {
         val spoken = spokenRaw.trim()
         if (spoken.length < 2) return
+        // Chặn tuyệt đối giọng vang lại từ chính loa TTS của Fadil
+        if (isSelfEchoCheck(spoken)) return
         val now = System.currentTimeMillis()
 
         // Tự hủy phiên hỏi tên nếu quá 50 giây không ai phản hồi
@@ -103,35 +108,48 @@ class VoiceConversationCoordinator(
             return
         }
 
-        // 4. Chế độ chỉ trả lời khi gọi "Fadil" vs Rảnh tay tự nhiên
+        // 4. Chế độ chỉ trả lời khi gọi tên vs Rảnh tay tự nhiên (hỗ trợ khớp phát âm mờ & bỏ dấu Tiếng Việt)
         var cleanedText = spoken
-        if (prefs.wakeWordOnlyMode) {
-            val inFollowUpWindow = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS
-            val hasWake = containsWakeWord(spoken)
-            if (!hasWake && !inFollowUpWindow) {
-                return
-            }
-            if (hasWake) {
-                cleanedText = stripWakeWord(spoken)
-                if (cleanedText.isBlank()) {
-                    val who = profile?.takeIf { it.isNamed }?.name ?: prefs.driverName
-                    val lowSpoken = spoken.lowercase()
-                    val ack = when {
-                        lowSpoken.contains("con vợ") || lowSpoken.contains("con vo") -> "Dạ, con vợ nghe đây $who ơi!"
-                        lowSpoken.contains("vợ hai") || lowSpoken.contains("vo hai") -> "Dạ, vợ hai nghe đây $who ơi!"
-                        else -> "Dạ, Fadil nghe đây $who ơi!"
-                    }
-                    onUiUpdate("🎙️ Fadil đang nghe", ack, 5_000L)
-                    onSpeak(ack, false)
-                    lastAssistantReplyMs = now
-                    return
+        val inFollowUpWindow = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS
+        val hasWake = containsWakeWord(spoken)
+
+        if (prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow) {
+            return
+        }
+
+        if (hasWake) {
+            cleanedText = stripWakeWord(spoken)
+            if (cleanedText.isBlank()) {
+                val who = profile?.takeIf { it.isNamed }?.name ?: prefs.driverName
+                val folded = foldVi(spoken)
+                val ack = when {
+                    folded.contains("con vo") || folded.contains("vo oi") -> listOf(
+                        "Dạ, con vợ nghe đây $who ơi, có chuyện gì thế ạ?",
+                        "Ới $who, vợ hai nghe rõ rồi đây, bảo em đi!",
+                        "Có em đây $who ơi, cần em giúp gì nào?"
+                    ).random()
+                    folded.contains("vo hai") -> listOf(
+                        "Dạ, vợ hai nghe đây $who ơi!",
+                        "Em nghe rõ rồi $who ơi, $who nói đi ạ!"
+                    ).random()
+                    else -> listOf(
+                        "Dạ, em nghe đây $who ơi!",
+                        "Có em đây $who, cần gì cứ bảo em nhé!",
+                        "Dạ $who gọi em ạ, em đang nghe đây!"
+                    ).random()
                 }
+                onUiUpdate("🎙️ Fadil đang nghe", ack, 5_500L)
+                onSpeak(ack, false)
+                lastAssistantReplyMs = now
+                return
             }
         }
 
         val speakerName = profile?.takeIf { it.isNamed }?.name
         lastAssistantReplyMs = now
-        onRouteToAssistant(cleanedText, speakerName, !prefs.wakeWordOnlyMode)
+        // Nếu đã gọi tên hoặc đang trong mạch trò chuyện 25s -> luôn trả lời trực tiếp, không bị lọc bỏ im lặng
+        val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow
+        onRouteToAssistant(cleanedText, speakerName, treatAsAutoAmbient)
     }
 
     private fun handleOwnerNamingTurn(
@@ -244,21 +262,65 @@ class VoiceConversationCoordinator(
         return words.take(11).joinToString(" ") + "..."
     }
 
+    private fun expandedWakeAliases(): List<String> {
+        val result = LinkedHashSet<String>()
+        for (raw in prefs.getActiveWakeWords()) {
+            val f = foldVi(raw)
+            if (f.isBlank()) continue
+            result.add(f)
+            if (f.contains("fadil") || f.contains("pha diu")) {
+                result.addAll(listOf("fadil", "pha diu", "pha dieu", "pha din", "pha di", "fa diu", "fa dil", "pha deu", "va diu", "ba diu", "fa dieu", "vinfast"))
+            }
+            if (f.contains("con vo") || f.contains("vo hai")) {
+                result.addAll(listOf("con vo", "vo hai", "vo oi", "em vo"))
+            }
+            if (f.contains("xe oi")) {
+                result.addAll(listOf("xe oi", "o to oi"))
+            }
+            if (f.contains("tro ly")) {
+                result.addAll(listOf("tro ly", "em oi", "alo em"))
+            }
+        }
+        return result.sortedByDescending { it.length }
+    }
+
     private fun containsWakeWord(text: String): Boolean {
-        val low = text.lowercase()
-        val active = prefs.getActiveWakeWords()
-        return active.any { it.isNotBlank() && low.contains(it) }
+        val folded = foldVi(text)
+        if (folded.isBlank()) return false
+        return expandedWakeAliases().any { alias ->
+            alias.isNotBlank() && (folded == alias || folded.contains(alias))
+        }
     }
 
     private fun stripWakeWord(text: String): String {
         var out = text.trim()
-        val active = prefs.getActiveWakeWords().sortedByDescending { it.length }
-        for (w in active) {
+        val rawWords = prefs.getActiveWakeWords().sortedByDescending { it.length }
+        for (w in rawWords) {
             if (w.isBlank()) continue
-            val pat = Regex("(?i)" + Regex.escape(w))
-            out = out.replace(pat, " ")
+            out = out.replace(Regex("(?i)" + Regex.escape(w)), " ")
         }
-        return out.replace(Regex("""^[\s,.:;!?ơiàạ]+"""), "")
+        // Xóa thêm các biến thể phát âm ASR của từ gọi ở đầu/cuối câu
+        val phoneticRegexes = listOf(
+            Regex("""(?i)(vinfast\s+)?(fadil|pha\s*điu|pha\s*điêu|pha\s*đin|pha\s*diu|pha\s*đi|fa\s*điu|fa\s*diu|pha\s*dêu|va\s*điu|ba\s*điu)"""),
+            Regex("""(?i)(con\s*vợ|vợ\s*hai|vợ\s*ơi|xe\s*ơi|trợ\s*lý|ô\s*tô\s*ơi)""")
+        )
+        for (rgx in phoneticRegexes) {
+            out = out.replace(rgx, " ")
+        }
+        out = out.replace(Regex("""^[\s,.:;!?]+"""), "")
+            .replace(Regex("""^(?i)(ơi|này|nhé|nha|ạ|à|ê|alo|a lô|chào|hey|hi)[\s,.:;!?]*"""), "")
+            .replace(Regex("""(?i)(ơi|à|ạ)$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        return out
+    }
+
+    private fun foldVi(input: String): String {
+        val lower = input.lowercase(Locale.ROOT).replace('đ', 'd')
+        val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
     }
@@ -307,7 +369,7 @@ class VoiceConversationCoordinator(
     companion object {
         private const val NAMING_TIMEOUT_MS = 50_000L
         private const val STRANGER_ASK_COOLDOWN_MS = 25_000L
-        private const val FOLLOW_UP_WINDOW_MS = 15_000L
+        private const val FOLLOW_UP_WINDOW_MS = 25_000L
 
         private val WAKE_WORDS = listOf(
             "fadil", "pha điu", "pha điêu", "pha đin", "pha diu", "xe ơi", "trợ lý"

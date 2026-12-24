@@ -12,6 +12,7 @@ import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import java.text.Normalizer
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
@@ -34,6 +35,12 @@ class TtsAlertEngine(
     private var isTtsReady = false
     private val companionMemory = CompanionMemoryStore(appContext)
     var onTtsSpeakingChanged: ((Boolean) -> Unit)? = null
+
+    // Bộ chống tự nghe nhầm giọng chính mình (Self-Echo Guard)
+    @Volatile private var isSpeakingNow: Boolean = false
+    @Volatile private var lastSpokenNorm: String = ""
+    @Volatile private var lastSpokenEndMs: Long = 0L
+    @Volatile private var lastSpokenStartMs: Long = 0L
 
     private val audioAttrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -104,13 +111,34 @@ class TtsAlertEngine(
         isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
             langResult != TextToSpeech.LANG_NOT_SUPPORTED
         engine.setAudioAttributes(audioAttrs)
-        engine.setSpeechRate(1.15f)
+        // Nhịp đọc tự nhiên, rõ chữ, ấm áp như người trò chuyện thật (không vội vã như máy)
+        engine.setSpeechRate(1.08f)
+        engine.setPitch(1.03f)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) { onTtsSpeakingChanged?.invoke(true) }
-            override fun onDone(utteranceId: String?) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
+            override fun onStart(utteranceId: String?) {
+                isSpeakingNow = true
+                lastSpokenStartMs = System.currentTimeMillis()
+                onTtsSpeakingChanged?.invoke(true)
+            }
+            override fun onDone(utteranceId: String?) {
+                isSpeakingNow = false
+                lastSpokenEndMs = System.currentTimeMillis()
+                onTtsSpeakingChanged?.invoke(false)
+                abandonFocus()
+            }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
-            override fun onError(utteranceId: String?, errorCode: Int) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
+            override fun onError(utteranceId: String?) {
+                isSpeakingNow = false
+                lastSpokenEndMs = System.currentTimeMillis()
+                onTtsSpeakingChanged?.invoke(false)
+                abandonFocus()
+            }
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                isSpeakingNow = false
+                lastSpokenEndMs = System.currentTimeMillis()
+                onTtsSpeakingChanged?.invoke(false)
+                abandonFocus()
+            }
         })
         if (isTtsReady) {
             val retry = pendingRetrySpeech
@@ -686,12 +714,64 @@ class TtsAlertEngine(
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
         val mode = if (queueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+        // Khóa mic NGAY LẬP TỨC trước khi phát tiếng để không bao giờ lọt âm tiết đầu tiên của chính mình
+        isSpeakingNow = true
+        lastSpokenStartMs = System.currentTimeMillis()
+        lastSpokenNorm = foldSimple(message) + " " + foldSimple(spoken)
+        onTtsSpeakingChanged?.invoke(true)
+
         val res = runCatching { tts?.speak(spoken, mode, params, UUID.randomUUID().toString()) }.getOrDefault(TextToSpeech.ERROR)
         if (res != TextToSpeech.SUCCESS) {
+            isSpeakingNow = false
+            onTtsSpeakingChanged?.invoke(false)
             // Đầu Android ngủ sâu S3 có thể ngắt dịch vụ Google TTS -> tự khởi tạo lại và đọc ngay
             pendingRetrySpeech = spoken
             reinitTtsEngine()
         }
+    }
+
+    /**
+     * Kiểm tra xem đoạn chữ mic vừa thu được có phải tiếng vang lại từ chính loa TTS của Fadil không.
+     * Chặn triệt để tình trạng tự nghe nhầm giọng chính mình và tự đối đáp.
+     */
+    fun isLikelySelfEcho(heardRaw: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (isSpeakingNow) return true
+        val elapsedSinceDone = now - lastSpokenEndMs
+        if (elapsedSinceDone < 900L) return true
+        if (elapsedSinceDone > 7_000L || lastSpokenNorm.isBlank()) return false
+
+        val heardNorm = foldSimple(heardRaw)
+        if (heardNorm.length < 2) return true
+
+        // Khớp trực tiếp chuỗi con của câu Fadil vừa đọc
+        if (heardNorm.length >= 5 && lastSpokenNorm.contains(heardNorm)) return true
+
+        // Khớp các cụm đặc trưng của chính lời đáp Fadil vừa nói trong cửa sổ 7 giây
+        val selfSignatures = listOf(
+            "vin phat pha diu", "vinfast fadil kinh chao", "thuong lo binh an",
+            "fadil nghe day", "con vo nghe day", "vo hai nghe day",
+            "tra nhanh tren mang", "kiem tra that day an toan"
+        )
+        if (selfSignatures.any { heardNorm.contains(it) }) return true
+
+        // Tính tỷ lệ từ trùng nhau giữa câu nghe được và câu Fadil vừa đọc
+        val heardWords = heardNorm.split(' ').filter { it.length >= 2 }
+        if (heardWords.isEmpty()) return false
+        val spokenSet = lastSpokenNorm.split(' ').filter { it.length >= 2 }.toSet()
+        val overlap = heardWords.count { it in spokenSet }
+        val ratio = overlap.toFloat() / heardWords.size.toFloat()
+        return (heardWords.size >= 2 && ratio >= 0.45f) || (heardWords.size == 1 && overlap == 1 && elapsedSinceDone < 3_000L)
+    }
+
+    private fun foldSimple(input: String): String {
+        val lower = input.lowercase(Locale.ROOT).replace('đ', 'd')
+        val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
     }
 
     private fun reinitTtsEngine() {
@@ -701,6 +781,8 @@ class TtsAlertEngine(
     }
 
     fun stopSpeaking() {
+        isSpeakingNow = false
+        lastSpokenEndMs = System.currentTimeMillis()
         runCatching { tts?.stop() }
         onTtsSpeakingChanged?.invoke(false)
         abandonFocus()

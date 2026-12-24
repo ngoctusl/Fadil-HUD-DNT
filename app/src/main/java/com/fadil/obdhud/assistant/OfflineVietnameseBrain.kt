@@ -192,6 +192,8 @@ object OfflineVietnameseBrain {
     private val recentReplyKeys = ArrayDeque<String>()
     private var lastFollowUpTopic: String = "none"
     private var lastTurnTimeMs: Long = 0L
+    private var lastAssistantSpokenReply: String = ""
+    private var lastUserTopicHint: String = ""
     private var activeRiddle: RiddleItem? = null
 
     private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
@@ -237,8 +239,18 @@ object OfflineVietnameseBrain {
         val now = System.currentTimeMillis()
         val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 120_000L
 
+        // 0B. Nhắc lại câu vừa nói nếu người dùng bảo "nói lại / nhắc lại / nghe không rõ"
+        if (containsAny(norm, "noi lai", "nhac lai", "nghe khong ro", "vua noi gi", "em noi gi") &&
+            lastAssistantSpokenReply.isNotBlank() && (now - lastTurnTimeMs) <= 120_000L
+        ) {
+            return "Dạ em nhắc lại nhé $driver: $lastAssistantSpokenReply"
+        }
+
         // 1. Trò chơi đố vui tương tác đa lượt (chấm đáp án / mở đáp án / câu tiếp)
-        tryRiddleGame(norm, driver, isRecentContext)?.let { return it }
+        tryRiddleGame(norm, driver, isRecentContext)?.let {
+            lastAssistantSpokenReply = it
+            return it
+        }
 
         // 2. Đồng hồ, ngày thứ, đếm ngược cuối tuần & thông số xe / hành trình thời gian thực
         tryLiveTelemetryAndTime(norm, driver, telemetry, tripStats)?.let {
@@ -299,19 +311,33 @@ object OfflineVietnameseBrain {
             return it
         }
 
-        // 10C. Bộ sinh câu trả lời linh hoạt theo mẫu (tung đồng xu, chọn A hay B, chọn số, nhắc lại ý tự nhiên)
-        trySmartPatternReply(rawText, norm, driver)?.let {
-            recordTurn("none")
+        // 10C. Bộ sinh câu trả lời linh hoạt theo mẫu (tung đồng xu, chọn A hay B, ăn gì theo giờ, chuyện cười, đồng cảm, nhắc ý)
+        trySmartPatternReply(rawText, norm, driver, telemetry)?.let {
+            lastAssistantSpokenReply = it
+            lastUserTopicHint = raw
+            recordTurn("smart_chat")
             return it
         }
 
-        // Khi ở chế độ tự nghe rảnh tay trên xe, bỏ qua câu nói vẩn vơ không rõ ý để tránh chen ngang
-        if (requireHighConfidence && !containsAny(norm, "fadil", "em oi", "tro ly", "o to oi", "alo")) {
+        // 10D. Nếu là câu hỏi kiến thức mở rõ ràng mà kho offline không có -> trả null để tầng online tra nhanh (nếu có 4G)
+        val isOpenKnowledgeQuestion = norm.length >= 10 && containsAny(
+            norm,
+            "la gi", "tai sao", "vi sao", "nhu the nao", "cach lam", "ai la", "o dau", "bao nhieu km",
+            "tinh nao", "nuoc nao", "hang nao", "hang xe", "so sanh", "nen mua"
+        ) && !containsAny(norm, "em la gi", "em ten gi", "em la ai", "anh la ai", "toi la ai")
+        if (isOpenKnowledgeQuestion) {
             return null
         }
 
-        // 11. Phản hồi trò chuyện tự nhiên 100% OFFLINE cho mọi câu tán gẫu đời thường
-        val casualReply = buildNaturalOfflineConversation(norm, driver, telemetry)
+        // Khi ở chế độ tự nghe nền không gọi tên, bỏ qua câu quá ngắn/vẩn vơ để tránh chen ngang
+        if (requireHighConfidence && !containsAny(norm, "fadil", "con vo", "vo hai", "em oi", "tro ly", "xe oi", "alo")) {
+            return null
+        }
+
+        // 11. Phản hồi trò chuyện tự nhiên, thông minh, phản chiếu đúng ý người nói (không lặp sáo rỗng)
+        val casualReply = buildNaturalOfflineConversation(raw, norm, driver, telemetry)
+        lastAssistantSpokenReply = casualReply
+        lastUserTopicHint = raw
         recordTurn("casual_chat")
         return casualReply
     }
@@ -750,37 +776,69 @@ object OfflineVietnameseBrain {
     }
 
     private fun buildNaturalOfflineConversation(
+        raw: String,
         norm: String,
         driver: String,
         telemetry: TelemetryData?
     ): String {
         val speed = telemetry?.speedKmh ?: 0
-        if (containsAny(norm, "khong", "nhi", "phai khong", "dung khong", "sao", "the nao")) {
+        val cleanSnippet = raw.trim().replace(Regex("""\s+"""), " ")
+            .split(" ").take(9).joinToString(" ").trimEnd('?', '.', '!', ',')
+
+        // Câu hỏi xác nhận / xin ý kiến ("đúng không", "nhỉ", "ổn không", "được không")
+        if (containsAny(norm, "dung khong", "phai khong", "on khong", "duoc khong", "nhi", "sao nhi", "the nao")) {
             return pickUnique(
-                "casual_q",
+                "casual_q2",
                 listOf(
-                    "Em cũng nghĩ vậy đấy $driver ạ! Miễn là $driver thấy thoải mái và lái xe an toàn là chuẩn nhất rồi.",
-                    "Nghe hợp lý lắm $driver ơi! Nếu cần tra thêm thông tin mới trên mạng thì $driver cứ nói hỏi Gemini nhé.",
-                    "Đúng rồi $driver ạ! Đi đường có chuyện nói qua nói lại thế này đỡ buồn ngủ hẳn luôn."
+                    "Chuẩn luôn đấy $driver ạ! $driver quyết sao là hợp lý nhất rồi.",
+                    "Em thấy quá ổn luôn $driver ơi, cứ theo phương án đó cho thoải mái!",
+                    "Nghe hợp tình hợp lý lắm $driver ạ, em ủng hộ hai tay luôn!",
+                    "Ý $driver chuẩn bài rồi, triển thôi khỏi phải lăn tăn nữa ạ!"
                 )
             )
         }
+
+        // Phản hồi lời khen / cảm ơn / tương tác thân mật
+        if (containsAny(norm, "gioi qua", "thong minh", "hay qua", "tuyet voi", "xinh", "de thuong", "yeu qua", "ngon lanh")) {
+            return pickUnique(
+                "casual_praise",
+                listOf(
+                    "Hihi được $driver khen thế này em phổng mũi mất thôi!",
+                    "Cảm ơn $driver nhé, em sẽ cố gắng ngày càng khôn hơn để phục vụ $driver thật chu đáo!",
+                    "Nghe $driver khen là em có thêm năng lượng đồng hành cả chặng đường rồi ạ!"
+                )
+            )
+        }
+
+        if (containsAny(norm, "cam on", "thank", "tuyet")) {
+            return pickUnique(
+                "casual_thanks",
+                listOf(
+                    "Không có chi đâu $driver ơi, việc của em mà!",
+                    "Dạ có gì đâu ạ, $driver cứ lái xe thật vui vẻ nhé!",
+                    "Luôn sẵn lòng vì $driver ạ!"
+                )
+            )
+        }
+
+        // Khi đang chạy xe: phản chiếu tự nhiên câu người dùng vừa kể, ngắn gọn không dài dòng
         if (speed >= 25) {
             return pickUnique(
-                "casual_driving",
+                "casual_drv2",
                 listOf(
-                    "Dạ em nghe rõ rồi $driver ạ! Hiện xe đang chạy êm ở $speed cây một giờ, $driver cứ tập trung đường phía trước nhé.",
-                    "Vâng $driver ơi, em vẫn đang lắng nghe $driver đây! Cần mở nhạc, chơi đố vui hay kể chuyện cười cho vui thì cứ bảo em nhé.",
-                    "Nghe $driver kể chuyện thú vị quá! Cứ giữ đều tay lái nhé $driver, có em ngồi đồng hành suốt chặng đường rồi ạ."
+                    "Ồ vụ “$cleanSnippet” nghe thú vị phết $driver nhỉ! $driver kể tiếp đi, em vẫn đang nghe đây.",
+                    "Em nghe rõ rồi $driver ạ! Đang chạy êm $speed cây một giờ, vừa đi vừa nói chuyện thế này cực kỳ tỉnh táo luôn.",
+                    "Haha nghe $driver nói mà vui hẳn cả khoang xe lên! $driver cứ thoải mái tâm sự, em đồng hành suốt chặng đường nhé."
                 )
             )
         }
+
         return pickUnique(
-            "casual_idle",
+            "casual_idle2",
             listOf(
-                "Dạ em nghe rõ rồi $driver ạ! Có chuyện gì hay $driver cứ kể tiếp cho em nghe với nhé.",
-                "Vâng $driver ơi! Em luôn sẵn sàng trò chuyện offline cùng $driver. Cần chơi đố vui, hỏi chuyện xe hay mở nhạc cứ bảo em nhé.",
-                "Hiểu ý $driver rồi ạ! Hôm nay $driver muốn mở chút nhạc, chơi đố vui hay trò chuyện tiếp ạ?"
+                "Ồ “$cleanSnippet” à $driver? Nghe hay đấy, $driver kể rõ hơn chút cho em nghe với!",
+                "Em hiểu ý $driver rồi ạ! Hôm nay tâm trạng $driver thế nào, mình chuẩn bị đi đâu đấy ạ?",
+                "Nghe hợp lý quá $driver ơi! Cần em mở nhạc, chỉ đường hay tra cứu nhanh gì thì cứ bảo em nhé."
             )
         )
     }
@@ -986,7 +1044,56 @@ object OfflineVietnameseBrain {
         return MULTI_SPACE_REGEX.replace(NON_ALNUM_REGEX.replace(stripped, " "), " ").trim()
     }
 
-    private fun trySmartPatternReply(rawText: String, norm: String, driver: String): String? {
+    private fun trySmartPatternReply(rawText: String, norm: String, driver: String, telemetry: TelemetryData? = null): String? {
+        // 0. Kể chuyện cười ngắn duyên dáng, tự nhiên cho đỡ buồn ngủ
+        if (containsAny(norm, "ke chuyen cuoi", "chuyen cuoi", "ke chuyen gi vui", "cho do buon ngu", "noi gi vui")) {
+            val jokes = listOf(
+                "Có hai ông bạn đi ô tô, ông phụ bảo: Ê xe hết xăng rồi! Ông lái cười tỉnh bơ: Lo gì, còn tận 20 cây nữa là... xuống dốc rồi!",
+                "Vợ hỏi chồng: Anh ơi giữa em với chiếc Fadil anh thương ai hơn? Chồng đáp ngay: Thương em hơn chứ, nhưng xe thì không giận dỗi khi anh về muộn!",
+                "Đi khám bác sĩ bảo: Anh phải kiêng đồ ngọt và bớt thức khuya. Bệnh nhân gật gù: Thế em đổi sang uống trà đá với ngủ gật ban ngày được không bác sĩ?",
+                "Có anh mới mua xe, bạn hỏi: Xe chạy có tốn xăng không? Anh bảo: Không hề, tháng nào vợ giữ chìa khóa là chẳng tốn giọt nào luôn!",
+                "Thầy giáo hỏi: Tại sao cá không bao giờ nói chuyện? Trò đáp nhanh: Thầy thử ngậm đầy nước trong miệng xem có nói nổi không ạ!",
+                "Người lái xe giỏi nhất thế giới là ai $driver biết không? Là người ngồi ghế phụ — vì chưa cần cầm vô lăng đã biết hết mọi ổ gà và đèn đỏ phía trước!"
+            )
+            return pickUnique("short_jokes", jokes)
+        }
+
+        // 0B. Gợi ý ăn gì / uống gì theo đúng khung giờ thực tế trong ngày
+        if (containsAny(norm, "an gi", "doi qua", "doi bung", "uong gi", "di an")) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val suggestion = when (hour) {
+                in 5..9 -> "Sáng nay làm bát phở bò nóng hổi, bún riêu hoặc ổ bánh mì giòn kèm ly cà phê sữa đá là tỉnh táo cả ngày luôn $driver ơi!"
+                in 10..13 -> "Trưa nay $driver thử làm suất cơm rang dưa bò, bún chả nướng hoặc cơm văn phòng canh chua cá kho cho chắc bụng nhé!"
+                in 14..16 -> "Tầm xế chiều thế này làm cốc trà chanh, cà phê sữa hoặc chút bánh ngọt lót dạ là chuẩn bài rồi $driver ạ!"
+                in 17..20 -> "Tối nay mà rảnh làm nồi lẩu ấm cúng, đồ nướng hoặc về ăn bữa cơm nhà nóng sốt là hết nước chấm luôn $driver ơi!"
+                else -> "Khuya rồi $driver ăn nhẹ thôi nhé, bát cháo nóng, phở đêm hoặc hộp sữa ấm cho êm bụng dễ ngủ ạ!"
+            }
+            return suggestion
+        }
+
+        // 0C. Đồng cảm thực tế khi mệt / buồn ngủ / kẹt xe / nóng / lạnh / chán
+        if (containsAny(norm, "buon ngu", "met qua", "met moi", "dau dau", "cang thang")) {
+            val spd = telemetry?.speedKmh ?: 0
+            return if (spd >= 20) {
+                "Nghe $driver hơi mệt rồi đấy! Đang chạy $spd cây một giờ, $driver hạ kính lấy gió trời hoặc ghé trạm nghỉ rửa mặt 5 phút cho thật tỉnh táo nhé. Có muốn em mở nhạc sôi động hay kể chuyện cười cho tỉnh ngủ không ạ?"
+            } else {
+                "$driver vất vả rồi! Ngả ghế nghỉ mắt tầm 10 phút cho hồi sức rồi hãy chạy tiếp nhé, sức khỏe và an toàn là trên hết ạ."
+            }
+        }
+
+        if (containsAny(norm, "tac duong", "ket xe", "dong qua", "cham qua")) {
+            return pickUnique(
+                "traffic_jam",
+                listOf(
+                    "Đường đông quá $driver cứ bình tĩnh giữ khoảng cách nhé, bật chút nhạc nhẹ nghe cho đỡ sốt ruột ạ!",
+                    "Kẹt xe thế này đúng là thử thách kiên nhẫn luôn $driver nhỉ! Thôi cứ thong thả nhích từng chút một cho an toàn, có em ngồi tám chuyện cùng rồi đây."
+                )
+            )
+        }
+
+        if (containsAny(norm, "em ten gi", "em la ai", "gioi thieu ve em", "em bao nhieu tuoi")) {
+            return "Em là trợ lý Fadil — vợ hai thông minh trên chiếc VinFast Fadil của $driver đấy ạ! Tuổi thì lúc nào cũng đôi mươi, chuyên canh nhiệt độ máy, chỉ đường và trò chuyện cùng $driver trên mọi cung đường!"
+        }
         // 1. Tung đồng xu sấp / ngửa
         if (norm.contains("tung dong xu") || norm.contains("sap hay ngua") || norm.contains("sap ngua")) {
             val side = if (kotlin.random.Random.nextBoolean()) "mặt Sấp" else "mặt Ngửa"

@@ -134,8 +134,8 @@ class HeadlessVoiceAssistant(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L)
             if (!isOnline()) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -339,10 +339,13 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        // Nếu kích hoạt tự động từ mic rảnh tay mà không khớp lệnh hay câu hỏi rõ ràng -> im lặng tuyệt đối
-        if (isAutoTriggeredTurn && !spoken.lowercase().let {
-                it.contains("gemini") || it.contains("tra mạng") || it.contains("thời tiết") || it.contains("giá vàng")
-            }) {
+        // Nếu ở chế độ tự nghe nền (không gọi tên) và câu quá ngắn/vụn vặt -> im lặng để tránh chen ngang
+        val lowSpoken = spoken.lowercase()
+        val looksLikeRealQuestion = lowSpoken.length >= 8 && listOf(
+            "?", "là gì", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
+            "ai là", "có nên", "thời tiết", "giá vàng", "tin tức", "gemini", "tra mạng", "kể", "hỏi"
+        ).any { lowSpoken.contains(it) }
+        if (isAutoTriggeredTurn && !looksLikeRealQuestion) {
             onVoiceUiClear()
             return
         }
@@ -393,6 +396,6 @@ class HeadlessVoiceAssistant(
     }
 
     companion object {
-        private const val PARTIAL_FAST_COMMIT_MS = 950L
+        private const val PARTIAL_FAST_COMMIT_MS = 650L
     }
 }
