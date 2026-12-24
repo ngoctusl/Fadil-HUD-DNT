@@ -143,7 +143,7 @@ class AmbientCompanionEngine(
                     recorder = null
                 }
                 try {
-                    Thread.sleep(500L)
+                    Thread.sleep(120L)
                 } catch (_: InterruptedException) {
                     break
                 }

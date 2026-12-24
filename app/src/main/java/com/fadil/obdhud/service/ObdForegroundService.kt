@@ -342,7 +342,8 @@ class ObdForegroundService : Service() {
             }
             ACTION_SPEAK_TEXT -> {
                 val msg = intent?.getStringExtra(EXTRA_SPEAK_TEXT).orEmpty()
-                if (msg.isNotBlank()) ttsEngine.speak(msg, force = true)
+                val queueAdd = intent?.getBooleanExtra(EXTRA_SPEAK_QUEUE, false) == true
+                if (msg.isNotBlank()) ttsEngine.speak(msg, force = true, queueAdd = queueAdd)
             }
             else -> {
                 if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
@@ -620,6 +621,7 @@ class ObdForegroundService : Service() {
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
         const val ACTION_SPEAK_TEXT = "com.fadil.obdhud.ACTION_SPEAK_TEXT"
         const val EXTRA_SPEAK_TEXT = "extra_speak_text"
+        const val EXTRA_SPEAK_QUEUE = "extra_speak_queue"
         const val ACTION_APPLY_MOOD = "com.fadil.obdhud.ACTION_APPLY_MOOD"
         const val ACTION_SNOOZE_OVERLAY = "com.fadil.obdhud.ACTION_SNOOZE_OVERLAY"
         const val ACTION_PAUSE_AMBIENT_MIC = "com.fadil.obdhud.ACTION_PAUSE_AMBIENT_MIC"

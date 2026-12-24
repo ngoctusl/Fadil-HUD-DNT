@@ -102,7 +102,7 @@ class TtsAlertEngine(
         isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
             langResult != TextToSpeech.LANG_NOT_SUPPORTED
         engine.setAudioAttributes(audioAttrs)
-        engine.setSpeechRate(1.02f)
+        engine.setSpeechRate(1.15f)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { onTtsSpeakingChanged?.invoke(true) }
             override fun onDone(utteranceId: String?) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
@@ -641,15 +641,17 @@ class TtsAlertEngine(
             .replace(Regex("""(?i)\bcvt\b"""), "xê vê tê")
     }
 
-    fun speak(message: String, force: Boolean = false) {
+    fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false) {
         if (!force && !prefs.ttsEnabled) return
         if (!isTtsReady) return
         val spoken = normalizeForVietnameseTts(message)
+        if (spoken.isBlank()) return
         runCatching { audioManager.requestAudioFocus(focusRequest) }
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
-        tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+        val mode = if (queueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+        tts?.speak(spoken, mode, params, UUID.randomUUID().toString())
     }
 
     fun resetStates() {

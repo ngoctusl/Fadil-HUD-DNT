@@ -31,10 +31,11 @@ import com.fadil.obdhud.service.ObdForegroundService
 import org.json.JSONObject
 
 /**
- * Trợ lý Co-Pilot 2 tầng:
- * - Tầng 1: Nghe giọng nói tiếng Việt -> xử lý lệnh tức thì (Zing MP3, YouTube, Vietmap, nhạc, xe).
+ * Trợ lý Co-Pilot 2 tầng (v3.3.0 Siêu tốc):
+ * - Tầng 1: Nghe giọng nói tiếng Việt (tái sử dụng SpeechRecognizer ấm + chốt câu nhanh 950ms)
+ *   -> xử lý lệnh tức thì (Zing MP3, YouTube, Vietmap, nhạc, xe).
  * - Tầng 2: Nếu là câu tâm sự/hỏi chuyện -> tự gửi vào cuộc trò chuyện Gemini Pro riêng trong WebView,
- *   đọc lại câu trả lời bằng TTS tiếng Việt và tự thực thi thẻ [CMD:...] nếu Gemini yêu cầu mở app.
+ *   đọc cuốn chiếu TỪNG CÂU ngay khi Gemini đang trả lời (Streaming TTS) và tự thực thi thẻ [CMD:...].
  */
 class GeminiWebViewActivity : AppCompatActivity() {
 
@@ -46,9 +47,15 @@ class GeminiWebViewActivity : AppCompatActivity() {
     private var serviceBound = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
+    private var hasCommittedTurn = false
+    private var lastPartialText = ""
+    private var partialCommitRunnable: Runnable? = null
+
     private var isWaitingGemini = false
     private var lastResponseCountBeforeSend = 0
     private var lastSeenReplyText = ""
+    private var spokenCharCount = 0
+    private var hasStartedStreamingSpeech = false
     private var stableTicks = 0
     private var pollStartMs = 0L
 
@@ -90,8 +97,13 @@ class GeminiWebViewActivity : AppCompatActivity() {
         setupWebView()
         setupButtons()
 
+        // Pre-warm SpeechRecognizer ngay khi mở Activity để bấm là nghe tức thì
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            ensureWarmRecognizer()
+        }
+
         if (shouldAutoListen(intent)) {
-            mainHandler.postDelayed({ ensureMicAndListen() }, 350L)
+            mainHandler.postDelayed({ ensureMicAndListen() }, 120L)
         }
     }
 
@@ -99,7 +111,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (shouldAutoListen(intent)) {
-            mainHandler.postDelayed({ ensureMicAndListen() }, 250L)
+            mainHandler.postDelayed({ ensureMicAndListen() }, 100L)
         }
     }
 
@@ -114,6 +126,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        clearPartialCommitTimer()
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
@@ -191,69 +204,133 @@ class GeminiWebViewActivity : AppCompatActivity() {
         startVoiceListening()
     }
 
+    private fun ensureWarmRecognizer(): SpeechRecognizer? {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return null
+        speechRecognizer?.let { return it }
+        val created = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull() ?: return null
+        created.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                binding.tvCopilotStatus.text = "🎧 Đang nghe..."
+            }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                binding.tvCopilotStatus.text = "⚡ Đang xử lý..."
+            }
+            override fun onError(error: Int) {
+                clearPartialCommitTimer()
+                isListening = false
+                binding.btnCopilotMic.text = "🎙️ Nói ngay"
+                if (hasCommittedTurn) return
+                // Nếu đã kịp bắt được câu nói tạm thì chốt luôn thay vì báo lỗi
+                if (lastPartialText.length >= 2) {
+                    val fallbackText = lastPartialText
+                    hasCommittedTurn = true
+                    handleSpokenInput(fallbackText)
+                    return
+                }
+                binding.tvCopilotStatus.text = "Chưa nghe rõ (mã $error). Bấm 'Nói ngay' để thử lại."
+            }
+            override fun onResults(results: Bundle?) {
+                clearPartialCommitTimer()
+                isListening = false
+                binding.btnCopilotMic.text = "🎙️ Nói ngay"
+                if (hasCommittedTurn) return
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+                    .ifBlank { lastPartialText }
+                if (spoken.isBlank()) {
+                    binding.tvCopilotStatus.text = "Chưa nghe thấy lời nói."
+                    return
+                }
+                hasCommittedTurn = true
+                handleSpokenInput(spoken)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (hasCommittedTurn) return
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+                if (partial.isNotBlank()) {
+                    lastPartialText = partial
+                    binding.tvCopilotTranscript.text = "Quý khách: $partial"
+                    schedulePartialFastCommit()
+                }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        speechRecognizer = created
+        return created
+    }
+
+    private fun schedulePartialFastCommit() {
+        clearPartialCommitTimer()
+        val runnable = Runnable {
+            if (!isDestroyed && isListening && !hasCommittedTurn && lastPartialText.length >= 2) {
+                val committed = lastPartialText
+                hasCommittedTurn = true
+                isListening = false
+                binding.btnCopilotMic.text = "🎙️ Nói ngay"
+                runCatching { speechRecognizer?.cancel() }
+                handleSpokenInput(committed)
+            }
+        }
+        partialCommitRunnable = runnable
+        mainHandler.postDelayed(runnable, PARTIAL_FAST_COMMIT_MS)
+    }
+
+    private fun clearPartialCommitTimer() {
+        partialCommitRunnable?.let { mainHandler.removeCallbacks(it) }
+        partialCommitRunnable = null
+    }
+
     private fun startVoiceListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "Màn hình chưa có dịch vụ nhận giọng nói Google.", Toast.LENGTH_LONG).show()
             return
         }
         stopVoiceListening()
+        isWaitingGemini = false
+        hasCommittedTurn = false
+        lastPartialText = ""
         isListening = true
         binding.btnCopilotMic.text = "⏹️ Đang nghe..."
         binding.tvCopilotStatus.text = "🎧 Đang nghe giọng nói tiếng Việt..."
 
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        speechRecognizer = recognizer
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {
-                binding.tvCopilotStatus.text = "⏳ Đang nhận diện..."
-            }
-            override fun onError(error: Int) {
-                isListening = false
-                binding.btnCopilotMic.text = "🎙️ Nói ngay"
-                binding.tvCopilotStatus.text = "Chưa nghe rõ (mã $error). Bấm 'Nói ngay' để thử lại."
-            }
-            override fun onResults(results: Bundle?) {
-                isListening = false
-                binding.btnCopilotMic.text = "🎙️ Nói ngay"
-                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                if (spoken.isBlank()) {
-                    binding.tvCopilotStatus.text = "Chưa nghe thấy lời nói."
-                    return
-                }
-                handleSpokenInput(spoken)
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!partial.isNullOrBlank()) {
-                    binding.tvCopilotTranscript.text = "Bạn: $partial"
-                }
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
+        val recognizer = ensureWarmRecognizer()
+        if (recognizer == null) {
+            isListening = false
+            binding.btnCopilotMic.text = "🎙️ Nói ngay"
+            Toast.makeText(this, "Không khởi tạo được micro nhận giọng nói.", Toast.LENGTH_SHORT).show()
+            return
+        }
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
         }
-        recognizer.startListening(intent)
+        val started = runCatching { recognizer.startListening(intent) }.isSuccess
+        if (!started) {
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            ensureWarmRecognizer()?.startListening(intent)
+        }
     }
 
     private fun stopVoiceListening() {
+        clearPartialCommitTimer()
         isListening = false
         binding.btnCopilotMic.text = "🎙️ Nói ngay"
-        runCatching { speechRecognizer?.stopListening() }
-        runCatching { speechRecognizer?.destroy() }
-        speechRecognizer = null
+        runCatching { speechRecognizer?.cancel() }
     }
 
     private fun handleSpokenInput(spoken: String) {
-        binding.tvCopilotTranscript.text = "Bạn: $spoken"
+        binding.tvCopilotTranscript.text = "Quý khách: $spoken"
         val currentTelemetry = obdService?.telemetry?.value
 
         // Tầng 1: Thử xử lý lệnh điều khiển cục bộ tức thì (thay Kiki)
@@ -261,11 +338,11 @@ class GeminiWebViewActivity : AppCompatActivity() {
         if (localRes.handled) {
             binding.tvCopilotStatus.text = "⚡ Thực hiện lệnh tức thì"
             if (localRes.spokenReply.isNotBlank()) {
-                binding.tvCopilotTranscript.text = "Bạn: $spoken  →  ${localRes.spokenReply}"
-                speakViaService(localRes.spokenReply)
+                binding.tvCopilotTranscript.text = "Quý khách: $spoken  →  ${localRes.spokenReply}"
+                speakViaService(localRes.spokenReply, queueAdd = false)
             }
             if (localRes.shouldAutoMinimize) {
-                mainHandler.postDelayed({ moveTaskToBack(true) }, 600L)
+                mainHandler.postDelayed({ moveTaskToBack(true) }, 450L)
             }
             return
         }
@@ -275,14 +352,14 @@ class GeminiWebViewActivity : AppCompatActivity() {
         if (binding.swContinuousChat.isChecked && (lowerSpoken.contains("thôi nhé") || lowerSpoken.contains("tạm dừng") || lowerSpoken.contains("dừng lại") || lowerSpoken == "cảm ơn")) {
             binding.swContinuousChat.isChecked = false
             binding.tvCopilotStatus.text = "Đã kết thúc trò chuyện liên tục."
-            speakViaService("Vâng, chúc bạn lái xe an toàn nhé.")
+            speakViaService("Vâng, chúc quý khách lái xe an toàn nhé.", queueAdd = false)
             return
         }
 
         // Kiểm tra mạng Wi-Fi tức thì (tránh treo 35s khi đi đèo mất sóng)
         if (!isOnline()) {
             binding.tvCopilotStatus.text = "Mất mạng Wi-Fi • Chỉ dùng lệnh offline"
-            speakViaService("Hiện không có mạng Wi-Fi để gọi Gemini Pro. Bạn vẫn có thể dùng lệnh mở nhạc, tăng giảm âm lượng hoặc hỏi tình trạng xe.")
+            speakViaService("Hiện không có mạng Wi-Fi để gọi Gemini Pro. Quý khách vẫn có thể dùng lệnh mở nhạc, tăng giảm âm lượng hoặc hỏi tình trạng xe.", queueAdd = false)
             return
         }
 
@@ -321,35 +398,37 @@ class GeminiWebViewActivity : AppCompatActivity() {
                         var ev = new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true});
                         input.dispatchEvent(ev);
                     }
-                }, 220);
+                }, 80);
                 return JSON.stringify({ok: true, count: prevCount});
             })();
         """.trimIndent()
 
         binding.webGeminiCopilot.evaluateJavascript(js) { raw ->
             val parsed = runCatching {
-                val unquoted = JSONObject("{\"v\":$raw}").getString("v")
+                val unquoted = JSONObject("{"v":$raw}").getString("v")
                 JSONObject(unquoted)
             }.getOrNull()
             if (parsed == null || !parsed.optBoolean("ok", false)) {
                 binding.tvCopilotStatus.text = "Chưa thấy ô nhập Gemini. Hãy đăng nhập Gemini Pro bên dưới."
-                speakViaService("Chưa kết nối được ô chat Gemini Pro. Bạn kiểm tra đăng nhập trên màn hình nhé.")
+                speakViaService("Chưa kết nối được ô chat Gemini Pro. Quý khách kiểm tra đăng nhập trên màn hình nhé.", queueAdd = false)
                 return@evaluateJavascript
             }
             lastResponseCountBeforeSend = parsed.optInt("count", 0)
             lastSeenReplyText = ""
+            spokenCharCount = 0
+            hasStartedStreamingSpeech = false
             stableTicks = 0
             pollStartMs = System.currentTimeMillis()
             isWaitingGemini = true
             if (speakReply) {
-                mainHandler.postDelayed({ pollGeminiReply() }, 1200L)
+                mainHandler.postDelayed({ pollGeminiReply() }, INITIAL_POLL_DELAY_MS)
             }
         }
     }
 
     private fun pollGeminiReply() {
         if (!isWaitingGemini || isDestroyed) return
-        if (System.currentTimeMillis() - pollStartMs > 35_000L) {
+        if (System.currentTimeMillis() - pollStartMs > 30_000L) {
             isWaitingGemini = false
             binding.tvCopilotStatus.text = "Gemini phản hồi quá lâu, thử lại nhé."
             return
@@ -370,7 +449,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
 
         binding.webGeminiCopilot.evaluateJavascript(js) { raw ->
             val parsed = runCatching {
-                val unquoted = JSONObject("{\"v\":$raw}").getString("v")
+                val unquoted = JSONObject("{"v":$raw}").getString("v")
                 JSONObject(unquoted)
             }.getOrNull()
             val count = parsed?.optInt("count", 0) ?: 0
@@ -378,6 +457,12 @@ class GeminiWebViewActivity : AppCompatActivity() {
             val streaming = parsed?.optBoolean("streaming", false) ?: false
 
             val hasNewReply = text.isNotBlank() && (count > lastResponseCountBeforeSend || text != lastSeenReplyText)
+            if (hasNewReply && text.isNotBlank()) {
+                binding.tvCopilotTranscript.text = "Gemini: ${stripCmdTagsForSpeech(text)}"
+                // Streaming TTS: vừa thấy xong câu đầu tiên là đọc ngay không chờ hết toàn bộ câu trả lời!
+                flushStreamingSentences(text)
+            }
+
             if (hasNewReply && !streaming && text == lastSeenReplyText) {
                 stableTicks++
             } else {
@@ -385,18 +470,31 @@ class GeminiWebViewActivity : AppCompatActivity() {
                 stableTicks = 0
             }
 
-            if (lastSeenReplyText.isNotBlank() && !streaming && stableTicks >= 2) {
+            if (lastSeenReplyText.isNotBlank() && !streaming && stableTicks >= 1) {
                 isWaitingGemini = false
                 val (cleanReply, launchedApp) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(this, lastSeenReplyText)
                 binding.tvCopilotStatus.text = if (launchedApp) "✨ Đã trả lời & mở ứng dụng" else "🔊 Gemini Pro đã trả lời"
                 binding.tvCopilotTranscript.text = "Gemini: $cleanReply"
-                if (cleanReply.isNotBlank()) {
-                    speakViaService(cleanReply.take(450))
+
+                val remaining = if (spokenCharCount < cleanReply.length) {
+                    cleanReply.substring(spokenCharCount).trim()
+                } else {
+                    ""
                 }
+                if (remaining.isNotBlank() && spokenCharCount < MAX_SPOKEN_CHARS) {
+                    val allowedTail = remaining.take((MAX_SPOKEN_CHARS - spokenCharCount).coerceAtLeast(0))
+                    if (allowedTail.isNotBlank()) {
+                        speakViaService(allowedTail, queueAdd = hasStartedStreamingSpeech)
+                        spokenCharCount += allowedTail.length
+                        hasStartedStreamingSpeech = true
+                    }
+                }
+
                 if (launchedApp) {
-                    mainHandler.postDelayed({ moveTaskToBack(true) }, 900L)
+                    mainHandler.postDelayed({ moveTaskToBack(true) }, 650L)
                 } else if (binding.swContinuousChat.isChecked) {
-                    val estSpeakMs = (cleanReply.length * 68L).coerceIn(2500L, 14000L)
+                    val tailChars = remaining.length.coerceAtMost(MAX_SPOKEN_CHARS)
+                    val estSpeakMs = (tailChars * 52L).coerceIn(1400L, 9000L)
                     mainHandler.postDelayed({
                         if (!isDestroyed && binding.swContinuousChat.isChecked && !isListening && !isWaitingGemini) {
                             ensureMicAndListen()
@@ -404,9 +502,53 @@ class GeminiWebViewActivity : AppCompatActivity() {
                     }, estSpeakMs)
                 }
             } else {
-                mainHandler.postDelayed({ pollGeminiReply() }, 700L)
+                mainHandler.postDelayed({ pollGeminiReply() }, POLL_INTERVAL_MS)
             }
         }
+    }
+
+    private fun flushStreamingSentences(rawText: String) {
+        if (spokenCharCount >= MAX_SPOKEN_CHARS) return
+        // Tránh đọc sớm nếu cuối chuỗi đang có thẻ [CMD:...] chưa đóng ngoặc
+        val openBracket = rawText.lastIndexOf("[CMD:")
+        val closeBracket = rawText.lastIndexOf(']')
+        val safeRaw = if (openBracket >= 0 && openBracket > closeBracket) {
+            rawText.substring(0, openBracket)
+        } else {
+            rawText
+        }
+        val clean = stripCmdTagsForSpeech(safeRaw)
+        if (clean.length <= spokenCharCount + 16) return
+
+        val pending = clean.substring(spokenCharCount)
+        val boundaryIdx = findLastSentenceBoundary(pending)
+        if (boundaryIdx < 16) return
+
+        val rawChunk = pending.substring(0, boundaryIdx + 1).trim()
+        val allowedChunk = rawChunk.take((MAX_SPOKEN_CHARS - spokenCharCount).coerceAtLeast(0))
+        if (allowedChunk.isNotBlank()) {
+            binding.tvCopilotStatus.text = "🔊 Đang đọc trực tiếp..."
+            speakViaService(allowedChunk, queueAdd = hasStartedStreamingSpeech)
+            hasStartedStreamingSpeech = true
+        }
+        spokenCharCount += boundaryIdx + 1
+    }
+
+    private fun findLastSentenceBoundary(text: String): Int {
+        for (i in text.length - 1 downTo 0) {
+            val c = text[i]
+            if (c == '.' || c == '!' || c == '?' || c == '
+') {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun stripCmdTagsForSpeech(raw: String): String {
+        return raw.replace(CMD_TAG_REGEX, "")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
     }
 
     private fun shouldAutoListen(intent: Intent?): Boolean {
@@ -423,17 +565,24 @@ class GeminiWebViewActivity : AppCompatActivity() {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private fun speakViaService(text: String) {
+    private fun speakViaService(text: String, queueAdd: Boolean = false) {
         if (text.isBlank()) return
         startService(
             Intent(this, ObdForegroundService::class.java)
                 .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
                 .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, text)
+                .putExtra(ObdForegroundService.EXTRA_SPEAK_QUEUE, queueAdd)
         )
     }
 
     companion object {
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
         const val DEFAULT_GEMINI_URL = "https://gemini.google.com/app"
+        private const val PARTIAL_FAST_COMMIT_MS = 950L
+        private const val INITIAL_POLL_DELAY_MS = 350L
+        private const val POLL_INTERVAL_MS = 280L
+        private const val MAX_SPOKEN_CHARS = 480
+        private val CMD_TAG_REGEX = Regex("""\[CMD:[^\]]+\]""")
+        private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
     }
 }
