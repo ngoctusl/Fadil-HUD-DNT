@@ -356,10 +356,27 @@ class GeminiWebViewActivity : AppCompatActivity() {
             return
         }
 
-        // Kiểm tra mạng Wi-Fi tức thì (tránh treo 35s khi đi đèo mất sóng)
+        // Tầng 1.5: Bộ não trả lời Tiếng Việt 100% OFFLINE (<5ms, không cần mạng hay Gemini Pro)
+        val offlineReply = OfflineVietnameseBrain.tryReply(this, spoken, currentTelemetry)
+        if (!offlineReply.isNullOrBlank()) {
+            binding.tvCopilotStatus.text = "⚡ Trả lời Offline tức thì"
+            binding.tvCopilotTranscript.text = "Quý khách: $spoken  →  $offlineReply"
+            speakViaService(offlineReply, queueAdd = false)
+            if (binding.swContinuousChat.isChecked) {
+                val estSpeakMs = (offlineReply.length * 52L).coerceIn(1600L, 9500L)
+                mainHandler.postDelayed({
+                    if (!isDestroyed && binding.swContinuousChat.isChecked && !isListening && !isWaitingGemini) {
+                        ensureMicAndListen()
+                    }
+                }, estSpeakMs)
+            }
+            return
+        }
+
+        // Kiểm tra mạng Wi-Fi tức thì (tránh treo 30s khi đi đèo mất sóng)
         if (!isOnline()) {
-            binding.tvCopilotStatus.text = "Mất mạng Wi-Fi • Chỉ dùng lệnh offline"
-            speakViaService("Hiện không có mạng Wi-Fi để gọi Gemini Pro. Quý khách vẫn có thể dùng lệnh mở nhạc, tăng giảm âm lượng hoặc hỏi tình trạng xe.", queueAdd = false)
+            binding.tvCopilotStatus.text = "Mất mạng Wi-Fi • Chế độ Offline"
+            speakViaService("Hiện chưa có mạng Wi-Fi để hỏi Gemini Pro. Quý khách vẫn có thể hỏi thông số xe Fadil, lịch bảo dưỡng, luật giao thông, tính nhẩm, đố vui, kể chuyện cười hoặc mở nhạc offline ạ.", queueAdd = false)
             return
         }
 

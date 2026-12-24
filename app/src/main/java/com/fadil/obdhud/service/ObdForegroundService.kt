@@ -90,7 +90,23 @@ class ObdForegroundService : Service() {
     private val powerSleepReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
-            if (action == Intent.ACTION_SCREEN_OFF || action == Intent.ACTION_POWER_DISCONNECTED || action == Intent.ACTION_SHUTDOWN) {
+            val isSleep = action == Intent.ACTION_SCREEN_OFF ||
+                action == Intent.ACTION_POWER_DISCONNECTED ||
+                action == Intent.ACTION_SHUTDOWN ||
+                action == "com.syu.ms.acc_off" ||
+                action == "com.fyt.acc.off" ||
+                action == "android.intent.action.ACC_OFF"
+            val isWake = action == Intent.ACTION_SCREEN_ON ||
+                action == Intent.ACTION_USER_PRESENT ||
+                action == Intent.ACTION_POWER_CONNECTED ||
+                action == "com.syu.ms.acc_on" ||
+                action == "com.fyt.acc.on" ||
+                action == "android.intent.action.ACC_ON" ||
+                action == "autochips.intent.action.QB_POWERON" ||
+                action == "com.car.acc.on"
+
+            if (isSleep) {
+                ttsEngine.onAccSleep()
                 val lat = gpsTracker.lastLat
                 val lon = gpsTracker.lastLon
                 if (lat != null && lon != null) {
@@ -101,7 +117,24 @@ class ObdForegroundService : Service() {
                 if (!demoSimulator.isRunning && _tripStats.value.distanceKm >= 0.5 && !tripSavedThisRun) {
                     finalizeAndShowGoodbyeCard(_tripStats.value, minDistanceKm = 0.5)
                 }
+            } else if (isWake) {
+                handleAccWakeSequence()
             }
+        }
+    }
+
+    private fun handleAccWakeSequence() {
+        tripSavedThisRun = false
+        applyAutoNightMoodIfEnabled()
+        if (!overlayController.isShowing) overlayController.show()
+        if (prefs.edgeLedEnabled && !edgeLedController.isShowing) edgeLedController.show()
+        if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
+            elmManager.start()
+        }
+        // Chờ 2.8 giây để amply & loa màn OXPRO đóng rơ-le tiếng rồi mới phát lời chào
+        serviceScope.launch {
+            kotlinx.coroutines.delay(2800L)
+            ttsEngine.onAccWake(_telemetry.value)
         }
     }
     private var lastKnownDtcCount = 0
@@ -169,8 +202,19 @@ class ObdForegroundService : Service() {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_POWER_DISCONNECTED)
                 addAction(Intent.ACTION_SHUTDOWN)
+                addAction("com.syu.ms.acc_off")
+                addAction("com.fyt.acc.off")
+                addAction("android.intent.action.ACC_OFF")
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction("com.syu.ms.acc_on")
+                addAction("com.fyt.acc.on")
+                addAction("android.intent.action.ACC_ON")
+                addAction("autochips.intent.action.QB_POWERON")
+                addAction("com.car.acc.on")
             }
-            ContextCompat.registerReceiver(this, powerSleepReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            ContextCompat.registerReceiver(this, powerSleepReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
             powerReceiverRegistered = true
         }
 
@@ -180,7 +224,7 @@ class ObdForegroundService : Service() {
         AppUpdater.checkInBackgroundIfDue(this)
 
         serviceScope.launch {
-            kotlinx.coroutines.delay(3000L)
+            kotlinx.coroutines.delay(4500L)
             ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
         }
 
@@ -330,6 +374,9 @@ class ObdForegroundService : Service() {
             }
             ACTION_TEST_TTS -> {
                 ttsEngine.speak("Cảnh báo thử nghiệm. Nhiệt độ nước làm mát đang là 101 độ C, điện áp 14 phẩy 1 vôn.", force = true)
+            }
+            ACTION_ACC_WAKE -> {
+                handleAccWakeSequence()
             }
             ACTION_TEST_GREETING -> {
                 ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
@@ -612,6 +659,7 @@ class ObdForegroundService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         const val ACTION_START = "com.fadil.obdhud.ACTION_START"
+        const val ACTION_ACC_WAKE = "com.fadil.obdhud.ACTION_ACC_WAKE"
         const val ACTION_STOP = "com.fadil.obdhud.ACTION_STOP"
         const val ACTION_TOGGLE_OVERLAY = "com.fadil.obdhud.ACTION_TOGGLE_OVERLAY"
         const val ACTION_SHOW_OVERLAY = "com.fadil.obdhud.ACTION_SHOW_OVERLAY"

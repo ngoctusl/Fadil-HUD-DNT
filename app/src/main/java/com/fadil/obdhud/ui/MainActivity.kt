@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.IBinder
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -94,6 +95,19 @@ class MainActivity : AppCompatActivity() {
         setupButtons()
         observeAppUpdates()
         requestRuntimePermissionsIfNeeded()
+
+        // Nếu màn OXPRO tự mở app lúc vừa khởi động xe -> khởi chạy dịch vụ nền & tự chào rồi ẩn ngay giao diện
+        // (Chỉ chạy 1 lần mỗi lượt khởi động; lần sau quý khách bấm icon mở app sẽ hiện bình thường)
+        if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi && !handledSilentBootThisProcess && SystemClock.elapsedRealtime() < 90_000L) {
+            handledSilentBootThisProcess = true
+            runCatching {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_ACC_WAKE)
+                )
+            }
+            moveTaskToBack(true)
+        }
     }
 
     override fun onStart() {
@@ -681,5 +695,9 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Hủy", null)
             .show()
+    }
+
+    companion object {
+        private var handledSilentBootThisProcess = false
     }
 }

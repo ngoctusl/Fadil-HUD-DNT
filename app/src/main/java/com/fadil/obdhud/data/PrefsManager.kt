@@ -44,6 +44,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_BOOT, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
 
+    var silentAutoStartHideUi: Boolean
+        get() = prefs.getBoolean(KEY_SILENT_AUTO_START_HIDE_UI, true)
+        set(value) = prefs.edit().putBoolean(KEY_SILENT_AUTO_START_HIDE_UI, value).apply()
+
     var autoConnectOnLaunch: Boolean
         get() = prefs.getBoolean(KEY_AUTO_CONNECT, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CONNECT, value).apply()
@@ -450,6 +454,7 @@ class PrefsManager(context: Context) {
         private const val KEY_PROTOCOL = "obd_protocol"
         private const val KEY_POLL_DELAY_MS = "poll_delay_ms"
         private const val KEY_AUTO_BOOT = "auto_boot"
+        private const val KEY_SILENT_AUTO_START_HIDE_UI = "silent_auto_start_hide_ui"
         private const val KEY_AUTO_CONNECT = "auto_connect"
 
         private const val KEY_HUD_STYLE = "hud_style"

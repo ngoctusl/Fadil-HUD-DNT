@@ -65,6 +65,7 @@ class TtsAlertEngine(
     // Trạng thái chào khởi động & nhắc an toàn đầu chuyến
     private var greetingSpokenThisTrip = false
     private var lastGreetingSpokenMs = 0L
+    private var accSleepTimeMs = 0L
     private var pendingStandaloneGreeting = false
     private var pendingStandaloneData: TelemetryData? = null
     private var rolloffReminderSpokenThisTrip = false
@@ -176,6 +177,27 @@ class TtsAlertEngine(
      * Phát lời chào, lời chúc & nhắc nhở cơ bản (kèm hạn đăng kiểm / bảo hiểm / bảo dưỡng)
      * ngay khi khởi động màn hình xe, kể cả khi chưa cắm hoặc chưa kết nối OBD2.
      */
+    fun onAccSleep() {
+        accSleepTimeMs = System.currentTimeMillis()
+    }
+
+    /**
+     * Gọi khi màn hình OXPRO X360 tỉnh dậy từ chế độ ngủ ACC (mở chìa khóa xe).
+     * Nếu xe vừa tắt khóa >= 15 giây (hoặc vừa khởi động mới) và chưa chào trong 60 giây gần nhất,
+     * tự động reset trạng thái chuyến và phát lời chào ngay mà không cần mở lại app.
+     */
+    fun onAccWake(data: TelemetryData? = null) {
+        if (!prefs.startupGreetingEnabled) return
+        val now = System.currentTimeMillis()
+        val sleptLongEnough = accSleepTimeMs == 0L || (now - accSleepTimeMs >= 15_000L)
+        if (!sleptLongEnough) return
+        if (now - lastGreetingSpokenMs < 60_000L) return
+        accSleepTimeMs = 0L
+        greetingSpokenThisTrip = false
+        maintenanceWarnedThisTrip = false
+        triggerStandaloneStartupGreetingIfNeeded(data)
+    }
+
     fun triggerStandaloneStartupGreetingIfNeeded(data: TelemetryData? = null) {
         if (!prefs.startupGreetingEnabled) return
         val now = System.currentTimeMillis()

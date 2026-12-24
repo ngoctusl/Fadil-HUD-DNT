@@ -94,6 +94,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.spProtocol.setSelection(ObdProtocol.entries.indexOf(prefs.obdProtocol).coerceAtLeast(0))
         binding.etPollDelay.setText(prefs.pollDelayMs.toString())
         binding.swAutoBoot.isChecked = prefs.autoStartOnBoot
+        binding.swSilentAutoStartHideUi.isChecked = prefs.silentAutoStartHideUi
 
         // Overlay
         binding.spHudStyle.setSelection(HudStyle.entries.indexOf(prefs.hudStyle).coerceAtLeast(0))
@@ -438,6 +439,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.obdProtocol = ObdProtocol.entries[binding.spProtocol.selectedItemPosition]
         prefs.pollDelayMs = binding.etPollDelay.text.toString().toLongOrNull() ?: 100L
         prefs.autoStartOnBoot = binding.swAutoBoot.isChecked
+        prefs.silentAutoStartHideUi = binding.swSilentAutoStartHideUi.isChecked
 
         prefs.hudStyle = HudStyle.entries[binding.spHudStyle.selectedItemPosition]
         prefs.smartAutoHudEnabled = binding.swSmartAutoHud.isChecked

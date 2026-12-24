@@ -8,7 +8,8 @@ import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.service.ObdForegroundService
 
 /**
- * Tự động khởi chạy Foreground Service khi màn hình Android ô tô khởi động (hoặc bật ACC).
+ * Tự động khởi chạy Foreground Service & phát lời chào khi mở chìa khóa (ACC ON)
+ * hoặc khởi động nguội trên màn hình Android ô tô OXPRO X360 (FYT / UIS7862).
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -17,7 +18,14 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
-            "com.htc.intent.action.QUICKBOOT_POWERON"
+            "com.htc.intent.action.QUICKBOOT_POWERON",
+            "autochips.intent.action.QB_POWERON",
+            "com.syu.ms.acc_on",
+            "com.fyt.acc.on",
+            "android.intent.action.ACC_ON",
+            "com.car.acc.on",
+            "com.microntek.bootcheck",
+            Intent.ACTION_MY_PACKAGE_REPLACED
         )
         if (action !in validActions) return
 
@@ -25,7 +33,7 @@ class BootReceiver : BroadcastReceiver() {
         if (!prefs.autoStartOnBoot) return
 
         val serviceIntent = Intent(context, ObdForegroundService::class.java).apply {
-            this.action = ObdForegroundService.ACTION_START
+            this.action = ObdForegroundService.ACTION_ACC_WAKE
         }
         runCatching {
             ContextCompat.startForegroundService(context, serviceIntent)

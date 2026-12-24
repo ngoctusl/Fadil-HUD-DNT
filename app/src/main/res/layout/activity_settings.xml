@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Cài đặt Fadil HUD - DNT (v3.3.1)"
+            android:text="Cài đặt Fadil HUD - DNT (v3.5.2)"
             android:textColor="@color/accent_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -94,6 +94,7 @@
 
                 <Spinner android:id="@+id/spProtocol" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@color/card_dark" android:padding="8dp" />
                 <Switch android:id="@+id/swAutoBoot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Tự động chạy khi khởi động xe / màn hình" android:textColor="@color/text_primary" />
+                <Switch android:id="@+id/swSilentAutoStartHideUi" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Chạy ngầm khi khởi động (không bật giao diện app ra màn hình)" android:textColor="@color/text_primary" />
             </LinearLayout>
 
             <!-- TAB 2: CỬA SỔ NỔI HUD -->
