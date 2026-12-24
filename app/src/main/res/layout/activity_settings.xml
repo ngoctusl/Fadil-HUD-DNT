@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Cài đặt Fadil HUD - DNT (v3.5.3)"
+            android:text="Cài đặt Fadil HUD - DNT (v3.6.1)"
             android:textColor="@color/accent_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />

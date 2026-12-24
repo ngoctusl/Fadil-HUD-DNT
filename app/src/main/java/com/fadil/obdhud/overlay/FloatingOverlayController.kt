@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -22,6 +23,7 @@ import com.fadil.obdhud.data.HudStyle
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.assistant.GeminiWebViewActivity
+import com.fadil.obdhud.service.ObdForegroundService
 import com.fadil.obdhud.ui.MainActivity
 import java.util.Calendar
 import java.util.Locale
@@ -53,6 +55,10 @@ class FloatingOverlayController(
     private var lastState = ConnectionState.DISCONNECTED
     private var goodbyeCardText: String? = null
     private var goodbyeUntilMs: Long = 0L
+    private var voiceHeaderText: String? = null
+    private var voiceBodyText: String? = null
+    private var voiceIsListening: Boolean = false
+    private var voiceUntilMs: Long = 0L
 
     val isShowing: Boolean
         get() = rootView != null
@@ -127,6 +133,22 @@ class FloatingOverlayController(
         if (rootView != null) applyStyleAndRender()
     }
 
+    fun showVoiceCard(header: String, body: String, isListening: Boolean, durationMs: Long = 7000L) {
+        voiceHeaderText = header
+        voiceBodyText = body
+        voiceIsListening = isListening
+        voiceUntilMs = System.currentTimeMillis() + durationMs
+        if (rootView == null) show() else applyStyleAndRender()
+    }
+
+    fun clearVoiceCard() {
+        voiceHeaderText = null
+        voiceBodyText = null
+        voiceIsListening = false
+        voiceUntilMs = 0L
+        if (rootView != null) applyStyleAndRender()
+    }
+
     fun refreshPreferences() {
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
         if (rootView != null) applyStyleAndRender()
@@ -176,18 +198,33 @@ class FloatingOverlayController(
                             prefs.overlayY = params.y
                         } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                             if (isMicButton) {
-                                val intent = Intent(context, GeminiWebViewActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    putExtra(GeminiWebViewActivity.EXTRA_AUTO_LISTEN, true)
+                                val pressDuration = System.currentTimeMillis() - downTime
+                                if (pressDuration >= 550L) {
+                                    // Nhấn giữ nút Mic nếu quý khách chủ động muốn mở tab Gemini đầy đủ
+                                    val intent = Intent(context, GeminiWebViewActivity::class.java).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        putExtra(GeminiWebViewActivity.EXTRA_AUTO_LISTEN, true)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                } else {
+                                    // Chạm 1 lần nút Mic: nghe & trả lời 100% OFFLINE ngay trên thanh HUD (KHÔNG MỞ TAB!)
+                                    runCatching {
+                                        context.startService(
+                                            Intent(context, ObdForegroundService::class.java)
+                                                .setAction(ObdForegroundService.ACTION_VOICE_LISTEN)
+                                        )
+                                    }
                                 }
-                                runCatching { context.startActivity(intent) }
                             } else {
                                 val pressDuration = System.currentTimeMillis() - downTime
                                 if (pressDuration >= 500L) {
                                     val intent = Intent(context, MainActivity::class.java).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        putExtra(MainActivity.EXTRA_USER_EXPLICIT_OPEN, true)
                                     }
                                     context.startActivity(intent)
+                                } else if (voiceBodyText != null && !voiceIsListening) {
+                                    clearVoiceCard()
                                 } else {
                                     isCollapsed = !isCollapsed
                                     userManuallyExpanded = !isCollapsed
@@ -247,6 +284,31 @@ class FloatingOverlayController(
             AlertLevel.NORMAL -> 0xDD0F172A.toInt() to 0xFF38BDF8.toInt()
         }
 
+
+        val voiceActive = voiceBodyText != null && System.currentTimeMillis() < voiceUntilMs
+        if (!voiceActive && voiceBodyText != null) {
+            voiceHeaderText = null
+            voiceBodyText = null
+            voiceIsListening = false
+        }
+        if (voiceActive) {
+            collapsedBubble?.visibility = View.GONE
+            expandedContainer?.visibility = View.VISIBLE
+            expandedContainer?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 22f
+                setColor(if (voiceIsListening) 0xF20C2A4D.toInt() else 0xF20F172A.toInt())
+                setStroke(4, if (voiceIsListening) 0xFF38BDF8.toInt() else 0xFF4ADE80.toInt())
+            }
+            tvHeaderStatus?.visibility = View.VISIBLE
+            tvHeaderStatus?.text = voiceHeaderText ?: "🎤 Trợ lý Fadil Offline"
+            tvMetricsBody?.maxWidth = dpToPx(420)
+            tvMetricsBody?.maxLines = 4
+            tvMetricsBody?.ellipsize = TextUtils.TruncateAt.END
+            tvMetricsBody?.text = voiceBodyText ?: ""
+            tvAlertBanner?.visibility = View.GONE
+            return
+        }
 
         val goodbyeActive = goodbyeCardText != null && System.currentTimeMillis() < goodbyeUntilMs
         if (!goodbyeActive && goodbyeCardText != null) {
@@ -380,6 +442,9 @@ class FloatingOverlayController(
             }
             }
 
+            tvMetricsBody?.maxWidth = Int.MAX_VALUE
+            tvMetricsBody?.maxLines = 8
+            tvMetricsBody?.ellipsize = null
             tvMetricsBody?.text = if (items.isEmpty()) {
                 "Nhấn giữ để cài đặt"
             } else if (isHorizontal) {

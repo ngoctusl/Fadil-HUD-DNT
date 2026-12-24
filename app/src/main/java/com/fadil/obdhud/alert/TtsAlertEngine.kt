@@ -68,6 +68,7 @@ class TtsAlertEngine(
     private var accSleepTimeMs = 0L
     private var pendingStandaloneGreeting = false
     private var pendingStandaloneData: TelemetryData? = null
+    private var pendingRetrySpeech: String? = null
     private var rolloffReminderSpokenThisTrip = false
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
@@ -111,9 +112,16 @@ class TtsAlertEngine(
             override fun onError(utteranceId: String?) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
             override fun onError(utteranceId: String?, errorCode: Int) { onTtsSpeakingChanged?.invoke(false); abandonFocus() }
         })
-        if (isTtsReady && pendingStandaloneGreeting) {
-            pendingStandaloneGreeting = false
-            triggerStandaloneStartupGreetingIfNeeded(pendingStandaloneData)
+        if (isTtsReady) {
+            val retry = pendingRetrySpeech
+            if (!retry.isNullOrBlank()) {
+                pendingRetrySpeech = null
+                speak(retry, force = true, queueAdd = false)
+            }
+            if (pendingStandaloneGreeting) {
+                pendingStandaloneGreeting = false
+                triggerStandaloneStartupGreetingIfNeeded(pendingStandaloneData)
+            }
         }
     }
 
@@ -186,15 +194,16 @@ class TtsAlertEngine(
      * Nếu xe vừa tắt khóa >= 15 giây (hoặc vừa khởi động mới) và chưa chào trong 60 giây gần nhất,
      * tự động reset trạng thái chuyến và phát lời chào ngay mà không cần mở lại app.
      */
-    fun onAccWake(data: TelemetryData? = null) {
+    fun onAccWake(data: TelemetryData? = null, forceAfterSuspend: Boolean = false) {
         if (!prefs.startupGreetingEnabled) return
         val now = System.currentTimeMillis()
-        val sleptLongEnough = accSleepTimeMs == 0L || (now - accSleepTimeMs >= 15_000L)
+        val sleptLongEnough = forceAfterSuspend || accSleepTimeMs == 0L || (now - accSleepTimeMs >= 5_000L)
         if (!sleptLongEnough) return
-        if (now - lastGreetingSpokenMs < 60_000L) return
+        if (now - lastGreetingSpokenMs < 15_000L) return
         accSleepTimeMs = 0L
         greetingSpokenThisTrip = false
         maintenanceWarnedThisTrip = false
+        lastGreetingSpokenMs = 0L
         triggerStandaloneStartupGreetingIfNeeded(data)
     }
 
@@ -665,15 +674,30 @@ class TtsAlertEngine(
 
     fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false) {
         if (!force && !prefs.ttsEnabled) return
-        if (!isTtsReady) return
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
+        if (!isTtsReady || tts == null) {
+            pendingRetrySpeech = spoken
+            reinitTtsEngine()
+            return
+        }
         runCatching { audioManager.requestAudioFocus(focusRequest) }
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
         val mode = if (queueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-        tts?.speak(spoken, mode, params, UUID.randomUUID().toString())
+        val res = runCatching { tts?.speak(spoken, mode, params, UUID.randomUUID().toString()) }.getOrDefault(TextToSpeech.ERROR)
+        if (res != TextToSpeech.SUCCESS) {
+            // Đầu Android ngủ sâu S3 có thể ngắt dịch vụ Google TTS -> tự khởi tạo lại và đọc ngay
+            pendingRetrySpeech = spoken
+            reinitTtsEngine()
+        }
+    }
+
+    private fun reinitTtsEngine() {
+        isTtsReady = false
+        runCatching { tts?.stop(); tts?.shutdown() }
+        tts = runCatching { TextToSpeech(appContext, this) }.getOrNull()
     }
 
     fun resetStates() {

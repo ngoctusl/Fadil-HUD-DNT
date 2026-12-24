@@ -29,10 +29,14 @@ enum class HudStyle(val labelVi: String) {
     BUBBLE_ONLY("Nút tròn tối giản")
 }
 
-enum class EdgeLedMode(val labelVi: String) {
-    MUSIC_REACTIVE("Nháy theo nhạc (tự dự phòng êm dịu)"),
-    ENGINE_AMBIENT("Theo vòng tua & nhiệt động cơ"),
-    ALERT_ONLY("Chỉ sáng khi có cảnh báo")
+enum class EdgeLedMode(val labelVi: String, val usesMusicAudio: Boolean = false) {
+    MUSIC_REACTIVE("Viền RGB 4 cạnh nháy nhạc (Cơ bản)", true),
+    MUSIC_EQ_OVERLAY("Đánh nhạc cột sóng mờ trên màn (Equalizer VIP)", true),
+    MUSIC_WAVE_OVERLAY("Sóng âm lụa mờ xuyên màn (Silk Wave VIP)", true),
+    VIP_AURORA_PULSE("Cực quang 4 góc tỏa mờ (Maybach Aurora)", true),
+    VIP_STROBE_BEAM("Tia sao chổi đua đuổi 4 cạnh (Sport Comet)", true),
+    ENGINE_AMBIENT("Theo vòng tua & nhiệt động cơ", false),
+    ALERT_ONLY("Chỉ sáng khi có cảnh báo", false)
 }
 
 enum class DriveMood(val labelVi: String, val shortLabel: String) {

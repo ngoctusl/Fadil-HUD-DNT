@@ -21,6 +21,7 @@ import com.fadil.obdhud.R
 import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.assistant.AmbientCompanionEngine
 import com.fadil.obdhud.assistant.CompanionMemoryStore
+import com.fadil.obdhud.assistant.HeadlessVoiceAssistant
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.DriveMood
@@ -84,6 +85,7 @@ class ObdForegroundService : Service() {
     private lateinit var reverseDetector: FytCanbusReverseDetector
     private lateinit var companionMemory: CompanionMemoryStore
     private lateinit var ambientCompanion: AmbientCompanionEngine
+    private lateinit var headlessVoice: HeadlessVoiceAssistant
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
     private var powerReceiverRegistered = false
@@ -123,18 +125,24 @@ class ObdForegroundService : Service() {
         }
     }
 
-    private fun handleAccWakeSequence() {
+    private fun handleAccWakeSequence(fromSuspendJump: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (now - lastAccWakeMs < 8_000L) return
+        lastAccWakeMs = now
         tripSavedThisRun = false
+        if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi) {
+            mainHandler.post { onAccWakeAutoHideUi?.invoke() }
+        }
         applyAutoNightMoodIfEnabled()
         if (!overlayController.isShowing) overlayController.show()
         if (prefs.edgeLedEnabled && !edgeLedController.isShowing) edgeLedController.show()
         if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
             elmManager.start()
         }
-        // Chờ 2.8 giây để amply & loa màn OXPRO đóng rơ-le tiếng rồi mới phát lời chào
+        // Chờ 2.5 giây để amply & loa màn OXPRO đóng rơ-le tiếng rồi mới phát lời chào
         serviceScope.launch {
-            kotlinx.coroutines.delay(2800L)
-            ttsEngine.onAccWake(_telemetry.value)
+            kotlinx.coroutines.delay(2500L)
+            ttsEngine.onAccWake(_telemetry.value, forceAfterSuspend = fromSuspendJump)
         }
     }
     private var lastKnownDtcCount = 0
@@ -158,9 +166,23 @@ class ObdForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         prefs = PrefsManager(this)
         ttsEngine = TtsAlertEngine(this, prefs)
         overlayController = FloatingOverlayController(this, prefs)
+        headlessVoice = HeadlessVoiceAssistant(
+            context = this,
+            telemetryProvider = { _telemetry.value },
+            tripStatsProvider = { _tripStats.value },
+            onSpeak = { text, queueAdd -> ttsEngine.speak(text, force = true, queueAdd = queueAdd) },
+            onVoiceUiUpdate = { header, body, listening, dur ->
+                mainHandler.post { overlayController.showVoiceCard(header, body, listening, dur) }
+            },
+            onVoiceUiClear = {
+                mainHandler.post { overlayController.clearVoiceCard() }
+            },
+            onPauseAmbientMic = { paused -> ambientCompanion.setPausedForVoice(paused) }
+        )
         edgeLedController = EdgeLedOverlayController(this, prefs)
         dtcRepo = DtcOfflineRepository(this)
         csvLogger = TripCsvLogger(this)
@@ -228,11 +250,17 @@ class ObdForegroundService : Service() {
             ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
         }
 
-        // Vòng lặp thông minh OXPRO (1 giây/lần) khi CHƯA cắm Vgate OBD2
+        // Vòng lặp thông minh OXPRO (1 giây/lần) + phát hiện tỉnh dậy từ ngủ sâu ACC S3 (nhảy đồng hồ >= 6 giây)
         serviceScope.launch {
+            var lastLoopWallMs = System.currentTimeMillis()
             while (true) {
                 kotlinx.coroutines.delay(1000L)
                 val tickNow = System.currentTimeMillis()
+                val wallJumpMs = tickNow - lastLoopWallMs
+                lastLoopWallMs = tickNow
+                if (wallJumpMs >= 6_000L) {
+                    mainHandler.post { handleAccWakeSequence(fromSuspendJump = true) }
+                }
                 if (tickNow - lastNightMoodCheckMs >= 60_000L) {
                     lastNightMoodCheckMs = tickNow
                     mainHandler.post { applyAutoNightMoodIfEnabled() }
@@ -387,6 +415,9 @@ class ObdForegroundService : Service() {
             ACTION_RESUME_AMBIENT_MIC -> {
                 ambientCompanion.setPausedForVoice(false)
             }
+            ACTION_VOICE_LISTEN -> {
+                headlessVoice.toggleListen()
+            }
             ACTION_SPEAK_TEXT -> {
                 val msg = intent?.getStringExtra(EXTRA_SPEAK_TEXT).orEmpty()
                 val queueAdd = intent?.getBooleanExtra(EXTRA_SPEAK_QUEUE, false) == true
@@ -418,6 +449,7 @@ class ObdForegroundService : Service() {
 
     override fun onDestroy() {
         speedAutoVol.restoreBaseline()
+        headlessVoice.shutdown()
         ambientCompanion.stop()
         reverseDetector.stop()
         sensorHub.stop()
@@ -432,6 +464,7 @@ class ObdForegroundService : Service() {
         elmManager.stop()
         ttsEngine.shutdown()
         serviceScope.cancel()
+        isRunning = false
         super.onDestroy()
     }
 
@@ -630,7 +663,8 @@ class ObdForegroundService : Service() {
 
     private fun buildNotification(contentText: String): Notification {
         val openIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this, 0,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_USER_EXPLICIT_OPEN, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val toggleOverlayIntent = PendingIntent.getService(
@@ -660,6 +694,9 @@ class ObdForegroundService : Service() {
 
         const val ACTION_START = "com.fadil.obdhud.ACTION_START"
         const val ACTION_ACC_WAKE = "com.fadil.obdhud.ACTION_ACC_WAKE"
+        @Volatile var isRunning: Boolean = false
+        @Volatile var lastAccWakeMs: Long = 0L
+        @Volatile var onAccWakeAutoHideUi: (() -> Unit)? = null
         const val ACTION_STOP = "com.fadil.obdhud.ACTION_STOP"
         const val ACTION_TOGGLE_OVERLAY = "com.fadil.obdhud.ACTION_TOGGLE_OVERLAY"
         const val ACTION_SHOW_OVERLAY = "com.fadil.obdhud.ACTION_SHOW_OVERLAY"
@@ -667,6 +704,7 @@ class ObdForegroundService : Service() {
         const val ACTION_RECONNECT = "com.fadil.obdhud.ACTION_RECONNECT"
         const val ACTION_TEST_TTS = "com.fadil.obdhud.ACTION_TEST_TTS"
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
+        const val ACTION_VOICE_LISTEN = "com.fadil.obdhud.ACTION_VOICE_LISTEN"
         const val ACTION_SPEAK_TEXT = "com.fadil.obdhud.ACTION_SPEAK_TEXT"
         const val EXTRA_SPEAK_TEXT = "extra_speak_text"
         const val EXTRA_SPEAK_QUEUE = "extra_speak_queue"

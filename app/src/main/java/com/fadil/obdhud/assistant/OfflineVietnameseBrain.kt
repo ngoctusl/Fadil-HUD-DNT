@@ -3,6 +3,7 @@ package com.fadil.obdhud.assistant
 import android.content.Context
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripStats
 import org.json.JSONArray
 import java.text.Normalizer
 import java.text.SimpleDateFormat
@@ -13,11 +14,11 @@ import kotlin.math.roundToInt
 
 /**
  * Bộ não Hội thoại & Hỏi đáp Tiếng Việt 100% OFFLINE (< 5ms) cho VinFast Fadil 2019 & OXPRO X360:
- * - Đọc kho hội thoại mở rộng từ `assets/offline_chat_vi.json` (có ngữ cảnh đa lượt 90 giây & chống lặp).
- * - Nguyên tắc cốt lõi: MỌI cuộc trò chuyện, hỏi thăm, tâm sự, thông số xe, bảo dưỡng, tính nhẩm,
- *   luật giao thông, lái đèo, giải trí đều trả lời TỨC THÌ OFFLINE như người thật.
- * - CHỈ trả về `null` (nhường sang Gemini Pro WebView) khi người dùng thực sự cần tra cứu thông tin
- *   ONLINE thời gian thực / kiến thức mở / hoặc gọi trực tiếp "hỏi Gemini...".
+ * - Hoạt động hoàn toàn không cần mạng & không cần mở tab trình duyệt.
+ * - Hỗ trợ: thông số xe thời gian thực, đồng hồ/lịch, bảo dưỡng, kỹ thuật Fadil 2019, đèn báo lỗi táp-lô,
+ *   xử lý sự cố trên đường, luật giao thông, lái đèo dốc, tính nhẩm/quy đổi/chia tiền/ước lượng xăng,
+ *   trò chơi đố vui đa lượt có chấm đáp án, kho 46+ chủ đề trò chuyện đời thường với khớp mờ chịu lỗi mic.
+ * - CHỈ trả về `null` (chuyển sang Gemini WebView) khi người dùng thực sự yêu cầu tra mạng / tin tức thời gian thực.
  */
 object OfflineVietnameseBrain {
 
@@ -28,70 +29,183 @@ object OfflineVietnameseBrain {
         val replies: List<String>
     )
 
+    private data class RiddleItem(
+        val question: String,
+        val answerText: String,
+        val answerKeywords: List<String>
+    )
+
+    private val RIDDLES = listOf(
+        RiddleItem(
+            "Con gì càng chạy càng đứng yên một chỗ ạ?",
+            "Đáp án là cái đồng hồ đó {driver} ạ, kim chạy liên tục mà máy vẫn đứng yên!",
+            listOf("dong ho", "kim dong ho")
+        ),
+        RiddleItem(
+            "Cái gì của mình nhưng người khác lại dùng nhiều hơn mình ạ?",
+            "Đáp án là cái tên của mình đó {driver} ơi!",
+            listOf("ten", "cai ten")
+        ),
+        RiddleItem(
+            "Cái gì có bốn bánh mà không bao giờ chạy trên đường?",
+            "Đáp án là chiếc bánh chưng, bánh tét hoặc cái bàn có bốn chân bánh xe... đùa thôi, đáp án kinh điển là xe đồ chơi hết pin hoặc xe đang đỗ ạ!",
+            listOf("xe do choi", "xe dang do", "banh")
+        ),
+        RiddleItem(
+            "Con gì đầu dê mình ốc ạ?",
+            "Đáp án là con dốc đó {driver} ạ — đầu chữ Dê, mình chữ Ốc, đi Tây Bắc gặp suốt luôn!",
+            listOf("con doc", "doc")
+        ),
+        RiddleItem(
+            "Cái gì càng rửa càng bẩn ạ?",
+            "Đáp án là nước đó {driver} ạ, rửa đồ càng nhiều nước càng bẩn!",
+            listOf("nuoc")
+        ),
+        RiddleItem(
+            "Bệnh gì bác sĩ bó tay ạ?",
+            "Đáp án là bệnh gãy tay đó {driver} ơi!",
+            listOf("gay tay", "benh gay tay")
+        ),
+        RiddleItem(
+            "Cái gì đi nằm, đứng nằm, ngủ cũng nằm, chỉ có lúc nhảy mới đứng ạ?",
+            "Đáp án là bàn chân đó {driver} ạ!",
+            listOf("ban chan", "chan")
+        ),
+        RiddleItem(
+            "Lịch nào dài nhất ạ?",
+            "Đáp án là lịch sử đó {driver} ơi!",
+            listOf("lich su")
+        ),
+        RiddleItem(
+            "Quần gì rộng nhất ạ?",
+            "Đáp án là quần đảo đó {driver} ạ!",
+            listOf("quan dao")
+        ),
+        RiddleItem(
+            "Cái gì có cổ nhưng không có miệng ạ?",
+            "Đáp án là cái áo hoặc cái chai đó {driver} ơi!",
+            listOf("cai ao", "ao", "cai chai", "chai")
+        ),
+        RiddleItem(
+            "Con đường nào dài nhất ạ?",
+            "Đáp án là đường đời đó {driver} ạ!",
+            listOf("duong doi")
+        ),
+        RiddleItem(
+            "Sở thú bị cháy, con gì chạy ra đầu tiên ạ?",
+            "Đáp án là con người đó {driver} ơi!",
+            listOf("con nguoi", "nguoi")
+        ),
+        RiddleItem(
+            "Cái gì đập thì sống, không đập thì chết ạ?",
+            "Đáp án là trái tim đó {driver} ạ!",
+            listOf("trai tim", "tim")
+        ),
+        RiddleItem(
+            "Núi nào bị chặt ra từng khúc ạ?",
+            "Đáp án là núi Thái Sơn đó {driver} ơi!",
+            listOf("thai son", "nui thai son")
+        ),
+        RiddleItem(
+            "Cái gì mua về màu đen, dùng xong màu đỏ, bỏ đi màu xám ạ?",
+            "Đáp án là cục than đó {driver} ạ!",
+            listOf("than", "cuc than")
+        )
+    )
+
     @Volatile private var cachedTopics: List<ChatTopic>? = null
     private val recentReplyKeys = ArrayDeque<String>()
     private var lastFollowUpTopic: String = "none"
     private var lastTurnTimeMs: Long = 0L
+    private var activeRiddle: RiddleItem? = null
 
     private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
     private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s.+\-*/]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
     private val MATH_EXPR_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(cong|\+|tru|-|nhan|x|\*|chia|/)\s*(\d+(?:[.,]\d+)?)""")
     private val FUEL_KM_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km|cay|cay so)""")
+    private val FUEL_VND_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(nghin|ngan|k|tram nghin|trieu)""")
+    private val SPLIT_BILL_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(nghin|ngan|k|trieu)\s*chia\s*(\d+)""")
     private val BAR_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(bar|ky|can)""")
     private val PSI_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*psi""")
+    private val KMH_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km/h|kmh|cay mot gio|cay tren gio)""")
+    private val C_TEMP_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*do\s*c""")
+    private val F_TEMP_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*do\s*f""")
+
+    private val STOP_WORDS = setOf(
+        "la", "va", "cua", "cho", "voi", "thi", "ma", "nha", "nhe", "a", "oi", "em", "anh",
+        "toi", "minh", "ban", "di", "duoc", "khong", "co", "nay", "kia", "do", "roi", "qua",
+        "lam", "nua", "nao", "gi", "sao", "the", "vay", "nhi", "he", "luon", "xem", "thu"
+    )
 
     fun tryReply(
         context: Context,
         rawText: String,
-        telemetry: TelemetryData? = null
+        telemetry: TelemetryData? = null,
+        tripStats: TripStats? = null
     ): String? {
         val raw = rawText.trim()
         if (raw.isBlank()) return null
         val norm = foldVi(raw)
 
-        // 0. CHỈ chuyển sang Gemini Pro khi thực sự cần tra cứu thông tin ONLINE / kiến thức mở
+        // 0. CHỈ chuyển sang Gemini WebView khi thực sự cần tra mạng / dữ liệu trực tuyến
         if (needsOnlineLookup(norm)) {
             lastFollowUpTopic = "none"
+            activeRiddle = null
             return null
         }
 
         val prefs = PrefsManager(context)
         val driver = prefs.driverName.ifBlank { "quý khách" }
         val now = System.currentTimeMillis()
-        val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 90_000L
+        val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 120_000L
 
-        // 1. Máy tính nhẩm & quy đổi nhanh (PSI/bar, tiền xăng theo km)
+        // 1. Trò chơi đố vui tương tác đa lượt (chấm đáp án / mở đáp án / câu tiếp)
+        tryRiddleGame(norm, driver, isRecentContext)?.let { return it }
+
+        // 2. Đồng hồ, ngày thứ, đếm ngược cuối tuần & thông số xe / hành trình thời gian thực
+        tryLiveTelemetryAndTime(norm, driver, telemetry, tripStats)?.let {
+            recordTurn("none")
+            return it
+        }
+
+        // 3. Máy tính nhẩm, chia tiền, quy đổi đơn vị & ước lượng xăng/quãng đường
         tryMathOrConversion(norm, prefs)?.let {
             recordTurn("none")
             return it
         }
 
-        // 2. Tra cứu trực tiếp lịch bảo dưỡng, dầu máy, dầu hộp số CVT, đăng kiểm, bảo hiểm
+        // 4. Tra cứu trực tiếp lịch bảo dưỡng, dầu máy, dầu hộp số CVT, đăng kiểm, bảo hiểm
         tryMaintenanceLookup(norm, prefs, driver)?.let {
             recordTurn("none")
             return it
         }
 
-        // 3. Chuyên gia kỹ thuật VinFast Fadil 2019 (1.4L + CVT7 JF015E)
+        // 5. Xử lý sự cố trên đường & giải thích đèn báo lỗi táp-lô offline
+        tryCarTroubleshooting(norm, driver)?.let {
+            recordTurn("none")
+            return it
+        }
+
+        // 6. Chuyên gia kỹ thuật VinFast Fadil 2019 (1.4L + CVT7 JF015E)
         tryFadilSpecs(norm, driver)?.let {
             recordTurn("none")
             return it
         }
 
-        // 4. Cố vấn kỹ năng lái đèo dốc, sương mù, mưa to, an toàn
+        // 7. Cố vấn kỹ năng lái đèo dốc, sương mù, mưa to, an toàn
         tryMountainAndSafetyTips(norm, driver)?.let {
             recordTurn("none")
             return it
         }
 
-        // 5. Luật giao thông cơ bản (tốc độ, khoảng cách, nồng độ cồn)
+        // 8. Luật giao thông cơ bản (tốc độ, khoảng cách, nồng độ cồn, đèn tín hiệu, làn đường)
         tryTrafficRules(norm, driver)?.let {
             recordTurn("none")
             return it
         }
 
-        // 6. Tiếp nối hội thoại đa lượt tự nhiên (khi quý khách trả lời ngắn: "ừ", "có", "không", "nữa đi"...)
+        // 9. Tiếp nối hội thoại đa lượt tự nhiên (khi trả lời ngắn: "ừ", "có", "không", "nữa đi"...)
         if (isRecentContext) {
             tryContextualFollowUp(context, norm, driver, lastFollowUpTopic)?.let { (reply, nextTopic) ->
                 recordTurn(nextTopic)
@@ -99,32 +213,10 @@ object OfflineVietnameseBrain {
             }
         }
 
-        // 7. Khớp kho hội thoại tự nhiên offline_chat_vi.json bằng chấm điểm trọng số
-        val topics = loadTopics(context)
-        var bestTopic: ChatTopic? = null
-        var bestScore = 0
-        for (topic in topics) {
-            var score = 0
-            for (trig in topic.triggers) {
-                if (norm == trig) {
-                    score = maxOf(score, trig.length * 3 + 20)
-                } else if (containsWholePhrase(norm, trig)) {
-                    score = maxOf(score, trig.length * 2 + 8)
-                }
-            }
-            if (score > bestScore) {
-                bestScore = score
-                bestTopic = topic
-            }
-        }
-        if (bestTopic != null && bestScore > 0) {
-            val formatted = renderTemplate(pickUnique(bestTopic.id, bestTopic.replies), driver)
-            recordTurn(bestTopic.followUpTopic)
-            return formatted
-        }
+        // 10. Khớp kho hội thoại tự nhiên offline_chat_vi.json (Exact + Whole-Phrase + Fuzzy Token Overlap)
+        matchOfflineChatTopic(context, norm, driver)?.let { return it }
 
-        // 8. Phản hồi trò chuyện tự nhiên 100% OFFLINE cho mọi câu tán gẫu đời thường
-        // (Không đẩy câu nói chuyện bình thường sang Gemini gây chậm trễ!)
+        // 11. Phản hồi trò chuyện tự nhiên 100% OFFLINE cho mọi câu tán gẫu đời thường
         val casualReply = buildNaturalOfflineConversation(norm, driver, telemetry)
         recordTurn("casual_chat")
         return casualReply
@@ -136,19 +228,334 @@ object OfflineVietnameseBrain {
     private fun needsOnlineLookup(norm: String): Boolean {
         return containsAny(
             norm,
-            // Gọi trực tiếp AI / tra mạng
-            "hoi gemini", "gemini oi", "tra mang", "tim tren mang", "len mang",
-            "google", "tra cuu", "tim hieu ve",
-            // Dữ liệu thời gian thực
+            "hoi gemini", "gemini oi", "mo gemini", "tra mang", "tim tren mang", "len mang",
+            "google", "tra cuu online", "tim hieu sau ve",
             "du bao thoi tiet", "thoi tiet hom nay", "thoi tiet ngay mai", "thoi tiet tuan",
             "gia vang", "ty gia", "gia xang hom nay", "chung khoan", "bitcoin",
-            "ket qua bong da", "ty so", "lich thi dau", "xo so", "tin tuc", "bao moi",
-            // Kiến thức bách khoa / dịch thuật / viết nội dung / địa điểm cụ thể
+            "ket qua bong da", "ty so", "lich thi dau", "xo so", "tin tuc hom nay", "bao moi",
             "dich sang tieng", "tieng anh la gi", "viet bai", "soan van", "giai thich chi tiet",
-            "lich su cua", "ai la nguoi", "tong thong", "thu tuong", "dan so", "thu do cua",
-            "cach nau", "cong thuc lam", "dia chi quan", "nha hang nao ngon", "khach san nao",
+            "lich su cua", "tong thong", "thu tuong", "dan so", "thu do cua",
+            "cong thuc nau", "dia chi quan", "nha hang nao ngon", "khach san nao",
             "quan an nao ngon", "benh vien nao", "review xe"
         )
+    }
+
+    private fun tryRiddleGame(norm: String, driver: String, isRecentContext: Boolean): String? {
+        val wantRiddle = containsAny(
+            norm,
+            "do vui", "choi do", "do em", "do di", "cau do", "do meo", "do anh", "do toi"
+        )
+        if (wantRiddle) {
+            val fresh = RIDDLES.filter { it != activeRiddle }.ifEmpty { RIDDLES }
+            val chosen = fresh.random()
+            activeRiddle = chosen
+            recordTurn("riddle_pending")
+            return "Chơi luôn $driver nhé! Câu đố là: ${chosen.question} Quý khách đoán thử xem, hoặc nói chịu để em bật mí ạ."
+        }
+
+        val current = activeRiddle
+        if (current != null && isRecentContext && lastFollowUpTopic == "riddle_pending") {
+            if (containsAny(norm, "chiu", "khong biet", "dap an", "bat mi", "giai di", "bo tay", "la gi")) {
+                activeRiddle = null
+                recordTurn("riddle_more")
+                return renderTemplate(current.answerText, driver) + " Quý khách có muốn chơi tiếp câu khác không ạ?"
+            }
+            if (current.answerKeywords.any { norm.contains(it) }) {
+                activeRiddle = null
+                recordTurn("riddle_more")
+                return "Chuẩn không cần chỉnh luôn $driver ơi! ${renderTemplate(current.answerText, driver)} Làm thêm câu nữa cho vui nhé?"
+            }
+            if (containsAny(norm, "cau khac", "doi cau", "bo qua")) {
+                val fresh = RIDDLES.filter { it != current }.ifEmpty { RIDDLES }
+                val next = fresh.random()
+                activeRiddle = next
+                recordTurn("riddle_pending")
+                return "Đổi sang câu khác nhé $driver: ${next.question}"
+            }
+            // Đoán chưa đúng -> gợi ý nhẹ
+            recordTurn("riddle_pending")
+            return "Gần đúng rồi nhưng chưa phải $driver ạ! Nghĩ theo kiểu chơi chữ một chút, hoặc nói chịu để em mở đáp án nhé."
+        }
+        return null
+    }
+
+    private fun tryLiveTelemetryAndTime(
+        norm: String,
+        driver: String,
+        telemetry: TelemetryData?,
+        trip: TripStats?
+    ): String? {
+        // 1. Giờ hiện tại
+        if (containsAny(norm, "may gio roi", "bay gio la may gio", "xem gio", "cho biet gio")) {
+            val cal = Calendar.getInstance()
+            val h = cal.get(Calendar.HOUR_OF_DAY)
+            val m = cal.get(Calendar.MINUTE)
+            val mStr = if (m == 0) "đúng" else "$m phút"
+            return "Bây giờ là $h giờ $mStr ạ."
+        }
+
+        // 2. Ngày tháng & thứ trong tuần
+        if (containsAny(norm, "hom nay thu may", "hom nay ngay may", "ngay bao nhieu", "thu may roi")) {
+            val cal = Calendar.getInstance()
+            val dow = when (cal.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.SUNDAY -> "Chủ nhật"
+                Calendar.MONDAY -> "Thứ Hai"
+                Calendar.TUESDAY -> "Thứ Ba"
+                Calendar.WEDNESDAY -> "Thứ Tư"
+                Calendar.THURSDAY -> "Thứ Năm"
+                Calendar.FRIDAY -> "Thứ Sáu"
+                else -> "Thứ Bảy"
+            }
+            val d = cal.get(Calendar.DAY_OF_MONTH)
+            val mo = cal.get(Calendar.MONTH) + 1
+            val y = cal.get(Calendar.YEAR)
+            return "Hôm nay là $dow, ngày $d tháng $mo năm $y ạ."
+        }
+
+        // 3. Còn mấy ngày nữa đến cuối tuần
+        if (containsAny(norm, "may ngay nua cuoi tuan", "bao gio cuoi tuan", "sap cuoi tuan chua")) {
+            val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+            return when (dow) {
+                Calendar.SATURDAY, Calendar.SUNDAY -> "Hôm nay đang là cuối tuần rồi $driver ơi, tận hưởng chuyến đi thật thư thái nhé!"
+                Calendar.FRIDAY -> "Hôm nay Thứ Sáu rồi, chỉ còn hết ngày hôm nay là tới cuối tuần thôi $driver ạ!"
+                else -> {
+                    val left = Calendar.SATURDAY - dow
+                    "Còn $left ngày nữa là tới Thứ Bảy cuối tuần rồi $driver ạ, cố lên nhé!"
+                }
+            }
+        }
+
+        // 4. Hỏi tình trạng xe tổng hợp từ OBD2 / GPS thời gian thực
+        if (containsAny(norm, "xe sao roi", "tinh trang xe", "kiem tra xe", "xe on khong", "xe co sao khong", "suc khoe xe")) {
+            if (telemetry == null) return "Dịch vụ theo dõi xe đang sẵn sàng, chưa ghi nhận cảnh báo bất thường nào ạ."
+            val parts = mutableListOf<String>()
+            telemetry.coolantTempC?.let { parts.add("nước làm mát $it độ C") }
+            telemetry.voltageV?.let { parts.add("điện áp ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} vôn") }
+            telemetry.speedKmh?.let { if (it > 0) parts.add("tốc độ $it cây một giờ") }
+            telemetry.altitudeM?.let { parts.add("độ cao $it mét") }
+            parts.add("điểm lái êm Eco ${telemetry.ecoScore}")
+            val alertNote = if (telemetry.activeAlertText.isNotBlank()) " Lưu ý: ${telemetry.activeAlertText}." else " Mọi thông số đều đang vận hành ổn định ạ."
+            return "Báo cáo $driver: ${parts.joinToString(", ")}.$alertNote"
+        }
+
+        // 5. Hỏi tốc độ, độ cao, độ dốc, quãng đường chuyến đi
+        if (containsAny(norm, "dang chay bao nhieu", "toc do bao nhieu", "toc do hien tai")) {
+            val spd = telemetry?.speedKmh
+            return if (spd != null) "Xe đang chạy ở tốc độ $spd ki-lô-mét trên giờ ạ." else "Hiện chưa có tín hiệu tốc độ từ GPS hoặc OBD2 ạ."
+        }
+        if (containsAny(norm, "do cao bao nhieu", "cao bao nhieu met", "doc bao nhieu", "do doc")) {
+            val alt = telemetry?.altitudeM
+            val slp = telemetry?.slopePct
+            return when {
+                alt != null && slp != null -> "Vị trí hiện tại ở độ cao $alt mét so với mực nước biển, độ dốc khoảng ${String.format(Locale.US, "%.1f", slp).replace(".", " phẩy ")} phần trăm ạ."
+                alt != null -> "Xe đang ở độ cao $alt mét so với mực nước biển ạ."
+                else -> "Chưa khóa đủ tín hiệu GPS để đo độ cao, $driver đợi thêm vài giây nhé."
+            }
+        }
+        if (containsAny(norm, "di duoc bao nhieu cay", "di may cay roi", "quang duong hom nay", "chuyen nay di may km")) {
+            val km = trip?.distanceKm ?: 0.0
+            val kmStr = String.format(Locale.US, "%.1f", km).replace(".", " phẩy ")
+            return if (km >= 0.1) "Chuyến đi hiện tại đã lăn bánh được $kmStr ki-lô-mét, điểm lái êm Eco đạt ${telemetry?.ecoScore ?: 100} điểm ạ."
+            else "Chuyến đi mới bắt đầu, quãng đường hiện tại chưa tới 100 mét ạ."
+        }
+        if (containsAny(norm, "nuoc nong khong", "nhiet do nuoc", "nhiet do may")) {
+            val ect = telemetry?.coolantTempC
+            return if (ect != null) {
+                val status = when {
+                    ect >= 108 -> "đang quá nóng, $driver cần tấp lề an toàn và tắt điều hòa ngay"
+                    ect >= 102 -> "hơi cao, $driver giảm ga và theo dõi thêm"
+                    ect < 65 -> "máy mới nổ đang làm ấm"
+                    else -> "rất mát và ổn định"
+                }
+                "Nhiệt độ nước làm mát đang là $ect độ C, $status ạ."
+            } else {
+                "Chưa cắm đầu đọc OBD2 Vgate nên chưa có nhiệt độ nước trực tiếp. Khi cắm Vgate vào cổng OBD2, Fadil sẽ báo từng độ C cho $driver ạ."
+            }
+        }
+        if (containsAny(norm, "binh ac quy on khong", "dien ap bao nhieu", "binh dien sao")) {
+            val v = telemetry?.voltageV
+            return if (v != null) {
+                val vStr = String.format(Locale.US, "%.1f", v).replace(".", " phẩy ")
+                val st = when {
+                    v < 11.8 -> "hơi yếu, nên kiểm tra bình sớm"
+                    v > 14.8 -> "đang sạc cao hơn chuẩn"
+                    else -> "rất khỏe và ổn định"
+                }
+                "Điện áp hệ thống đang là $vStr vôn, $st ạ."
+            } else {
+                "Cần kết nối đầu đọc Vgate OBD2 để đo điện áp ắc quy trực tiếp ạ."
+            }
+        }
+        return null
+    }
+
+    private fun tryCarTroubleshooting(norm: String, driver: String): String? {
+        return when {
+            containsAny(norm, "den check engine", "den ca vang", "bao loi dong co") ->
+                "Đèn cá vàng sáng cố định thường do cảm biến oxy, lọc gió bẩn hoặc nắp bình xăng chưa vặn chặt, $driver vẫn chạy chậm về gara kiểm tra được. Nếu đèn nhấp nháy liên tục kèm rung máy thì nên tấp lề tắt máy ngay và bấm Quét lỗi trên app để xem mã lỗi nhé."
+
+            containsAny(norm, "den abs", "bao loi abs") ->
+                "Đèn ABS sáng nghĩa là hệ thống chống bó cứng phanh đang tạm ngắt nhưng phanh thường vẫn hoạt động. $driver vẫn chạy tiếp được nhưng nhớ giữ khoảng cách xa hơn và tránh phanh gấp trên đường trơn, sau đó kiểm tra cảm biến tốc độ bánh xe nhé."
+
+            containsAny(norm, "den tui khi", "bao tui khi", "airbag") ->
+                "Đèn túi khí sáng báo hệ thống túi khí hoặc cáp còi vô-lăng có lỗi tiếp xúc. Xe vẫn chạy bình thường nhưng túi khí có thể không bung khi va chạm, $driver nên ghé xưởng kiểm tra sớm nhé."
+
+            containsAny(norm, "den ac quy", "den binh dien", "bao binh do") ->
+                "Đèn hình bình ắc quy màu đỏ sáng khi đang nổ máy thường là máy phát không sạc hoặc đứt dây curoa. $driver tắt bớt điều hòa, màn hình phụ và chạy thẳng về gara gần nhất trước khi hết bình nhé."
+
+            containsAny(norm, "den dau may", "den binh dau", "ap suat dau") ->
+                "Đèn hình bình dầu màu đỏ là cảnh báo khẩn cấp mất áp suất dầu bôi trơn! $driver tuyệt đối không chạy tiếp, hãy tấp lề tắt máy ngay lập tức để tránh bó máy nhé."
+
+            containsAny(norm, "no lop", "thung lop", "xep lop", "thay lop du phong") ->
+                "Khi phát hiện xẹp lốp, $driver giữ chặt vô-lăng, không phanh gấp mà nhả ga cho xe trôi chậm vào lề bằng phẳng, bật đèn cảnh báo hazard, kéo phanh tay, chèn bánh đối diện rồi mới kích gầm thay lốp dự phòng nhé."
+
+            containsAny(norm, "cau binh", "het ac quy", "de khong no", "kich binh") ->
+                "Khi câu bình ắc quy: nối dây Đỏ cực dương (+) xe hết bình sang cực dương (+) xe cứu hộ trước; sau đó nối dây Đen cực âm (-) xe cứu hộ vào khung sắt trần (mát) trên khoang máy xe hết bình. Đề nổ xong tháo ngược lại từ dây Đen trước nhé."
+
+            containsAny(norm, "ngap nuoc", "loi nuoc", "thuy kich") ->
+                "Gặp đoạn ngập nước, nếu nước vượt quá nửa bánh xe Fadil thì không nên cố vượt vì dễ thủy kích. Nếu buộc phải đi qua đoạn nông, tắt điều hòa, gạt về số L, giữ đều ga nhỏ đi chậm không tạo sóng, và tuyệt đối không đề lại máy nếu xe lỡ chết máy giữa vũng nước nhé."
+
+            containsAny(norm, "mo kinh", "kinh bi mo", "say kinh", "kinh hap hoi") ->
+                "Để hết mờ kính nhanh khi trời mưa hoặc lạnh: $driver bật điều hòa A/C, chuyển hướng gió thổi lên kính lái, chỉnh nhiệt độ ấm vừa phải và lấy gió ngoài một lúc là kính trong veo ngay ạ."
+
+            containsAny(norm, "dieu hoa co mui", "mui hoi dieu hoa", "mui am moc") ->
+                "Để điều hòa Fadil hết mùi ẩm mốc, trước khi tắt máy khoảng 2 phút $driver tắt nút A/C nhưng vẫn để quạt gió chạy mạnh cho khô dàn lạnh, đồng thời thay lọc gió điều hòa than hoạt tính mỗi 1 vạn cây ạ."
+
+            containsAny(norm, "tiet kiem xang", "chay do ton xang", "chay it xang") ->
+                "Bí quyết chạy Fadil tiết kiệm xăng: giữ đều ga ở dải 50 đến 70 cây một giờ, tránh thốc ga và phanh gấp, bơm đủ lốp 2 phẩy 3 cân, bỏ bớt đồ nặng không cần thiết trong cốp và bảo dưỡng lọc gió đúng hạn ạ."
+
+            else -> null
+        }
+    }
+
+    private fun tryMathOrConversion(norm: String, prefs: PrefsManager): String? {
+        // 1. Chia tiền ăn / chia hóa đơn: "850 nghìn chia 4"
+        val splitMatch = SPLIT_BILL_REGEX.find(norm)
+        if (splitMatch != null) {
+            val rawAmt = splitMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+            val unit = splitMatch.groupValues[2]
+            val people = splitMatch.groupValues[3].toIntOrNull()
+            if (rawAmt != null && people != null && people > 0) {
+                val totalVnd = if (unit == "trieu") rawAmt * 1_000_000.0 else rawAmt * 1_000.0
+                val eachK = (totalVnd / people / 1000.0).roundToInt()
+                return "Chia đều cho $people người thì mỗi người khoảng $eachK nghìn đồng ạ."
+            }
+        }
+
+        // 2. Đổ X nghìn đi được mấy km
+        if (containsAny(norm, "di duoc bao nhieu", "di duoc may cay", "chay duoc bao nhieu", "chay duoc may km") && containsAny(norm, "xang", "do")) {
+            val vndMatch = FUEL_VND_REGEX.find(norm)
+            if (vndMatch != null) {
+                val rawAmt = vndMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                val unit = vndMatch.groupValues[2]
+                if (rawAmt != null && rawAmt > 0.0) {
+                    val vnd = when (unit) {
+                        "trieu" -> rawAmt * 1_000_000.0
+                        "tram nghin" -> rawAmt * 100_000.0
+                        else -> rawAmt * 1_000.0
+                    }
+                    val liters = vnd / prefs.fuelPriceVndPerLiter.toDouble()
+                    val avgLPer100 = 6.5 * prefs.fuelVeMultiplier
+                    val km = (liters / avgLPer100 * 100.0).roundToInt()
+                    val litStr = String.format(Locale.US, "%.1f", liters).replace(".", " phẩy ")
+                    return "Với số tiền đó mua được khoảng $litStr lít xăng, xe Fadil chạy được tầm $km ki-lô-mét đường hỗn hợp ạ."
+                }
+            }
+        }
+
+        // 3. Đi X km hết bao nhiêu tiền xăng
+        if (containsAny(norm, "tien xang", "het bao nhieu xang", "ton bao nhieu xang", "mat bao nhieu xang")) {
+            val kmMatch = FUEL_KM_REGEX.find(norm)
+            if (kmMatch != null) {
+                val km = kmMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (km != null && km > 0.0 && km <= 5000.0) {
+                    val avgLPer100 = 6.5 * prefs.fuelVeMultiplier
+                    val liters = km * avgLPer100 / 100.0
+                    val costVnd = (liters * prefs.fuelPriceVndPerLiter).roundToInt()
+                    val kVnd = (costVnd / 1000.0).roundToInt()
+                    val litStr = String.format(Locale.US, "%.1f", liters).replace(".", " phẩy ")
+                    return "Với quãng đường ${km.roundToInt()} ki-lô-mét, xe Fadil tiêu hao khoảng $litStr lít xăng, tương đương khoảng $kVnd nghìn đồng theo giá ${prefs.fuelPriceVndPerLiter / 1000} nghìn một lít ạ."
+                }
+            }
+        }
+
+        // 4. Quy đổi áp suất lốp Bar/Kg <-> PSI
+        if (containsAny(norm, "psi", "ap suat", "doi sang", "bang bao nhieu")) {
+            val barMatch = BAR_REGEX.find(norm)
+            if (barMatch != null && norm.contains("psi")) {
+                val bar = barMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (bar != null) {
+                    val psi = (bar * 14.5038).roundToInt()
+                    val barStr = barMatch.groupValues[1].replace(".", " phẩy ")
+                    return "$barStr cân tương đương khoảng $psi PSI ạ."
+                }
+            }
+            val psiMatch = PSI_REGEX.find(norm)
+            if (psiMatch != null && containsAny(norm, "bar", "ky", "can")) {
+                val psi = psiMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (psi != null) {
+                    val barStr = String.format(Locale.US, "%.2f", psi / 14.5038).replace(".", " phẩy ")
+                    return "${psi.roundToInt()} PSI tương đương khoảng $barStr cân ạ."
+                }
+            }
+            // Quy đổi km/h -> m/s
+            val kmhMatch = KMH_REGEX.find(norm)
+            if (kmhMatch != null && containsAny(norm, "met tren giay", "m/s", "ms")) {
+                val v = kmhMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (v != null) {
+                    val msStr = String.format(Locale.US, "%.1f", v / 3.6).replace(".", " phẩy ")
+                    return "${v.roundToInt()} ki-lô-mét trên giờ tương đương khoảng $msStr mét mỗi giây ạ."
+                }
+            }
+            // Quy đổi °C <-> °F
+            val cMatch = C_TEMP_REGEX.find(norm)
+            if (cMatch != null && norm.contains("do f")) {
+                val c = cMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (c != null) {
+                    val f = (c * 9.0 / 5.0 + 32.0).roundToInt()
+                    return "${c.roundToInt()} độ C bằng khoảng $f độ F ạ."
+                }
+            }
+            val fMatch = F_TEMP_REGEX.find(norm)
+            if (fMatch != null && norm.contains("do c")) {
+                val f = fMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (f != null) {
+                    val c = ((f - 32.0) * 5.0 / 9.0).roundToInt()
+                    return "${f.roundToInt()} độ F bằng khoảng $c độ C ạ."
+                }
+            }
+        }
+
+        // 5. Phép tính cơ bản cộng trừ nhân chia
+        val m = MATH_EXPR_REGEX.find(norm)
+        if (m != null) {
+            val a = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val op = m.groupValues[2]
+            val b = m.groupValues[3].replace(',', '.').toDoubleOrNull() ?: return null
+            val res = when (op) {
+                "cong", "+" -> a + b
+                "tru", "-" -> a - b
+                "nhan", "x", "*" -> a * b
+                "chia", "/" -> {
+                    if (abs(b) < 1e-9) return "Không thể chia cho 0 được quý khách ạ."
+                    a / b
+                }
+                else -> return null
+            }
+            val resStr = if (abs(res - res.roundToInt()) < 1e-6) {
+                res.roundToInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", res).trimEnd('0').trimEnd('.').replace(".", " phẩy ")
+            }
+            val opVi = when (op) {
+                "cong", "+" -> "cộng"
+                "tru", "-" -> "trừ"
+                "nhan", "x", "*" -> "nhân"
+                else -> "chia"
+            }
+            return "${m.groupValues[1]} $opVi ${m.groupValues[3]} bằng $resStr ạ."
+        }
+        return null
     }
 
     private fun tryContextualFollowUp(
@@ -157,9 +564,15 @@ object OfflineVietnameseBrain {
         driver: String,
         topic: String
     ): Pair<String, String>? {
-        val isYes = norm in setOf("co", "u", "uh", "vang", "da", "ok", "duoc", "duoc day", "dung roi", "chuan", "dong y", "nha", "nhe")
+        val isYes = norm in setOf("co", "u", "uh", "vang", "da", "ok", "duoc", "duoc day", "dung roi", "chuan", "dong y", "nha", "nhe", "choi luon", "tiep di")
         val isNo = norm in setOf("khong", "khong can", "thoi", "ke", "binh thuong", "chua", "khong sao", "khong met")
         val isMore = containsAny(norm, "ke tiep", "nua di", "tiep di", "cau khac", "them cau")
+
+        if (topic == "riddle_more" && (isYes || isMore)) {
+            val fresh = RIDDLES.random()
+            activeRiddle = fresh
+            return "Thêm câu nữa nhé $driver: ${fresh.question}" to "riddle_pending"
+        }
 
         if (isMore && topic == "more_entertainment") {
             val jokesTopic = loadTopics(context).firstOrNull { it.id == "jokes_offline" }
@@ -197,13 +610,57 @@ object OfflineVietnameseBrain {
         }
     }
 
+    private fun matchOfflineChatTopic(context: Context, norm: String, driver: String): String? {
+        val topics = loadTopics(context)
+        val normTokens = tokenizeMeaningful(norm)
+        var bestTopic: ChatTopic? = null
+        var bestScore = 0
+
+        for (topic in topics) {
+            var score = 0
+            for (trig in topic.triggers) {
+                when {
+                    norm == trig -> score = maxOf(score, trig.length * 4 + 30)
+                    containsWholePhrase(norm, trig) -> score = maxOf(score, trig.length * 2 + 12)
+                    else -> {
+                        // Khớp mờ theo tỷ lệ từ trùng nhau (chịu lỗi mic trên xe hơi)
+                        val trigTokens = tokenizeMeaningful(trig)
+                        if (trigTokens.size >= 2 && normTokens.isNotEmpty()) {
+                            val overlap = trigTokens.count { it in normTokens }
+                            val ratio = overlap.toDouble() / trigTokens.size.toDouble()
+                            if (overlap >= 2 && ratio >= 0.66) {
+                                score = maxOf(score, overlap * 7 + (ratio * 10).roundToInt())
+                            }
+                        }
+                    }
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score
+                bestTopic = topic
+            }
+        }
+
+        if (bestTopic != null && bestScore >= 14) {
+            val formatted = renderTemplate(pickUnique(bestTopic.id, bestTopic.replies), driver)
+            recordTurn(bestTopic.followUpTopic)
+            return formatted
+        }
+        return null
+    }
+
+    private fun tokenizeMeaningful(norm: String): Set<String> {
+        return norm.split(' ')
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+            .toSet()
+    }
+
     private fun buildNaturalOfflineConversation(
         norm: String,
         driver: String,
         telemetry: TelemetryData?
     ): String {
         val speed = telemetry?.speedKmh ?: 0
-        // Câu hỏi nhẹ nhàng nhưng không phải tra mạng
         if (containsAny(norm, "khong", "nhi", "phai khong", "dung khong", "sao", "the nao")) {
             return pickUnique(
                 "casual_q",
@@ -219,7 +676,7 @@ object OfflineVietnameseBrain {
                 "casual_driving",
                 listOf(
                     "Dạ em nghe rõ rồi $driver ạ! Hiện xe đang chạy êm ở $speed cây một giờ, $driver cứ tập trung đường phía trước nhé.",
-                    "Vâng $driver ơi, em vẫn đang lắng nghe $driver đây! Cần mở nhạc, chuyển bài hay kể chuyện cười cho vui thì cứ bảo em nhé.",
+                    "Vâng $driver ơi, em vẫn đang lắng nghe $driver đây! Cần mở nhạc, chơi đố vui hay kể chuyện cười cho vui thì cứ bảo em nhé.",
                     "Nghe $driver kể chuyện thú vị quá! Cứ giữ đều tay lái nhé $driver, có em ngồi đồng hành suốt chặng đường rồi ạ."
                 )
             )
@@ -228,8 +685,8 @@ object OfflineVietnameseBrain {
             "casual_idle",
             listOf(
                 "Dạ em nghe rõ rồi $driver ạ! Có chuyện gì hay $driver cứ kể tiếp cho em nghe với nhé.",
-                "Vâng $driver ơi! Em luôn sẵn sàng trò chuyện cùng $driver. Còn nếu cần tra tin tức hay kiến thức trên mạng thì $driver cứ nói hỏi Gemini nhé.",
-                "Hiểu ý $driver rồi ạ! Hôm nay $driver muốn mở chút nhạc, nghe đố vui hay trò chuyện tiếp ạ?"
+                "Vâng $driver ơi! Em luôn sẵn sàng trò chuyện offline cùng $driver. Cần chơi đố vui, hỏi chuyện xe hay mở nhạc cứ bảo em nhé.",
+                "Hiểu ý $driver rồi ạ! Hôm nay $driver muốn mở chút nhạc, chơi đố vui hay trò chuyện tiếp ạ?"
             )
         )
     }
@@ -282,73 +739,6 @@ object OfflineVietnameseBrain {
     private fun recordTurn(nextTopic: String) {
         lastFollowUpTopic = nextTopic
         lastTurnTimeMs = System.currentTimeMillis()
-    }
-
-    private fun tryMathOrConversion(norm: String, prefs: PrefsManager): String? {
-        if (containsAny(norm, "tien xang", "het bao nhieu xang", "ton bao nhieu xang")) {
-            val kmMatch = FUEL_KM_REGEX.find(norm)
-            if (kmMatch != null) {
-                val km = kmMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
-                if (km != null && km > 0.0 && km <= 5000.0) {
-                    val avgLPer100 = 6.5 * prefs.fuelVeMultiplier
-                    val liters = km * avgLPer100 / 100.0
-                    val costVnd = (liters * prefs.fuelPriceVndPerLiter).roundToInt()
-                    val kVnd = (costVnd / 1000.0).roundToInt()
-                    val litStr = String.format(Locale.US, "%.1f", liters).replace(".", " phẩy ")
-                    return "Với quãng đường ${km.roundToInt()} ki-lô-mét, xe Fadil tiêu hao khoảng $litStr lít xăng, tương đương khoảng $kVnd nghìn đồng theo giá ${prefs.fuelPriceVndPerLiter / 1000} nghìn một lít ạ."
-                }
-            }
-        }
-
-        if (containsAny(norm, "psi", "ap suat", "doi sang", "bang bao nhieu")) {
-            val barMatch = BAR_REGEX.find(norm)
-            if (barMatch != null && norm.contains("psi")) {
-                val bar = barMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
-                if (bar != null) {
-                    val psi = (bar * 14.5038).roundToInt()
-                    val barStr = barMatch.groupValues[1].replace(".", " phẩy ")
-                    return "$barStr cân tương đương khoảng $psi PSI ạ."
-                }
-            }
-            val psiMatch = PSI_REGEX.find(norm)
-            if (psiMatch != null && containsAny(norm, "bar", "ky", "can")) {
-                val psi = psiMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
-                if (psi != null) {
-                    val barStr = String.format(Locale.US, "%.2f", psi / 14.5038).replace(".", " phẩy ")
-                    return "${psi.roundToInt()} PSI tương đương khoảng $barStr cân ạ."
-                }
-            }
-        }
-
-        val m = MATH_EXPR_REGEX.find(norm)
-        if (m != null) {
-            val a = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
-            val op = m.groupValues[2]
-            val b = m.groupValues[3].replace(',', '.').toDoubleOrNull() ?: return null
-            val res = when (op) {
-                "cong", "+" -> a + b
-                "tru", "-" -> a - b
-                "nhan", "x", "*" -> a * b
-                "chia", "/" -> {
-                    if (abs(b) < 1e-9) return "Không thể chia cho 0 được quý khách ạ."
-                    a / b
-                }
-                else -> return null
-            }
-            val resStr = if (abs(res - res.roundToInt()) < 1e-6) {
-                res.roundToInt().toString()
-            } else {
-                String.format(Locale.US, "%.2f", res).trimEnd('0').trimEnd('.').replace(".", " phẩy ")
-            }
-            val opVi = when (op) {
-                "cong", "+" -> "cộng"
-                "tru", "-" -> "trừ"
-                "nhan", "x", "*" -> "nhân"
-                else -> "chia"
-            }
-            return "${m.groupValues[1]} $opVi ${m.groupValues[3]} bằng $resStr ạ."
-        }
-        return null
     }
 
     private fun tryMaintenanceLookup(norm: String, prefs: PrefsManager, driver: String): String? {
@@ -450,6 +840,12 @@ object OfflineVietnameseBrain {
 
             containsAny(norm, "nong do con", "uong ruou", "uong bia") ->
                 "Luật quy định nồng độ cồn khi lái xe bằng 0 tuyệt đối. Đã uống rượu bia thì $driver nhất định không cầm lái để đảm bảo an toàn và tránh bị phạt rất nặng nhé."
+
+            containsAny(norm, "vuot den do", "den vang") ->
+                "Gặp đèn vàng là phải dừng lại trước vạch dừng, trừ trường hợp xe đã đi quá vạch dừng thì được đi tiếp. Vượt đèn đỏ ô tô hiện bị phạt rất nặng và trừ điểm bằng lái, $driver cứ thong thả chờ nhịp đèn nhé."
+
+            containsAny(norm, "bat den xe may gio", "gio bat den") ->
+                "Quy định bắt buộc bật đèn chiếu sáng trên ô tô là từ 18 giờ hôm trước đến 6 giờ sáng hôm sau, hoặc bất kỳ lúc nào trời sương mù, mưa lớn hạn chế tầm nhìn ạ."
 
             else -> null
         }

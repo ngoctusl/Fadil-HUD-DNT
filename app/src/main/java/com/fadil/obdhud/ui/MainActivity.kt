@@ -85,9 +85,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs = PrefsManager(this)
+
+        // Kiểm tra chế độ chạy ngầm TRƯỚC setContentView() để không bao giờ nháy hay hiện full giao diện
+        // khi đầu OXPRO tự khởi chạy ứng dụng lúc bật khóa / khởi động xe.
+        if (shouldAutoHideLaunch(intent, fromOnCreate = true)) {
+            startSilentBackgroundServiceAndClose(showHintToast = !ObdForegroundService.isRunning)
+            return
+        }
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        prefs = PrefsManager(this)
 
         binding.gaugeEct.configure("NƯỚC LÀM MÁT", "°C", 40f, 120f)
         binding.gaugeVolt.configure("ĐIỆN ÁP HỆ THỐNG", "V", 10.5f, 15.5f)
@@ -95,27 +103,93 @@ class MainActivity : AppCompatActivity() {
         setupButtons()
         observeAppUpdates()
         requestRuntimePermissionsIfNeeded()
+    }
 
-        // Nếu màn OXPRO tự mở app lúc vừa khởi động xe -> khởi chạy dịch vụ nền & tự chào rồi ẩn ngay giao diện
-        // (Chỉ chạy 1 lần mỗi lượt khởi động; lần sau quý khách bấm icon mở app sẽ hiện bình thường)
-        if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi && !handledSilentBootThisProcess && SystemClock.elapsedRealtime() < 90_000L) {
-            handledSilentBootThisProcess = true
-            runCatching {
-                ContextCompat.startForegroundService(
-                    this,
-                    Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_ACC_WAKE)
-                )
-            }
-            moveTaskToBack(true)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (shouldAutoHideLaunch(intent, fromOnCreate = false)) {
+            startSilentBackgroundServiceAndClose(showHintToast = false)
         }
+    }
+
+    private fun shouldAutoHideLaunch(launchIntent: Intent?, fromOnCreate: Boolean): Boolean {
+        if (!prefs.autoStartOnBoot || !prefs.silentAutoStartHideUi) return false
+        if (launchIntent?.getBooleanExtra(EXTRA_USER_EXPLICIT_OPEN, false) == true) return false
+
+        // 1. Khởi động nguội (cold boot) trong 3 phút đầu: ẩn giao diện 1 lần duy nhất
+        if (!handledSilentBootThisProcess && SystemClock.elapsedRealtime() < 180_000L) {
+            handledSilentBootThisProcess = true
+            return true
+        }
+
+        // 2. Đầu OXPRO vừa tỉnh dậy từ ngủ sâu S3 (ACC ON) trong 25 giây gần nhất: ẩn 1 lần mỗi lượt bật khóa
+        val wakeMs = ObdForegroundService.lastAccWakeMs
+        if (wakeMs > 0L && wakeMs != lastHandledAccWakeMs && System.currentTimeMillis() - wakeMs <= 25_000L) {
+            lastHandledAccWakeMs = wakeMs
+            return true
+        }
+
+        // 3. Hệ thống "Tự chạy khi khởi động" của OXPRO tự gọi MainActivity khi dịch vụ nền chưa chạy
+        // (không có sourceBounds của thao tác bấm icon). Lần bấm icon tiếp theo sẽ mở bảng điều khiển bình thường.
+        if (fromOnCreate && !ObdForegroundService.isRunning && launchIntent?.sourceBounds == null && !handledSilentServiceStartThisProcess) {
+            handledSilentServiceStartThisProcess = true
+            return true
+        }
+
+        return false
+    }
+
+    private fun startSilentBackgroundServiceAndClose(showHintToast: Boolean) {
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_ACC_WAKE)
+            )
+        }
+        if (showHintToast) {
+            Toast.makeText(
+                this,
+                "Fadil HUD đang chạy ngầm — chạm giữ thanh HUD hoặc bấm icon lần nữa để mở cài đặt",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     override fun onStart() {
         super.onStart()
+        if (isFinishing) return
         bindService(Intent(this, ObdForegroundService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
+        ObdForegroundService.onAccWakeAutoHideUi = {
+            if (!isFinishing && !isDestroyed && prefs.autoStartOnBoot && prefs.silentAutoStartHideUi) {
+                lastHandledAccWakeMs = ObdForegroundService.lastAccWakeMs
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing) return
+        val wakeMs = ObdForegroundService.lastAccWakeMs
+        if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi &&
+            wakeMs > 0L && wakeMs != lastHandledAccWakeMs &&
+            System.currentTimeMillis() - wakeMs <= 25_000L
+        ) {
+            lastHandledAccWakeMs = wakeMs
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 
     override fun onStop() {
+        ObdForegroundService.onAccWakeAutoHideUi = null
         if (isBound) {
             unbindService(serviceConnection)
             isBound = false
@@ -239,7 +313,7 @@ class MainActivity : AppCompatActivity() {
                 needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }
-        if (prefs.edgeLedEnabled && prefs.edgeLedMode == EdgeLedMode.MUSIC_REACTIVE) {
+        if (prefs.edgeLedEnabled && prefs.edgeLedMode.usesMusicAudio) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.RECORD_AUDIO)
             }
@@ -698,6 +772,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_USER_EXPLICIT_OPEN = "extra_user_explicit_open"
         private var handledSilentBootThisProcess = false
+        private var handledSilentServiceStartThisProcess = false
+        private var lastHandledAccWakeMs = 0L
     }
 }

@@ -51,7 +51,7 @@ class EdgeLedOverlayController(
             val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
             val visualizerSilent = (now - lastRealAudioMs) > 1500L
 
-            if (prefs.edgeLedMode == EdgeLedMode.MUSIC_REACTIVE && visualizerSilent) {
+            if (prefs.edgeLedMode.usesMusicAudio && visualizerSilent) {
                 if (musicActive) {
                     // Nhịp bass VIP mượt cho đầu OXPRO DSP khi đang phát nhạc (Zing MP3 / YouTube / BT)
                     fallbackTickCount++
@@ -184,7 +184,7 @@ class EdgeLedOverlayController(
 
     private fun syncVisualizerState() {
         val wantMusic = prefs.edgeLedEnabled &&
-            prefs.edgeLedMode == EdgeLedMode.MUSIC_REACTIVE &&
+            prefs.edgeLedMode.usesMusicAudio &&
             ledView != null
         if (wantMusic) {
             startFallbackLoop()
@@ -242,11 +242,33 @@ class EdgeLedOverlayController(
                         visualizer: Visualizer?,
                         fft: ByteArray?,
                         samplingRate: Int
-                    ) {}
+                    ) {
+                        if (fft == null || fft.size < 48) return
+                        val bands = FloatArray(24)
+                        var sum = 0f
+                        val binPairs = (fft.size / 2) - 1
+                        val step = (binPairs / 24).coerceAtLeast(1)
+                        for (i in 0 until 24) {
+                            val idx = 2 + i * step * 2
+                            if (idx + 1 < fft.size) {
+                                val reVal = fft[idx].toFloat()
+                                val imVal = fft[idx + 1].toFloat()
+                                val mag = sqrt((reVal * reVal + imVal * imVal).toDouble()).toFloat()
+                                val norm = ((mag - 1.5f) / 38f).coerceIn(0.06f, 1f)
+                                bands[i] = norm
+                                sum += norm
+                            }
+                        }
+                        val avg = sum / 24f
+                        if (avg > 0.09f) {
+                            lastRealAudioMs = System.currentTimeMillis()
+                            ledView?.updateSpectrum(bands, (avg * 1.45f).coerceIn(0.12f, 1f))
+                        }
+                    }
                 },
                 rate,
                 true,
-                false
+                true
             )
             vis.enabled = true
             visualizer = vis

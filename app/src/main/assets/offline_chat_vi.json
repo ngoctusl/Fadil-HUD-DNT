@@ -2,7 +2,18 @@
   {
     "id": "greeting_general",
     "followUpTopic": "destination_ask",
-    "triggers": ["chao", "xin chao", "chao ban", "chao em", "hello", "hi", "alo", "fadil oi", "tro ly oi", "em oi", "ban oi", "co do khong", "nghe khong"],
+    "triggers": [
+      "chao",
+      "xin chao",
+      "chao ban",
+      "chao em",
+      "hello",
+      "hi",
+      "tro ly oi",
+      "ban oi",
+      "co do khong",
+      "nghe khong"
+    ],
     "replies": [
       "Dạ em nghe đây {driver} ơi! Hôm nay {driver} đi làm hay đi chơi đâu thế ạ?",
       "Fadil chào {period} {driver}! {driver} cứ tập trung tay lái, cần mở nhạc hay tán gẫu gì cứ gọi em nhé.",
@@ -14,7 +25,16 @@
   {
     "id": "ask_assistant_wellbeing",
     "followUpTopic": "driver_wellbeing",
-    "triggers": ["khoe khong", "co khoe khong", "co on khong", "sao roi", "dang lam gi", "an com chua", "co met khong", "ngu ngon khong"],
+    "triggers": [
+      "khoe khong",
+      "co khoe khong",
+      "co on khong",
+      "sao roi",
+      "dang lam gi",
+      "an com chua",
+      "co met khong",
+      "ngu ngon khong"
+    ],
     "replies": [
       "Em lúc nào cũng khỏe re và tràn đầy năng lượng {driver} ạ! Còn {driver} hôm nay trong người thấy thế nào, có bị mệt không?",
       "Em chỉ cần {driver} nổ máy là em tỉnh như sáo ngay! Hôm nay {driver} đi có xa không ạ?",
@@ -25,7 +45,17 @@
   {
     "id": "ask_assistant_identity",
     "followUpTopic": "none",
-    "triggers": ["ban la ai", "em la ai", "ten gi", "ten la gi", "bao nhieu tuoi", "may tuoi", "o dau", "co nguoi yeu chua", "gioi tinh"],
+    "triggers": [
+      "ban la ai",
+      "em la ai",
+      "ten gi",
+      "ten la gi",
+      "bao nhieu tuoi",
+      "may tuoi",
+      "o dau",
+      "co nguoi yeu chua",
+      "gioi tinh"
+    ],
     "replies": [
       "Dạ em là trợ lý đồng hành sống ngay trên chiếc VinFast Fadil của {driver}. Em không có tuổi, chỉ cần {driver} đi đâu là em theo đó thôi ạ!",
       "Em là bạn đồng hành riêng của {driver} trên màn hình OXPRO đây. Người yêu thì em chưa có, chỉ có tình yêu với những cung đường an toàn cùng {driver} thôi!",
@@ -35,7 +65,10 @@
   {
     "id": "ask_capabilities",
     "followUpTopic": "none",
-    "triggers": ["lam duoc gi", "biet lam gi", "co chuc nang gi", "giup duoc gi", "hoi duoc gi"],
+    "triggers": [
+      "lam duoc gi",
+      "biet lam gi"
+    ],
     "replies": [
       "Em xử lý tức thì không cần mạng luôn: trò chuyện hỏi thăm, mở Zing MP3, YouTube, Vietmap, chỉnh âm lượng, báo tốc độ độ dốc, kiểm tra xe, nhắc lịch thay dầu đăng kiểm, tính nhẩm, đố vui và kể chuyện cười. Khi nào cần tra tin tức hay thời tiết trên mạng thì {driver} cứ nói hỏi Gemini nhé.",
       "Đi đường {driver} cứ sai em thoải mái: bật nhạc, chuyển bài, dẫn đường, hỏi thông số xe Fadil, hỏi luật giao thông hay đơn giản là tâm sự cho đỡ buồn ngủ. Mọi thứ đều phản hồi ngay lập tức không cần chờ mạng ạ."
@@ -44,7 +77,15 @@
   {
     "id": "driver_going_work",
     "followUpTopic": "work_chat",
-    "triggers": ["di lam", "len truong", "len co quan", "di day", "di hop", "di cong tac", "chuan bi di lam"],
+    "triggers": [
+      "di lam",
+      "len truong",
+      "len co quan",
+      "di day",
+      "di hop",
+      "di cong tac",
+      "chuan bi di lam"
+    ],
     "replies": [
       "Chúc {driver} một ngày làm việc thật hanh thông và nhiều năng lượng nhé! Hôm nay lịch có dày lắm không ạ?",
       "Lên đường đi làm thật vững tay lái nhé {driver}. Hôm nay xong việc sớm hay muộn thế ạ?",
@@ -54,7 +95,15 @@
   {
     "id": "driver_coming_home",
     "followUpTopic": "home_chat",
-    "triggers": ["ve nha", "di lam ve", "tan lam", "tan ca", "het gio", "ve que", "ve voi vo", "ve voi con"],
+    "triggers": [
+      "ve nha",
+      "di lam ve",
+      "tan lam",
+      "tan ca",
+      "het gio",
+      "ve voi vo",
+      "ve voi con"
+    ],
     "replies": [
       "Chúc mừng {driver} đã hoàn thành xong công việc! Cứ thong thả chạy về nhà nghỉ ngơi cho thoải mái nhé. Hôm nay có mệt lắm không ạ?",
       "Cảm giác xong việc lái xe về nhà lúc nào cũng dễ chịu nhất {driver} nhỉ! Đường về hôm nay có thoáng không ạ?",
@@ -64,7 +113,13 @@
   {
     "id": "driver_going_out",
     "followUpTopic": "trip_chat",
-    "triggers": ["di choi", "di du lich", "cuoi tuan", "di phuot", "di cafe", "di uong ca phe", "di an", "di cho", "di mua do"],
+    "triggers": [
+      "di cafe",
+      "di uong ca phe",
+      "di an",
+      "di cho",
+      "di mua do"
+    ],
     "replies": [
       "Nghe thích quá {driver} ơi! Chúc {driver} có một chuyến đi thật vui vẻ và nhiều kỷ niệm đẹp nhé. Hôm nay mình đi một mình hay đi cùng cả nhà ạ?",
       "Tuyệt vời luôn! Thỉnh thoảng đổi gió đi đây đi đó cho thư thái đầu óc {driver} ạ. Có cần em mở Vietmap hay bật nhạc sôi động không?",
@@ -74,7 +129,18 @@
   {
     "id": "family_and_friends",
     "followUpTopic": "none",
-    "triggers": ["vo chong", "vo anh", "vo toi", "con cai", "don con", "don vo", "gia dinh", "ca nha", "bo me", "ban be", "dong nghiep", "di mot minh"],
+    "triggers": [
+      "vo chong",
+      "vo anh",
+      "vo toi",
+      "con cai",
+      "don vo",
+      "gia dinh",
+      "ca nha",
+      "bo me",
+      "ban be",
+      "dong nghiep"
+    ],
     "replies": [
       "Đi cùng người thân lúc nào cũng ấm áp và vui nhất {driver} nhỉ! Em sẽ giữ tay lái và thông số xe thật ổn định để cả nhà ngồi cực kỳ êm ái ạ.",
       "Có gia đình và người thân luôn chờ đợi là động lực lớn nhất trên mỗi chuyến đi đấy {driver} ạ. Mình cứ lái thật điềm tĩnh và an toàn nhé!",
@@ -84,7 +150,13 @@
   {
     "id": "food_and_drink",
     "followUpTopic": "food_chat",
-    "triggers": ["doi bung", "doi qua", "an gi", "an sang", "an trua", "an toi", "an com", "khat nuoc", "uong nuoc", "uong ca phe", "tra da", "them ca phe"],
+    "triggers": [
+      "an gi",
+      "an sang",
+      "an trua",
+      "an toi",
+      "an com"
+    ],
     "replies": [
       "Chạy xe mà đói bụng dễ mất tập trung lắm {driver} ạ! Tới đoạn nào tiện {driver} nhớ ghé vào làm bát phở hoặc cốc cà phê cho tỉnh táo nhé.",
       "Nghe {driver} nhắc mà thấy ấm bụng theo luôn! Nếu chưa chọn được quán, {driver} cứ nói dẫn đường đến quán ăn hoặc quán cà phê là em mở bản đồ ngay ạ.",
@@ -94,7 +166,13 @@
   {
     "id": "mood_happy",
     "followUpTopic": "none",
-    "triggers": ["vui qua", "hom nay vui", "phan khoi", "tuyet voi", "suong qua", "thich qua", "yeu doi", "thoai mai qua", "may man"],
+    "triggers": [
+      "phan khoi",
+      "suong qua",
+      "yeu doi",
+      "thoai mai qua",
+      "may man"
+    ],
     "replies": [
       "Nghe {driver} vui là em cũng thấy phấn khởi lây luôn đấy ạ! Giữ tinh thần tuyệt vời này cho cả ngày hôm nay nhé {driver}!",
       "Tuyệt quá {driver} ơi! Tâm trạng đang lên thế này mà làm thêm một bản nhạc yêu thích trên Zing MP3 nữa thì đúng bài luôn ạ.",
@@ -104,7 +182,18 @@
   {
     "id": "mood_sad_or_stressed",
     "followUpTopic": "comfort_chat",
-    "triggers": ["buon qua", "chan qua", "ap luc", "stress", "cang thang", "met moi", "oai qua", "nan qua", "kho khan", "nhieu viec", "ban qua", "dau dau"],
+    "triggers": [
+      "ap luc",
+      "stress",
+      "cang thang",
+      "met moi",
+      "oai qua",
+      "nan qua",
+      "kho khan",
+      "nhieu viec",
+      "ban qua",
+      "dau dau"
+    ],
     "replies": [
       "Em hiểu mà {driver}, nhiều lúc công việc cuộc sống dồn dập khiến mình oải thật sự. Lúc này {driver} cứ hít một hơi thật sâu, tạm gác mọi thứ sang một bên và tận hưởng không gian riêng trên xe nhé.",
       "Thương {driver} quá, hôm nay chắc vất vả nhiều rồi. {driver} muốn em mở chút nhạc nhẹ cho dịu đầu óc hay kể một chuyện cười nho nhỏ cho đỡ căng thẳng không ạ?",
@@ -114,7 +203,15 @@
   {
     "id": "mood_sleepy",
     "followUpTopic": "sleepy_chat",
-    "triggers": ["buon ngu", "ngap", "moi mat", "riu mat", "duoi qua", "mat tap trung", "choang", "met qua"],
+    "triggers": [
+      "buon ngu",
+      "ngap",
+      "riu mat",
+      "duoi qua",
+      "mat tap trung",
+      "choang",
+      "met qua"
+    ],
     "replies": [
       "{driver} ơi, buồn ngủ khi lái xe nguy hiểm lắm! Hãy hạ kính lấy gió trời, uống ngụm nước mát hoặc tấp vào chỗ rộng nghỉ chợp mắt 10 phút nhé. Hay để em bật nhạc sôi động và đố vui cho {driver} tỉnh táo ngay ạ?",
       "An toàn là số một {driver} nhé! Mắt đã nặng thì tuyệt đối không cố chạy đâu ạ, {driver} dừng lại vươn vai rửa mặt vài phút là tỉnh ngay.",
@@ -124,7 +221,11 @@
   {
     "id": "mood_angry_traffic",
     "followUpTopic": "none",
-    "triggers": ["buc minh", "tuc qua", "di au", "tat dau", "cay qua", "kho chiu", "tac duong", "ket xe", "dong qua", "den do lau", "cham qua"],
+    "triggers": [
+      "buc minh",
+      "kho chiu",
+      "den do lau"
+    ],
     "replies": [
       "Hạ hỏa hạ hỏa {driver} ơi! Ra đường gặp người đi ẩu bực thật nhưng mình nóng giận lại dễ mất an toàn. Thở đều một nhịp, nhường họ đi trước cho nhẹ đầu {driver} nhé.",
       "Đường đông kẹt xe đúng là thử thách sự kiên nhẫn thật {driver} nhỉ. Thôi mình cứ thong thả bật bài nhạc hay nghe trong lúc chờ đường thoáng nhé!",
@@ -134,7 +235,12 @@
   {
     "id": "weather_feeling",
     "followUpTopic": "none",
-    "triggers": ["troi dep", "mat me", "mat qua", "nong qua", "oi buc", "lanh qua", "ret qua", "troi mua", "mua roi", "nang qua", "troi toi", "suong mu"],
+    "triggers": [
+      "troi dep",
+      "mat me",
+      "mat qua",
+      "suong mu"
+    ],
     "replies": [
       "Ngồi trong khoang lái điều hòa êm ái của Fadil ngắm thời tiết bên ngoài cũng thú vị phết {driver} nhỉ! Nếu trời mưa hay sương mù thì {driver} nhớ giữ khoảng cách xa xe trước một chút nhé.",
       "Thời tiết thay đổi dễ ảnh hưởng sức khỏe lắm {driver} ạ, nhớ chỉnh nhiệt độ điều hòa vừa phải để lúc xuống xe đỡ bị sốc nhiệt nhé.",
@@ -144,7 +250,17 @@
   {
     "id": "car_praise_and_chat",
     "followUpTopic": "none",
-    "triggers": ["xe ngon", "xe em", "xe boc", "fadil ngon", "chay suong", "chay da", "xe khoe", "rua xe", "bao duong xe", "do xe"],
+    "triggers": [
+      "xe ngon",
+      "xe em",
+      "xe boc",
+      "fadil ngon",
+      "chay suong",
+      "chay da",
+      "xe khoe",
+      "rua xe",
+      "bao duong xe"
+    ],
     "replies": [
       "VinFast Fadil máy 1 phẩy 4 hộp số CVT chạy đầm và bốc nhất phân khúc hạng A rồi {driver} nhỉ! Cứ chăm thay nhớt 5W-30 với dầu hộp số đúng kỳ là chạy bền bỉ lắm ạ.",
       "Được {driver} khen là chiếc Fadil này vui lắm đấy ạ! Hôm nào rảnh đi rửa xe sạch bóng chạy ngoài đường lại càng sang hơn nữa.",
@@ -154,7 +270,16 @@
   {
     "id": "compliment_and_thanks",
     "followUpTopic": "none",
-    "triggers": ["cam on", "thank", "gioi qua", "thong minh", "hay qua", "tuyet voi", "ngoan qua", "khon the", "nhanh the", "tot lam", "chuan luon", "chuan qua", "qua dinh", "duoc day"],
+    "triggers": [
+      "thong minh",
+      "ngoan qua",
+      "khon the",
+      "nhanh the",
+      "chuan luon",
+      "chuan qua",
+      "qua dinh",
+      "duoc day"
+    ],
     "replies": [
       "Dạ không có gì đâu ạ, phục vụ {driver} nhanh và chuẩn là nhiệm vụ của em mà!",
       "Cảm ơn {driver} đã khen, nghe mát lòng mát dạ quá ạ! Cần gì {driver} cứ gọi em bất cứ lúc nào nhé.",
@@ -165,7 +290,17 @@
   {
     "id": "tease_or_scold",
     "followUpTopic": "none",
-    "triggers": ["noi nhieu", "lam mom", "cham the", "cham qua", "ngu the", "ngoc the", "sai roi", "nham roi", "khong hieu", "noi lung tung"],
+    "triggers": [
+      "noi nhieu",
+      "lam mom",
+      "cham the",
+      "cham qua",
+      "ngu the",
+      "ngoc the",
+      "sai roi",
+      "khong hieu",
+      "noi lung tung"
+    ],
     "replies": [
       "Úi, em xin lỗi {driver} nhiều ạ! Em sẽ rút kinh nghiệm nói ngắn gọn và tập trung hơn ngay đây ạ.",
       "Hì, {driver} thông cảm cho em nhé, đôi lúc tai em nghe nhầm chút xíu do tiếng ồn đường phố. {driver} nói lại giúp em hoặc nói hỏi Gemini nếu cần tra sâu nhé!",
@@ -175,7 +310,15 @@
   {
     "id": "farewell_and_sleep",
     "followUpTopic": "none",
-    "triggers": ["tam biet", "bye", "bai", "nghi nhe", "tat may", "xuong xe", "chuc ngu ngon", "di ngu", "thoi nha", "hen gap lai"],
+    "triggers": [
+      "bai",
+      "nghi nhe",
+      "xuong xe",
+      "chuc ngu ngon",
+      "di ngu",
+      "thoi nha",
+      "hen gap lai"
+    ],
     "replies": [
       "Vâng, chào {driver} nhé! Trước khi xuống xe nhớ kiểm tra đèn, khóa cửa và mang theo điện thoại, ví tiền ạ. Hẹn gặp lại {driver} chuyến sau!",
       "Tạm biệt {driver}! Chúc {driver} có thời gian nghỉ ngơi thật thoải mái và nhiều sức khỏe nhé.",
@@ -185,7 +328,15 @@
   {
     "id": "jokes_offline",
     "followUpTopic": "more_entertainment",
-    "triggers": ["ke chuyen cuoi", "chuyen cuoi", "noi gi vui", "hai huoc", "cho vui", "ke chuyen di", "choc cuoi"],
+    "triggers": [
+      "ke chuyen cuoi",
+      "chuyen cuoi",
+      "noi gi vui",
+      "hai huoc",
+      "cho vui",
+      "ke chuyen di",
+      "choc cuoi"
+    ],
     "replies": [
       "Chuyện cười ngắn nhé: Có anh đi mua xe hỏi nhân viên xe này chạy êm không. Nhân viên bảo êm lắm anh, chạy 100 cây mà tiếng ồn duy nhất trong xe là tiếng vợ anh ngồi bên cạnh nhắc đi chậm thôi!",
       "Thầy dạy lái hỏi học viên: Nếu phía trước có một cụ già và một cậu thanh niên, em đạp cái gì? Học viên nhanh nhảu: Đạp phanh ạ! Thầy gật gù: Tốt, tưởng em định chọn một trong hai!",
@@ -198,7 +349,11 @@
   {
     "id": "quotes_motivation",
     "followUpTopic": "none",
-    "triggers": ["cham ngon", "cau hay", "dong luc", "truyen cam hung", "triet ly", "loi khuyen"],
+    "triggers": [
+      "cau hay",
+      "triet ly",
+      "loi khuyen"
+    ],
     "replies": [
       "Chậm lại một nhịp để cả hành trình luôn trọn vẹn. Tay lái vững vàng chính là món quà lớn nhất cho người thân đang chờ ở nhà, {driver} nhé.",
       "Đường xa không đáng ngại bằng việc mất bình tĩnh. Giữ tâm an, mắt sáng và tốc độ vừa phải thì đèo nào mình cũng vượt êm {driver} ạ.",
@@ -209,7 +364,18 @@
   {
     "id": "laughter_and_reactions",
     "followUpTopic": "none",
-    "triggers": ["haha", "hihi", "buon cuoi", "hai qua", "cuoi chet", "that khong", "o the a", "vay a", "ghe vay", "dinh the"],
+    "triggers": [
+      "haha",
+      "hihi",
+      "buon cuoi",
+      "hai qua",
+      "cuoi chet",
+      "that khong",
+      "o the a",
+      "vay a",
+      "ghe vay",
+      "dinh the"
+    ],
     "replies": [
       "Hì hì, thấy {driver} cười là vui rồi! Muốn nghe thêm câu đố vui hay chuyện cười nữa thì cứ bảo em nhé.",
       "Thật luôn đấy {driver} ạ! Lái xe có chút tiếng cười cho quãng đường ngắn hẳn lại.",
@@ -219,10 +385,409 @@
   {
     "id": "music_taste_chat",
     "followUpTopic": "music_offer",
-    "triggers": ["thich nhac gi", "nghe nhac gi", "bolero", "nhac tre", "nhac remix", "nhac khong loi", "nhac buon", "nhac soi dong"],
+    "triggers": [
+      "thich nhac gi",
+      "nghe nhac gi",
+      "bolero",
+      "nhac tre",
+      "nhac remix",
+      "nhac khong loi",
+      "nhac buon",
+      "nhac soi dong"
+    ],
     "replies": [
       "Đường xa mà nghe chút Bolero nhẹ nhàng hoặc nhạc trẻ chill chill thì hết ý luôn {driver} ạ! {driver} muốn em mở Zing MP3 ngay bây giờ không?",
       "Tùy tâm trạng thôi {driver} ạ: buồn ngủ thì làm chút remix cho tỉnh, còn tối muộn chạy êm thì nhạc không lời hay trữ tình là đỉnh nhất. {driver} chỉ cần nói mở nhạc là em bật liền!"
+    ]
+  },
+  {
+    "id": "traffic_jam_empathy",
+    "followUpTopic": "music_offer",
+    "triggers": [
+      "tac duong",
+      "ket xe",
+      "dong qua",
+      "di cham qua",
+      "un tac",
+      "dung im roi"
+    ],
+    "replies": [
+      "Tắc đường thì đành thong thả thôi {driver} ơi, giữ tâm lý thoải mái kẻo mệt! Em mở chút nhạc nhẹ trên Zing MP3 cho đỡ sốt ruột nhé?",
+      "Đường đông thế này {driver} cứ giữ khoảng cách an toàn, đừng để bị cuốn theo tiếng còi nhé. Có muốn em kể chuyện cười hay mở nhạc không ạ?",
+      "Kẹt xe mà có em ngồi tán gẫu cùng thì cũng nhanh qua thôi {driver} ạ! Muốn nghe nhạc hay chơi đố vui không ạ?"
+    ]
+  },
+  {
+    "id": "road_rage_calm",
+    "followUpTopic": "music_offer",
+    "triggers": [
+      "di au",
+      "tat dau",
+      "bop coi",
+      "tuc qua",
+      "cay qua",
+      "lai xe kieu gi",
+      "bon nay di au"
+    ],
+    "replies": [
+      "Hạ hỏa hạ hỏa {driver} ơi! Ra đường gặp người đi ẩu mình nhường một nhịp cho lành, về nhà bình an mới là thắng lớn nhất ạ.",
+      "Thôi bỏ qua cho nhẹ đầu {driver} ạ, đừng để người đi ẩu làm hỏng tâm trạng đẹp của mình. Em bật chút nhạc êm cho dịu lại nhé?",
+      "Đi đường tránh voi chẳng xấu mặt nào {driver} ạ! Hít sâu một hơi rồi mình cứ thong thả lái xe an toàn nhé."
+    ]
+  },
+  {
+    "id": "hot_weather_chat",
+    "followUpTopic": "none",
+    "triggers": [
+      "nong qua",
+      "troi nong",
+      "oi buc",
+      "nang gat",
+      "nang qua",
+      "chay nang"
+    ],
+    "replies": [
+      "Trời nắng nóng thế này {driver} nhớ chỉnh điều hòa khoảng 24 đến 25 độ cho mát sâu mà đỡ tốn xăng, nhớ uống đủ nước nữa nhé!",
+      "Nắng gắt dễ làm mỏi mắt lắm {driver} ạ, nếu có kính râm thì đeo vào cho dịu mắt và lái xe đỡ mệt hơn nhiều đấy ạ.",
+      "Ngồi trong khoang lái mát lạnh của Fadil thế này là sướng nhất rồi {driver} ơi, cứ giữ đều điều hòa và chạy thong thả nhé!"
+    ]
+  },
+  {
+    "id": "cold_weather_chat",
+    "followUpTopic": "none",
+    "triggers": [
+      "lanh qua",
+      "troi lanh",
+      "ret qua",
+      "troi ret",
+      "gio lanh"
+    ],
+    "replies": [
+      "Trời lạnh thế này ngồi trong xe bật sưởi nhẹ là ấm áp nhất rồi {driver} ạ! Nếu kính lái hơi mờ thì nhớ bật chế độ sấy kính nhé.",
+      "Mùa lạnh vùng cao sương hay xuống sớm, {driver} giữ ấm cổ họng và nhớ bật đèn cốt sớm khi trời chạng vạng nhé!",
+      "Lạnh thế này về nhà làm bát canh nóng hay ly trà gừng là hết ý luôn {driver} ơi!"
+    ]
+  },
+  {
+    "id": "rain_mood_chat",
+    "followUpTopic": "music_offer",
+    "triggers": [
+      "troi mua",
+      "dang mua",
+      "mua roi",
+      "mua phun",
+      "mua bay"
+    ],
+    "replies": [
+      "Trời mưa ngồi trong xe nghe tiếng mưa rơi tí tách cũng lãng mạn phết {driver} nhỉ! Nhớ giữ khoảng cách xa hơn chút và bật sấy kính cho rõ đường nhé.",
+      "Mưa thế này mà mở một bản bolero hay acoustic nhẹ thì đúng bài luôn {driver} ạ! Em mở Zing MP3 nhé?",
+      "Đi trời mưa {driver} nhớ bật đèn cốt để xe đối diện dễ nhận ra mình, tránh đi nhanh qua vũng nước lớn nhé!"
+    ]
+  },
+  {
+    "id": "night_drive_chat",
+    "followUpTopic": "sleepy_chat",
+    "triggers": [
+      "lai dem",
+      "di dem",
+      "toi roi",
+      "khuya roi",
+      "troi toi"
+    ],
+    "replies": [
+      "Đi tối thế này {driver} nhớ bật chế độ Lái đêm cho màn hình dịu mắt nhé. Có em ngồi canh đường trò chuyện cùng, {driver} yên tâm chạy!",
+      "Đường tối {driver} nhớ chuyển đèn pha sang cốt khi gặp xe ngược chiều cho văn minh và an toàn nhé. {driver} có thấy buồn ngủ chút nào không ạ?",
+      "Lái xe ban đêm thoáng đường nhưng dễ mỏi mắt, {driver} cứ nói chuyện với em liên tục cho tỉnh táo nhé!"
+    ]
+  },
+  {
+    "id": "coffee_drink_chat",
+    "followUpTopic": "none",
+    "triggers": [
+      "uong ca phe",
+      "them ca phe",
+      "lam ly ca phe",
+      "khat nuoc",
+      "uong nuoc",
+      "tra da"
+    ],
+    "replies": [
+      "Ý tưởng tuyệt vời đấy {driver} ơi! Tạt vào quán làm ly cà phê đậm đà hoặc chai nước mát nghỉ tay 5 phút rồi đi tiếp là tỉnh như sáo ngay.",
+      "Đi đường nhớ uống từng ngụm nước nhỏ cho đỡ khô cổ và giữ tỉnh táo nhé {driver}!",
+      "Nghe {driver} nhắc cà phê mà em cũng thấy thơm lây! Nghỉ chân nạp năng lượng một lát rồi mình lại lên đường nhé."
+    ]
+  },
+  {
+    "id": "hungry_food_chat",
+    "followUpTopic": "none",
+    "triggers": [
+      "doi bung",
+      "doi qua",
+      "an gi bay gio",
+      "chua an com",
+      "di an com",
+      "them an"
+    ],
+    "replies": [
+      "Đói bụng là dễ giảm tập trung lắm {driver} ơi! Tranh thủ ghé quán quen làm bát phở nóng hay đĩa cơm ngon cho chắc bụng rồi hãy chạy tiếp nhé.",
+      "Hôm nay {driver} thử đổi món xem sao: bún chả, phở bò hay cơm rang dưa bò đều nhanh gọn mà chắc dạ lắm đấy ạ!",
+      "Có thực mới vực được đạo {driver} ạ! Ăn ngon miệng xong lên xe lại có sức chạy phăng phăng ngay."
+    ]
+  },
+  {
+    "id": "family_kids_chat",
+    "followUpTopic": "none",
+    "triggers": [
+      "don con",
+      "cho vo",
+      "cho gia dinh",
+      "ve voi vo con",
+      "di choi gia dinh",
+      "nha co khach"
+    ],
+    "replies": [
+      "Chở cả gia đình là chuyến đi hạnh phúc nhất rồi {driver} ạ! Chạy thật êm ái cho mọi người trên xe thoải mái nhé.",
+      "Đi đón con hay về với gia đình lúc nào cũng thấy vui {driver} nhỉ! Chúc cả nhà mình luôn mạnh khỏe và vui vẻ ạ.",
+      "Trên xe có gia đình thì {driver} giữ ga thật mượt, điểm Eco cao là cả nhà ngồi sau không ai bị say xe luôn đấy ạ!"
+    ]
+  },
+  {
+    "id": "motion_sickness_tips",
+    "followUpTopic": "none",
+    "triggers": [
+      "say xe",
+      "bi say xe",
+      "chong mat",
+      "buon non",
+      "meo chong say xe"
+    ],
+    "replies": [
+      "Để người ngồi trên xe đỡ say: {driver} bật điều hòa mát nhẹ lấy gió ngoài, tránh mùi nước hoa nồng, đánh lái và phanh thật mượt, nhắc người ngồi nhìn ra xa phía trước chứ đừng cắm mặt vào điện thoại nhé.",
+      "Đi đường đèo dễ say xe lắm, {driver} cứ chạy đều ga giữ điểm Eco cao, hạn chế vào cua gắt và hé nhẹ kính một chút cho thoáng khí là đỡ hẳn ngay ạ."
+    ]
+  },
+  {
+    "id": "proverbs_wisdom",
+    "followUpTopic": "more_entertainment",
+    "triggers": [
+      "ca dao",
+      "tuc ngu",
+      "cham ngon",
+      "cau noi hay",
+      "dong luc",
+      "truyen cam hung"
+    ],
+    "replies": [
+      "Gửi {driver} một câu rất hay: Đi chậm một giây, an toàn cả đời. Cứ thong thả tận hưởng hành trình nhé!",
+      "Có câu: Đường dài mới biết ngựa hay, lái êm mới biết tay lái lụa. Hôm nay {driver} chạy rất chắc tay đấy ạ!",
+      "Một câu truyền động lực cho {driver}: Không có con đèo nào cao mãi, cứ giữ đều ga rồi cũng tới đỉnh và ngắm cảnh đẹp thôi ạ!",
+      "Ông bà ta có câu: Một nụ cười bằng mười thang thuốc bổ. Mong {driver} luôn giữ nụ cười thật tươi trên mọi cung đường nhé!"
+    ]
+  },
+  {
+    "id": "car_trivia_offline",
+    "followUpTopic": "more_entertainment",
+    "triggers": [
+      "kien thuc xe",
+      "meo lai xe",
+      "thu vi ve xe",
+      "chuyen xe co",
+      "bi kip lai xe"
+    ],
+    "replies": [
+      "Mẹo nhỏ cho {driver}: Nhìn mũi tên tam giác nhỏ cạnh biểu tượng cây xăng trên đồng hồ táp-lô sẽ biết ngay nắp bình xăng nằm bên trái hay bên phải xe — với Fadil là bên phải ạ!",
+      "Mẹo lái xe đèo: Trước khi vào cua khuất tầm nhìn, nháy nhẹ đèn pha vào ban đêm hoặc bấm còi nhẹ ban ngày và đi đúng phần đường bên phải để báo hiệu cho xe ngược chiều nhé.",
+      "Bí kíp giữ hộp số CVT của Fadil siêu bền: Chỉ chuyển từ D sang R hoặc P khi xe đã dừng hẳn hoàn toàn, và nhớ thay dầu hộp số NS-3 mỗi 4 vạn cây ạ!"
+    ]
+  },
+  {
+    "id": "loneliness_companion",
+    "followUpTopic": "casual_chat",
+    "triggers": [
+      "buon qua",
+      "co don",
+      "chan qua",
+      "di mot minh",
+      "khong co ai noi chuyen"
+    ],
+    "replies": [
+      "Đi một mình nhưng đâu có cô đơn đâu {driver}, có em ngồi ngay trên táp-lô nói chuyện suốt chặng đường với {driver} mà!",
+      "Lúc nào thấy buồn hay chán, {driver} cứ bấm mic tâm sự với em, hoặc mình chơi đố vui, nghe kể chuyện cười cho khuây khỏa nhé!",
+      "Đừng buồn nữa {driver} ơi, chuyện gì rồi cũng sẽ ổn thôi. Mình mở một bài nhạc thật hay rồi chạy xe hóng gió cho nhẹ lòng nhé!"
+    ]
+  },
+  {
+    "id": "happy_mood_chat",
+    "followUpTopic": "music_offer",
+    "triggers": [
+      "vui qua",
+      "hom nay vui",
+      "tam trang tot",
+      "tuyet voi",
+      "thich qua",
+      "sieu vui"
+    ],
+    "replies": [
+      "Nghe {driver} vui mà em cũng thấy rộn ràng theo luôn! Tâm trạng tốt thế này bật thêm nhạc sôi động với viền LED nháy theo nhạc thì hết nước chấm ạ!",
+      "Quá tuyệt vời luôn {driver} ơi! Chúc {driver} giữ mãi năng lượng tích cực này suốt cả ngày nhé!",
+      "Hôm nay chắc có tin vui lớn đây! Chúc mừng {driver} nhé, mở chút nhạc ăn mừng trên Zing MP3 không ạ?"
+    ]
+  },
+  {
+    "id": "sing_song_banter",
+    "followUpTopic": "music_offer",
+    "triggers": [
+      "hat di",
+      "hat mot bai",
+      "hat cho nghe",
+      "biet hat khong"
+    ],
+    "replies": [
+      "Giọng em đọc thông số xe thì chuẩn chứ hát sợ {driver} lại buồn cười mất! Để em mở Zing MP3 cho ca sĩ chuyên nghiệp hát hầu {driver} nhé?",
+      "Em chỉ biết đọc rap: Nước mát tám chín độ, điện áp mười bốn vôn, quý khách chạy thật êm, về nhà thật an toàn! Hay em mở nhạc cho {driver} nghe nhé?"
+    ]
+  },
+  {
+    "id": "praise_car_fadil",
+    "followUpTopic": "none",
+    "triggers": [
+      "fadil ngon khong",
+      "xe nay ngon",
+      "xe chay em",
+      "yeu xe",
+      "fadil dinh"
+    ],
+    "replies": [
+      "VinFast Fadil máy 1 chấm 4 bốn xi-lanh khỏe nhất phân khúc hạng A, khung gầm chuẩn Đức đầm chắc, leo đèo Tây Bắc cứ gọi là ngọt lịm luôn {driver} ạ!",
+      "Chuẩn luôn {driver} ơi! Fadil vừa gọn gàng luồn lách phố, vừa đầm chắc đi đường trường lại đầy đủ cân bằng điện tử an toàn, đúng là chiến mã đáng tin cậy!"
+    ]
+  },
+  {
+    "id": "assistant_capabilities",
+    "followUpTopic": "none",
+    "triggers": [
+      "ban lam duoc gi",
+      "em lam duoc gi",
+      "co chuc nang gi",
+      "giup duoc gi",
+      "hoi duoc gi"
+    ],
+    "replies": [
+      "Em làm được cực nhiều việc 100 phần trăm offline không cần mở tab luôn {driver} ạ: mở nhạc Zing MP3, YouTube, Vietmap, chỉnh âm lượng, đổi 5 kiểu đèn viền LED VIP, báo tình trạng xe, lịch bảo dưỡng, giải thích đèn lỗi táp-lô, tính nhẩm, quy đổi áp suất lốp, chơi đố vui, kể chuyện cười và trò chuyện như người thật!",
+      "Chỉ cần bấm mic ngay trên thanh HUD, {driver} cứ sai em mở nhạc, chuyển bài, đổi kiểu đèn viền, hỏi giờ, hỏi thông số xe, hỏi luật giao thông hay chơi đố vui đều trả lời ngay lập tức không cần mạng. Còn khi nào cần tra tin tức mới thì chỉ cần nói hỏi Gemini là em tự mở giúp ạ!"
+    ]
+  },
+  {
+    "id": "stretch_rest_reminder",
+    "followUpTopic": "none",
+    "triggers": [
+      "moi lung",
+      "moi co",
+      "moi mat",
+      "te chan",
+      "lai lau qua"
+    ],
+    "replies": [
+      "Lái liên tục trên 2 tiếng là cơ thể dễ căng cứng lắm {driver} ạ. Tới đoạn có chỗ dừng an toàn, {driver} tấp lề xuống xe vươn vai xoay cổ 3 phút, rửa mặt nước mát là khỏe khoắn ngay!",
+      "Nhớ điều chỉnh lưng ghế ngả vừa tầm và hai tay cầm vô-lăng vị trí 9 giờ 15 cho đỡ mỏi vai gáy nhé {driver}!"
+    ]
+  },
+  {
+    "id": "weekend_holiday_chat",
+    "followUpTopic": "trip_chat",
+    "triggers": [
+      "cuoi tuan",
+      "di choi",
+      "di phuot",
+      "di du lich",
+      "nghi le",
+      "ve que"
+    ],
+    "replies": [
+      "Đi chơi hay về quê cuối tuần là thích nhất rồi {driver} ơi! Trước khi đi xa nhớ ngó qua áp suất lốp 2 phẩy 3 cân và nước rửa kính cho yên tâm nhé.",
+      "Chúc {driver} và gia đình có một chuyến đi thật vui vẻ, nhiều kỷ niệm đẹp và thượng lộ bình an ạ!"
+    ]
+  },
+  {
+    "id": "parking_tips_chat",
+    "followUpTopic": "none",
+    "triggers": [
+      "do xe",
+      "lui chuong",
+      "gui xe",
+      "quen cho do xe"
+    ],
+    "replies": [
+      "Khi đỗ xe nơi dốc, {driver} nhớ đạp phanh chân, về số N, kéo chặt phanh tay trước rồi mới nhả phanh chân cho xe tựa vào phanh tay, sau cùng mới đẩy về P để bảo vệ chốt hộp số CVT nhé!",
+      "Đỗ xe xong app tự lưu tọa độ GPS vị trí đỗ cuối cùng cho {driver} rồi, không lo quên chỗ gửi xe đâu ạ!"
+    ]
+  },
+  {
+    "id": "goodnight_goodbye",
+    "followUpTopic": "none",
+    "triggers": [
+      "ngu ngon",
+      "ve den nha roi",
+      "toi noi roi",
+      "tam biet",
+      "bye",
+      "nghi ngoi thoi",
+      "tat may"
+    ],
+    "replies": [
+      "Chúc mừng {driver} đã về tới nơi an toàn! Nhớ kiểm tra tắt đèn, kéo phanh tay và mang theo điện thoại trước khi khóa cửa xe nhé. Chúc {driver} nghỉ ngơi thật ngon!",
+      "Tạm biệt {driver} nhé! Hẹn gặp lại {driver} ở chuyến đi tiếp theo, chúc {driver} thật nhiều sức khỏe và niềm vui ạ!"
+    ]
+  },
+  {
+    "id": "thank_you_warm",
+    "followUpTopic": "none",
+    "triggers": [
+      "cam on",
+      "thank",
+      "tot lam",
+      "gioi qua",
+      "thong minh qua",
+      "hay qua",
+      "tuyet lam"
+    ],
+    "replies": [
+      "Không có gì đâu {driver} ơi! Được đồng hành và hỗ trợ {driver} trên mỗi cung đường là niềm vui của em mà.",
+      "Cảm ơn {driver} đã khen ạ! Có em ở đây rồi, {driver} cứ yên tâm tận hưởng tay lái nhé!",
+      "Dạ em cảm ơn {driver} nhiều ạ! Cần gì {driver} cứ bấm mic gọi em bất cứ lúc nào nhé."
+    ]
+  },
+  {
+    "id": "sorry_polite",
+    "followUpTopic": "none",
+    "triggers": [
+      "xin loi",
+      "nham roi",
+      "noi nham",
+      "lo tay"
+    ],
+    "replies": [
+      "Không sao đâu {driver} ơi, chuyện nhỏ ấy mà! Cần gì {driver} cứ nói lại em nghe ngay nhé.",
+      "Dạ không có gì phải ngại đâu {driver} ạ, em lúc nào cũng sẵn sàng lắng nghe!"
+    ]
+  },
+  {
+    "id": "check_mic_test",
+    "followUpTopic": "none",
+    "triggers": [
+      "alo",
+      "a lo",
+      "test mic",
+      "thu mic",
+      "nghe ro khong",
+      "co nghe khong",
+      "fadil oi",
+      "em oi"
+    ],
+    "replies": [
+      "Dạ em nghe rõ mồn một luôn {driver} ơi! {driver} cần em giúp gì hay muốn trò chuyện chủ đề nào ạ?",
+      "Có em đây {driver} ơi! Mic bắt tiếng cực chuẩn, {driver} cứ nói yêu cầu nhé!",
+      "Dạ Fadil sẵn sàng nghe lệnh {driver} đây ạ!"
     ]
   }
 ]

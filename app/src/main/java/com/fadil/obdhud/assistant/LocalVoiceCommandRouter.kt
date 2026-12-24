@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.KeyEvent
 import com.fadil.obdhud.data.DriveMood
+import com.fadil.obdhud.data.EdgeLedMode
 import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
@@ -151,6 +152,37 @@ object LocalVoiceCommandRouter {
         }
         if (lower.contains("chế độ lái đêm") || lower.contains("chế độ ban đêm")) {
             return applyMoodCommand(context, DriveMood.NIGHT_CALM)
+        }
+
+        // 6A. Đổi nhanh các chế độ nháy màn & đánh nhạc mờ VIP bằng giọng nói
+        val requestedLedMode = when {
+            lower.contains("cột sóng") || lower.contains("equalizer") -> EdgeLedMode.MUSIC_EQ_OVERLAY
+            lower.contains("sóng mờ") || lower.contains("sóng lụa") || lower.contains("đánh nhạc mờ") -> EdgeLedMode.MUSIC_WAVE_OVERLAY
+            lower.contains("cực quang") || lower.contains("maybach") -> EdgeLedMode.VIP_AURORA_PULSE
+            lower.contains("sao chổi") || lower.contains("tia sáng") -> EdgeLedMode.VIP_STROBE_BEAM
+            lower.contains("đổi kiểu đèn") || lower.contains("đổi kiểu nháy") || lower.contains("đổi đèn viền") -> {
+                val vipModes = listOf(
+                    EdgeLedMode.MUSIC_REACTIVE,
+                    EdgeLedMode.MUSIC_EQ_OVERLAY,
+                    EdgeLedMode.MUSIC_WAVE_OVERLAY,
+                    EdgeLedMode.VIP_AURORA_PULSE,
+                    EdgeLedMode.VIP_STROBE_BEAM
+                )
+                val cur = PrefsManager(context).edgeLedMode
+                val nextIdx = (vipModes.indexOf(cur) + 1) % vipModes.size
+                vipModes[nextIdx]
+            }
+            else -> null
+        }
+        if (requestedLedMode != null) {
+            val prefs = PrefsManager(context)
+            prefs.edgeLedEnabled = true
+            prefs.edgeLedMode = requestedLedMode
+            context.startService(
+                Intent(context, ObdForegroundService::class.java)
+                    .setAction(ObdForegroundService.ACTION_APPLY_MOOD)
+            )
+            return CommandResult(true, "Đã chuyển sang chế độ ${requestedLedMode.labelVi}.", shouldAutoMinimize = true)
         }
 
         // 6. Điều khiển đèn viền LED 4 cạnh

@@ -102,7 +102,10 @@ class GeminiWebViewActivity : AppCompatActivity() {
             ensureWarmRecognizer()
         }
 
-        if (shouldAutoListen(intent)) {
+        val initialPrompt = intent?.getStringExtra(EXTRA_INITIAL_PROMPT)?.trim().orEmpty()
+        if (initialPrompt.isNotBlank()) {
+            mainHandler.postDelayed({ handleSpokenInput(initialPrompt) }, 900L)
+        } else if (shouldAutoListen(intent)) {
             mainHandler.postDelayed({ ensureMicAndListen() }, 120L)
         }
     }
@@ -110,7 +113,10 @@ class GeminiWebViewActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (shouldAutoListen(intent)) {
+        val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT)?.trim().orEmpty()
+        if (initialPrompt.isNotBlank()) {
+            mainHandler.postDelayed({ handleSpokenInput(initialPrompt) }, 450L)
+        } else if (shouldAutoListen(intent)) {
             mainHandler.postDelayed({ ensureMicAndListen() }, 100L)
         }
     }
@@ -391,7 +397,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         sendPromptToGeminiWeb(finalPrompt, speakReply = true)
     }
 
-    private fun sendPromptToGeminiWeb(prompt: String, speakReply: Boolean) {
+    private fun sendPromptToGeminiWeb(prompt: String, speakReply: Boolean, retryCount: Int = 0) {
         val escaped = JSONObject.quote(prompt)
         val js = """
             (function() {
@@ -426,6 +432,11 @@ class GeminiWebViewActivity : AppCompatActivity() {
                 JSONObject(unquoted)
             }.getOrNull()
             if (parsed == null || !parsed.optBoolean("ok", false)) {
+                if (retryCount < 8 && !isDestroyed) {
+                    binding.tvCopilotStatus.text = "✨ Đang chờ trang Gemini sẵn sàng (${retryCount + 1}/8)..."
+                    mainHandler.postDelayed({ sendPromptToGeminiWeb(prompt, speakReply, retryCount + 1) }, 700L)
+                    return@evaluateJavascript
+                }
                 binding.tvCopilotStatus.text = "Chưa thấy ô nhập Gemini. Hãy đăng nhập Gemini Pro bên dưới."
                 speakViaService("Chưa kết nối được ô chat Gemini Pro. Quý khách kiểm tra đăng nhập trên màn hình nhé.", queueAdd = false)
                 return@evaluateJavascript
@@ -593,6 +604,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
+        const val EXTRA_INITIAL_PROMPT = "extra_initial_prompt"
         const val DEFAULT_GEMINI_URL = "https://gemini.google.com/app"
         private const val PARTIAL_FAST_COMMIT_MS = 950L
         private const val INITIAL_POLL_DELAY_MS = 350L
