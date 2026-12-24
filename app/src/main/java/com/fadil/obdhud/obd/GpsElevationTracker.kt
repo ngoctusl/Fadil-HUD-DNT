@@ -81,10 +81,11 @@ class GpsElevationTracker(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun start() {
-        if (isListening || locationManager == null || !hasLocationPermission()) return
+        val lm = locationManager ?: return
+        if (isListening || !hasLocationPermission()) return
         runCatching {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     1500L,
                     5f,
@@ -97,8 +98,9 @@ class GpsElevationTracker(context: Context) {
     }
 
     fun stop() {
-        if (!isListening || locationManager == null) return
-        runCatching { locationManager.removeUpdates(listener) }
+        val lm = locationManager ?: return
+        if (!isListening) return
+        runCatching { lm.removeUpdates(listener) }
         isListening = false
     }
 
