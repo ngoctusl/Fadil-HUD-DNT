@@ -12,11 +12,19 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+        <ImageView
+            android:id="@+id/ivSettingsBrandLogo"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="10dp"
+            android:contentDescription="Fadil HUD - DNT"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_fadil_brand_logo" />
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Cài đặt Fadil HUD - DNT (v3.6.1)"
+            android:text="Cài đặt Fadil HUD - DNT"
             android:textColor="@color/accent_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
