@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -22,6 +24,7 @@ import com.fadil.obdhud.R
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
+import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.HudStyle
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
@@ -70,6 +73,43 @@ class FloatingOverlayController(
     private var voiceBodyText: String? = null
     private var voiceIsListening: Boolean = false
     private var voiceUntilMs: Long = 0L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var expandedBgDrawable: HudGlowBorderDrawable? = null
+    private var bubbleBgDrawable: HudGlowBorderDrawable? = null
+    @Volatile private var musicEnergy: Float = 0f
+    @Volatile private var musicBeat: Float = 0f
+    private var fxRunning: Boolean = false
+    private var lastFxFrameMs: Long = 0L
+
+    private val hudFxRunnable = object : Runnable {
+        override fun run() {
+            if (!fxRunning || rootView == null) return
+            val now = SystemClock.uptimeMillis()
+            val dtSec = if (lastFxFrameMs == 0L) 0.033f else ((now - lastFxFrameMs) / 1000f).coerceIn(0.01f, 0.08f)
+            lastFxFrameMs = now
+
+            val e = musicEnergy
+            val b = musicBeat
+            // Tự tiêu hao beat sau khi đọc để chỉ chớp đúng nhịp trống
+            if (b > 0f) musicBeat = (b - dtSec * 3.8f).coerceAtLeast(0f)
+
+            val activeDrawable = if (collapsedContainer?.visibility == View.VISIBLE) {
+                bubbleBgDrawable
+            } else {
+                expandedBgDrawable
+            }
+            val isHighActivity = activeDrawable?.stepAnimation(
+                dtSec = dtSec,
+                targetMusicEnergy = e,
+                targetBeat = b,
+                targetVoiceLevel = currentMicLevel
+            ) ?: false
+
+            val delayMs = if (isHighActivity) 33L else 45L
+            mainHandler.postDelayed(this, delayMs)
+        }
+    }
 
     val isShowing: Boolean
         get() = rootView != null
@@ -142,11 +182,23 @@ class FloatingOverlayController(
         rootView = view
         layoutParams = params
 
+        val density = context.resources.displayMetrics.density
+        expandedBgDrawable = HudGlowBorderDrawable(density = density, isOval = false).apply {
+            triggerEntranceBoost()
+        }
+        bubbleBgDrawable = HudGlowBorderDrawable(density = density, isOval = true).apply {
+            triggerEntranceBoost()
+        }
+        expandedContainer?.background = expandedBgDrawable
+        collapsedBubble?.background = bubbleBgDrawable
+
         applyStyleAndRender()
+        startHudFxLoop()
         return true
     }
 
     fun hide() {
+        stopHudFxLoop()
         rootView?.let { v -> runCatching { windowManager.removeView(v) } }
         rootView = null
         layoutParams = null
@@ -154,6 +206,34 @@ class FloatingOverlayController(
         btnMicIcon = null
         micVoiceWaveView = null
         bubbleMicBadge = null
+        expandedBgDrawable = null
+        bubbleBgDrawable = null
+        musicEnergy = 0f
+        musicBeat = 0f
+    }
+
+    private fun startHudFxLoop() {
+        if (fxRunning) return
+        fxRunning = true
+        lastFxFrameMs = 0L
+        mainHandler.removeCallbacks(hudFxRunnable)
+        mainHandler.post(hudFxRunnable)
+    }
+
+    private fun stopHudFxLoop() {
+        fxRunning = false
+        mainHandler.removeCallbacks(hudFxRunnable)
+    }
+
+    /**
+     * Nhận tín hiệu năng lượng & nhịp trống thời gian thực từ EdgeLedOverlayController (thread-safe, zero allocation).
+     */
+    fun updateMusicPulse(energy01: Float, beat01: Float) {
+        musicEnergy = energy01.coerceIn(0f, 1f)
+        val clampedBeat = beat01.coerceIn(0f, 1f)
+        if (clampedBeat > musicBeat) {
+            musicBeat = clampedBeat
+        }
     }
 
     fun update(state: ConnectionState, data: TelemetryData) {
@@ -314,6 +394,8 @@ class FloatingOverlayController(
                                 } else {
                                     isCollapsed = !isCollapsed
                                     userManuallyExpanded = !isCollapsed
+                                    expandedBgDrawable?.triggerEntranceBoost()
+                                    bubbleBgDrawable?.triggerEntranceBoost()
                                     applyStyleAndRender()
                                 }
                             }
@@ -383,10 +465,13 @@ class FloatingOverlayController(
         tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
         collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceAtLeast(11f))
 
-        val (bgColor, strokeColor) = when (lastData.alertLevel) {
-            AlertLevel.DANGER -> 0xF0B91C1C.toInt() to 0xFFFDE047.toInt()
-            AlertLevel.WARNING -> 0xEEB45309.toInt() to 0xFFFCD34D.toInt()
-            AlertLevel.NORMAL -> 0xDD0F172A.toInt() to 0xFF38BDF8.toInt()
+        val normalVisualMode = when {
+            lastData.alertLevel == AlertLevel.DANGER -> HudGlowBorderDrawable.VisualMode.DANGER
+            lastData.alertLevel == AlertLevel.WARNING -> HudGlowBorderDrawable.VisualMode.WARNING
+            prefs.driveMood == DriveMood.MOUNTAIN -> HudGlowBorderDrawable.VisualMode.MOUNTAIN
+            prefs.driveMood == DriveMood.NIGHT_CALM || (prefs.nightDimmingEnabled && isNightHour()) ->
+                HudGlowBorderDrawable.VisualMode.NIGHT_CALM
+            else -> HudGlowBorderDrawable.VisualMode.NORMAL_CHILL
         }
 
 
@@ -400,12 +485,10 @@ class FloatingOverlayController(
             syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
-            expandedContainer?.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 22f
-                setColor(if (voiceIsListening) 0xF20C2A4D.toInt() else 0xF20F172A.toInt())
-                setStroke(4, if (voiceIsListening) 0xFF38BDF8.toInt() else 0xFF4ADE80.toInt())
-            }
+            expandedBgDrawable?.setVisualMode(
+                if (voiceIsListening) HudGlowBorderDrawable.VisualMode.VOICE_LISTENING
+                else HudGlowBorderDrawable.VisualMode.VOICE_REPLY
+            )
             tvHeaderStatus?.visibility = View.VISIBLE
             tvHeaderStatus?.text = voiceHeaderText ?: "🚘 Fadil"
             tvMetricsBody?.maxWidth = dpToPx(420)
@@ -424,12 +507,7 @@ class FloatingOverlayController(
             syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
-            expandedContainer?.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 22f
-                setColor(0xF00F172A.toInt())
-                setStroke(4, 0xFF4ADE80.toInt())
-            }
+            expandedBgDrawable?.setVisualMode(HudGlowBorderDrawable.VisualMode.GOODBYE)
             tvHeaderStatus?.visibility = View.VISIBLE
             tvHeaderStatus?.text = "◆ TỔNG KẾT CHUYẾN ĐI (Tự ẩn sau 8s)"
             tvMetricsBody?.text = goodbyeCardText ?: ""
@@ -456,20 +534,11 @@ class FloatingOverlayController(
                     }
                 } else "--" 
             collapsedBubble?.text = ectStr
-            collapsedBubble?.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(bgColor)
-                setStroke(4, strokeColor)
-            }
+            bubbleBgDrawable?.setVisualMode(normalVisualMode)
         } else {
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
-            expandedContainer?.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 22f
-                setColor(bgColor)
-                setStroke(3, strokeColor)
-            }
+            expandedBgDrawable?.setVisualMode(normalVisualMode)
 
             val isHorizontal = prefs.hudStyle == HudStyle.HORIZONTAL_BAR
             val dot = when (lastState) {

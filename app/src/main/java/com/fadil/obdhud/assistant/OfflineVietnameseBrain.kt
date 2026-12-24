@@ -415,15 +415,16 @@ object OfflineVietnameseBrain {
             val km = tripStats?.distanceKm ?: 0.0
             val durMin = ((telemetry?.tripDurationSec ?: 0L) / 60L).toInt()
             val eco = telemetry?.ecoScore ?: 90
-            val maxSpd = tripStats?.maxSpeedKmh ?: (telemetry?.speedKmh ?: 0)
+            val avgSpd = (tripStats?.avgSpeedKmh ?: 0.0).roundToInt()
             return if (km >= 0.3 || durMin >= 1) {
                 val kmStr = String.format(Locale.US, "%.1f", km).replace(".", " phẩy ")
+                val spdTxt = if (avgSpd > 0) ", tốc độ trung bình $avgSpd cây một giờ" else ""
                 val praise = when {
                     eco >= 90 -> "chân ga cực kỳ mượt luôn"
                     eco >= 75 -> "chạy khá êm ái rồi"
                     else -> "hơi vội một chút, chạy dịu ga thêm là tiết kiệm xăng lắm"
                 }
-                "Chuyến này mình đi được $kmStr cây trong khoảng $durMin phút, tốc độ cao nhất $maxSpd cây một giờ. Điểm lái êm đạt $eco trên 100 — $driver $praise!"
+                "Chuyến này mình đi được $kmStr cây trong khoảng $durMin phút$spdTxt. Điểm lái êm đạt $eco trên 100 — $driver $praise!"
             } else {
                 "Mình mới bắt đầu hành trình thôi $driver ơi, chạy thêm một đoạn là em tổng kết đầy đủ quãng đường, tốc độ với điểm lái êm cho nhé!"
             }

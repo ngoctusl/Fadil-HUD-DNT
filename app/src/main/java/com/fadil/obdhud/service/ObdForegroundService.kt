@@ -215,7 +215,11 @@ class ObdForegroundService : Service() {
                 mainHandler.post { overlayController.updateMicLevel(lvl) }
             }
         )
-        edgeLedController = EdgeLedOverlayController(this, prefs)
+        edgeLedController = EdgeLedOverlayController(this, prefs).apply {
+            onAudioPulse = { energy, beat ->
+                overlayController.updateMusicPulse(energy, beat)
+            }
+        }
         dtcRepo = DtcOfflineRepository(this)
         csvLogger = TripCsvLogger(this)
         tripHistoryRepo = TripHistoryRepository(this)

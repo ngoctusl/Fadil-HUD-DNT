@@ -40,6 +40,8 @@ class EdgeLedOverlayController(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    var onAudioPulse: ((energy: Float, beat: Float) -> Unit)? = null
+
     private var ledView: EdgeLedView? = null
     private var visualizer: Visualizer? = null
     private var lastData: TelemetryData = TelemetryData()
@@ -101,6 +103,7 @@ class EdgeLedOverlayController(
                 bassBaseline = 0.10f
                 prevSubBass = 0f
                 ledView?.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
+                onAudioPulse?.invoke(0f, 0f)
             }
             mainHandler.postDelayed(this, 250L)
         }
@@ -180,6 +183,7 @@ class EdgeLedOverlayController(
     fun hide() {
         stopWatchdog()
         stopVisualizer()
+        onAudioPulse?.invoke(0f, 0f)
         ledView?.let { v ->
             v.stopAnimation()
             runCatching { windowManager.removeView(v) }
@@ -241,6 +245,7 @@ class EdgeLedOverlayController(
             stopVisualizer()
             isRestingSilent = true
             ledView?.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
+                onAudioPulse?.invoke(0f, 0f)
         }
     }
 
@@ -346,6 +351,7 @@ class EdgeLedOverlayController(
             if (!isRestingSilent && (now - lastRealAudioMs) > 260L) {
                 isRestingSilent = true
                 ledView?.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
+                onAudioPulse?.invoke(0f, 0f)
             }
             return
         }
@@ -398,6 +404,8 @@ class EdgeLedOverlayController(
         }
 
         ledView?.updateMusicSync(bands32, waveform64, bassNorm, midNorm, trebleNorm, beatPulse)
+        val hudEnergy = (bassNorm * 0.55f + midNorm * 0.30f + trebleNorm * 0.15f).coerceIn(0f, 1f)
+        onAudioPulse?.invoke(hudEnergy, beatPulse)
     }
 
     /**
@@ -496,6 +504,7 @@ class EdgeLedOverlayController(
         }
 
         view.updateMusicSync(voiceBands32, voiceWave64, bassNorm, midNorm, trebleNorm, beatPulse)
+        onAudioPulse?.invoke(vocalEnergy, beatPulse)
     }
 
     private fun fft256InPlace(re: FloatArray, im: FloatArray) {

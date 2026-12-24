@@ -684,21 +684,38 @@ class EdgeLedView(context: Context) : View(context) {
             }
         }
 
-        // 4. Vạch đỉnh rơi (peak-hold) chỉ hiện khi cột có nhạc thực
-        val peakAlpha = ((0.65f + bassEnergy * 0.32f) * alphaScale * 255).toInt().coerceIn(95, 240)
-        val peakH = 3.2f * density
+        // 4. Đỉnh laser mảnh phát quang đồng bộ màu gradient neon + mờ dần êm ái khi rơi xuống (phong cách Burmester/Maybach)
+        val peakH = 1.65f * density
+        val peakRadius = peakH * 0.5f
+        val peakInset = (barW * 0.12f).coerceAtMost(1.8f * density)
+        val haloPadX = 1.2f * density
+        val haloPadY = 1.4f * density
         for (i in 0 until bandCount) {
             val pFrac = peakBands[i]
-            if (pFrac < 0.03f) continue
+            if (pFrac < 0.05f) continue
+            val fade = ((pFrac - 0.05f) / 0.20f).coerceIn(0f, 1f)
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            val py = baseY - (pFrac * maxBarH).coerceAtLeast(segH) - peakH - 2.5f * density
-            peakPaint.color = if (pFrac > 0.72f) {
-                withAlpha(0xFFFDE047.toInt(), peakAlpha)
-            } else {
-                withAlpha(0xFFFFFFFF.toInt(), peakAlpha)
+            val py = baseY - (pFrac * maxBarH).coerceAtLeast(segH) - peakH - 2.0f * density
+
+            // Quầng ánh sáng mềm đồng màu gradient phía sau đỉnh rơi
+            fillPaint.shader = eqGradient
+            fillPaint.alpha = ((0.22f + bassEnergy * 0.20f) * alphaScale * fade * 255).toInt().coerceIn(0, 110)
+            barRect.set(left - haloPadX, py - haloPadY, left + barW + haloPadX, py + peakH + haloPadY)
+            canvas.drawRoundRect(barRect, peakH * 1.4f, peakH * 1.4f, fillPaint)
+
+            // Tia đỉnh mảnh bo tròn sắc nét cùng tông neon với cột sóng
+            fillPaint.alpha = ((0.62f + bassEnergy * 0.28f) * alphaScale * fade * 255).toInt().coerceIn(0, 215)
+            barRect.set(left + peakInset, py, left + barW - peakInset, py + peakH)
+            canvas.drawRoundRect(barRect, peakRadius, peakRadius, fillPaint)
+
+            // Lõi sáng tinh tế ở chính giữa đỉnh khi lên cao (không còn khối trắng thô cứng)
+            if (pFrac > 0.35f) {
+                val coreInset = barW * 0.28f
+                val coreAlpha = ((0.35f + pFrac * 0.35f) * alphaScale * fade * 255).toInt().coerceIn(0, 165)
+                peakPaint.color = withAlpha(0xFFFFFFFF.toInt(), coreAlpha)
+                barRect.set(left + coreInset, py + 0.25f * density, left + barW - coreInset, py + peakH - 0.25f * density)
+                canvas.drawRoundRect(barRect, peakRadius, peakRadius, peakPaint)
             }
-            barRect.set(left, py, left + barW, py + peakH)
-            canvas.drawRoundRect(barRect, 2f * density, 2f * density, peakPaint)
         }
     }
 
