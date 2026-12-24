@@ -103,6 +103,12 @@ object PidParser {
         return (b[0] - 128) * 100.0 / 128.0
     }
 
+    // 01 2F: Mức xăng trong bình (%) = A * 100 / 255
+    fun parseFuelLevelPct(raw: String): Int? {
+        val b = extractBytes(raw, "412F") ?: return null
+        return ((b[0] * 100.0) / 255.0).toInt().coerceIn(0, 100)
+    }
+
     /**
      * Giải mã PID mở rộng tùy chỉnh (ví dụ lệnh "221940" -> phản hồi "621940...")
      * và tính toán theo công thức đơn giản như "A-40", "(A*256+B)/10", "A*0.5-40".

@@ -398,7 +398,7 @@ class FloatingOverlayController(
                 setStroke(4, if (voiceIsListening) 0xFF38BDF8.toInt() else 0xFF4ADE80.toInt())
             }
             tvHeaderStatus?.visibility = View.VISIBLE
-            tvHeaderStatus?.text = voiceHeaderText ?: "🎤 Trợ lý Fadil Offline"
+            tvHeaderStatus?.text = voiceHeaderText ?: "🚘 Fadil"
             tvMetricsBody?.maxWidth = dpToPx(420)
             tvMetricsBody?.maxLines = 4
             tvMetricsBody?.ellipsize = TextUtils.TruncateAt.END
@@ -473,7 +473,7 @@ class FloatingOverlayController(
                 tvHeaderStatus?.visibility = View.GONE
             } else {
                 tvHeaderStatus?.visibility = View.VISIBLE
-                tvHeaderStatus?.text = if (lastData.isOxproStandalone) "📡 OXPRO Thông minh (Offline)" else "$dot ${lastState.labelVi}"
+                tvHeaderStatus?.text = if (lastData.isOxproStandalone) "📡 OXPRO" else "$dot ${lastState.labelVi}"
             }
 
             val items = mutableListOf<String>()

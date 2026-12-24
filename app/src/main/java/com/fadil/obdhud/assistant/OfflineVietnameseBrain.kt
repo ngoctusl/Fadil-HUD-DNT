@@ -196,6 +196,16 @@ object OfflineVietnameseBrain {
     private var lastUserTopicHint: String = ""
     private var activeRiddle: RiddleItem? = null
 
+    @Volatile private var lastHealthSymptomTitle: String = ""
+    @Volatile private var lastHealthTechnicalDetail: String = ""
+    @Volatile private var lastHealthSymptomMs: Long = 0L
+
+    fun recordCarHealthSymptom(title: String, technicalDetail: String) {
+        lastHealthSymptomTitle = title
+        lastHealthTechnicalDetail = technicalDetail
+        lastHealthSymptomMs = System.currentTimeMillis()
+    }
+
     private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
     private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s.+\-*/]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
@@ -244,6 +254,13 @@ object OfflineVietnameseBrain {
             lastAssistantSpokenReply.isNotBlank() && (now - lastTurnTimeMs) <= 120_000L
         ) {
             return "Dạ em nhắc lại nhé $driver: $lastAssistantSpokenReply"
+        }
+
+        // 0C. Hỏi lại bệnh / tình trạng sức khỏe / mức xăng của chính chiếc xe (nhân hóa tự nhiên + giải thích kỹ thuật rõ ràng)
+        tryCarHealthAndFuelSelfReport(norm, driver, telemetry, prefs)?.let {
+            lastAssistantSpokenReply = it
+            recordTurn("car_health")
+            return it
         }
 
         // 1. Trò chơi đố vui tương tác đa lượt (chấm đáp án / mở đáp án / câu tiếp)
@@ -358,6 +375,89 @@ object OfflineVietnameseBrain {
             "cong thuc nau", "dia chi quan", "nha hang nao ngon", "khach san nao",
             "quan an nao ngon", "benh vien nao", "review xe"
         )
+    }
+
+    private fun tryCarHealthAndFuelSelfReport(
+        norm: String,
+        driver: String,
+        telemetry: TelemetryData?,
+        prefs: PrefsManager
+    ): String? {
+        val asksAboutSickness = containsAny(
+            norm,
+            "em bi om gi", "em bi sao", "bi lam sao", "bi benh gi", "om gi the", "sao keu om",
+            "sao keu sot", "sao keu doi", "can di kham gi", "kham gi", "chi tiet ky thuat",
+            "em co khoe khong", "suc khoe em", "suc khoe xe", "xe co bi gi khong", "em on khong",
+            "em met khong", "kiem tra suc khoe"
+        )
+        val asksAboutFuel = containsAny(
+            norm,
+            "xang con bao nhieu", "con bao nhieu xang", "binh xang con", "co doi khong",
+            "em co doi khong", "em doi chua", "sap het xang chua", "con chay duoc bao nhieu cay"
+        )
+
+        if (!asksAboutSickness && !asksAboutFuel) return null
+
+        val now = System.currentTimeMillis()
+        val fuelPct = telemetry?.fuelLevelPct
+        val ect = telemetry?.coolantTempC
+        val volt = telemetry?.voltageV
+        val stft = telemetry?.stftPct
+        val ltft = telemetry?.ltftPct
+
+        if (asksAboutFuel) {
+            if (fuelPct != null) {
+                val estLiters = 32.0 * fuelPct / 100.0
+                val estKm = (estLiters / 0.062).toInt().coerceAtLeast(5)
+                val litersStr = String.format(Locale.US, "%.1f", estLiters).replace(".", " phẩy ")
+                return when {
+                    fuelPct <= 15 -> "Dạ em đang hơi đói rồi $driver ơi! Bình 32 lít của em chỉ còn $fuelPct phần trăm (tầm $litersStr lít, đi thêm được khoảng $estKm cây). Anh cho em ghé đổ RON 95 sớm nhé kẻo hại bơm xăng ạ."
+                    fuelPct >= 75 -> "Bụng em đang no căng luôn $driver ơi, bình xăng còn tới $fuelPct phần trăm (khoảng $litersStr lít), chạy vô tư tầm $estKm cây nữa ạ!"
+                    else -> "Em chưa đói đâu $driver ạ, bình xăng còn $fuelPct phần trăm (tầm $litersStr lít, ước chừng đi được khoảng $estKm cây nữa)!"
+                }
+            }
+            return "Hiện đầu OBD chưa trả chỉ số phao xăng (PID 012F) về cho em nên $driver nhìn giúp em vạch xăng trên đồng hồ táp-lô nhé. Bình em 32 lít, đổ RON 95 là chạy êm nhất ạ!"
+        }
+
+        // Hỏi bệnh / sức khỏe: ưu tiên báo ngay chẩn đoán kỹ thuật nếu vừa kêu ốm/đói trong 20 phút gần nhất
+        if (lastHealthTechnicalDetail.isNotBlank() && (now - lastHealthSymptomMs) <= 20 * 60_000L) {
+            return "Dạ về vụ $lastHealthSymptomTitle: $lastHealthTechnicalDetail"
+        }
+
+        // Tổng hợp tình trạng sức khỏe thực tế của chính chiếc xe kèm gợi ý kỹ thuật
+        val issues = mutableListOf<String>()
+        if (ect != null && ect >= prefs.ectWarnTempC) {
+            issues.add("em đang hơi sốt, nước làm mát lên $ect độ C (chuẩn 85–98 độ) — anh kiểm tra quạt két nước, mực nước cam Dex-Cool và van hằng nhiệt nhé")
+        }
+        if (volt != null && volt in 5.0..12.3) {
+            val vStr = String.format(Locale.US, "%.1f", volt).replace(".", " phẩy ")
+            issues.add("huyết áp hơi tụt còn $vStr vôn — anh kiểm tra bình DIN45 và máy phát sạc (chuẩn lúc nổ máy phải 13 phẩy 8 đến 14 phẩy 5 vôn)")
+        }
+        if (fuelPct != null && fuelPct <= 15) {
+            issues.add("bụng hơi đói vì xăng chỉ còn $fuelPct phần trăm — nên ghé nạp RON 95 sớm")
+        }
+        if ((stft != null && abs(stft) >= 12.0) || (ltft != null && abs(ltft) >= 12.0)) {
+            issues.add("hòa khí hơi lệch (Fuel Trim cao) — hôm nào rảnh anh vệ sinh họng ga, lọc gió và kiểm tra bugi giúp em")
+        }
+        val oilDue = prefs.totalOdoKm - prefs.lastOilChangeKm
+        if (prefs.maintenanceReminderEnabled && oilDue >= prefs.oilIntervalKm) {
+            issues.add("đã quá mốc thay dầu máy ${prefs.oilIntervalKm} cây — cần thay nhớt 5W-30 Dexos 1 (3 phẩy 5 đến 3 phẩy 7 lít)")
+        }
+
+        if (issues.isNotEmpty()) {
+            return "Dạ em báo cáo chi tiết cho $driver nè: ${issues.joinToString("; ")}. Xử lý sớm là em lại khỏe re ngay ạ!"
+        }
+
+        val vitals = buildList {
+            if (ect != null) add("nước làm mát $ect độ C")
+            if (volt != null && volt > 5.0) add("điện áp ${String.format(Locale.US, "%.1f", volt).replace(".", " phẩy ")} vôn")
+            if (fuelPct != null) add("xăng còn $fuelPct phần trăm")
+        }
+        return if (vitals.isNotEmpty()) {
+            "Em đang khỏe re luôn $driver ơi! ${vitals.joinToString(", ")}, không có triệu chứng ốm đau gì cả, sẵn sàng đồng hành cùng $driver cả chặng đường dài ạ!"
+        } else {
+            "Em vẫn đang ổn áp lắm $driver ơi! Khi nào cắm OBD2 đầy đủ em sẽ tự theo dõi sát nhiệt độ nước, điện áp, hòa khí và mức xăng để báo ngay nếu thấy trong người khó chịu ạ."
+        }
     }
 
     private fun tryRiddleGame(norm: String, driver: String, isRecentContext: Boolean): String? {

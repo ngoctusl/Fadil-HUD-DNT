@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.fadil.obdhud.assistant.CompanionMemoryStore
+import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.PrefsManager
@@ -103,6 +104,8 @@ class TtsAlertEngine(
     private var lastGpsDownhillWarnMs = 0L
     private var lastImuCoachMs = 0L
     private var lastHeadUnitOverheatMs = 0L
+    private var lastLowFuelWarnMs = 0L
+    private var criticalFuelWarnedThisTrip = false
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
@@ -281,6 +284,7 @@ class TtsAlertEngine(
         fuelTrimAbnormalHits = 0
         cvtSlipStartMs = 0L
                 maintenanceWarnedThisTrip = false
+                criticalFuelWarnedThisTrip = false
             }
             val vStop = data.voltageV
             if (engineWasRunningThisTrip && !lightsLeftOnWarned && vStop != null && vStop in 5.0..12.1) {
@@ -337,7 +341,11 @@ class TtsAlertEngine(
                 val cStr = String.format(Locale.US, "%.1f", crankV).replace(".", " phẩy ")
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                 activeMessages.add("Ắc quy đề yếu ${String.format(Locale.US, "%.1f", crankV)}V")
-                speak("Fadil báo cáo, điện áp ắc quy lúc đề nổ tụt xuống $cStr vôn. Quý khách nên kiểm tra bình sớm để tránh khó đề giữa đường.")
+                OfflineVietnameseBrain.recordCarHealthSymptom(
+                    title = "Tụt huyết áp lúc đề nổ (Ắc quy yếu)",
+                    technicalDetail = "Điện áp ắc quy lúc đề nổ vừa tụt xuống $cStr vôn (mức khỏe chuẩn từ 10 phẩy 2 vôn trở lên). Anh nên kiểm tra bình DIN45 12V-45Ah, siết lại cọc bình và đo dòng sạc máy phát sớm kẻo khó đề giữa đường ạ."
+                )
+                speak("${prefs.driverName} ơi, sáng nay lúc đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh anh cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
             }
         }
 
@@ -354,15 +362,62 @@ class TtsAlertEngine(
                 val cvtDue = prefs.totalOdoKm - prefs.lastCvtChangeKm
                 when {
                     oilDue >= prefs.oilIntervalKm -> {
-                        reminders.add("Xe đã chạy quá ${prefs.oilIntervalKm} ki-lô-mét từ lần thay dầu máy gần nhất.")
+                        val rem = "${prefs.driverName} ơi, em đến lịch đi khám định kỳ rồi — em đã chạy quá ${prefs.oilIntervalKm} cây từ lần thay nhớt gần nhất, cho em đi thay nhớt 5W-30 nhé!"
+                        reminders.add(rem)
+                        OfflineVietnameseBrain.recordCarHealthSymptom(
+                            title = "Đến lịch đi khám thay dầu máy",
+                            technicalDetail = "Em đã chạy quá mốc ${prefs.oilIntervalKm} km từ lần thay nhớt gần nhất. Anh cho em thay nhớt chuẩn 5W-30 đạt tiêu chuẩn Dexos 1 (khoảng 3 phẩy 5 lít, thay cả lọc nhớt là 3 phẩy 7 lít) để máy chạy êm và mát nhất ạ."
+                        )
                     }
                     cvtDue >= prefs.cvtIntervalKm -> {
-                        reminders.add("Đã đến hạn kiểm tra và thay dầu hộp số CVT.")
+                        val rem = "${prefs.driverName} ơi, hộp số của em tới lịch khám định kỳ rồi, anh cho em đi kiểm tra và thay dầu hộp số CVT nhé!"
+                        reminders.add(rem)
+                        OfflineVietnameseBrain.recordCarHealthSymptom(
+                            title = "Đến lịch thay dầu hộp số CVT",
+                            technicalDetail = "Đã đến mốc bảo dưỡng dầu hộp số CVT Jatco JF015E (mỗi 4 vạn km). Anh nhớ thay đúng loại dầu chuẩn CVT (NS-3 hoặc J4) và vệ sinh lọc tinh hộp số để chuyển số mượt ạ."
+                        )
                     }
                 }
             }
             if (reminders.isNotEmpty()) {
                 speak(reminders.joinToString(" "))
+            }
+        }
+
+        // 0E2. Tự kêu đói khi bình xăng thấp (PID 01 2F) + lưu chi tiết kỹ thuật ước lượng số km còn lại
+        val fuelPct = data.fuelLevelPct
+        if (fuelPct != null && isEngineRunning) {
+            val estLiters = (32.0 * fuelPct / 100.0)
+            val estKm = (estLiters / 0.062).toInt().coerceAtLeast(5)
+            val litersStr = String.format(Locale.US, "%.1f", estLiters).replace(".", " phẩy ")
+            when {
+                fuelPct <= 8 -> {
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("Đói xăng! Còn $fuelPct%")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Đói xăng khẩn cấp ($fuelPct%)",
+                        technicalDetail = "Bình xăng 32 lít của em chỉ còn $fuelPct phần trăm (khoảng $litersStr lít, ước chừng chạy được tầm $estKm cây nữa). Để bình cạn dưới 10 phần trăm dễ làm nóng và giảm tuổi thọ bơm xăng, anh ghé cây xăng gần nhất đổ RON 95 giúp em ngay nhé."
+                    )
+                    if (!criticalFuelWarnedThisTrip || now - lastLowFuelWarnMs >= 300_000L) {
+                        criticalFuelWarnedThisTrip = true
+                        lastLowFuelWarnMs = now
+                        speak("${prefs.driverName} ơi em đói lả rồi, bình xăng chỉ còn $fuelPct phần trăm thôi! Mình ghé cây xăng gần nhất cho em uống chút RON 95 ngay kẻo hại bơm xăng ạ!")
+                    }
+                }
+                fuelPct <= 15 -> {
+                    activeMessages.add("Sắp hết xăng ($fuelPct%)")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Bắt đầu đói xăng ($fuelPct%)",
+                        technicalDetail = "Bình xăng 32 lít của em hiện còn $fuelPct phần trăm (khoảng $litersStr lít, đi thêm được tầm $estKm cây). Tiện đường anh cho em ghé cây xăng nạp RON 95 nhé."
+                    )
+                    if (now - lastLowFuelWarnMs >= 600_000L) {
+                        lastLowFuelWarnMs = now
+                        speak("${prefs.driverName} ơi em hơi đói bụng rồi, xăng chỉ còn $fuelPct phần trăm thôi, ước chừng chạy được tầm $estKm cây nữa. Tiện đường cho em ghé uống chút xăng 95 nhé!")
+                    }
+                }
+                fuelPct >= 22 -> {
+                    criticalFuelWarnedThisTrip = false
+                }
             }
         }
 

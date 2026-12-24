@@ -334,7 +334,7 @@ class HeadlessVoiceAssistant(
         if (!offlineReply.isNullOrBlank()) {
             val showDuration = (offlineReply.length * 65L).coerceIn(5_500L, 11_000L)
             val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
-            onVoiceUiUpdate("🤖 Fadil Offline$spkBadge", offlineReply, false, showDuration)
+            onVoiceUiUpdate("🚘 Fadil$spkBadge", offlineReply, false, showDuration)
             onSpeak(offlineReply, false)
             return
         }
@@ -352,8 +352,8 @@ class HeadlessVoiceAssistant(
 
         // Tầng 2: Tra cứu online chính xác (luôn có câu yêu cầu đợi -> tra nhanh trên HUD trước, cần chuyên sâu mới mở Gemini)
         if (!isOnline()) {
-            val noNetMsg = "Hiện xe chưa có mạng 4G để tra trực tuyến. Quý khách vẫn có thể hỏi chuyện xe, bảo dưỡng, luật giao thông, tính nhẩm, đố vui hoặc trò chuyện offline ngay trên thanh HUD ạ."
-            onVoiceUiUpdate("📡 Chế độ Offline", noNetMsg, false, 7_500L)
+            val noNetMsg = "Hiện em chưa có mạng 4G để tra câu này trên mạng. Nhưng anh vẫn cứ hỏi sức khỏe xe, bảo dưỡng, luật giao thông, tính nhẩm, đố vui hoặc tâm sự với em thoải mái nhé!"
+            onVoiceUiUpdate("🚘 Fadil", noNetMsg, false, 7_500L)
             onSpeak(noNetMsg, false)
             return
         }

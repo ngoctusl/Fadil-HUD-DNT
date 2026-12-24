@@ -45,6 +45,8 @@ class Elm327Manager(
 
     private var latestTelemetry = TelemetryData()
     private var controlModuleVoltUnsupported = false
+    private var fuelLevelUnsupported = false
+    private var fuelLevelFailCount = 0
     private var bodySensorUnsupported = false
     private var bodyProbeFailCount = 0
     private var pollCycleCount = 0
@@ -124,6 +126,8 @@ class Elm327Manager(
         }
 
         controlModuleVoltUnsupported = false
+        fuelLevelUnsupported = false
+        fuelLevelFailCount = 0
         bodySensorUnsupported = false
         bodyProbeFailCount = 0
         pollCycleCount = 0
@@ -149,6 +153,7 @@ class Elm327Manager(
             var mapKpa = latestTelemetry.mapKpa
             var stft = latestTelemetry.stftPct
             var ltft = latestTelemetry.ltftPct
+            var fuelLevelPct = latestTelemetry.fuelLevelPct
             var customVal = latestTelemetry.customPidValue
             var seatbeltUnbuckled = latestTelemetry.seatbeltUnbuckled
             var doorAjar = latestTelemetry.doorAjar
@@ -234,6 +239,21 @@ class Elm327Manager(
                 delay(stepDelay)
             }
 
+            // 5B. Mức xăng trong bình (01 2F) - đọc mỗi 6 vòng để xe biết tự kêu đói khi gần hết xăng
+            if (!fuelLevelUnsupported && (pollCycleCount == 1 || pollCycleCount % 6 == 0)) {
+                val raw2f = safeQuery("012F")
+                val parsedFuel = raw2f?.let { PidParser.parseFuelLevelPct(it) }
+                if (parsedFuel != null) {
+                    fuelLevelPct = parsedFuel
+                    fuelLevelFailCount = 0
+                    gotAnyValidData = true
+                } else if (raw2f != null && raw2f.uppercase().contains("NO DATA")) {
+                    fuelLevelFailCount++
+                    if (fuelLevelFailCount >= 3) fuelLevelUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
             // 6. PID mở rộng tùy chỉnh (ví dụ nhiệt độ dầu hộp số CVT) - đọc mỗi 3 vòng
             val customCfg = prefs.customPidConfig
             if (customCfg.enabled && customCfg.command.isNotBlank() && pollCycleCount % 3 == 0) {
@@ -275,6 +295,7 @@ class Elm327Manager(
                     mapKpa = mapKpa,
                     stftPct = stft,
                     ltftPct = ltft,
+                    fuelLevelPct = fuelLevelPct,
                     customPidLabel = if (customCfg.enabled) customCfg.name else "",
                     customPidValue = if (customCfg.enabled) customVal else null,
                     customPidUnit = if (customCfg.enabled) customCfg.unit else "",
