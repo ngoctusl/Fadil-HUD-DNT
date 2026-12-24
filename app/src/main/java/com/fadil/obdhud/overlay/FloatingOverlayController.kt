@@ -5,12 +5,19 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -56,6 +63,7 @@ class FloatingOverlayController(
     private var btnMicIcon: ImageView? = null
     private var micVoiceWaveView: MicVoiceWaveView? = null
     private var bubbleMicBadge: ImageView? = null
+    private var bubbleMicBadgeBg: GradientDrawable? = null
     private var currentMicState: AlwaysOnVoiceWatcher.MicVisualState = AlwaysOnVoiceWatcher.MicVisualState.OFF
     private var currentMicLevel: Float = 0f
     private var tvHeaderStatus: TextView? = null
@@ -191,6 +199,12 @@ class FloatingOverlayController(
         }
         expandedContainer?.background = expandedBgDrawable
         collapsedBubble?.background = bubbleBgDrawable
+        bubbleMicBadgeBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xDD0A1222.toInt())
+            setStroke(dpToPx(1).coerceAtLeast(1), 0x44CBD5E1)
+        }
+        bubbleMicBadge?.background = bubbleMicBadgeBg
 
         applyStyleAndRender()
         startHudFxLoop()
@@ -208,6 +222,7 @@ class FloatingOverlayController(
         bubbleMicBadge = null
         expandedBgDrawable = null
         bubbleBgDrawable = null
+        bubbleMicBadgeBg = null
         musicEnergy = 0f
         musicBeat = 0f
     }
@@ -289,7 +304,7 @@ class FloatingOverlayController(
             setImageResource(iconRes)
             clearColorFilter()
             setColorFilter(iconTint, PorterDuff.Mode.SRC_IN)
-            background = null
+            background = bubbleMicBadgeBg
         }
     }
 
@@ -485,6 +500,7 @@ class FloatingOverlayController(
             syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
+            expandedBgDrawable?.setCornerRadiusDp(16f)
             expandedBgDrawable?.setVisualMode(
                 if (voiceIsListening) HudGlowBorderDrawable.VisualMode.VOICE_LISTENING
                 else HudGlowBorderDrawable.VisualMode.VOICE_REPLY
@@ -507,6 +523,7 @@ class FloatingOverlayController(
             syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
+            expandedBgDrawable?.setCornerRadiusDp(16f)
             expandedBgDrawable?.setVisualMode(HudGlowBorderDrawable.VisualMode.GOODBYE)
             tvHeaderStatus?.visibility = View.VISIBLE
             tvHeaderStatus?.text = "◆ TỔNG KẾT CHUYẾN ĐI (Tự ẩn sau 8s)"
@@ -524,111 +541,33 @@ class FloatingOverlayController(
         if (isCollapsed) {
             expandedContainer?.visibility = View.GONE
             collapsedContainer?.visibility = View.VISIBLE
-            val ectStr = lastData.coolantTempC?.let { "${it}°" }
-                ?: if (lastData.isOxproStandalone) {
-                    val spd = lastData.speedKmh
-                    when {
-                        spd != null && spd > 0 -> "$spd"
-                        lastData.headUnitTempC != null -> "${lastData.headUnitTempC}°"
-                        else -> "GPS"
-                    }
-                } else "--" 
-            collapsedBubble?.text = ectStr
+            val bubbleText = buildCollapsedBubbleText()
+            collapsedBubble?.text = bubbleText
             bubbleBgDrawable?.setVisualMode(normalVisualMode)
         } else {
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
-            expandedBgDrawable?.setVisualMode(normalVisualMode)
 
             val isHorizontal = prefs.hudStyle == HudStyle.HORIZONTAL_BAR
-            val dot = when (lastState) {
-                ConnectionState.CONNECTED -> "●"
-                ConnectionState.DEMO -> "◆"
-                else -> "○"
-            }
+            expandedBgDrawable?.setCornerRadiusDp(if (isHorizontal && lastData.activeAlertText.isBlank()) 22f else 16f)
+            expandedBgDrawable?.setVisualMode(normalVisualMode)
 
             if (isHorizontal) {
                 tvHeaderStatus?.visibility = View.GONE
             } else {
                 tvHeaderStatus?.visibility = View.VISIBLE
-                tvHeaderStatus?.text = if (lastData.isOxproStandalone) "📡 OXPRO" else "$dot ${lastState.labelVi}"
-            }
-
-            val items = mutableListOf<String>()
-            if (lastData.isOxproStandalone) {
-                val spdStr = lastData.speedKmh?.let { "$it km/h" } ?: "-- km/h"
-                val headStr = if (lastData.headingVi.isNotBlank()) " ${lastData.headingVi}" else ""
-                items.add(if (isHorizontal) "📡 $spdStr$headStr" else "GPS: $spdStr$headStr")
-                if (lastData.altitudeM != null) {
-                    val slp = lastData.slopePct?.let { String.format(Locale.US, " %+.1f%%", it) } ?: ""
-                    items.add(if (isHorizontal) "▲${lastData.altitudeM}m$slp" else "Độ cao: ${lastData.altitudeM}m$slp")
+                val dot = when (lastState) {
+                    ConnectionState.CONNECTED -> "●"
+                    ConnectionState.DEMO -> "◆"
+                    else -> "○"
                 }
-                items.add(if (isHorizontal) "Eco ${lastData.ecoScore}" else "Lái êm: Eco ${lastData.ecoScore} • G ${String.format(Locale.US, "%.2f", lastData.gForce)}")
-                lastData.headUnitTempC?.let {
-                    items.add(if (isHorizontal) "CPU ${it}°C" else "Màn OXPRO: ${it}°C")
-                }
-            } else {
-            if (isHorizontal) items.add(dot)
-            if (prefs.showEct) {
-                val ect = lastData.coolantTempC?.let { "${it}°C" } ?: "--°C"
-                items.add(if (isHorizontal) ect else "Nước: $ect")
-            }
-            if (prefs.showVoltage) {
-                val volt = lastData.voltageV?.let { String.format(Locale.US, "%.1fV", it) } ?: "--V"
-                items.add(if (isHorizontal) volt else "Áp: $volt")
-            }
-            if (prefs.showRpm) {
-                val rpm = lastData.rpm?.toString() ?: "--"
-                items.add(if (isHorizontal) "${rpm}rpm" else "RPM: $rpm")
-            }
-            if (prefs.showSpeed) {
-                val spd = lastData.speedKmh?.let { "$it km/h" } ?: "--"
-                items.add(if (isHorizontal) spd else "Tốc: $spd")
-            }
-            if (prefs.showLoad) {
-                val load = lastData.engineLoadPct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--%"
-                items.add(if (isHorizontal) "Tải $load" else "Tải: $load")
-            }
-            if (prefs.showThrottle) {
-                val thr = lastData.throttlePct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--%"
-                items.add(if (isHorizontal) "Ga $thr" else "Ga: $thr")
-            }
-            if (prefs.showFuelTrim) {
-                val stft = lastData.stftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"
-                val ltft = lastData.ltftPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--"
-                items.add("FT: $stft/$ltft")
-            }
-            if (prefs.fuelEcoEnabled && prefs.showFuelEco) {
-                val fuelStr = lastData.instantFuelLPer100Km?.let {
-                    String.format(Locale.US, "%.1fL/100", it)
-                } ?: lastData.instantFuelLPerHour?.let {
-                    String.format(Locale.US, "%.1fL/h", it)
-                } ?: "--"
-                items.add(if (isHorizontal) "$fuelStr • Eco${lastData.ecoScore}" else "Xăng: $fuelStr (Eco ${lastData.ecoScore})")
-            }
-            if (prefs.altitudeSlopeEnabled && prefs.showAltitudeSlope && lastData.altitudeM != null) {
-                val alt = "${lastData.altitudeM}m"
-                val slp = lastData.slopePct?.let { String.format(Locale.US, " %+.1f%%", it) } ?: ""
-                items.add(if (isHorizontal) "▲$alt$slp" else "Độ cao: $alt$slp")
-            }
-            if (prefs.customPidConfig.enabled) {
-                val cVal = lastData.customPidValue?.let {
-                    String.format(Locale.US, "%.0f%s", it, lastData.customPidUnit)
-                } ?: "--"
-                items.add("${lastData.customPidLabel.take(8)}: $cVal")
-            }
+                tvHeaderStatus?.text = if (lastData.isOxproStandalone) "OXPRO GPS" else "$dot ${lastState.labelVi.uppercase(Locale.ROOT)}"
             }
 
             tvMetricsBody?.maxWidth = Int.MAX_VALUE
             tvMetricsBody?.maxLines = 8
             tvMetricsBody?.ellipsize = null
-            tvMetricsBody?.text = if (items.isEmpty()) {
-                "Nhấn giữ để cài đặt"
-            } else if (isHorizontal) {
-                items.joinToString("  │  ")
-            } else {
-                items.joinToString("\n")
-            }
+            tvMetricsBody?.text = buildModernMetricsText(isHorizontal)
 
             if (lastData.activeAlertText.isNotBlank()) {
                 tvAlertBanner?.visibility = View.VISIBLE
@@ -637,5 +576,248 @@ class FloatingOverlayController(
                 tvAlertBanner?.visibility = View.GONE
             }
         }
+    }
+
+    private fun SpannableStringBuilder.appendStyled(
+        text: String,
+        color: Int,
+        bold: Boolean = false,
+        relSize: Float = 1f
+    ) {
+        if (text.isEmpty()) return
+        val start = length
+        append(text)
+        val end = length
+        setSpan(ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (bold) {
+            setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (relSize != 1f) {
+            setSpan(RelativeSizeSpan(relSize), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun ectColor(tempC: Int?): Int = when {
+        tempC == null -> 0xFF94A3B8.toInt()
+        tempC >= 103 -> 0xFFFB7185.toInt() // Đỏ san hô cảnh báo nóng
+        tempC >= 98 -> 0xFFFBBF24.toInt()  // Vàng hổ phách hơi cao
+        tempC < 65 -> 0xFF7DD3FC.toInt()   // Xanh băng máy còn nguội
+        else -> 0xFFF8FAFC.toInt()         // Trắng sáng chuẩn
+    }
+
+    private fun voltageColor(voltV: Double?): Int = when {
+        voltV == null -> 0xFF94A3B8.toInt()
+        voltV < 12.2 || voltV > 14.8 -> 0xFFFB7185.toInt()
+        voltV < 12.6 -> 0xFFFBBF24.toInt()
+        else -> 0xFF86EFAC.toInt()
+    }
+
+    private fun ecoColor(score: Int): Int = when {
+        score >= 85 -> 0xFF4ADE80.toInt()
+        score >= 65 -> 0xFFFBBF24.toInt()
+        else -> 0xFFFB7185.toInt()
+    }
+
+    private fun buildCollapsedBubbleText(): CharSequence {
+        val sb = SpannableStringBuilder()
+        val subColor = 0xFF94A3B8.toInt()
+        val ect = lastData.coolantTempC
+        if (ect != null) {
+            sb.appendStyled("${ect}°", ectColor(ect), bold = true, relSize = 1.08f)
+            sb.appendStyled("
+NƯỚC", subColor, bold = false, relSize = 0.56f)
+            return sb
+        }
+        if (lastData.isOxproStandalone) {
+            val spd = lastData.speedKmh
+            when {
+                spd != null && spd > 0 -> {
+                    sb.appendStyled("$spd", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.12f)
+                    sb.appendStyled("
+KM/H", subColor, bold = false, relSize = 0.54f)
+                }
+                lastData.headUnitTempC != null -> {
+                    sb.appendStyled("${lastData.headUnitTempC}°", 0xFFF8FAFC.toInt(), bold = true, relSize = 1.05f)
+                    sb.appendStyled("
+CPU", subColor, bold = false, relSize = 0.56f)
+                }
+                else -> {
+                    sb.appendStyled("GPS", 0xFF38BDF8.toInt(), bold = true, relSize = 0.92f)
+                }
+            }
+            return sb
+        }
+        sb.appendStyled("--°", 0xFF94A3B8.toInt(), bold = true, relSize = 1.02f)
+        sb.appendStyled("
+OBD", subColor, bold = false, relSize = 0.56f)
+        return sb
+    }
+
+    private fun buildModernMetricsText(isHorizontal: Boolean): CharSequence {
+        val sb = SpannableStringBuilder()
+        val colValue = 0xFFF8FAFC.toInt()
+        val colMuted = 0xFF94A3B8.toInt()
+        val colSep = 0xFF475569.toInt()
+        val colCyan = 0xFF7DD3FC.toInt()
+        var count = 0
+
+        fun addSep() {
+            if (count > 0) {
+                if (isHorizontal) {
+                    sb.appendStyled("  ·  ", colSep, bold = true, relSize = 0.95f)
+                } else {
+                    sb.append("
+")
+                }
+            }
+            count++
+        }
+
+        if (lastData.isOxproStandalone) {
+            addSep()
+            val spdStr = lastData.speedKmh?.toString() ?: "--"
+            if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.80f)
+            sb.appendStyled(spdStr, 0xFFE0F2FE.toInt(), bold = true)
+            sb.appendStyled(" km/h", colMuted, relSize = 0.76f)
+            if (lastData.headingVi.isNotBlank()) {
+                sb.appendStyled(" ${lastData.headingVi}", colCyan, bold = true, relSize = 0.80f)
+            }
+
+            if (lastData.altitudeM != null) {
+                addSep()
+                if (!isHorizontal) sb.appendStyled("Độ cao  ", colMuted, relSize = 0.80f)
+                sb.appendStyled("▲", colCyan, relSize = 0.76f)
+                sb.appendStyled("${lastData.altitudeM}", colValue, bold = true)
+                sb.appendStyled("m", colMuted, relSize = 0.76f)
+                lastData.slopePct?.let {
+                    val slpColor = if (abs(it) >= 7.0) 0xFFFBBF24.toInt() else colMuted
+                    sb.appendStyled(String.format(Locale.US, " %+.0f%%", it), slpColor, bold = abs(it) >= 7.0, relSize = 0.78f)
+                }
+            }
+
+            addSep()
+            sb.appendStyled(if (isHorizontal) "Eco " else "Lái êm  ", colMuted, relSize = 0.78f)
+            sb.appendStyled("${lastData.ecoScore}", ecoColor(lastData.ecoScore), bold = true)
+            if (!isHorizontal) {
+                sb.appendStyled("  ·  G ", colMuted, relSize = 0.78f)
+                sb.appendStyled(String.format(Locale.US, "%.2f", lastData.gForce), colValue, bold = true, relSize = 0.88f)
+            }
+
+            lastData.headUnitTempC?.let { cpuT ->
+                addSep()
+                sb.appendStyled(if (isHorizontal) "CPU " else "Màn OXPRO  ", colMuted, relSize = 0.78f)
+                val cpuCol = if (cpuT >= 75) 0xFFFBBF24.toInt() else colValue
+                sb.appendStyled("$cpuT", cpuCol, bold = true)
+                sb.appendStyled("°C", colMuted, relSize = 0.76f)
+            }
+            return sb
+        }
+
+        // Chấm trạng thái OBD2 siêu gọn ở đầu thanh ngang
+        if (isHorizontal) {
+            val (dotChar, dotCol) = when (lastState) {
+                ConnectionState.CONNECTED -> "● " to 0xFF22C55E.toInt()
+                ConnectionState.DEMO -> "◆ " to 0xFF38BDF8.toInt()
+                else -> "○ " to 0xFF64748B.toInt()
+            }
+            sb.appendStyled(dotChar, dotCol, bold = true, relSize = 0.78f)
+        }
+
+        if (prefs.showEct) {
+            addSep()
+            if (!isHorizontal) sb.appendStyled("Nước  ", colMuted, relSize = 0.80f)
+            val ect = lastData.coolantTempC
+            sb.appendStyled(ect?.toString() ?: "--", ectColor(ect), bold = true)
+            sb.appendStyled("°C", colMuted, relSize = 0.76f)
+        }
+        if (prefs.showVoltage) {
+            addSep()
+            if (!isHorizontal) sb.appendStyled("Ắc quy  ", colMuted, relSize = 0.80f)
+            val v = lastData.voltageV
+            val vStr = v?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+            sb.appendStyled(vStr, voltageColor(v), bold = true)
+            sb.appendStyled("V", colMuted, relSize = 0.76f)
+        }
+        if (prefs.showRpm) {
+            addSep()
+            if (!isHorizontal) sb.appendStyled("Vòng tua  ", colMuted, relSize = 0.80f)
+            val rpm = lastData.rpm
+            val rpmCol = if (rpm != null && rpm >= 3600) 0xFFFBBF24.toInt() else colValue
+            sb.appendStyled(rpm?.toString() ?: "--", rpmCol, bold = true)
+            sb.appendStyled(" rpm", colMuted, relSize = 0.72f)
+        }
+        if (prefs.showSpeed) {
+            addSep()
+            if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.80f)
+            val spd = lastData.speedKmh
+            sb.appendStyled(spd?.toString() ?: "--", 0xFFE0F2FE.toInt(), bold = true)
+            sb.appendStyled(" km/h", colMuted, relSize = 0.74f)
+        }
+        if (prefs.showLoad) {
+            addSep()
+            sb.appendStyled(if (isHorizontal) "Tải " else "Tải máy  ", colMuted, relSize = 0.78f)
+            val loadStr = lastData.engineLoadPct?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
+            sb.appendStyled(loadStr, colValue, bold = true)
+            sb.appendStyled("%", colMuted, relSize = 0.76f)
+        }
+        if (prefs.showThrottle) {
+            addSep()
+            sb.appendStyled(if (isHorizontal) "Ga " else "Bướm ga  ", colMuted, relSize = 0.78f)
+            val thrStr = lastData.throttlePct?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
+            sb.appendStyled(thrStr, colValue, bold = true)
+            sb.appendStyled("%", colMuted, relSize = 0.76f)
+        }
+        if (prefs.showFuelTrim) {
+            addSep()
+            sb.appendStyled("FT ", colMuted, relSize = 0.78f)
+            val stft = lastData.stftPct?.let { String.format(Locale.US, "%+.0f", it) } ?: "--"
+            val ltft = lastData.ltftPct?.let { String.format(Locale.US, "%+.0f", it) } ?: "--"
+            sb.appendStyled("$stft/$ltft", colValue, bold = true, relSize = 0.90f)
+            sb.appendStyled("%", colMuted, relSize = 0.74f)
+        }
+        if (prefs.fuelEcoEnabled && prefs.showFuelEco) {
+            addSep()
+            if (!isHorizontal) sb.appendStyled("Xăng  ", colMuted, relSize = 0.80f)
+            val f100 = lastData.instantFuelLPer100Km
+            val fh = lastData.instantFuelLPerHour
+            when {
+                f100 != null -> {
+                    sb.appendStyled(String.format(Locale.US, "%.1f", f100), colValue, bold = true)
+                    sb.appendStyled("L", colMuted, relSize = 0.74f)
+                }
+                fh != null -> {
+                    sb.appendStyled(String.format(Locale.US, "%.1f", fh), colValue, bold = true)
+                    sb.appendStyled("L/h", colMuted, relSize = 0.74f)
+                }
+                else -> sb.appendStyled("--", colMuted, bold = true)
+            }
+            sb.appendStyled("  Eco ", colMuted, relSize = 0.76f)
+            sb.appendStyled("${lastData.ecoScore}", ecoColor(lastData.ecoScore), bold = true)
+        }
+        if (prefs.altitudeSlopeEnabled && prefs.showAltitudeSlope && lastData.altitudeM != null) {
+            addSep()
+            if (!isHorizontal) sb.appendStyled("Độ cao  ", colMuted, relSize = 0.80f)
+            sb.appendStyled("▲", colCyan, relSize = 0.76f)
+            sb.appendStyled("${lastData.altitudeM}", colValue, bold = true)
+            sb.appendStyled("m", colMuted, relSize = 0.74f)
+            lastData.slopePct?.let {
+                val slpColor = if (abs(it) >= 7.0) 0xFFFBBF24.toInt() else colMuted
+                sb.appendStyled(String.format(Locale.US, " %+.0f%%", it), slpColor, bold = abs(it) >= 7.0, relSize = 0.78f)
+            }
+        }
+        if (prefs.customPidConfig.enabled) {
+            addSep()
+            sb.appendStyled("${lastData.customPidLabel.take(8)} ", colMuted, relSize = 0.78f)
+            val cVal = lastData.customPidValue?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
+            sb.appendStyled(cVal, colCyan, bold = true)
+            if (lastData.customPidUnit.isNotBlank()) {
+                sb.appendStyled(lastData.customPidUnit, colMuted, relSize = 0.74f)
+            }
+        }
+
+        if (count == 0) {
+            sb.appendStyled("Nhấn giữ để cài đặt", colMuted, relSize = 0.86f)
+        }
+        return sb
     }
 }

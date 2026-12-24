@@ -4,27 +4,29 @@
     android:layout_height="wrap_content"
     android:padding="4dp">
 
-    <!-- Chế độ mở rộng nhỏ gọn đè góc màn hình Vietmap Live / Google Maps -->
+    <!-- Thanh HUD kính mờ hiện đại (Dynamic Island / MBUX Capsule) siêu gọn trên Vietmap Live -->
     <LinearLayout
         android:id="@+id/overlayExpandedContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:minWidth="120dp"
+        android:minWidth="112dp"
         android:orientation="vertical"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="6dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="7dp">
 
         <TextView
             android:id="@+id/tvOverlayStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="3dp"
-            android:text="○ OBD2"
-            android:textColor="#38BDF8"
-            android:textSize="11sp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.06"
+            android:text="● OBD2"
+            android:textColor="#7DD3FC"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
-        <!-- Hàng Mic (bên trái) + Sóng thu giọng nói + Thông số nằm chung 1 hàng, nền trong suốt -->
+        <!-- Hàng chính: Cụm Mic + vạch mảnh phân tách + Thông số phân cấp màu hiện đại -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -35,16 +37,16 @@
                 android:id="@+id/btnOverlayMic"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
                 android:background="@android:color/transparent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingVertical="1dp">
+                android:paddingVertical="1dp"
+                android:paddingEnd="2dp">
 
                 <ImageView
                     android:id="@+id/ivOverlayMicIcon"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:background="@android:color/transparent"
                     android:contentDescription="Mic"
                     android:padding="1dp"
@@ -53,22 +55,34 @@
 
                 <com.fadil.obdhud.overlay.MicVoiceWaveView
                     android:id="@+id/micVoiceWave"
-                    android:layout_width="13dp"
-                    android:layout_height="18dp"
+                    android:layout_width="12dp"
+                    android:layout_height="16dp"
                     android:layout_marginStart="2dp"
                     android:background="@android:color/transparent" />
             </LinearLayout>
+
+            <View
+                android:id="@+id/viewOverlayDivider"
+                android:layout_width="1dp"
+                android:layout_height="16dp"
+                android:layout_marginHorizontal="7dp"
+                android:background="#33CBD5E1" />
 
             <TextView
                 android:id="@+id/tvOverlayMetrics"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:lineSpacingExtra="2dp"
-                android:text="Nước: --&#10;Áp: --&#10;RPM: --"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:lineSpacingExtra="3dp"
+                android:shadowColor="#88000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="2"
+                android:text="90°C · 14.1V"
+                android:textColor="#F8FAFC"
+                android:textSize="14.5sp" />
         </LinearLayout>
 
         <TextView
@@ -76,38 +90,45 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:textColor="#FFF59D"
-            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="#FEF08A"
+            android:textSize="11.5sp"
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Chế độ thu gọn thành nút tròn (chạm 1 lần để đổi qua lại) + biểu tượng mic không nền ở góc trái -->
+    <!-- Nút tròn thu gọn tối giản + huy hiệu mic rõ nét ở góc dưới trái -->
     <FrameLayout
         android:id="@+id/overlayCollapsedContainer"
-        android:layout_width="60dp"
-        android:layout_height="60dp"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/overlayCollapsedBubble"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:layout_gravity="top|end"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
+            android:includeFontPadding="false"
+            android:lineSpacingMultiplier="0.92"
+            android:shadowColor="#88000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="2"
             android:text="--°"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="#F8FAFC"
+            android:textSize="13.5sp" />
 
         <ImageView
             android:id="@+id/tvBubbleMicBadge"
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:layout_gravity="bottom|start"
-            android:background="@android:color/transparent"
             android:contentDescription="Mic"
-            android:padding="1dp"
+            android:padding="2.5dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_hud_mic" />
     </FrameLayout>

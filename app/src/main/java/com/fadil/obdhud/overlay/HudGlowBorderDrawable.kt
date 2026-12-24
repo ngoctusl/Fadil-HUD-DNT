@@ -38,6 +38,7 @@ class HudGlowBorderDrawable(
     }
 
     private var mode: VisualMode = VisualMode.NORMAL_CHILL
+    private var customCornerDp: Float = 18f
     private var sweepAngleDeg: Float = 0f
     private var breathePhase: Float = 0f
     private var smoothEnergy: Float = 0f
@@ -80,6 +81,13 @@ class HudGlowBorderDrawable(
         if (mode != newMode) {
             mode = newMode
             shaderDirty = true
+            invalidateSelf()
+        }
+    }
+
+    fun setCornerRadiusDp(dpVal: Float) {
+        if (customCornerDp != dpVal) {
+            customCornerDp = dpVal
             invalidateSelf()
         }
     }
@@ -262,7 +270,7 @@ class HudGlowBorderDrawable(
 
         val borderStroke = dp(if (isOval) 2.1f else 1.75f) + dp(0.65f) * (energy * 0.6f + beat * 0.4f)
         val inset = borderStroke * 0.5f + dp(0.5f)
-        val cornerRadius = if (isOval) minOf(w, h) * 0.5f else dp(13f)
+        val cornerRadius = if (isOval) minOf(w, h) * 0.5f else dp(customCornerDp).coerceAtMost(h * 0.5f)
 
         rectF.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
 
