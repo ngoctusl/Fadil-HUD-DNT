@@ -405,7 +405,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
 
         binding.webGeminiCopilot.evaluateJavascript(js) { raw ->
             val parsed = runCatching {
-                val unquoted = JSONObject("{"v":$raw}").getString("v")
+                val unquoted = JSONObject("{\"v\":$raw}").getString("v")
                 JSONObject(unquoted)
             }.getOrNull()
             if (parsed == null || !parsed.optBoolean("ok", false)) {
@@ -449,7 +449,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
 
         binding.webGeminiCopilot.evaluateJavascript(js) { raw ->
             val parsed = runCatching {
-                val unquoted = JSONObject("{"v":$raw}").getString("v")
+                val unquoted = JSONObject("{\"v\":$raw}").getString("v")
                 JSONObject(unquoted)
             }.getOrNull()
             val count = parsed?.optInt("count", 0) ?: 0
@@ -537,8 +537,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
     private fun findLastSentenceBoundary(text: String): Int {
         for (i in text.length - 1 downTo 0) {
             val c = text[i]
-            if (c == '.' || c == '!' || c == '?' || c == '
-') {
+            if (c == '.' || c == '!' || c == '?' || c == '\n') {
                 return i
             }
         }

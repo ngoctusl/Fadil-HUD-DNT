@@ -632,8 +632,8 @@ class TtsAlertEngine(
 
     private fun normalizeForVietnameseTts(raw: String): String {
         return raw
-            .replace(Regex("""(?i)vin\s*fast\s+fadil"""), "Vin phát Pha đin")
-            .replace(Regex("""(?i)\bfadil\b"""), "Vin phát Pha đin")
+            .replace(Regex("""(?i)vin\s*fast\s+fadil"""), "Vin phát Pha điu")
+            .replace(Regex("""(?i)\bfadil\b"""), "Vin phát Pha điu")
             .replace(Regex("""(?i)\bvin\s*fast\b"""), "Vin phát")
             .replace(Regex("""(?i)\boxpro\b"""), "Ốc prô")
             .replace(Regex("""(?i)\bvgate\s+icar\s+pro\b"""), "Vi gết ai ca prô")
