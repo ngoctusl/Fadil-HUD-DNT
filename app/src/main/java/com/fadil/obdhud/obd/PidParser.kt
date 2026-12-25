@@ -116,6 +116,15 @@ object PidParser {
         return if (c in -30..65) c else null
     }
 
+    // 01 01: Trạng thái đèn Check Engine (MIL = bit 7 byte A) & số mã lỗi DTC (bits 0..6)
+    fun parseMilAndDtcCount(raw: String): Pair<Boolean, Int>? {
+        val b = extractBytes(raw, "4101") ?: return null
+        val a = b[0]
+        val milOn = (a and 0x80) != 0
+        val count = a and 0x7F
+        return milOn to count
+    }
+
     /**
      * Giải mã PID mở rộng tùy chỉnh (ví dụ lệnh "221940" -> phản hồi "621940...")
      * và tính toán theo công thức đơn giản như "A-40", "(A*256+B)/10", "A*0.5-40".
@@ -199,18 +208,5 @@ object SimpleFormulaEvaluator {
     fun evaluate(expression: String, vars: Map<Char, Double>): Double {
         val expr = expression.uppercase().replace(" ", "")
         return Parser(expr, vars).parseExpression()
-    }
-
-    /**
-     * Giải mã PID 01 01 (Monitor status since DTCs cleared):
-     * - Trả về Pair(milOn: Boolean, dtcCount: Int) hoặc null nếu không hợp lệ.
-     * - Byte A: bit 7 (0x80) là đèn Check Engine (MIL), bits 0..6 (0x7F) là số lượng mã lỗi đang lưu.
-     */
-    fun parseMilAndDtcCount(raw: String): Pair<Boolean, Int>? {
-        val bytes = extractPidBytes(raw, "4101", 1) ?: return null
-        val a = bytes[0]
-        val milOn = (a and 0x80) != 0
-        val count = a and 0x7F
-        return milOn to count
     }
 }

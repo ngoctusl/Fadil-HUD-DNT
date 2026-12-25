@@ -66,7 +66,7 @@ object HeadlessGeminiApiEngine {
         )
 
         for (model in MODELS) {
-            val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 260)
+            val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 340)
             val reply = callGeminiEndpoint(model, apiKey, payload).first
             if (!reply.isNullOrBlank()) {
                 return sanitizeForSpokenTts(reply)
@@ -163,7 +163,7 @@ object HeadlessGeminiApiEngine {
             append("Bạn là Fadil — người bạn đồng hành bằng giọng nói trên chiếc VinFast Fadil 2019 màu đỏ. ")
             append("Bạn xưng 'em', gọi người đang nói là '$driver'. ")
             append("Phong cách: nói chuyện tự nhiên, ấm áp, thông minh, dí dỏm nhẹ nhàng như một người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
-            append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. ")
+            append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi đọc thơ, ca dao hoặc sáng tác thơ (4 đến 8 câu), LUÔN xuống dòng rõ ràng sau mỗi câu thơ để bộ đọc tự động nhận diện vần nhịp và bật nhạc đệm êm. ")
             append("Bối cảnh hiện tại: lúc $timeStr. ")
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
@@ -213,13 +213,32 @@ object HeadlessGeminiApiEngine {
     }
 
     private fun sanitizeForSpokenTts(raw: String): String {
-        return raw
+        val cleaned = raw
+            .replace("
+", "
+")
             .replace(Regex("""[*_`#~]+"""), "")
             .replace(Regex("""(?m)^\s*[-•]\s+"""), "")
-            .replace(Regex("""
-+"""), ". ")
-            .replace(Regex("""\s+"""), " ")
             .trim()
-            .take(420)
+        val lines = cleaned.split("
+").map { it.trim() }
+        val shortVerseLines = lines.count { l ->
+            val wc = l.split(Regex("""\s+""")).count { it.isNotBlank() }
+            wc in 4..10 && !l.endsWith(":")
+        }
+        return if (shortVerseLines >= 2) {
+            // Giữ nguyên ngắt dòng thơ để TtsAlertEngine tự nhận diện nhịp thơ & bật nhạc đệm êm
+            cleaned.replace(Regex("""
+{3,}"""), "
+
+").take(680)
+        } else {
+            cleaned
+                .replace(Regex("""
++"""), ". ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .take(460)
+        }
     }
 }

@@ -849,12 +849,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_PAUSE_VOICE_WATCH))
         val prompts = listOf(
-            "Câu 1/3: “Xin chào VinFast Fadil, hôm nay trời đẹp quá”",
-            "Câu 2/3: “Fadil ơi kiểm tra giúp mình nhiệt độ nước làm mát”",
-            "Câu 3/3: “Mở nhạc nhẹ một chút rồi đi tiếp nhé”"
+            "Mẫu 1/6 (Giọng bình thường): “Xin chào VinFast Fadil, hôm nay trời đẹp quá”",
+            "Mẫu 2/6 (Gọi nhanh): “Fadil ơi kiểm tra giúp anh nhiệt độ nước làm mát”",
+            "Mẫu 3/6 (Nói to, nhấn mạnh): “Fadil ơi mở nhạc lên rồi dẫn đường về nhà nhé!”",
+            "Mẫu 4/6 (Giọng nhẹ, trầm buổi tối): “Chạy chậm lại một chút cho êm nhé em”",
+            "Mẫu 5/6 (Hỏi tự nhiên): “Xe còn bao nhiêu phần trăm xăng, ắc quy ổn không?”",
+            "Mẫu 6/6 (Ngân nga / đổi giọng vui): “La là la... hôm nay đi chơi vui quá đi thôi”"
         )
         val progressDialog = AlertDialog.Builder(this)
-            .setTitle("🎤 Đang thu 3 câu mẫu (tăng độ nét tối đa)...")
+            .setTitle("🎤 Thu 6 mẫu đa sắc thái (nói, gọi, trầm, hát)...")
             .setMessage(prompts[0])
             .setCancelable(false)
             .show()

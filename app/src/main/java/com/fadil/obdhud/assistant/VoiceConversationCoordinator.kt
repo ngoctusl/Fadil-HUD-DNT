@@ -71,10 +71,16 @@ class VoiceConversationCoordinator(
         }
 
         // 2. Phát hiện giọng LẠ (chưa khớp ai hoặc chưa đặt tên)
-        val isUnknownOrUnnamed = profile == null || !profile.isNamed
+        // Chống hỏi nhầm "ai đấy?" khi Chủ xe đang hát, nói to/nhỏ, cười hoặc đổi giọng nhẹ (vùng đệm ownerScore)
+        val likelyOwnerVoiceShift = owner != null &&
+            profile == null &&
+            match.ownerScore >= (if (sample.isNeural) 0.37f else 0.56f)
+        val effectiveProfile = if (likelyOwnerVoiceShift) owner else profile
+        val isUnknownOrUnnamed = effectiveProfile == null || !effectiveProfile.isNamed
         if (isUnknownOrUnnamed) {
             if (prefs.curiousStrangerNamingEnabled &&
                 owner != null &&
+                !likelyOwnerVoiceShift &&
                 now - lastStrangerAskMs >= STRANGER_ASK_COOLDOWN_MS &&
                 isMeaningfulSentence(spoken)
             ) {
@@ -105,7 +111,7 @@ class VoiceConversationCoordinator(
         }
 
         // 3. Kiểm tra quyền trả lời của hồ sơ giọng nói này
-        if (profile != null && !profile.allowReply) {
+        if (effectiveProfile != null && !effectiveProfile.allowReply) {
             return
         }
 
@@ -146,7 +152,7 @@ class VoiceConversationCoordinator(
             }
         }
 
-        val speakerName = profile?.takeIf { it.isNamed }?.name
+        val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
         lastAssistantReplyMs = now
         // Hiện nhanh câu vừa nghe được trên HUD để người lái biết xe đã bắt chuẩn tiếng
         if (hasWake || inFollowUpWindow) {
@@ -395,7 +401,7 @@ class VoiceConversationCoordinator(
 
     companion object {
         private const val NAMING_TIMEOUT_MS = 22_000L
-        private const val STRANGER_ASK_COOLDOWN_MS = 180_000L
+        private const val STRANGER_ASK_COOLDOWN_MS = 360_000L
         private const val FOLLOW_UP_WINDOW_MS = 25_000L
 
         private val WAKE_WORDS = listOf(

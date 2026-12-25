@@ -536,6 +536,10 @@ object OfflineVietnameseBrain {
             rememberTurn(raw, norm, "true_false", it)
             return it
         }
+        tryPoetryRequest(norm, driver)?.let {
+            rememberTurn(rawText, norm, "poetry", it)
+            return it
+        }
         tryRiddleGame(norm, driver, isRecentContext)?.let {
             rememberTurn(raw, norm, "riddle", it)
             return it
@@ -941,6 +945,91 @@ object OfflineVietnameseBrain {
             }
         }
         return null
+    }
+
+    private fun tryPoetryRequest(norm: String, driver: String): String? {
+        val asksPoem = containsAny(
+            norm,
+            "doc tho", "ngam tho", "lam tho", "lam bai tho", "doc bai tho", "tang bai tho",
+            "doc ca dao", "tho luc bat", "tho tay bac", "tho son la", "tho vui", "tho tinh", "tho dem"
+        )
+        if (!asksPoem) return null
+
+        val tayBacPoems = listOf(
+            "Dạ em ngâm tặng $driver bốn câu lục bát Tây Bắc nghe cho êm nhé:
+" +
+                "Đèo cao mây phủ lưng trời,
+" +
+                "Fadil lướt nhẹ gọi mời gió xuân.
+" +
+                "Đường xa có bạn ân cần,
+" +
+                "Vững tay lái nhỏ, muôn phần bình an.
+" +
+                "Nghe có êm tai không $driver ơi?",
+            "Gửi $driver đôi vần nhớ núi rừng Sơn La ạ:
+" +
+                "Sương giăng trắng xóa sườn đồi,
+" +
+                "Hoa ban nở muộn gọi người phương xa.
+" +
+                "Vòng xe uốn lượn mượt mà,
+" +
+                "Đường về ấm áp như là mùa xuân."
+        )
+        val funnyPoems = listOf(
+            "Có ngay bốn câu thơ vui giải khuây cho $driver tỉnh táo nhé:
+" +
+                "Fadil nhỏ nhắn mà hăng,
+" +
+                "Leo đèo vượt dốc chẳng bằng lòng thua.
+" +
+                "Đường đông cứ giữ đều ga,
+" +
+                "Xăng ăn tiết kiệm, cả nhà đều vui!
+" +
+                "Hihi, $driver thấy em làm thơ có duyên không nào?",
+            "Em tặng $driver bài thơ vui trên đường nha:
+" +
+                "Ra đường nhớ giữ khoảng xa,
+" +
+                "Đèn xanh mới chạy, đừng mà vội nha.
+" +
+                "Có em ngồi cạnh ngân nga,
+" +
+                "Đường dài hóa ngắn, về nhà bình yên."
+        )
+        val lovePoems = listOf(
+            "Dạ em đọc tặng $driver bốn câu lục bát dịu dàng nhé:
+" +
+                "Chiều nghiêng nắng đổ ven đường,
+" +
+                "Gió lay khẽ chạm vấn vương mây trời.
+" +
+                "Dẫu đi muôn dặm xa xôi,
+" +
+                "Bình yên vẫn đợi nụ cười người thương."
+        )
+        val nightPoems = listOf(
+            "Đêm xuống rồi, em ngâm nhỏ tặng $driver vài câu cho thư thái nhé:
+" +
+                "Đèn vàng trải nhẹ đường khuya,
+" +
+                "Bánh xe quay đều đón mùa gió sương.
+" +
+                "Lòng thanh thản giữa dặm trường,
+" +
+                "Chậm thôi một nhịp, yêu thương ngập tràn."
+        )
+
+        val pool = when {
+            containsAny(norm, "tay bac", "son la", "deo", "nui") -> tayBacPoems
+            containsAny(norm, "vui", "hai", "cuoi", "tinh tao") -> funnyPoems
+            containsAny(norm, "tinh", "yeu", "ca dao", "ngot") -> lovePoems
+            containsAny(norm, "dem", "khuya", "chill", "buon") -> nightPoems
+            else -> tayBacPoems + funnyPoems + lovePoems + nightPoems
+        }
+        return pool.random()
     }
 
     private fun tryRiddleGame(norm: String, driver: String, isRecentContext: Boolean): String? {

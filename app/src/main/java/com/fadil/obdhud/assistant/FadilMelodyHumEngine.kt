@@ -49,6 +49,11 @@ object FadilMelodyHumEngine {
     @Volatile var isHumming: Boolean = false
         private set
 
+    @Volatile private var padThread: Thread? = null
+    @Volatile private var padStopRequested = false
+    @Volatile var isPoetryPadPlaying: Boolean = false
+        private set
+
     var onHummingStateChanged: ((Boolean) -> Unit)? = null
     var onVisualizerPcm: ((pcm: ShortArray, len: Int, rms: Float) -> Unit)? = null
 
@@ -56,6 +61,117 @@ object FadilMelodyHumEngine {
         stopRequested = true
         playThread?.interrupt()
         playThread = null
+        stopSoftPoetryPad()
+    }
+
+    /**
+     * Bật lớp nhạc đệm ngũ cung / piano điện siêu êm (âm lượng nhỏ ~16%, fade-in/out mượt)
+     * chạy phía sau khi TtsAlertEngine tự nhận diện đoạn vần thơ và chuyển sang giọng ngâm thơ.
+     * KHÔNG chiếm AudioFocus của TTS để giọng đọc luôn trong trẻo, rõ nét trên loa xe.
+     */
+    fun startSoftPoetryPad(context: Context) {
+        if (isPoetryPadPlaying && !padStopRequested) return
+        stopSoftPoetryPad()
+        padStopRequested = false
+        val arpMidi = intArrayOf(48, 55, 60, 64, 67, 64, 60, 55, 45, 52, 57, 60, 64, 60, 57, 52, 41, 48, 53, 57, 60, 57, 53, 48, 43, 50, 55, 59, 62, 59, 55, 50)
+        padThread = thread(start = true, isDaemon = true, name = "FadilPoetryPad") {
+            var track: AudioTrack? = null
+            try {
+                isPoetryPadPlaying = true
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val minBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(CHUNK_SAMPLES * 4)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                track.play()
+
+                val buf = ShortArray(CHUNK_SAMPLES)
+                val noteDurSamples = (0.68 * SAMPLE_RATE).toInt()
+                var stepIdx = 0
+                var sampleInNote = 0
+                var masterGain = 0.0
+                var phase1 = 0.0
+                var phase2 = 0.0
+                var padPhase = 0.0
+                var curFreq = midiToFreq(arpMidi[0])
+                var bassFreq = midiToFreq(48)
+
+                while (!Thread.currentThread().isInterrupted) {
+                    val stopping = padStopRequested
+                    for (i in 0 until CHUNK_SAMPLES) {
+                        if (stopping) {
+                            masterGain = (masterGain - 1.0 / (0.45 * SAMPLE_RATE)).coerceAtLeast(0.0)
+                        } else {
+                            masterGain = (masterGain + 1.0 / (0.65 * SAMPLE_RATE)).coerceAtMost(1.0)
+                        }
+                        if (sampleInNote >= noteDurSamples) {
+                            sampleInNote = 0
+                            stepIdx = (stepIdx + 1) % arpMidi.size
+                            curFreq = midiToFreq(arpMidi[stepIdx])
+                            if (stepIdx % 8 == 0) {
+                                bassFreq = midiToFreq(arpMidi[stepIdx])
+                            }
+                        }
+                        val t = sampleInNote.toDouble() / SAMPLE_RATE
+                        val pluckEnv = if (sampleInNote < 240) {
+                            sampleInNote / 240.0
+                        } else {
+                            exp(-t * 3.4)
+                        }
+                        phase1 += 2.0 * PI * curFreq / SAMPLE_RATE
+                        phase2 += 2.0 * PI * (curFreq * 2.0) / SAMPLE_RATE
+                        padPhase += 2.0 * PI * bassFreq / SAMPLE_RATE
+                        if (phase1 > 2.0 * PI) phase1 -= 2.0 * PI
+                        if (phase2 > 2.0 * PI) phase2 -= 2.0 * PI
+                        if (padPhase > 2.0 * PI) padPhase -= 2.0 * PI
+
+                        val harp = (sin(phase1) * 0.72 + sin(phase2) * 0.16) * pluckEnv
+                        val warmBass = sin(padPhase) * 0.24
+                        val sig = ((harp + warmBass) * masterGain * 0.17 * 26_000.0)
+                            .toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                            .toShort()
+                        buf[i] = sig
+                        sampleInNote++
+                    }
+                    track.write(buf, 0, CHUNK_SAMPLES)
+                    onVisualizerPcm?.let { cb ->
+                        var sumSq = 0.0
+                        for (i in 0 until CHUNK_SAMPLES) {
+                            val v = buf[i].toDouble()
+                            sumSq += v * v
+                        }
+                        cb(buf, CHUNK_SAMPLES, sqrt(sumSq / CHUNK_SAMPLES).toFloat())
+                    }
+                    if (stopping && masterGain <= 0.001) break
+                }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { track?.stop() }
+                runCatching { track?.release() }
+                isPoetryPadPlaying = false
+            }
+        }
+    }
+
+    fun stopSoftPoetryPad() {
+        padStopRequested = true
     }
 
     /**

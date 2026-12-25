@@ -51,6 +51,9 @@ class TtsAlertEngine(
     @Volatile private var lastSpokenStartMs: Long = 0L
     @Volatile private var finalUtteranceId: String = ""
 
+    private data class SpeechSegment(val isPoetry: Boolean, val lines: List<String>)
+    private val pendingSegments = ArrayDeque<SpeechSegment>()
+
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var isExternalNavSpeaking: Boolean = false
@@ -190,6 +193,12 @@ class TtsAlertEngine(
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) {
                     return
                 }
+                val hasNext = synchronized(pendingSegments) { pendingSegments.isNotEmpty() }
+                if (hasNext) {
+                    mainHandler.post { speakNextSegment(TextToSpeech.QUEUE_FLUSH) }
+                    return
+                }
+                FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
                 lastSpokenEndMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(false)
@@ -197,12 +206,16 @@ class TtsAlertEngine(
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                synchronized(pendingSegments) { pendingSegments.clear() }
+                FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
                 lastSpokenEndMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(false)
                 abandonFocus()
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
+                synchronized(pendingSegments) { pendingSegments.clear() }
+                FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
                 lastSpokenEndMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(false)
@@ -932,10 +945,133 @@ class TtsAlertEngine(
         }
     }
 
-    private fun applyDynamicProsody(rawMessage: String) {
+    /**
+     * Tự động phát hiện đoạn vần thơ / ca dao (lục bát 6-8, song thất lục bát, thơ 4-5-7-8 chữ hoặc vần lưng/vần chân)
+     * lẫn trong câu trả lời bình thường, tách riêng thành các chặng Văn xuôi <-> Thơ để TtsAlertEngine
+     * chủ động chuyển giọng ngâm thơ chậm ấm + bật nhạc đệm ngũ cung đúng lúc và tắt mượt khi hết thơ.
+     */
+    private fun splitProseAndPoetrySegments(raw: String): List<SpeechSegment> {
+        val normalizedNewlines = raw.replace("
+", "
+").replace("", "
+")
+        val rawLines = if (normalizedNewlines.contains("
+")) {
+            normalizedNewlines.split("
+").map { it.trim() }
+        } else if (normalizedNewlines.contains(" / ")) {
+            normalizedNewlines.split(" / ").map { it.trim() }
+        } else {
+            return listOf(SpeechSegment(isPoetry = false, lines = listOf(raw.trim())))
+        }
+
+        fun wordCount(line: String): Int =
+            line.replace(Regex("""[,.!?;:()"“”'—–\-]+"""), " ")
+                .trim()
+                .split(Regex("""\s+"""))
+                .count { it.isNotBlank() }
+
+        fun isVerseCandidate(line: String): Boolean {
+            if (line.isBlank()) return false
+            val low = line.lowercase(Locale("vi", "VN"))
+            // Loại bỏ dòng chứa thông số kỹ thuật / lệnh / câu dẫn lời
+            if (Regex("""\d+\s*(km/h|°c|rpm|%|vôn|v|mm|bar|lit|lít|nghìn|triệu|đồng)|https?://|p0\d{3}""").containsMatchIn(low)) {
+                return false
+            }
+            if (line.endsWith(":")) return false
+            val wc = wordCount(line)
+            return wc in 4..10
+        }
+
+        fun extractVowelRhyme(word: String): String {
+            val folded = foldSimple(word).replace(Regex("[^a-z]"), "")
+            val m = Regex("""[aeiouy]+[a-z]*$""").find(folded)
+            return m?.value ?: folded.takeLast(2)
+        }
+
+        fun hasPoeticRhythmOrRhyme(block: List<String>): Boolean {
+            val nonBlank = block.filter { it.isNotBlank() }
+            if (nonBlank.size < 2) return false
+            val counts = nonBlank.map { wordCount(it) }
+            // 1. Lục bát (6-8 hoặc 6-8-6-8)
+            var lucBatPairs = 0
+            for (i in 0 until counts.size - 1) {
+                if (counts[i] in 5..7 && counts[i + 1] in 7..9 && counts[i + 1] >= counts[i] + 1) {
+                    lucBatPairs++
+                }
+            }
+            if (lucBatPairs >= 1) return true
+            // 2. Thể thơ đều chữ (4, 5, 7, 8 chữ — độ lệch <= 1)
+            val minC = counts.minOrNull() ?: 0
+            val maxC = counts.maxOrNull() ?: 0
+            if (nonBlank.size >= 3 && minC in 4..8 && (maxC - minC) <= 1) return true
+            // 3. Kiểm tra vần tiếng Việt (vần chân hoặc vần lưng chữ thứ 6) giữa 2 câu liền kề
+            for (i in 0 until nonBlank.size - 1) {
+                val w1 = nonBlank[i].replace(Regex("""[,.!?;:()"“”']+"""), "").trim().split(Regex("""\s+"""))
+                val w2 = nonBlank[i + 1].replace(Regex("""[,.!?;:()"“”']+"""), "").trim().split(Regex("""\s+"""))
+                val r1 = w1.lastOrNull()?.let { extractVowelRhyme(it) }.orEmpty()
+                if (r1.length >= 2) {
+                    val r2End = w2.lastOrNull()?.let { extractVowelRhyme(it) }.orEmpty()
+                    val r2Sixth = w2.getOrNull(5)?.let { extractVowelRhyme(it) }.orEmpty()
+                    if (r1 == r2End || r1 == r2Sixth) return true
+                }
+            }
+            return false
+        }
+
+        val segments = mutableListOf<SpeechSegment>()
+        val proseBuf = mutableListOf<String>()
+        var i = 0
+        while (i < rawLines.size) {
+            if (isVerseCandidate(rawLines[i])) {
+                val block = mutableListOf<String>()
+                var j = i
+                while (j < rawLines.size) {
+                    val cur = rawLines[j]
+                    if (isVerseCandidate(cur)) {
+                        block.add(cur)
+                        j++
+                    } else if (cur.isBlank() && j + 1 < rawLines.size && isVerseCandidate(rawLines[j + 1])) {
+                        // Dòng trống ngăn cách 2 khổ thơ -> giữ lại dấu ngắt khổ
+                        block.add("")
+                        j++
+                    } else {
+                        break
+                    }
+                }
+                if (hasPoeticRhythmOrRhyme(block)) {
+                    if (proseBuf.isNotEmpty()) {
+                        segments.add(SpeechSegment(isPoetry = false, lines = listOf(proseBuf.joinToString(" "))))
+                        proseBuf.clear()
+                    }
+                    segments.add(SpeechSegment(isPoetry = true, lines = block))
+                    i = j
+                    continue
+                }
+            }
+            if (rawLines[i].isNotBlank()) {
+                proseBuf.add(rawLines[i])
+            }
+            i++
+        }
+        if (proseBuf.isNotEmpty()) {
+            segments.add(SpeechSegment(isPoetry = false, lines = listOf(proseBuf.joinToString(" "))))
+        }
+        return if (segments.isEmpty()) listOf(SpeechSegment(isPoetry = false, lines = listOf(raw.trim()))) else segments
+    }
+
+    private fun applyDynamicProsody(rawMessage: String, isPoetry: Boolean = false) {
         val engine = tts ?: return
         val baseRate = prefs.ttsSpeechRate.coerceIn(0.65f, 1.45f)
         val basePitch = prefs.ttsPitch.coerceIn(0.70f, 1.35f)
+        if (isPoetry) {
+            // Giọng ngâm thơ khoan thai, trầm ấm, rõ vần nhịp
+            runCatching {
+                engine.setSpeechRate((baseRate * 0.84f).coerceIn(0.65f, 1.25f))
+                engine.setPitch((basePitch * 0.95f).coerceIn(0.70f, 1.25f))
+            }
+            return
+        }
         val low = rawMessage.lowercase(Locale("vi", "VN"))
 
         val isUrgent = listOf("khẩn cấp", "tấp lề", "quá nóng", "mất phanh", "bó máy", "nguy hiểm", "tắt máy ngay").any { low.contains(it) }
@@ -1025,19 +1161,88 @@ class TtsAlertEngine(
         lastSpokenNorm = foldSimple(message) + " " + foldSimple(spoken)
         onTtsSpeakingChanged?.invoke(true)
 
-        // Điều chỉnh ngữ điệu cảm xúc động (tốc độ + cao độ) và ngắt nhịp thở tự nhiên giữa các câu
-        applyDynamicProsody(message)
-        val chunks = splitNaturalSpeechChunks(spoken)
-        var res = TextToSpeech.ERROR
-        if (chunks.size <= 1) {
-            val uid = UUID.randomUUID().toString()
-            finalUtteranceId = uid
-            res = runCatching { tts?.speak(spoken, mode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
-        } else {
-            val lastUid = UUID.randomUUID().toString()
+        // Tự động tách văn xuôi <-> vần thơ (lục bát / 4-5-7-8 chữ / ca dao) để tự bật nhịp ngâm thơ & nhạc đệm êm đúng đoạn
+        val segments = splitProseAndPoetrySegments(message)
+        synchronized(pendingSegments) {
+            if (!queueAdd) pendingSegments.clear()
+            pendingSegments.addAll(segments)
+        }
+        val res = speakNextSegment(mode)
+        if (res != TextToSpeech.SUCCESS) {
+            synchronized(pendingSegments) { pendingSegments.clear() }
+            FadilMelodyHumEngine.stopSoftPoetryPad()
+            isSpeakingNow = false
+            onTtsSpeakingChanged?.invoke(false)
+            // Đầu Android ngủ sâu S3 có thể ngắt dịch vụ Google TTS -> tự khởi tạo lại và đọc ngay
+            pendingRetrySpeech = spoken
+            reinitTtsEngine()
+        }
+    }
+
+    private fun speakNextSegment(firstMode: Int): Int {
+        val seg = synchronized(pendingSegments) {
+            if (pendingSegments.isEmpty()) return TextToSpeech.SUCCESS
+            pendingSegments.removeFirst()
+        }
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        if (seg.isPoetry) {
+            // Bật nhạc đệm ngũ cung siêu êm & chuyển sang giọng ngâm thơ chậm ấm, ngắt nhịp từng câu thơ
+            FadilMelodyHumEngine.startSoftPoetryPad(appContext)
+            applyDynamicProsody(seg.lines.joinToString("
+"), isPoetry = true)
+            val playable = seg.lines.map { line ->
+                if (line.isBlank()) "" else normalizeForVietnameseTts(line)
+            }
+            val lastTextIdx = playable.indexOfLast { it.isNotBlank() }
+            if (lastTextIdx < 0) return speakNextSegment(firstMode)
+            val lastUid = "POEM_${UUID.randomUUID()}"
             finalUtteranceId = lastUid
+            var res = TextToSpeech.SUCCESS
+            var spokenLineOrder = 0
+            var firstQueued = true
+            for (idx in 0..lastTextIdx) {
+                val line = playable[idx]
+                if (line.isBlank()) {
+                    // Dòng trống giữa 2 khổ thơ -> nghỉ 720ms để nhạc đệm ngân nhẹ
+                    runCatching { tts?.playSilentUtterance(720L, TextToSpeech.QUEUE_ADD, "${lastUid}_stanza_$idx") }
+                    continue
+                }
+                val chunkMode = if (firstQueued) firstMode else TextToSpeech.QUEUE_ADD
+                firstQueued = false
+                val uid = if (idx == lastTextIdx) lastUid else "${lastUid}_$idx"
+                res = runCatching { tts?.speak(line, chunkMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
+                if (res != TextToSpeech.SUCCESS) break
+                spokenLineOrder++
+                if (idx < lastTextIdx) {
+                    val nextIsBlank = playable.getOrNull(idx + 1).isNullOrBlank()
+                    if (!nextIsBlank) {
+                        // Câu lẻ (câu lục): nghỉ 340ms | Câu chẵn (câu bát/hết cặp): nghỉ 490ms
+                        val pauseMs = if (spokenLineOrder % 2 == 1) 340L else 490L
+                        runCatching { tts?.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, "${lastUid}_p$idx") }
+                    }
+                }
+            }
+            return res
+        } else {
+            // Văn xuôi hội thoại tự nhiên -> tắt êm nhạc đệm thơ (nếu vừa đọc xong thơ) và đọc nhịp hội thoại
+            FadilMelodyHumEngine.stopSoftPoetryPad()
+            val rawText = seg.lines.joinToString(" ").trim()
+            val spoken = normalizeForVietnameseTts(rawText)
+            if (spoken.isBlank()) return speakNextSegment(firstMode)
+            applyDynamicProsody(rawText, isPoetry = false)
+            val chunks = splitNaturalSpeechChunks(spoken)
+            if (chunks.size <= 1) {
+                val uid = "PROSE_${UUID.randomUUID()}"
+                finalUtteranceId = uid
+                return runCatching { tts?.speak(spoken, firstMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
+            }
+            val lastUid = "PROSE_${UUID.randomUUID()}"
+            finalUtteranceId = lastUid
+            var res = TextToSpeech.ERROR
             for (idx in chunks.indices) {
-                val chunkMode = if (idx == 0) mode else TextToSpeech.QUEUE_ADD
+                val chunkMode = if (idx == 0) firstMode else TextToSpeech.QUEUE_ADD
                 val uid = if (idx == chunks.lastIndex) lastUid else "${lastUid}_$idx"
                 res = runCatching { tts?.speak(chunks[idx], chunkMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
                 if (res != TextToSpeech.SUCCESS) break
@@ -1046,13 +1251,7 @@ class TtsAlertEngine(
                     runCatching { tts?.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, "${lastUid}_p$idx") }
                 }
             }
-        }
-        if (res != TextToSpeech.SUCCESS) {
-            isSpeakingNow = false
-            onTtsSpeakingChanged?.invoke(false)
-            // Đầu Android ngủ sâu S3 có thể ngắt dịch vụ Google TTS -> tự khởi tạo lại và đọc ngay
-            pendingRetrySpeech = spoken
-            reinitTtsEngine()
+            return res
         }
     }
 
@@ -1187,6 +1386,8 @@ class TtsAlertEngine(
     }
 
     fun stopSpeaking() {
+        synchronized(pendingSegments) { pendingSegments.clear() }
+        FadilMelodyHumEngine.stopSoftPoetryPad()
         isSpeakingNow = false
         lastSpokenEndMs = System.currentTimeMillis()
         runCatching { tts?.stop() }

@@ -34,7 +34,8 @@ class SpeakerVoiceprintStore(context: Context) {
     data class MatchResult(
         val profile: VoiceProfile?,
         val score: Float,
-        val newlyAutoEnrolled: Boolean
+        val newlyAutoEnrolled: Boolean,
+        val ownerScore: Float = 0f
     )
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -105,13 +106,17 @@ class SpeakerVoiceprintStore(context: Context) {
         val isNeural = embedding.size >= NEURAL_DIM_MIN
 
         val matchThreshold = if (isNeural) NEURAL_MATCH_THRESHOLD else DSP_MATCH_THRESHOLD
+        val ownerMatchThreshold = if (isNeural) NEURAL_OWNER_MATCH_THRESHOLD else DSP_OWNER_MATCH_THRESHOLD
         val adaptThreshold = if (isNeural) NEURAL_ADAPT_THRESHOLD else DSP_ADAPT_THRESHOLD
+        val diversityMin = if (isNeural) NEURAL_DIVERSITY_MIN else DSP_DIVERSITY_MIN
+        val diversityMax = if (isNeural) NEURAL_DIVERSITY_MAX else DSP_DIVERSITY_MAX
         val autoEnrollMax = if (isNeural) NEURAL_AUTO_ENROLL_MAX else DSP_AUTO_ENROLL_MAX
         val minMargin = if (isNeural) NEURAL_MIN_MARGIN else DSP_MIN_MARGIN
 
         var bestIdx = -1
         var bestScore = -1f
         var secondBestScore = -1f
+        var ownerBestScore = 0f
         var comparableCount = 0
 
         for (i in profiles.indices) {
@@ -124,6 +129,9 @@ class SpeakerVoiceprintStore(context: Context) {
                 val s = computeSimilarity(embedding, pitchHz, v, p.pitchHz)
                 if (s > maxForProfile) maxForProfile = s
             }
+            if (p.isOwner && maxForProfile > ownerBestScore) {
+                ownerBestScore = maxForProfile
+            }
             if (maxForProfile > bestScore) {
                 secondBestScore = bestScore
                 bestScore = maxForProfile
@@ -133,29 +141,49 @@ class SpeakerVoiceprintStore(context: Context) {
             }
         }
 
-        val marginOk = comparableCount < 2 || (bestScore - secondBestScore) >= minMargin
+        val bestIsOwner = bestIdx >= 0 && profiles[bestIdx].isOwner
+        val effectiveThreshold = if (bestIsOwner) ownerMatchThreshold else matchThreshold
+        val marginOk = comparableCount < 2 || (bestScore - secondBestScore) >= (if (bestIsOwner) minMargin * 0.65f else minMargin)
 
-        if (bestIdx >= 0 && bestScore >= matchThreshold && marginOk) {
+        if (bestIdx >= 0 && bestScore >= effectiveThreshold && marginOk) {
             val matched = profiles[bestIdx]
-            val updated = if (bestScore >= adaptThreshold) {
-                val alpha = 0.14f
-                val updatedVecs = matched.embeddings.mapIndexed { idx, v ->
-                    if (idx == 0 && v.size == embedding.size) {
-                        FloatArray(embedding.size) { k -> v[k] * (1f - alpha) + embedding[k] * alpha }.also { normalizeL2(it) }
-                    } else v
+            val maxCentroids = if (matched.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
+            val sameDimCount = matched.embeddings.count { it.size == embedding.size }
+            val shouldAppendDiverse = matched.isOwner &&
+                sameDimCount < maxCentroids &&
+                bestScore in diversityMin..diversityMax
+
+            val updated = when {
+                shouldAppendDiverse -> {
+                    // Tự động bổ sung mẫu sắc thái giọng mới cho Chủ xe (nói to/nhỏ/hát/cười) tới tối đa 16 mẫu
+                    val kept = matched.embeddings.filter { it.size == embedding.size }
+                    val merged = (kept + listOf(embedding.copyOf())).takeLast(maxCentroids)
+                    matched.copy(
+                        embeddings = merged,
+                        pitchHz = matched.pitchHz * 0.90f + pitchHz * 0.10f,
+                        sampleCount = matched.sampleCount + 1,
+                        lastHeardMs = now
+                    )
                 }
-                matched.copy(
-                    embeddings = updatedVecs,
-                    pitchHz = matched.pitchHz * (1f - alpha) + pitchHz * alpha,
-                    sampleCount = matched.sampleCount + 1,
-                    lastHeardMs = now
-                )
-            } else {
-                matched.copy(lastHeardMs = now)
+                bestScore >= adaptThreshold -> {
+                    val alpha = 0.12f
+                    val updatedVecs = matched.embeddings.mapIndexed { idx, v ->
+                        if (idx == 0 && v.size == embedding.size) {
+                            FloatArray(embedding.size) { k -> v[k] * (1f - alpha) + embedding[k] * alpha }.also { normalizeL2(it) }
+                        } else v
+                    }
+                    matched.copy(
+                        embeddings = updatedVecs,
+                        pitchHz = matched.pitchHz * (1f - alpha) + pitchHz * alpha,
+                        sampleCount = matched.sampleCount + 1,
+                        lastHeardMs = now
+                    )
+                }
+                else -> matched.copy(lastHeardMs = now)
             }
             profiles[bestIdx] = updated
             saveProfiles(profiles)
-            return MatchResult(updated, bestScore, newlyAutoEnrolled = false)
+            return MatchResult(updated, bestScore, newlyAutoEnrolled = false, ownerScore = ownerBestScore)
         }
 
         if (autoLearnNewVoices && bestScore < autoEnrollMax && profiles.size < MAX_PROFILES) {
@@ -173,10 +201,10 @@ class SpeakerVoiceprintStore(context: Context) {
             )
             profiles.add(created)
             saveProfiles(profiles)
-            return MatchResult(created, 1f, newlyAutoEnrolled = true)
+            return MatchResult(created, 1f, newlyAutoEnrolled = true, ownerScore = ownerBestScore)
         }
 
-        return MatchResult(null, bestScore.coerceAtLeast(0f), newlyAutoEnrolled = false)
+        return MatchResult(null, bestScore.coerceAtLeast(0f), newlyAutoEnrolled = false, ownerScore = ownerBestScore)
     }
 
     @Synchronized
@@ -203,7 +231,8 @@ class SpeakerVoiceprintStore(context: Context) {
             val old = profiles[existingIdx]
             val incomingDim = cleanVecs.firstOrNull()?.size ?: EMBEDDING_DIM
             val keptOld = old.embeddings.filter { it.size == incomingDim }
-            val merged = (keptOld + cleanVecs).takeLast(MAX_CENTROIDS_PER_PROFILE)
+            val maxCap = if (shouldBeOwner || old.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
+            val merged = (keptOld + cleanVecs).takeLast(maxCap)
             old.copy(
                 name = cleanName,
                 isNamed = true,
@@ -227,7 +256,7 @@ class SpeakerVoiceprintStore(context: Context) {
                 isNamed = true,
                 isOwner = shouldBeOwner,
                 allowReply = true,
-                embeddings = cleanVecs.takeLast(MAX_CENTROIDS_PER_PROFILE),
+                embeddings = cleanVecs.takeLast(if (shouldBeOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE),
                 pitchHz = pitchHz,
                 sampleCount = cleanVecs.size,
                 lastHeardMs = now
@@ -247,7 +276,8 @@ class SpeakerVoiceprintStore(context: Context) {
         val profiles = loadProfiles().map { p ->
             if (p.id != id) p else {
                 val kept = p.embeddings.filter { it.size == embedding.size }
-                val merged = (kept + listOf(embedding.copyOf())).takeLast(MAX_CENTROIDS_PER_PROFILE)
+                val maxCap = if (p.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
+                val merged = (kept + listOf(embedding.copyOf())).takeLast(maxCap)
                 p.copy(
                     embeddings = merged,
                     pitchHz = (p.pitchHz + pitchHz) * 0.5f,
@@ -334,18 +364,25 @@ class SpeakerVoiceprintStore(context: Context) {
         const val EMBEDDING_DIM = 24
         const val NEURAL_DIM_MIN = 128
         private const val MAX_PROFILES = 12
-        private const val MAX_CENTROIDS_PER_PROFILE = 5
+        private const val MAX_CENTROIDS_PER_PROFILE = 8
+        private const val MAX_OWNER_CENTROIDS = 16
 
         // Ngưỡng chuẩn cho 3D-Speaker CAM++ 192 chiều (Cosine similarity)
-        private const val NEURAL_MATCH_THRESHOLD = 0.58f
+        private const val NEURAL_MATCH_THRESHOLD = 0.56f
+        private const val NEURAL_OWNER_MATCH_THRESHOLD = 0.49f
         private const val NEURAL_ADAPT_THRESHOLD = 0.72f
-        private const val NEURAL_AUTO_ENROLL_MAX = 0.50f
-        private const val NEURAL_MIN_MARGIN = 0.06f
+        private const val NEURAL_DIVERSITY_MIN = 0.54f
+        private const val NEURAL_DIVERSITY_MAX = 0.82f
+        private const val NEURAL_AUTO_ENROLL_MAX = 0.46f
+        private const val NEURAL_MIN_MARGIN = 0.05f
 
         // Ngưỡng dự phòng cho DSP 24 chiều khi chưa có mạng tải ONNX
-        private const val DSP_MATCH_THRESHOLD = 0.77f
+        private const val DSP_MATCH_THRESHOLD = 0.76f
+        private const val DSP_OWNER_MATCH_THRESHOLD = 0.69f
         private const val DSP_ADAPT_THRESHOLD = 0.85f
-        private const val DSP_AUTO_ENROLL_MAX = 0.72f
+        private const val DSP_DIVERSITY_MIN = 0.73f
+        private const val DSP_DIVERSITY_MAX = 0.89f
+        private const val DSP_AUTO_ENROLL_MAX = 0.68f
         private const val DSP_MIN_MARGIN = 0.04f
 
         fun computeSimilarity(embA: FloatArray, pitchA: Float, embB: FloatArray, pitchB: Float): Float {
