@@ -68,6 +68,9 @@
             <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
         </intent>
         <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
