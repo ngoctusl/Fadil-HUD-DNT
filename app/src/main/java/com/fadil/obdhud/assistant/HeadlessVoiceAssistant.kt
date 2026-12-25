@@ -553,21 +553,38 @@ class HeadlessVoiceAssistant(
         onSpeak(waitMsg, false)
 
         val appCtx = context.applicationContext
-        val forceGemini = spoken.lowercase().contains("gemini")
+        val spkSnap = currentSpeakerName
+        val telSnap = telemetry
+        val tripSnap = trip
+        val explicitOpenGeminiUi = listOf("mở gemini", "mở màn hình gemini", "mở tab gemini").any { spoken.lowercase().contains(it) }
         Thread {
-            val quickAns = if (forceGemini) null else OnlineQuickLookupEngine.quickSearchAnswer(appCtx, spoken)
+            // Tra cứu 100% ẨN hoàn toàn ở nền: Web công khai (0 đồng) -> Headless Gemini AI ngầm (nếu có key) -> Bộ não offline; TUYỆT ĐỐI không bật tab đè màn hình!
+            val quickAns = if (explicitOpenGeminiUi) null else OnlineQuickLookupEngine.quickSearchAnswer(appCtx, spoken)
+            val silentAiAns = if (quickAns.isNullOrBlank() && !explicitOpenGeminiUi && HeadlessGeminiApiEngine.hasApiKey(appCtx)) {
+                HeadlessGeminiApiEngine.generateNaturalReply(appCtx, spoken, telSnap, tripSnap, spkSnap)
+            } else null
+
             mainHandler.post {
                 if (reqId != requestSeq.get()) return@post
                 if (!quickAns.isNullOrBlank()) {
                     val finalAns = "$queuePrefix$quickAns"
                     OfflineVietnameseBrain.recordExternalTurn(spoken, quickAns, resolvedSpeaker, appCtx)
                     val dur = (finalAns.length * 65L).coerceIn(6_500L, 12_000L)
-                    onVoiceUiUpdate("🌐 Tra cứu nhanh • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
+                    onVoiceUiUpdate("🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
                     onSpeak(finalAns, isQueuedFollowUp)
                     scheduleBusyReleaseAndDrain(finalAns.length)
-                } else {
-                    onVoiceUiUpdate("✨ Đang mở Gemini tra chi tiết...", "“$spoken”", false, 4_500L)
-                    onSpeak("Để em mở Gemini tra chi tiết cho $who ngay nhé!", isQueuedFollowUp)
+                } else if (!silentAiAns.isNullOrBlank()) {
+                    val (cleanAi, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtx, silentAiAns, resolvedSpeaker)
+                    val spokenAi = cleanAi.ifBlank { silentAiAns }
+                    val finalAns = "$queuePrefix$spokenAi"
+                    OfflineVietnameseBrain.recordExternalTurn(spoken, spokenAi, resolvedSpeaker, appCtx)
+                    val dur = (finalAns.length * 65L).coerceIn(6_500L, 12_000L)
+                    onVoiceUiUpdate("✨ Fadil AI • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
+                    onSpeak(finalAns, isQueuedFollowUp)
+                    scheduleBusyReleaseAndDrain(finalAns.length)
+                } else if (explicitOpenGeminiUi) {
+                    onVoiceUiUpdate("✨ Đang mở Gemini...", "“$spoken”", false, 4_500L)
+                    onSpeak("Dạ $selfPronoun mở màn hình Gemini cho $who ngay ạ!", isQueuedFollowUp)
                     scheduleBusyReleaseAndDrain(40)
                     runCatching {
                         appCtx.startActivity(
@@ -577,6 +594,17 @@ class HeadlessVoiceAssistant(
                             }
                         )
                     }
+                } else {
+                    val fallbackOffline = OfflineVietnameseBrain.tryReply(appCtx, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
+                    val finalAns = if (!fallbackOffline.isNullOrBlank()) {
+                        "$queuePrefix$fallbackOffline"
+                    } else {
+                        "Dạ $selfPronoun đã tra ẩn trên mạng nhưng chưa thấy thông tin khớp rõ cho câu này, $who thử hỏi cụ thể hơn một chút giúp $selfPronoun nhé!"
+                    }
+                    val dur = (finalAns.length * 65L).coerceIn(5_500L, 10_000L)
+                    onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
+                    onSpeak(finalAns, isQueuedFollowUp)
+                    scheduleBusyReleaseAndDrain(finalAns.length)
                 }
             }
         }.start()

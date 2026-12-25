@@ -274,15 +274,166 @@ object OnlineQuickLookupEngine {
             if (!weather.isNullOrBlank()) return weather
         }
 
-        // 2. Không dùng Wikipedia cho các câu cần giá live/tin nóng/Gemini rõ ràng
-        val needsLiveGemini = listOf(
-            "gemini", "giá vàng", "giá xăng", "tỷ giá", "tỉ giá", "chứng khoán", "bitcoin",
-            "xổ số", "kết quả bóng đá", "tin tức hôm nay", "thời sự", "viết ", "soạn ", "dịch "
-        ).any { low.contains(it) }
-        if (needsLiveGemini) return null
+        // 2. Chỉ trả null khi người dùng chủ động yêu cầu mở màn hình Gemini
+        if (listOf("mở gemini", "mở màn hình gemini", "mở tab gemini").any { low.contains(it) }) {
+            return null
+        }
 
-        // 3. Tra nhanh Wikipedia Tiếng Việt cho kiến thức/địa danh/nhân vật/khái niệm
-        return fetchVietnameseWikiSummary(q)
+        // 3. Tỷ giá ngoại tệ trực tiếp (100% miễn phí, không cần API key - open.er-api.com)
+        if (listOf("tỷ giá", "tỉ giá", "đô la", "usd", "euro", "yên nhật", "nhân dân tệ", "won hàn", "bảng anh", "baht").any { low.contains(it) }) {
+            fetchFreeExchangeRateAnswer(low)?.let { return it }
+        }
+
+        // 4. Giá Bitcoin / Ethereum trực tiếp (100% miễn phí - CoinGecko Public API)
+        if (listOf("bitcoin", "btc", "ethereum", "eth", "tiền ảo").any { low.contains(it) }) {
+            fetchFreeCryptoPriceAnswer(low)?.let { return it }
+        }
+
+        // 5. Tin tức hôm nay / giá vàng / giá xăng / kết quả bóng đá / xổ số / chứng khoán qua Google News RSS Tiếng Việt (0 đồng, không CAPTCHA)
+        val isNewsOrLivePrice = listOf(
+            "tin tức", "thời sự", "có tin gì", "tin mới", "tin nóng",
+            "giá vàng", "giá xăng", "giá dầu", "chứng khoán", "vn-index", "vnindex",
+            "bóng đá", "tỷ số", "tỉ số", "xổ số", "kết quả"
+        ).any { low.contains(it) }
+        if (isNewsOrLivePrice) {
+            fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = listOf("tin tức hôm nay", "thời sự hôm nay", "có tin gì mới", "tin nóng hôm nay", "đọc báo", "điểm tin").any { low.contains(it) })
+                ?.let { return it }
+            return null
+        }
+
+        // 6. Tra nhanh Wikipedia Tiếng Việt cho kiến thức/địa danh/nhân vật/khái niệm
+        fetchVietnameseWikiSummary(q)?.let { return it }
+
+        // 7. Dự phòng DuckDuckGo Instant Answer (0 đồng, không key) -> sau đó tới Google News RSS Tiếng Việt
+        fetchDuckDuckGoInstantAnswer(q)?.let { return it }
+        return fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = false)
+    }
+
+    private fun fetchFreeExchangeRateAnswer(lowQuery: String): String? {
+        val body = httpGetText("https://open.er-api.com/v6/latest/USD", timeoutMs = 3_200) ?: return null
+        return runCatching {
+            val rates = JSONObject(body).optJSONObject("rates") ?: return null
+            val vndPerUsd = rates.optDouble("VND", Double.NaN)
+            if (vndPerUsd.isNaN() || vndPerUsd <= 0.0) return null
+
+            fun fmtVnd(v: Double): String = String.format(Locale("vi", "VN"), "%,.0f", v).replace(',', '.')
+
+            when {
+                lowQuery.contains("euro") || lowQuery.contains("eur") -> {
+                    val eur = rates.optDouble("EUR", Double.NaN)
+                    if (eur.isNaN() || eur <= 0.0) return null
+                    "Tỷ giá hiện tại 1 Euro khoảng ${fmtVnd(vndPerUsd / eur)} đồng Việt Nam, còn 1 đô la Mỹ khoảng ${fmtVnd(vndPerUsd)} đồng ạ."
+                }
+                lowQuery.contains("yên") || lowQuery.contains("jpy") -> {
+                    val jpy = rates.optDouble("JPY", Double.NaN)
+                    if (jpy.isNaN() || jpy <= 0.0) return null
+                    "Tỷ giá hiện tại 1 Yên Nhật khoảng ${fmtVnd(vndPerUsd / jpy)} đồng, tức 100 Yên khoảng ${fmtVnd(vndPerUsd / jpy * 100)} đồng Việt Nam ạ."
+                }
+                lowQuery.contains("tệ") || lowQuery.contains("cny") -> {
+                    val cny = rates.optDouble("CNY", Double.NaN)
+                    if (cny.isNaN() || cny <= 0.0) return null
+                    "Tỷ giá hiện tại 1 Nhân dân tệ khoảng ${fmtVnd(vndPerUsd / cny)} đồng Việt Nam ạ."
+                }
+                lowQuery.contains("won") || lowQuery.contains("krw") -> {
+                    val krw = rates.optDouble("KRW", Double.NaN)
+                    if (krw.isNaN() || krw <= 0.0) return null
+                    "Tỷ giá hiện tại 1.000 Won Hàn Quốc khoảng ${fmtVnd(vndPerUsd / krw * 1000)} đồng Việt Nam ạ."
+                }
+                lowQuery.contains("bảng anh") || lowQuery.contains("gbp") -> {
+                    val gbp = rates.optDouble("GBP", Double.NaN)
+                    if (gbp.isNaN() || gbp <= 0.0) return null
+                    "Tỷ giá hiện tại 1 Bảng Anh khoảng ${fmtVnd(vndPerUsd / gbp)} đồng Việt Nam ạ."
+                }
+                else -> {
+                    val eur = rates.optDouble("EUR", Double.NaN)
+                    val eurPart = if (!eur.isNaN() && eur > 0.0) ", 1 Euro khoảng ${fmtVnd(vndPerUsd / eur)} đồng" else ""
+                    "Tỷ giá tham khảo hôm nay: 1 đô la Mỹ khoảng ${fmtVnd(vndPerUsd)} đồng$eurPart ạ."
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun fetchFreeCryptoPriceAnswer(lowQuery: String): String? {
+        val url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd,vnd"
+        val body = httpGetText(url, timeoutMs = 3_200) ?: return null
+        return runCatching {
+            val root = JSONObject(body)
+            val isEth = lowQuery.contains("ethereum") || lowQuery.contains("eth")
+            val coinKey = if (isEth) "ethereum" else "bitcoin"
+            val coinLabel = if (isEth) "Ethereum" else "Bitcoin"
+            val obj = root.optJSONObject(coinKey) ?: return null
+            val usd = obj.optDouble("usd", Double.NaN)
+            val vnd = obj.optDouble("vnd", Double.NaN)
+            if (usd.isNaN()) return null
+            val usdStr = String.format(Locale.US, "%,.0f", usd).replace(',', '.')
+            val vndPart = if (!vnd.isNaN() && vnd > 0.0) {
+                val trieu = vnd / 1_000_000.0
+                if (trieu >= 1000.0) {
+                    " (tương đương khoảng ${String.format(Locale.US, "%.2f", trieu / 1000.0).replace('.', ' ')} tỷ đồng)"
+                } else {
+                    " (tương đương khoảng ${String.format(Locale.US, "%.1f", trieu).replace('.', ' ')} triệu đồng)"
+                }
+            } else ""
+            "Giá $coinLabel hiện tại khoảng $usdStr đô la Mỹ$vndPart ạ."
+        }.getOrNull()
+    }
+
+    private fun fetchDuckDuckGoInstantAnswer(rawQuery: String): String? {
+        val cleanQ = rawQuery.trim().take(120)
+        if (cleanQ.length < 3) return null
+        val url = "https://api.duckduckgo.com/?q=${Uri.encode(cleanQ)}&format=json&no_html=1&skip_disambig=1"
+        val body = httpGetText(url, timeoutMs = 2_800) ?: return null
+        return runCatching {
+            val obj = JSONObject(body)
+            val abs = obj.optString("AbstractText", "").trim()
+            if (abs.length >= 20) return@runCatching abs.take(320)
+            val ans = obj.optString("Answer", "").trim()
+            if (ans.length >= 4) return@runCatching ans.take(320)
+            val def = obj.optString("Definition", "").trim()
+            if (def.length >= 20) return@runCatching def.take(320)
+            null
+        }.getOrNull()
+    }
+
+    private fun fetchGoogleNewsRssAnswer(rawQuery: String, isGeneralHeadlines: Boolean): String? {
+        val cleanQ = rawQuery.lowercase(Locale.ROOT)
+            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|ông chủ)\s+(biết|xem|hỏi)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)"""), "")
+            .replace(Regex("""\b(nhé|nha|ạ|đi em|đi)\b"""), "")
+            .replace(Regex("""[?!.,]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val url = if (isGeneralHeadlines || cleanQ.length < 3) {
+            "https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi"
+        } else {
+            "https://news.google.com/rss/search?q=${Uri.encode(cleanQ)}&hl=vi&gl=VN&ceid=VN:vi"
+        }
+        val xml = httpGetText(url, timeoutMs = 3_500) ?: return null
+        val itemRegex = Regex("""<item>[\s\S]*?<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>""", RegexOption.IGNORE_CASE)
+        val titles = itemRegex.findAll(xml)
+            .map { m ->
+                val rawTitle = m.groupValues[1]
+                    .replace("&amp;", "&")
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .trim()
+                // Bỏ đuôi " - Tên báo" để đọc giọng nói tự nhiên hơn
+                val dashIdx = rawTitle.lastIndexOf(" - ")
+                if (dashIdx > 12) rawTitle.substring(0, dashIdx).trim() else rawTitle
+            }
+            .filter { it.length >= 12 }
+            .distinct()
+            .take(3)
+            .toList()
+        if (titles.isEmpty()) return null
+        val intro = if (isGeneralHeadlines) {
+            "Điểm nhanh tin mới hôm nay ạ: "
+        } else {
+            "Tin mới nhất liên quan đến $cleanQ: "
+        }
+        val joined = titles.mapIndexed { idx, t -> "${idx + 1}. $t" }.joinToString(". ")
+        return "$intro$joined."
     }
 
     private fun extractWeatherCity(raw: String): String? {
