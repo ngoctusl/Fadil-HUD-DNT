@@ -43,6 +43,43 @@ class VoiceConversationCoordinator(
     private var lastStrangerAskMs = 0L
     private var lastNonOwnerReminderMs = 0L
     private var lastAssistantReplyMs = 0L
+    private var lastUnclearAskMs = 0L
+
+    /**
+     * Chủ động hỏi lại một cách tự nhiên khi mic bắt được tiếng người nhưng bị lẫn ồn/nghe chưa rõ
+     * (chỉ kích hoạt khi đang trong mạch trò chuyện 25s hoặc đang chờ đặt tên để không làm phiền khi im lặng).
+     */
+    fun onUnclearUtterance(rawFragment: String, voicedFrames: Int) {
+        val now = System.currentTimeMillis()
+        val inActiveDialog = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS || namingState != NamingState.IDLE
+        if (!inActiveDialog) return
+        if (now - lastUnclearAskMs < UNCLEAR_ASK_COOLDOWN_MS) return
+        if (voicedFrames < 6 && rawFragment.isBlank()) return
+        askToRepeatNaturally(voiceprintStore.getOwnerProfile()?.name ?: prefs.driverName, now)
+    }
+
+    private fun askToRepeatNaturally(who: String, now: Long) {
+        lastUnclearAskMs = now
+        lastAssistantReplyMs = now
+        val target = who.ifBlank { "anh" }
+        val reply = listOf(
+            "Ơ vừa rồi hơi lẫn tiếng ồn nên em chưa nghe rõ, $target nói lại giúp em nhé!",
+            "Dạ đoạn vừa rồi em bắt chưa kịp, $target nhắc lại gọn giúp em một câu nhé!",
+            "À em nghe hơi nhỏ chưa rõ ý của $target, $target nói lại giúp em với!"
+        ).random()
+        onUiUpdate("🎙️ Chưa nghe rõ", reply, 5_500L)
+        onSpeak(reply, false)
+    }
+
+    private fun isGarbledFragment(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return true
+        val folded = foldVi(t)
+        val okShort = setOf("co", "khong", "u", "ok", "da", "vang", "di", "ke", "bat", "tat", "thoi", "dung", "tiep", "lai", "hat", "tho")
+        if (folded in okShort) return false
+        val words = folded.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        return words.size == 1 && folded.length <= 2
+    }
 
     fun onUnifiedUtterance(
         spokenRaw: String,
@@ -162,6 +199,11 @@ class VoiceConversationCoordinator(
         }
 
         val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
+        // Nếu người dùng vừa gọi tên xe hoặc đang trò chuyện 25s mà câu nghe bị cụt lủn / nhiễu -> hỏi lại tự nhiên
+        if ((hasWake || inFollowUpWindow) && isGarbledFragment(cleanedText) && (now - lastUnclearAskMs) >= UNCLEAR_ASK_COOLDOWN_MS) {
+            askToRepeatNaturally(speakerName ?: prefs.driverName, now)
+            return
+        }
         lastAssistantReplyMs = now
         // Hiện nhanh câu vừa nghe được trên HUD để người lái biết xe đã bắt chuẩn tiếng
         if (hasWake || inFollowUpWindow) {
@@ -412,6 +454,7 @@ class VoiceConversationCoordinator(
         private const val NAMING_TIMEOUT_MS = 22_000L
         private const val STRANGER_ASK_COOLDOWN_MS = 360_000L
         private const val FOLLOW_UP_WINDOW_MS = 25_000L
+        private const val UNCLEAR_ASK_COOLDOWN_MS = 10_000L
 
         private val WAKE_WORDS = listOf(
             "fadil", "pha điu", "pha điêu", "pha đin", "pha diu", "xe ơi", "trợ lý"

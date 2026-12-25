@@ -321,6 +321,9 @@ class ObdForegroundService : Service() {
             },
             onCabinRmsSample = { rms ->
                 ambientCompanion.onExternalRmsSample(rms)
+            },
+            onUnclearUtterance = { rawFragment, voicedFrames ->
+                voiceCoordinator.onUnclearUtterance(rawFragment, voicedFrames)
             }
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->

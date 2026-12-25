@@ -36,6 +36,7 @@ class CompanionMemoryStore(context: Context) {
     )
 
     private val file = File(context.applicationContext.filesDir, "companion_memory.json")
+    private val speakerMemoryFile = File(context.applicationContext.filesDir, "companion_speaker_memories.json")
     private val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     fun load(): State {

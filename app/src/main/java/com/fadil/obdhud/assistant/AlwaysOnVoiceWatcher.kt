@@ -48,7 +48,8 @@ class AlwaysOnVoiceWatcher(
     private val onMicStateChanged: (MicVisualState) -> Unit = {},
     private val onMicLevelChanged: (Float) -> Unit = {},
     private val onVoicePcmFrame: (pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) -> Unit = { _, _, _, _ -> },
-    private val onCabinRmsSample: (Double) -> Unit = {}
+    private val onCabinRmsSample: (Double) -> Unit = {},
+    private val onUnclearUtterance: (rawFragment: String, voicedFrames: Int) -> Unit = { _, _ -> }
 ) {
     enum class MicVisualState {
         OFF,          // Chủ động tắt mic rảnh tay trong Cài đặt
@@ -87,9 +88,11 @@ class AlwaysOnVoiceWatcher(
     }
 
     @Volatile private var pausedForTts = false
+    @Volatile private var ttsStartedAtMs = 0L
     @Volatile private var ttsMuteUntilMs = 0L
     @Volatile private var pausedForActiveVoice = false
     @Volatile private var pausedForEnrollment = false
+    @Volatile private var lastBargeInMs = 0L
     private var watchJob: Job? = null
     private var lastTriggerMs = 0L
 
@@ -99,12 +102,14 @@ class AlwaysOnVoiceWatcher(
 
     fun setPausedForTts(paused: Boolean) {
         if (paused) {
+            if (!pausedForTts) ttsStartedAtMs = System.currentTimeMillis()
             pausedForTts = true
             ttsMuteUntilMs = Long.MAX_VALUE
         } else {
             pausedForTts = false
-            // Giữ khóa thêm 850ms sau khi TTS dứt câu để dập sạch tiếng vang loa cabin ô tô
-            ttsMuteUntilMs = System.currentTimeMillis() + 850L
+            // Nếu vừa bị người dùng nói chen ngang thì mở thu ngay lập tức, không khóa đuôi 850ms
+            val justBargedIn = (System.currentTimeMillis() - lastBargeInMs) < 1_500L
+            ttsMuteUntilMs = if (justBargedIn) 0L else System.currentTimeMillis() + 850L
         }
     }
 
@@ -190,6 +195,7 @@ class AlwaysOnVoiceWatcher(
         var speechFrames = 0
         var silenceFrames = 0
         var bargeInStreak = 0
+        var ttsEchoBaselineRms = 650f
         var utterancePos = 0
         var zeroFramesStreak = 0
         var lastZeroRecoveryMs = 0L
@@ -377,13 +383,52 @@ class AlwaysOnVoiceWatcher(
                     }
                 }
 
-                val inTtsGuard = pausedForTts || System.currentTimeMillis() < ttsMuteUntilMs
+                val nowGuardMs = System.currentTimeMillis()
+                val inTtsGuard = pausedForTts || nowGuardMs < ttsMuteUntilMs
                 if (inTtsGuard) {
-                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS + 850ms đuôi vang -> TUYỆT ĐỐI không tự nghe lại mình
+                    // Chế độ Chen ngang ngắt lời (Barge-in như Gemini Live) khi người dùng bật trong Cài đặt:
+                    // Giữ preRing để không mất âm tiết đầu câu chen ngang, chỉ ngắt khi giọng người nói vượt trội rõ rệt so với nền loa TTS (~224ms liên tiếp)
+                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && (nowGuardMs - ttsStartedAtMs) >= 320L) {
+                        System.arraycopy(speechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
+                        preRingIdx = (preRingIdx + 1) % preRingCount
+                        if (preRingFilled < preRingCount) preRingFilled++
+
+                        val bargeProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
+                        val bargeRmsThreshold = maxOf(1050f, ttsEchoBaselineRms * 1.68f, noiseFloor * 3.1f)
+                        val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.62f)
+                        if (isStrongUserVoice) {
+                            bargeInStreak++
+                        } else {
+                            // Cập nhật mềm mức nền loa TTS để thích nghi với âm lượng đầu xe
+                            ttsEchoBaselineRms = (ttsEchoBaselineRms * 0.92f + rms * 0.08f).coerceIn(280f, 3500f)
+                            bargeInStreak = (bargeInStreak - 1).coerceAtLeast(0)
+                        }
+
+                        if (bargeInStreak >= 7) {
+                            lastBargeInMs = nowGuardMs
+                            pausedForTts = false
+                            ttsMuteUntilMs = 0L
+                            bargeInStreak = 0
+                            onBargeInInterrupt()
+                            inSpeech = true
+                            speechFrames = 4
+                            silenceFrames = 0
+                            utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
+                            preRingFilled = 0
+                            reportMicState(MicVisualState.LISTENING)
+                            emitMicLevel(0.75f, force = true)
+                            continue
+                        }
+                        emitMicLevel(0f)
+                        continue
+                    }
+
+                    // Nếu tắt chen ngang hoặc đang ở đuôi vang 850ms -> xả sạch bộ đệm vòng để tuyệt đối không tự nghe lại mình
                     if (inSpeech || preRingFilled > 0 || speechFrames > 0) {
                         resetCapture()
                         sileroVad.resetState()
                     }
+                    bargeInStreak = 0
                     emitMicLevel(0f)
                     continue
                 }
@@ -530,6 +575,10 @@ class AlwaysOnVoiceWatcher(
                     normalizeUtteranceInPlace(utteranceBuf, capturedLen)
                     val spokenText = zipformerAsr.transcribe(utteranceBuf, capturedLen)?.trim().orEmpty()
                     if (spokenText.length < 2) {
+                        // Nếu VAD thu được đoạn thoại dài đáng kể nhưng ASR không tách được chữ rõ -> báo coordinator hỏi lại nếu đang trong mạch hội thoại
+                        if (voicedTotal >= MIN_VOICED_FRAMES + 4) {
+                            onUnclearUtterance(spokenText, voicedTotal)
+                        }
                         reportMicState(MicVisualState.STANDBY)
                         continue
                     }
