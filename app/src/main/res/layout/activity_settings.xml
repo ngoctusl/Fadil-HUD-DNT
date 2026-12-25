@@ -338,6 +338,18 @@
                     <Switch android:id="@+id/swFarFieldCabinMic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thu xa toàn cabin (ghế trước + ghế sau)" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:layout_marginBottom="6dp" android:background="#152238" android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp">
+                    <TextView android:id="@+id/tvVoiceAiModelStatus" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="8dp" android:text="🧠 Đang kiểm tra gói AI nhận diện giọng nói..." android:textColor="#E2E8F0" android:textSize="12sp" />
+                    <Button android:id="@+id/btnDownloadVoiceAi" android:layout_width="wrap_content" android:layout_height="36dp" android:backgroundTint="#10B981" android:text="⬇️ Tải AI 68M" android:textColor="#FFFFFF" android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Gemini API Key miễn phí (tùy chọn — trò chuyện AI chạy ngầm như người thật, bỏ trống = 100% Offline):" android:textColor="#94A3B8" android:textSize="12sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <EditText android:id="@+id/etGeminiApiKey" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Dán khóa AIza... từ Google AI Studio (bỏ trống = Offline)" android:inputType="textVisiblePassword" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <Button android:id="@+id/btnTestGeminiKey" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginStart="8dp" android:backgroundTint="#0284C7" android:minWidth="0dp" android:paddingHorizontal="12dp" android:text="Kiểm tra" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="11sp" />
+                </LinearLayout>
+                <TextView android:id="@+id/tvGeminiKeyStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="4dp" android:textColor="#94A3B8" android:textSize="11sp" android:visibility="gone" />
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động tăng âm lượng theo tốc độ" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swAutoNightMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự chuyển Lái đêm (18h-6h)" android:textColor="@color/text_primary" />

@@ -28,7 +28,11 @@ class CompanionMemoryStore(context: Context) {
         val lastTripEco: Int = 0,
         val lastTripDate: String = "",
         val recentSpokenIds: List<String> = emptyList(),
-        val pendingRiddleAnswer: String = ""
+        val pendingRiddleAnswer: String = "",
+        val userLikes: List<String> = emptyList(),
+        val quickNotes: List<String> = emptyList(),
+        val currentDestination: String = "",
+        val currentDestinationMs: Long = 0L
     )
 
     private val file = File(context.applicationContext.filesDir, "companion_memory.json")
@@ -41,6 +45,18 @@ class CompanionMemoryStore(context: Context) {
             val arr = o.optJSONArray("recentIds") ?: JSONArray()
             val ids = mutableListOf<String>()
             for (i in 0 until arr.length()) ids.add(arr.optString(i))
+            val likesArr = o.optJSONArray("userLikes") ?: JSONArray()
+            val likes = mutableListOf<String>()
+            for (i in 0 until likesArr.length()) {
+                val s = likesArr.optString(i).trim()
+                if (s.isNotBlank()) likes.add(s)
+            }
+            val notesArr = o.optJSONArray("quickNotes") ?: JSONArray()
+            val notes = mutableListOf<String>()
+            for (i in 0 until notesArr.length()) {
+                val s = notesArr.optString(i).trim()
+                if (s.isNotBlank()) notes.add(s)
+            }
             State(
                 totalBootCount = o.optInt("totalBootCount", 0),
                 bootCountToday = o.optInt("bootCountToday", 0),
@@ -50,7 +66,11 @@ class CompanionMemoryStore(context: Context) {
                 lastTripEco = o.optInt("lastTripEco", 0),
                 lastTripDate = o.optString("lastTripDate", ""),
                 recentSpokenIds = ids,
-                pendingRiddleAnswer = o.optString("pendingRiddleAnswer", "")
+                pendingRiddleAnswer = o.optString("pendingRiddleAnswer", ""),
+                userLikes = likes,
+                quickNotes = notes,
+                currentDestination = o.optString("currentDestination", ""),
+                currentDestinationMs = o.optLong("currentDestinationMs", 0L)
             )
         }.getOrDefault(State())
     }
@@ -69,6 +89,10 @@ class CompanionMemoryStore(context: Context) {
                 put("lastTripDate", st.lastTripDate)
                 put("recentIds", arr)
                 put("pendingRiddleAnswer", st.pendingRiddleAnswer)
+                put("userLikes", JSONArray().apply { st.userLikes.takeLast(12).forEach { put(it) } })
+                put("quickNotes", JSONArray().apply { st.quickNotes.takeLast(8).forEach { put(it) } })
+                put("currentDestination", st.currentDestination)
+                put("currentDestinationMs", st.currentDestinationMs)
             }
             file.writeText(o.toString(2), Charsets.UTF_8)
         }
@@ -252,6 +276,47 @@ class CompanionMemoryStore(context: Context) {
         } else {
             "Em vẫn đang sẵn sàng ghi lại hành trình mới cùng $who đây ạ!"
         }
+    }
+
+    fun addUserLike(thing: String) {
+        val clean = thing.trim()
+        if (clean.length < 2) return
+        val st = load()
+        val updated = (st.userLikes.filterNot { it.equals(clean, ignoreCase = true) } + clean).takeLast(12)
+        save(st.copy(userLikes = updated))
+    }
+
+    fun getUserLikes(): List<String> = load().userLikes
+
+    fun addQuickNote(note: String) {
+        val clean = note.trim()
+        if (clean.length < 2) return
+        val st = load()
+        val updated = (st.quickNotes.filterNot { it.equals(clean, ignoreCase = true) } + clean).takeLast(8)
+        save(st.copy(quickNotes = updated))
+    }
+
+    fun getQuickNotes(): List<String> = load().quickNotes
+
+    fun clearQuickNotes() {
+        val st = load()
+        if (st.quickNotes.isNotEmpty()) {
+            save(st.copy(quickNotes = emptyList()))
+        }
+    }
+
+    fun setCurrentDestination(place: String) {
+        val clean = place.trim()
+        if (clean.length < 2) return
+        val st = load()
+        save(st.copy(currentDestination = clean, currentDestinationMs = System.currentTimeMillis()))
+    }
+
+    fun getRecentDestination(maxAgeMs: Long = 12L * 3600L * 1000L): String? {
+        val st = load()
+        if (st.currentDestination.isBlank()) return null
+        if (System.currentTimeMillis() - st.currentDestinationMs > maxAgeMs) return null
+        return st.currentDestination
     }
 
     private fun pickNonRepeating(options: List<Pair<String, String>>): String {

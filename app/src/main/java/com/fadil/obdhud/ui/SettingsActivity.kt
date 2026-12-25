@@ -41,6 +41,7 @@ import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
 import com.fadil.obdhud.assistant.SpeakerVoiceprintEngine
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
+import com.fadil.obdhud.assistant.HeadlessGeminiApiEngine
 import com.fadil.obdhud.assistant.VoiceModelDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -179,6 +180,26 @@ class SettingsActivity : AppCompatActivity() {
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
         binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
         binding.etCustomWakeWords.setText(prefs.customWakeWordsCsv)
+        binding.etGeminiApiKey.setText(prefs.geminiApiKey)
+        binding.btnTestGeminiKey.setOnClickListener {
+            val rawKey = binding.etGeminiApiKey.text?.toString().orEmpty().trim()
+            binding.btnTestGeminiKey.isEnabled = false
+            binding.tvGeminiKeyStatus.visibility = android.view.View.VISIBLE
+            binding.tvGeminiKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+            binding.tvGeminiKeyStatus.text = "⏳ Đang kiểm tra kết nối Gemini..."
+            Thread {
+                val (ok, msg) = HeadlessGeminiApiEngine.testApiKey(rawKey)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    binding.btnTestGeminiKey.isEnabled = true
+                    binding.tvGeminiKeyStatus.setTextColor(
+                        android.graphics.Color.parseColor(if (ok) "#4ADE80" else "#F87171")
+                    )
+                    binding.tvGeminiKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
+                    if (ok) prefs.geminiApiKey = rawKey
+                }
+            }.start()
+        }
         binding.swCuriousStrangerNaming.isChecked = prefs.curiousStrangerNamingEnabled
         binding.swBargeInListen.isChecked = prefs.bargeInPriorityListenEnabled
         binding.swSpeedAutoVolume.isChecked = prefs.speedAutoVolumeEnabled
@@ -221,6 +242,26 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupListeners() {
         binding.btnManageVoiceProfiles.setOnClickListener {
             showVoiceProfileManagerDialog()
+        }
+        binding.btnDownloadVoiceAi.setOnClickListener {
+            val cur = VoiceModelDownloader.refreshStatus(this)
+            if (cur.allReady) {
+                Toast.makeText(this, "✅ Đã tải đầy đủ bản AI 68M (70.000h) + VAD + CAM++ rồi!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Đang tải gói AI giọng nói Zipformer 68M (~60 MB)...", Toast.LENGTH_LONG).show()
+                VoiceModelDownloader.ensureModelsAsync(this, lifecycleScope) {
+                    runOnUiThread {
+                        renderVoiceAiModelStatus(VoiceModelDownloader.refreshStatus(this))
+                        Toast.makeText(this, "✅ Đã tải xong gói AI giọng nói 68M!", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        renderVoiceAiModelStatus(VoiceModelDownloader.refreshStatus(this))
+        lifecycleScope.launch {
+            VoiceModelDownloader.status.collect { st ->
+                renderVoiceAiModelStatus(st)
+            }
         }
 
         val tabs = listOf(
@@ -594,6 +635,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.onlyReplyNamedVoices = binding.swOnlyReplyNamedVoices.isChecked
         prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked
         prefs.customWakeWordsCsv = binding.etCustomWakeWords.text?.toString().orEmpty()
+        prefs.geminiApiKey = binding.etGeminiApiKey.text?.toString().orEmpty()
         prefs.curiousStrangerNamingEnabled = binding.swCuriousStrangerNaming.isChecked
         prefs.bargeInPriorityListenEnabled = binding.swBargeInListen.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
@@ -635,6 +677,29 @@ class SettingsActivity : AppCompatActivity() {
         )
         Toast.makeText(this, "Đã lưu cài đặt và áp dụng ngay", Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    private fun renderVoiceAiModelStatus(st: VoiceModelDownloader.ModelStatus) {
+        val asrLabel = when {
+            st.asr68mReady -> "✅ Zipformer 68M (70.000h)"
+            st.asrReady -> "⚠️ Bản cũ 30M (chưa lên 68M)"
+            else -> "❌ Chưa tải nhận diện giọng"
+        }
+        val vadLabel = if (st.sileroReady) "✅ VAD" else "❌ VAD"
+        val camLabel = if (st.camPlusReady) "✅ CAM++" else "❌ CAM++"
+        val detail = if (st.downloading && st.progressText.isNotBlank()) {
+            "⏳ ${st.progressText}"
+        } else {
+            "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel"
+        }
+        binding.tvVoiceAiModelStatus.text = detail
+        binding.btnDownloadVoiceAi.isEnabled = !st.downloading
+        binding.btnDownloadVoiceAi.text = when {
+            st.downloading -> "⏳ Đang tải..."
+            st.allReady -> "✅ Đã đủ 68M"
+            st.asrReady -> "⬆️ Nâng lên 68M"
+            else -> "⬇️ Tải AI 68M"
+        }
     }
 
     private fun showVoiceProfileManagerDialog() {

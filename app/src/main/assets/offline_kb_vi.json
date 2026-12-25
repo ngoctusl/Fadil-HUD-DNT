@@ -808,5 +808,195 @@
       "1 lượng vàng mấy gam"
     ],
     "reply": "1 cây vàng (1 lượng vàng) bằng đúng 10 chỉ vàng, nặng 37 phẩy 5 gam nhé!"
+  },
+  {
+    "id": "dist_sonla_hanoi",
+    "category": "địa lý",
+    "triggers": [
+      "sơn la cách hà nội bao nhiêu km",
+      "từ sơn la đi hà nội bao xa",
+      "sơn la đi hà nội mất mấy tiếng"
+    ],
+    "reply": "Từ thành phố Sơn La về Hà Nội theo Quốc lộ 6 dài khoảng 300 ki-lô-mét, chạy ô tô đều chân mất khoảng 6 đến 6 tiếng rưỡi {driver} ạ."
+  },
+  {
+    "id": "dist_sonla_mocchau",
+    "category": "địa lý",
+    "triggers": [
+      "sơn la đi mộc châu bao nhiêu km",
+      "từ sơn la đến mộc châu bao xa",
+      "mộc châu cách sơn la bao nhiêu"
+    ],
+    "reply": "Từ thành phố Sơn La đi Mộc Châu dài khoảng 115 đến 120 ki-lô-mét theo Quốc lộ 6, chạy ô tô mất khoảng 2 tiếng rưỡi ạ."
+  },
+  {
+    "id": "dist_sonla_dienbien",
+    "category": "địa lý",
+    "triggers": [
+      "sơn la đi điện biên bao nhiêu km",
+      "từ sơn la đến điện biên bao xa",
+      "điện biên cách sơn la bao nhiêu"
+    ],
+    "reply": "Từ thành phố Sơn La đi Điện Biên Phủ qua đèo Pha Đin dài khoảng 155 ki-lô-mét, đi ô tô mất khoảng 3 tiếng rưỡi đến 4 tiếng ạ."
+  },
+  {
+    "id": "dist_mocchau_hanoi",
+    "category": "địa lý",
+    "triggers": [
+      "mộc châu cách hà nội bao nhiêu km",
+      "từ mộc châu đi hà nội bao xa",
+      "hà nội đi mộc châu mất mấy tiếng"
+    ],
+    "reply": "Từ Mộc Châu về Hà Nội dài khoảng 190 ki-lô-mét theo Quốc lộ 6, chạy ô tô êm ái mất khoảng 4 tiếng ạ."
+  },
+  {
+    "id": "law_168_red_light",
+    "category": "luật giao thông",
+    "triggers": [
+      "vượt đèn đỏ phạt bao nhiêu",
+      "mức phạt vượt đèn đỏ ô tô",
+      "nghị định 168 vượt đèn đỏ"
+    ],
+    "reply": "Theo Nghị định 168 mới nhất, ô tô vượt đèn đỏ bị phạt rất nặng từ 18 đến 20 triệu đồng và bị trừ 4 điểm giấy phép lái xe, nên {driver} cứ bình tĩnh dừng đúng vạch cho yên tâm nhé."
+  },
+  {
+    "id": "law_168_phone",
+    "category": "luật giao thông",
+    "triggers": [
+      "dùng điện thoại khi lái xe phạt bao nhiêu",
+      "cầm điện thoại lái ô tô phạt bao nhiêu"
+    ],
+    "reply": "Theo Nghị định 168, lái ô tô dùng tay cầm và sử dụng điện thoại bị phạt từ 4 đến 6 triệu đồng và trừ 4 điểm bằng lái. {driver} cứ gọi giọng nói rảnh tay với em cho an toàn nhé!"
+  },
+  {
+    "id": "law_168_seatbelt",
+    "category": "luật giao thông",
+    "triggers": [
+      "không thắt dây an toàn phạt bao nhiêu",
+      "quên thắt dây an toàn ô tô"
+    ],
+    "reply": "Không thắt dây an toàn khi lái ô tô (hoặc chở người ngồi hàng ghế có dây mà không thắt) bị phạt từ 800 nghìn đến 1 triệu đồng {driver} ạ."
+  },
+  {
+    "id": "law_168_speed",
+    "category": "luật giao thông",
+    "triggers": [
+      "chạy quá tốc độ phạt bao nhiêu",
+      "quá tốc độ ô tô phạt bao nhiêu"
+    ],
+    "reply": "Ô tô chạy quá tốc độ từ 5 đến dưới 10 cây bị phạt 800 nghìn đến 1 triệu; quá 10 đến 20 cây phạt 4 đến 6 triệu và trừ 2 điểm; quá 20 đến 35 cây phạt 6 đến 8 triệu và trừ 4 điểm bằng lái ạ."
+  },
+  {
+    "id": "car_emergency_kit",
+    "category": "ô tô",
+    "triggers": [
+      "trên xe nên để đồ gì",
+      "đồ cứu hộ cần có trên xe",
+      "vật dụng cần thiết trên ô tô"
+    ],
+    "reply": "Trên xe Fadil nên có sẵn bơm lốp điện 12V, dây câu bình ắc quy, đèn pin, tam giác phản quang, bình chữa cháy mini, khăn lau kính và một chai nước lọc dự phòng {driver} ạ."
+  },
+  {
+    "id": "car_cvt_parking",
+    "category": "ô tô",
+    "triggers": [
+      "đỗ xe trên dốc về số nào",
+      "cách đỗ xe số tự động trên dốc",
+      "kéo phanh tay trước hay về p trước"
+    ],
+    "reply": "Khi đỗ xe số tự động CVT trên dốc: đạp phanh chân dừng hẳn, về số N, kéo chặt phanh tay, nhả nhẹ phanh chân cho xe tựa lực vào phanh tay rồi mới gạt cần số về P để bảo vệ chốt khóa hộp số {driver} nhé."
+  },
+  {
+    "id": "car_coolant_color",
+    "category": "ô tô",
+    "triggers": [
+      "nước làm mát màu gì",
+      "có trộn nước làm mát được không",
+      "châm thêm nước làm mát loại nào"
+    ],
+    "reply": "VinFast Fadil dùng nước làm mát màu cam chuẩn Dex-Cool (OAT). Tuyệt đối không pha lẫn với nước màu xanh gốc IAT kẻo kết tủa đóng cặn két nước; chỉ châm nước cất tạm thời khi khẩn cấp thôi ạ."
+  },
+  {
+    "id": "car_wiper_water",
+    "category": "ô tô",
+    "triggers": [
+      "nước rửa kính dùng loại nào",
+      "có nên đổ nước rửa bát vào nước rửa kính"
+    ],
+    "reply": "Không nên đổ nước rửa bát hay nước lã vào bình rửa kính vì dễ đóng cặn vòi phun và chai lưỡi gạt cao su. {driver} dùng dung dịch nước rửa kính ô tô chuyên dụng hoặc viên sủi pha nước sạch là kính trong veo ạ."
+  },
+  {
+    "id": "car_tire_age",
+    "category": "ô tô",
+    "triggers": [
+      "lốp xe đi mấy năm phải thay",
+      "khi nào cần thay lốp ô tô",
+      "xem năm sản xuất lốp ở đâu"
+    ],
+    "reply": "Lốp ô tô nên thay sau khoảng 5 đến 6 vạn cây hoặc tối đa 5 đến 6 năm kể từ ngày sản xuất dù gai lốp còn dày vì cao su đã lão hóa. Xem 4 số cuối mã DOT trên hông lốp (2 số đầu là tuần, 2 số sau là năm) ạ."
+  },
+  {
+    "id": "car_brake_fluid",
+    "category": "ô tô",
+    "triggers": [
+      "bao lâu thay dầu phanh",
+      "dầu phanh fadil loại nào",
+      "thay dầu phanh dot mấy"
+    ],
+    "reply": "Dầu phanh trên Fadil dùng chuẩn DOT 4, nên thay định kỳ mỗi 2 năm hoặc 4 vạn cây vì dầu phanh hút ẩm theo thời gian, để lâu đi đèo dốc dễ sôi dầu gây hụt phanh ạ."
+  },
+  {
+    "id": "car_ac_outside_air",
+    "category": "ô tô",
+    "triggers": [
+      "khi nào nên lấy gió ngoài",
+      "để gió trong lâu có sao không"
+    ],
+    "reply": "Đóng kín lấy gió trong liên tục trên 60 phút dễ tích khí CO2 làm người lái buồn ngủ và nhức đầu. Chạy đường trường thoáng, cứ 45 đến 60 phút {driver} bật lấy gió ngoài khoảng 2 đến 3 phút là tỉnh táo ngay ạ."
+  },
+  {
+    "id": "car_jumpstart_powerbank",
+    "category": "ô tô",
+    "triggers": [
+      "bộ kích bình mini có tốt không",
+      "kích bình di động ô tô"
+    ],
+    "reply": "Bộ kích bình di động pin Lithium rất tiện khi đi đường đèo Tây Bắc vắng người. Chỉ cần kẹp Đỏ vào cực dương (+), Đen vào cực âm (-), đề máy nổ xong rút kẹp ra trong vòng 30 giây và nhớ sạc lại pin 3 tháng một lần ạ."
+  },
+  {
+    "id": "health_motion_sickness",
+    "category": "sức khỏe",
+    "triggers": [
+      "cách chống say xe hiệu quả",
+      "người ngồi sau bị say xe làm sao"
+    ],
+    "reply": "Để người ngồi sau đỡ say xe: chỉnh điều hòa mát vừa và lấy chút gió ngoài, nhắc nhìn thẳng ra xa phía trước thay vì cúi xem điện thoại, chạy ga và rà phanh thật mượt không giật cục, thêm chút vỏ quýt hoặc gừng tươi rất hiệu quả ạ."
+  },
+  {
+    "id": "health_driver_sleepy",
+    "category": "sức khỏe",
+    "triggers": [
+      "buồn ngủ khi lái xe phải làm sao",
+      "cách chống buồn ngủ khi lái ô tô"
+    ],
+    "reply": "Cách chống buồn ngủ hiệu quả nhất là tấp vào chỗ an toàn chợp mắt đúng 15 phút — hiệu quả hơn hẳn uống cà phê. Trước đó có thể hạ kính lấy gió mát, rửa mặt nước lạnh, nhai kẹo cao su hoặc trò chuyện đố vui cùng em nhé!"
+  },
+  {
+    "id": "life_coffee_time",
+    "category": "đời sống",
+    "triggers": [
+      "uống cà phê bao lâu thì tỉnh",
+      "cà phê có tác dụng sau bao lâu"
+    ],
+    "reply": "Caffeine trong cà phê thường bắt đầu phát huy tác dụng sau khoảng 15 đến 20 phút và đạt đỉnh sau 45 phút. Mẹo hay là uống một ngụm cà phê rồi chợp mắt 15 phút, lúc tỉnh dậy sẽ cực kỳ sảng khoái ạ."
+  },
+  {
+    "id": "car_obd_safe",
+    "category": "ô tô",
+    "triggers": [
+      "cắm obd2 liên tục có hại bình không",
+      "để cục obd2 qua đêm có hết ắc quy không"
+    ],
+    "reply": "Cục Vgate iCar Pro có chế độ tự ngủ thông minh sau khi tắt máy 30 phút nên dòng chờ siêu nhỏ, để vài ngày không ảnh hưởng ắc quy. Chỉ khi đỗ xe lâu trên 1 đến 2 tuần không đi thì {driver} rút ra cho yên tâm tuyệt đối nhé."
   }
 ]

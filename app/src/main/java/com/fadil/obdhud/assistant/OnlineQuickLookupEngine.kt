@@ -141,10 +141,15 @@ object OnlineQuickLookupEngine {
         val q = rawQuestion.trim()
         val low = q.lowercase(Locale.ROOT)
 
-        // 1. Thời tiết trực tiếp tại vị trí hiện tại của xe (Open-Meteo, miễn phí & cực nhanh)
-        if (low.contains("thời tiết") || low.contains("trời có mưa") || low.contains("nhiệt độ ngoài trời") || low.contains("hôm nay có mưa")) {
-            val coords = getBestAvailableCoords(context) ?: (21.0285 to 105.8542) // mặc định Hà Nội nếu chưa có GPS
-            val weather = fetchOpenMeteoWeather(coords.first, coords.second)
+        // 1. Thời tiết trực tiếp (hỗ trợ hỏi theo tên tỉnh/huyện cụ thể qua Open-Meteo Geocoding hoặc theo GPS xe)
+        if (low.contains("thời tiết") || low.contains("trời có mưa") || low.contains("nhiệt độ ngoài trời") || low.contains("hôm nay có mưa") || low.contains("nhiệt độ ở")) {
+            val namedCity = extractWeatherCity(q)
+            val resolvedCity = namedCity?.let { geocodeCityOpenMeteo(it) }
+            val coords = resolvedCity?.let { it.second to it.third }
+                ?: getBestAvailableCoords(context)
+                ?: (21.0285 to 105.8542)
+            val areaLabel = resolvedCity?.first
+            val weather = fetchOpenMeteoWeather(coords.first, coords.second, areaLabel)
             if (!weather.isNullOrBlank()) return weather
         }
 
@@ -159,7 +164,35 @@ object OnlineQuickLookupEngine {
         return fetchVietnameseWikiSummary(q)
     }
 
-    private fun fetchOpenMeteoWeather(lat: Double, lon: Double): String? {
+    private fun extractWeatherCity(raw: String): String? {
+        val m = Regex("""(?i)(?:thời tiết|nhiệt độ|trời)\s+(?:ở|tại|khu vực)\s+([\p{L}\s]{2,32}?)(?:\s+(?:hôm nay|ngày mai|bây giờ|hiện tại|có mưa|thế nào|sao|không|nhé|nha|ạ)|[?!.]|$)""").find(raw)
+        val city = m?.groupValues?.get(1)?.trim()
+        return city?.takeIf { it.length >= 2 && !it.equals("ngoài trời", ignoreCase = true) && !it.equals("đây", ignoreCase = true) }
+    }
+
+    private fun geocodeCityOpenMeteo(cityName: String): Triple<String, Double, Double>? {
+        val url = "https://geocoding-api.open-meteo.com/v1/search?name=${Uri.encode(cityName)}&count=3&language=vi&format=json"
+        val body = httpGetText(url, timeoutMs = 2_800) ?: return null
+        return runCatching {
+            val arr = JSONObject(body).optJSONArray("results") ?: return null
+            var best: JSONObject? = null
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.optString("country_code").equals("VN", ignoreCase = true)) {
+                    best = item
+                    break
+                }
+                if (best == null) best = item
+            }
+            val hit = best ?: return null
+            val name = hit.optString("name", cityName).trim()
+            val lat = hit.optDouble("latitude", Double.NaN)
+            val lon = hit.optDouble("longitude", Double.NaN)
+            if (lat.isNaN() || lon.isNaN()) null else Triple(name, lat, lon)
+        }.getOrNull()
+    }
+
+    private fun fetchOpenMeteoWeather(lat: Double, lon: Double, areaLabel: String? = null): String? {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m" +
             "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
@@ -178,7 +211,8 @@ object OnlineQuickLookupEngine {
             val tMin = daily?.optJSONArray("temperature_2m_min")?.optDouble(0, Double.NaN) ?: Double.NaN
 
             val desc = weatherCodeToVi(wCode)
-            val sb = StringBuilder("Thời tiết ngay khu vực xe đang đi hiện là $desc")
+            val whereText = if (!areaLabel.isNullOrBlank()) "tại $areaLabel" else "ngay khu vực xe đang đi"
+            val sb = StringBuilder("Thời tiết $whereText hiện là $desc")
             if (!temp.isNaN()) sb.append(", nhiệt độ ${temp.toInt()} độ C")
             if (hum >= 0) sb.append(", độ ẩm $hum phần trăm")
             if (!wind.isNaN()) sb.append(", gió ${wind.toInt()} ki-lô-mét trên giờ")
@@ -201,11 +235,20 @@ object OnlineQuickLookupEngine {
             .trim()
         if (topic.length < 2) return null
 
-        val searchUrl = "https://vi.wikipedia.org/w/api.php?action=opensearch&search=${Uri.encode(topic)}&limit=1&namespace=0&format=json"
+        val searchUrl = "https://vi.wikipedia.org/w/api.php?action=opensearch&search=${Uri.encode(topic)}&limit=3&namespace=0&format=json"
         val searchBody = httpGetText(searchUrl, timeoutMs = 3_000) ?: return null
         val title = runCatching {
             val arr = JSONArray(searchBody)
-            arr.optJSONArray(1)?.optString(0)?.trim()
+            val titles = arr.optJSONArray(1) ?: return null
+            var picked = ""
+            for (i in 0 until titles.length()) {
+                val cand = titles.optString(i).trim()
+                if (cand.isNotBlank() && !cand.contains("định hướng", ignoreCase = true)) {
+                    picked = cand
+                    break
+                }
+            }
+            picked
         }.getOrNull().orEmpty()
         if (title.isBlank()) return null
 

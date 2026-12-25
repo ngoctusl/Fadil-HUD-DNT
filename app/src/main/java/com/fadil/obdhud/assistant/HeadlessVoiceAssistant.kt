@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats
 import com.fadil.obdhud.ui.MainActivity
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Trợ lý giọng nói chạy ngầm 100% KHÔNG MỞ TAB (Headless Voice Co-Pilot):
@@ -49,6 +50,7 @@ class HeadlessVoiceAssistant(
     private var isAutoTriggeredTurn = false
     private var lastPartialText = ""
     private var partialCommitRunnable: Runnable? = null
+    private val requestSeq = AtomicLong(0L)
 
     fun toggleListen() {
         mainHandler.post {
@@ -82,6 +84,7 @@ class HeadlessVoiceAssistant(
 
     fun shutdown() {
         mainHandler.post {
+            requestSeq.incrementAndGet()
             clearPartialCommitTimer()
             isListening = false
             runCatching { speechRecognizer?.cancel() }
@@ -116,6 +119,7 @@ class HeadlessVoiceAssistant(
         onPauseAmbientMic(true)
         onActiveListeningChanged(true)
         onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
+        requestSeq.incrementAndGet()
         clearPartialCommitTimer()
         hasCommittedTurn = false
         lastPartialText = ""
@@ -160,6 +164,7 @@ class HeadlessVoiceAssistant(
     }
 
     private fun stopListening(showCancelUi: Boolean) {
+        requestSeq.incrementAndGet()
         clearPartialCommitTimer()
         isListening = false
         runCatching { speechRecognizer?.cancel() }
@@ -304,6 +309,7 @@ class HeadlessVoiceAssistant(
     }
 
     private fun handleSpokenText(spoken: String) {
+        val reqId = requestSeq.incrementAndGet()
         val telemetry = telemetryProvider()
         val trip = tripStatsProvider()
 
@@ -331,7 +337,44 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        // Tầng 1.5: Bộ não Tiếng Việt 100% OFFLINE (< 5ms, KHÔNG MỞ TAB!)
+        // Tầng 1.5: Nếu có Gemini API Key + có mạng 4G và câu nói mang tính trò chuyện tự do/câu hỏi mở (không phải lệnh/thông số tức thì)
+        // -> gọi Headless Gemini Flash chạy ngầm (< 1s, KHÔNG mở WebView, mang theo thông số xe + 6 lượt hội thoại!)
+        val canUseHeadlessAi = HeadlessGeminiApiEngine.hasApiKey(context) &&
+            isOnline() &&
+            !isAutoTriggeredTurn &&
+            !OfflineVietnameseBrain.isDeterministicLocalQuery(spoken) &&
+            !OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
+
+        if (canUseHeadlessAi) {
+            val appCtxAi = context.applicationContext
+            val spkSnap = currentSpeakerName
+            val telSnap = telemetry
+            val tripSnap = trip
+            onVoiceUiUpdate("✨ Fadil AI", "Đang suy nghĩ câu trả lời tự nhiên...", false, 4_500L)
+            Thread {
+                val aiReply = HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
+                mainHandler.post {
+                    if (reqId != requestSeq.get()) return@post
+                    if (!aiReply.isNullOrBlank()) {
+                        OfflineVietnameseBrain.recordExternalTurn(spoken, aiReply)
+                        val dur = (aiReply.length * 65L).coerceIn(5_500L, 12_000L)
+                        val spkBadge = spkSnap?.let { " • $it" } ?: ""
+                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", aiReply, false, dur)
+                        onSpeak(aiReply, false)
+                    } else {
+                        val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
+                        if (!fallback.isNullOrBlank()) {
+                            val dur = (fallback.length * 65L).coerceIn(5_500L, 11_000L)
+                            onVoiceUiUpdate("🚘 Fadil", fallback, false, dur)
+                            onSpeak(fallback, false)
+                        }
+                    }
+                }
+            }.start()
+            return
+        }
+
+        // Tầng 1.5B: Bộ não Tiếng Việt 100% OFFLINE (< 5ms, KHÔNG MỞ TAB!)
         val offlineReply = OfflineVietnameseBrain.tryReply(
             context = context,
             rawText = spoken,
@@ -400,6 +443,7 @@ class HeadlessVoiceAssistant(
         Thread {
             val quickAns = if (forceGemini) null else OnlineQuickLookupEngine.quickSearchAnswer(appCtx, spoken)
             mainHandler.post {
+                if (reqId != requestSeq.get()) return@post
                 if (!quickAns.isNullOrBlank()) {
                     val dur = (quickAns.length * 65L).coerceIn(6_500L, 12_000L)
                     onVoiceUiUpdate("🌐 Tra cứu nhanh", quickAns, false, dur)

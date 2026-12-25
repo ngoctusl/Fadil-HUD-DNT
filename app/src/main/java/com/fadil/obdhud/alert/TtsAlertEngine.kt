@@ -47,6 +47,7 @@ class TtsAlertEngine(
     @Volatile private var lastSpokenNorm: String = ""
     @Volatile private var lastSpokenEndMs: Long = 0L
     @Volatile private var lastSpokenStartMs: Long = 0L
+    @Volatile private var finalUtteranceId: String = ""
 
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -184,6 +185,9 @@ class TtsAlertEngine(
                 onTtsSpeakingChanged?.invoke(true)
             }
             override fun onDone(utteranceId: String?) {
+                if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) {
+                    return
+                }
                 isSpeakingNow = false
                 lastSpokenEndMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(false)
@@ -890,6 +894,64 @@ class TtsAlertEngine(
         return overallLevel to activeMessages.joinToString(" • ")
     }
 
+    /**
+     * Điều chỉnh ngữ điệu giọng nói tự nhiên theo cảm xúc của câu trả lời:
+     * - Cảnh báo khẩn: dứt khoát, nhanh nhẹ (+5% tốc độ, +2% cao độ).
+     * - Vui vẻ / trêu đùa / đố vui / khen: tươi tắn, sáng giọng (+3% tốc độ, +5% cao độ).
+     * - Đồng cảm / mệt mỏi / đêm khuya: nhẹ nhàng, trầm ấm (-5% tốc độ, -3% cao độ).
+     */
+    /**
+     * Tách câu dài thành từng nhịp câu nói tự nhiên (<= 4 nhịp) để chèn khoảng thở 175–230ms,
+     * giúp Google TTS đọc truyền cảm giống người nói chuyện thay vì đọc một hơi đều đều.
+     */
+    private fun splitNaturalSpeechChunks(spoken: String): List<String> {
+        if (spoken.length < 75) return listOf(spoken)
+        val rawParts = spoken.split(Regex("""(?<=[.!?])\s+"""))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (rawParts.size <= 1) return listOf(spoken)
+        val merged = mutableListOf<String>()
+        var buf = ""
+        for (p in rawParts) {
+            if (buf.isEmpty()) {
+                buf = p
+            } else if (buf.length < 32 && merged.size < 3) {
+                buf = "$buf $p"
+            } else {
+                merged.add(buf)
+                buf = p
+            }
+        }
+        if (buf.isNotEmpty()) merged.add(buf)
+        return if (merged.size > 4) {
+            merged.take(3) + listOf(merged.drop(3).joinToString(" "))
+        } else {
+            merged
+        }
+    }
+
+    private fun applyDynamicProsody(rawMessage: String) {
+        val engine = tts ?: return
+        val baseRate = prefs.ttsSpeechRate.coerceIn(0.65f, 1.45f)
+        val basePitch = prefs.ttsPitch.coerceIn(0.70f, 1.35f)
+        val low = rawMessage.lowercase(Locale("vi", "VN"))
+
+        val isUrgent = listOf("khẩn cấp", "tấp lề", "quá nóng", "mất phanh", "bó máy", "nguy hiểm", "tắt máy ngay").any { low.contains(it) }
+        val isGentle = listOf("hít sâu", "đừng bực", "nghỉ ngơi", "buồn ngủ", "mệt rồi", "vất vả", "khuya rồi", "chia sẻ với", "bình tĩnh nha").any { low.contains(it) }
+        val isPlayful = listOf("hihi", "phổng mũi", "chuẩn luôn", "chính xác luôn", "đố vui", "chơi nối từ", "xuất sắc", "chém gió", "oan cho em").any { low.contains(it) }
+
+        val (rateMul, pitchMul) = when {
+            isUrgent -> 1.05f to 1.02f
+            isGentle -> 0.94f to 0.97f
+            isPlayful -> 1.03f to 1.05f
+            else -> 1.0f to 1.0f
+        }
+        runCatching {
+            engine.setSpeechRate((baseRate * rateMul).coerceIn(0.65f, 1.45f))
+            engine.setPitch((basePitch * pitchMul).coerceIn(0.70f, 1.35f))
+        }
+    }
+
     private fun normalizeForVietnameseTts(raw: String): String {
         return raw
             .replace(Regex("""(?i)vin\s*fast\s+fadil"""), "Vin phát Pha điu")
@@ -960,7 +1022,28 @@ class TtsAlertEngine(
         lastSpokenNorm = foldSimple(message) + " " + foldSimple(spoken)
         onTtsSpeakingChanged?.invoke(true)
 
-        val res = runCatching { tts?.speak(spoken, mode, params, UUID.randomUUID().toString()) }.getOrDefault(TextToSpeech.ERROR)
+        // Điều chỉnh ngữ điệu cảm xúc động (tốc độ + cao độ) và ngắt nhịp thở tự nhiên giữa các câu
+        applyDynamicProsody(message)
+        val chunks = splitNaturalSpeechChunks(spoken)
+        var res = TextToSpeech.ERROR
+        if (chunks.size <= 1) {
+            val uid = UUID.randomUUID().toString()
+            finalUtteranceId = uid
+            res = runCatching { tts?.speak(spoken, mode, params, uid) }.getOrDefault(TextToSpeech.ERROR)
+        } else {
+            val lastUid = UUID.randomUUID().toString()
+            finalUtteranceId = lastUid
+            for (idx in chunks.indices) {
+                val chunkMode = if (idx == 0) mode else TextToSpeech.QUEUE_ADD
+                val uid = if (idx == chunks.lastIndex) lastUid else "${lastUid}_$idx"
+                res = runCatching { tts?.speak(chunks[idx], chunkMode, params, uid) }.getOrDefault(TextToSpeech.ERROR)
+                if (res != TextToSpeech.SUCCESS) break
+                if (idx < chunks.lastIndex) {
+                    val pauseMs = if (chunks[idx].endsWith("?") || chunks[idx].endsWith("!")) 230L else 175L
+                    runCatching { tts?.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, "${lastUid}_p$idx") }
+                }
+            }
+        }
         if (res != TextToSpeech.SUCCESS) {
             isSpeakingNow = false
             onTtsSpeakingChanged?.invoke(false)

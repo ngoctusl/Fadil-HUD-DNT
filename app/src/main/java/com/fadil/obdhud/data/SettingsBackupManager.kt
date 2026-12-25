@@ -49,7 +49,7 @@ object SettingsBackupManager {
                 is Long -> { editor.putLong(k, v); count++ }
                 is Double -> {
                     // SharedPreferences dùng Float cho ngưỡng điện áp/ODO
-                    if (k in setOf("volt_running_min", "volt_running_max", "volt_acc_min", "volt_hyst", "total_odo_km", "last_oil_km", "last_cvt_km", "last_cranking_volt")) {
+                    if (k in setOf("volt_running_min", "volt_running_max", "volt_acc_min", "volt_hyst", "total_odo_km", "last_oil_km", "last_cvt_km", "last_cranking_volt", "tts_speech_rate", "tts_pitch", "fuel_ve_mult")) {
                         editor.putFloat(k, v.toFloat())
                     } else {
                         editor.putLong(k, v.toLong())

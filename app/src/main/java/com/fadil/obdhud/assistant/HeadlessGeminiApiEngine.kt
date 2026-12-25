@@ -1,0 +1,220 @@
+package com.fadil.obdhud.assistant
+
+import android.content.Context
+import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripStats
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * Động cơ AI Hội thoại Chạy Ngầm (Headless Gemini Flash API — KHÔNG mở WebView, KHÔNG che bản đồ):
+ * - Dùng Google AI Studio API Key miễn phí do chủ xe nhập (tùy chọn) trong Cài đặt.
+ * - Gửi kèm bối cảnh thực tế trên xe: thông số OBD2 sống (tốc độ, nước mát, xăng, điện áp, Eco),
+ *   6 lượt hội thoại gần nhất, danh tính người đang nói và trí nhớ dài hạn (sở thích, lời dặn, điểm đến).
+ * - Tắt thinkingBudget (= 0) trên dòng gemini-2.5 để phản hồi dưới 1 giây, không đốt token suy nghĩ và không cụt câu.
+ */
+object HeadlessGeminiApiEngine {
+
+    private val MODELS = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+
+    fun hasApiKey(context: Context): Boolean {
+        return PrefsManager(context).geminiApiKey.trim().length >= 20
+    }
+
+    fun generateNaturalReply(
+        context: Context,
+        userSpoken: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?,
+        speakerName: String?
+    ): String? {
+        val prefs = PrefsManager(context)
+        val apiKey = prefs.geminiApiKey.trim()
+        if (apiKey.length < 20) return null
+        if (!OnlineQuickLookupEngine.isOnline(context)) return null
+
+        val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
+        val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, telemetry, tripStats)
+        val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm()
+
+        val contents = JSONArray()
+        for ((u, a) in historyTurns) {
+            contents.put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", u)))
+                }
+            )
+            contents.put(
+                JSONObject().apply {
+                    put("role", "model")
+                    put("parts", JSONArray().put(JSONObject().put("text", a)))
+                }
+            )
+        }
+        contents.put(
+            JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", userSpoken.trim())))
+            }
+        )
+
+        for (model in MODELS) {
+            val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 260)
+            val reply = callGeminiEndpoint(model, apiKey, payload).first
+            if (!reply.isNullOrBlank()) {
+                return sanitizeForSpokenTts(reply)
+            }
+        }
+        return null
+    }
+
+    /**
+     * Kiểm tra nhanh API Key từ màn hình Cài đặt (1 chạm biết ngay hợp lệ + độ trễ ms).
+     */
+    fun testApiKey(rawKey: String): Pair<Boolean, String> {
+        val apiKey = rawKey.trim()
+        if (apiKey.length < 20) {
+            return false to "Key chưa hợp lệ (cần khóa AIza... từ Google AI Studio)."
+        }
+        val contents = JSONArray().put(
+            JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", "Trả lời ngắn 2 từ: Đã sẵn sàng")))
+            }
+        )
+        var lastCode = -1
+        for (model in MODELS) {
+            val t0 = System.currentTimeMillis()
+            val payload = buildPayloadJson(model, "Bạn là trợ lý trên xe VinFast Fadil.", contents, maxOutputTokens = 32)
+            val (reply, code) = callGeminiEndpoint(model, apiKey, payload)
+            lastCode = code
+            val elapsed = System.currentTimeMillis() - t0
+            if (!reply.isNullOrBlank()) {
+                return true to "Kết nối $model OK (${elapsed}ms) — Sẵn sàng trò chuyện ngầm!"
+            }
+            if (code == 400 || code == 401 || code == 403) {
+                return false to "API Key không hợp lệ hoặc chưa bật quyền (HTTP $code)."
+            }
+            if (code == 429) {
+                return false to "Key hợp lệ nhưng đang hết hạn mức gọi miễn phí tạm thời (HTTP 429)."
+            }
+        }
+        val reason = if (lastCode > 0) "HTTP $lastCode" else "không có mạng hoặc quá thời gian chờ"
+        return false to "Chưa kết nối được tới Gemini ($reason)."
+    }
+
+    private fun buildPayloadJson(
+        model: String,
+        systemPrompt: String,
+        contents: JSONArray,
+        maxOutputTokens: Int
+    ): String {
+        val genCfg = JSONObject().apply {
+            put("temperature", 0.72)
+            put("topP", 0.9)
+            put("maxOutputTokens", maxOutputTokens)
+            if (model.startsWith("gemini-2.5")) {
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            }
+        }
+        return JSONObject().apply {
+            put(
+                "system_instruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+            )
+            put("contents", contents)
+            put("generationConfig", genCfg)
+        }.toString()
+    }
+
+    private fun buildCarPersonaPrompt(
+        context: Context,
+        prefs: PrefsManager,
+        driver: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?
+    ): String {
+        val cal = Calendar.getInstance()
+        val timeStr = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val mem = CompanionMemoryStore(context)
+        val likes = mem.getUserLikes().takeLast(5)
+        val notes = mem.getQuickNotes().takeLast(4)
+        val dest = mem.getRecentDestination()
+
+        val vitals = buildList {
+            telemetry?.speedKmh?.let { add("tốc độ $it km/h") }
+            telemetry?.coolantTempC?.let { add("nước làm mát $it°C") }
+            telemetry?.fuelLevelPct?.let { add("xăng còn $it%") }
+            telemetry?.voltageV?.takeIf { it > 5.0 }?.let { add("ắc quy ${String.format(Locale.US, "%.1f", it)}V") }
+            telemetry?.rpm?.takeIf { it > 0 }?.let { add("vòng tua $it rpm") }
+            telemetry?.altitudeM?.let { add("độ cao $it m") }
+            telemetry?.ecoScore?.let { add("điểm Eco $it/100") }
+            tripStats?.distanceKm?.takeIf { it >= 0.3 }?.let { add("đã chạy ${String.format(Locale.US, "%.1f", it)} km") }
+        }
+
+        return buildString {
+            append("Bạn là Fadil — người bạn đồng hành bằng giọng nói trên chiếc VinFast Fadil 2019 màu đỏ. ")
+            append("Bạn xưng 'em', gọi người đang nói là '$driver'. ")
+            append("Phong cách: nói chuyện tự nhiên, ấm áp, thông minh, dí dỏm nhẹ nhàng như một người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
+            append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. ")
+            append("Bối cảnh hiện tại: lúc $timeStr. ")
+            if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
+            if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
+            if (likes.isNotEmpty()) append("Sở thích đã biết: ${likes.joinToString(", ")}. ")
+            if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
+            append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường.")
+        }
+    }
+
+    private fun callGeminiEndpoint(model: String, apiKey: String, payloadJson: String): Pair<String?, Int> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 4_000
+                readTimeout = 6_500
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payloadJson) }
+            val code = conn.responseCode
+            if (code !in 200..299) return null to code
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JSONObject(body)
+            val candidates = root.optJSONArray("candidates") ?: return null to code
+            if (candidates.length() == 0) return null to code
+            val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return null to code
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val p = parts.optJSONObject(i) ?: continue
+                if (p.optBoolean("thought", false)) continue
+                val t = p.optString("text").orEmpty()
+                if (t.isNotBlank()) sb.append(t).append(" ")
+            }
+            sb.toString().trim().takeIf { it.isNotBlank() } to code
+        } catch (_: Throwable) {
+            null to -1
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun sanitizeForSpokenTts(raw: String): String {
+        return raw
+            .replace(Regex("""[*_`#~]+"""), "")
+            .replace(Regex("""(?m)^\s*[-•]\s+"""), "")
+            .replace(Regex("""
++"""), ". ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(420)
+    }
+}

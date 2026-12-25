@@ -241,6 +241,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_CUSTOM_WAKE_WORDS, DEFAULT_WAKE_WORDS_CSV) ?: DEFAULT_WAKE_WORDS_CSV
         set(value) = prefs.edit().putString(KEY_CUSTOM_WAKE_WORDS, value.trim().ifBlank { DEFAULT_WAKE_WORDS_CSV }).apply()
 
+    var geminiApiKey: String
+        get() = prefs.getString(KEY_GEMINI_API_KEY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_GEMINI_API_KEY, value.trim()).apply()
+
     fun getActiveWakeWords(): List<String> {
         val rawList = customWakeWordsCsv.split(',', ';', '\n')
             .map { it.trim().lowercase() }
@@ -703,6 +707,7 @@ class PrefsManager(context: Context) {
         private const val KEY_ONLY_REPLY_NAMED_VOICES = "only_reply_named_voices"
         private const val KEY_WAKE_WORD_ONLY_MODE = "wake_word_only_mode"
         private const val KEY_CUSTOM_WAKE_WORDS = "custom_wake_words"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen"
