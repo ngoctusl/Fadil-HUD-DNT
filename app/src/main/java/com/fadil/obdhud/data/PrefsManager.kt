@@ -710,7 +710,7 @@ class PrefsManager(context: Context) {
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
-        private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen"
+        private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"
         private const val KEY_CAM360_PACKAGE = "cam360_package"
         private const val KEY_VOICE_NOTES_JSON = "voice_notes_json"
     }

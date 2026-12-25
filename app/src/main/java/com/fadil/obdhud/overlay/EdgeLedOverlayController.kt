@@ -92,14 +92,16 @@ class EdgeLedOverlayController(
         override fun run() {
             if (!watchdogRunning || ledView == null) return
             val now = System.currentTimeMillis()
-            if (visualizer == null && hasAudioPermission() && (now - lastVisualizerAttemptMs) >= 4_000L) {
+            if (hasAudioPermission() && (now - lastVisualizerAttemptMs) >= 8_000L) {
                 val audioMode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
                 val inCall = audioMode == AudioManager.MODE_IN_CALL ||
                     audioMode == AudioManager.MODE_IN_COMMUNICATION ||
                     audioMode == AudioManager.MODE_RINGTONE
                 val musicActive = !inCall && runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
-                if (musicActive) {
+                val visStale = visualizer != null && (now - lastDirectMusicMs) > 10_000L
+                if (musicActive && (visualizer == null || visStale)) {
                     lastVisualizerAttemptMs = now
+                    if (visStale) stopVisualizer()
                     startVisualizer()
                 }
             }
@@ -446,16 +448,27 @@ class EdgeLedOverlayController(
         val now = System.currentTimeMillis()
         if (now - lastDirectMusicMs < 450L) return
 
-        // Theo dõi nền âm thanh tự nhiên trong cabin rất êm (KHÔNG dùng cổng cắt cứng gây giật cục)
+        val musicPlayingOnHeadUnit = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        // Theo dõi nền âm thanh tự nhiên trong cabin; khi đầu xe đang phát nhạc thì KHÔNG kéo nền lên theo tiếng nhạc (tránh tắt sóng sau 4-5 giây!)
         if (rms < rawMicFloor) {
-            rawMicFloor = (rawMicFloor * 0.90f + rms * 0.10f).coerceIn(45f, 900f)
+            rawMicFloor = (rawMicFloor * 0.90f + rms * 0.10f).coerceIn(40f, 380f)
+        } else if (!musicPlayingOnHeadUnit) {
+            rawMicFloor = (rawMicFloor * 0.994f + rms * 0.006f).coerceIn(40f, 380f)
         } else {
-            rawMicFloor = (rawMicFloor * 0.992f + rms * 0.008f).coerceIn(45f, 900f)
+            rawMicFloor = rawMicFloor.coerceAtMost(210f)
         }
 
-        // Đường cong mềm (soft-knee) theo đúng âm thanh mic thực tế: im lặng thì lướt êm về 0, có tiếng thì lên mượt
-        val quietFloor = (rawMicFloor * 1.06f).coerceAtLeast(65f)
-        val envGain = ((rms - quietFloor) / (quietFloor * 1.6f + 180f)).coerceIn(0f, 1f)
+        // Đường cong mềm (soft-knee) theo đúng âm thanh thực tế: im lặng thì lướt êm về 0, có nhạc/tiếng thì lên mượt
+        val quietFloor = if (musicPlayingOnHeadUnit) {
+            (rawMicFloor * 0.95f).coerceIn(45f, 180f)
+        } else {
+            (rawMicFloor * 1.06f).coerceAtLeast(65f)
+        }
+        val envGain = if (musicPlayingOnHeadUnit) {
+            ((rms - quietFloor) / (quietFloor * 1.15f + 120f)).coerceIn(0f, 1f)
+        } else {
+            ((rms - quietFloor) / (quietFloor * 1.6f + 180f)).coerceIn(0f, 1f)
+        }
         if (envGain <= 0.015f) {
             // Hạ êm liên tục từng khung 32ms thay vì đứng hình rồi tụt đột ngột sau 260ms
             if (!isRestingSilent) {

@@ -78,16 +78,17 @@ class TtsAlertEngine(
     }
     private val navPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            val list = configs ?: emptyList()
-            val extNavActive = !isSpeakingNow && list.any { cfg ->
-                val usage = cfg.audioAttributes.usage
-                usage == AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE ||
-                    usage == AudioAttributes.USAGE_ASSISTANCE_SONIFICATION ||
-                    usage == AudioAttributes.USAGE_NOTIFICATION ||
-                    usage == AudioAttributes.USAGE_NOTIFICATION_EVENT ||
-                    usage == AudioAttributes.USAGE_ALARM
-            }
             val now = System.currentTimeMillis()
+            // Bỏ qua sự kiện playback trong lúc chính Fadil đang nói hoặc vừa dứt tiếng < 1.8s (tránh tự nhận mình là app dẫn đường khác)
+            if (isSpeakingNow || (lastSpokenEndMs > 0L && now - lastSpokenEndMs < 1_800L)) {
+                isExternalNavSpeaking = false
+                return
+            }
+            val list = configs ?: emptyList()
+            val extNavActive = list.any { cfg ->
+                val usage = cfg.audioAttributes.usage
+                usage == AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+            }
             if (extNavActive) {
                 isExternalNavSpeaking = true
                 lastExternalNavAudioMs = now
@@ -103,7 +104,14 @@ class TtsAlertEngine(
     }
 
     private fun isExternalNavBusy(now: Long = System.currentTimeMillis()): Boolean {
-        if (isExternalNavSpeaking) return true
+        // Tự nhả cờ sau 6 giây đề phòng HAL đầu Android FYT không bắn callback kết thúc
+        if (isExternalNavSpeaking) {
+            if (lastExternalNavAudioMs > 0L && (now - lastExternalNavAudioMs) > 6_000L) {
+                isExternalNavSpeaking = false
+            } else {
+                return true
+            }
+        }
         if (lastExternalNavAudioMs > 0L && (now - lastExternalNavAudioMs) < 1_800L) return true
         return false
     }
@@ -206,6 +214,7 @@ class TtsAlertEngine(
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) return
                 synchronized(pendingSegments) { pendingSegments.clear() }
                 FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
@@ -214,6 +223,7 @@ class TtsAlertEngine(
                 abandonFocus()
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
+                if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) return
                 synchronized(pendingSegments) { pendingSegments.clear() }
                 FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false

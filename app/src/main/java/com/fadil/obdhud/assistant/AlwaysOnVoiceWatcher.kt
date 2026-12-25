@@ -341,9 +341,9 @@ class AlwaysOnVoiceWatcher(
                 val rawRms = computeRms(frameBuf, read)
                 onCabinRmsSample(rawRms.toDouble())
                 val musicActive = audioManager?.isMusicActive == true
-                if (!musicActive) {
-                    onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
-                }
+                // Luôn đẩy khung PCM sang EdgeLedOverlayController: nếu Visualizer(0) có nhạc số thật thì nó tự ưu tiên nhạc số 100%;
+                // còn trên đầu Android ô tô OXPRO/FYT (nơi Visualizer(0) trả về 0 do MCU trộn âm), LED sẽ tự động nháy mượt theo nhạc loa xe!
+                onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
 
                 // 2) Tách riêng bản sao speechBuf có lọc thông cao (115Hz khi bật Thu xa toàn cabin để cắt ù lốp/điều hòa, 85Hz khi thường)
                 val farField = prefs.farFieldCabinMicEnabled
