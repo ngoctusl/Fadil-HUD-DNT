@@ -608,7 +608,7 @@ class AlwaysOnVoiceWatcher(
     }
 
     companion object {
-        private const val END_OF_SPEECH_SILENCE_FRAMES = 14 // ~448ms im lặng -> phản hồi nhanh tức thì sau khi dứt câu
+        private const val END_OF_SPEECH_SILENCE_FRAMES = 32 // ~1.02s im lặng thật -> không bao giờ cắt ngang lúc người lái lấy hơi giữa câu
         private const val MIN_VOICED_FRAMES = 5             // ~160ms giọng nói tối thiểu -> bắt nhạy từ gọi ngắn ("Fadil", "Con vợ")
         private const val TRIGGER_COOLDOWN_MS = 1_200L
         private const val UNIFIED_COOLDOWN_MS = 350L

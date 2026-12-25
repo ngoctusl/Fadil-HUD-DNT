@@ -237,6 +237,8 @@ object OfflineKnowledgeFtsEngine {
         var bestScore = 0.0
         var bestDirectHits = 0
         var bestHasExactPhrase = false
+        var bestCoverage = 0.0
+        var bestSharedBigrams = 0
 
         for (doc in candidates) {
             val trigTokensList = doc.triggersNorm.split(' ').filter { it.length >= 2 }
@@ -300,12 +302,16 @@ object OfflineKnowledgeFtsEngine {
                 bestDoc = doc
                 bestDirectHits = directHits
                 bestHasExactPhrase = exactPhrase
+                bestCoverage = coverage
+                bestSharedBigrams = if (queryBigrams.isNotEmpty()) queryBigrams.count { it in extractBigrams(doc.triggersNorm) } else 0
             }
         }
 
         val chosen = bestDoc ?: return null
-        val minScore = if (requireHighConfidence) 7.0 else 5.2
-        val enoughEvidence = bestHasExactPhrase || bestDirectHits >= 2 || (rawTokens.size == 1 && bestDirectHits == 1 && bestScore >= 9.0)
+        val minScore = if (requireHighConfidence) 9.2 else 7.6
+        val enoughEvidence = bestHasExactPhrase ||
+            (bestDirectHits >= 2 && bestCoverage >= 0.48 && (bestSharedBigrams >= 1 || bestDirectHits >= 3)) ||
+            (rawTokens.size == 1 && bestDirectHits == 1 && bestScore >= 10.5)
         if (bestScore < minScore || !enoughEvidence) {
             return null
         }

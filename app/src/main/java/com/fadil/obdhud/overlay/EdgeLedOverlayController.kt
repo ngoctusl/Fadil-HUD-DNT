@@ -52,27 +52,28 @@ class EdgeLedOverlayController(
     @Volatile private var isRestingSilent: Boolean = true
     private var watchdogRunning: Boolean = false
 
-    // Bộ đệm cấp phát sẵn một lần duy nhất (ZERO cấp phát rác)
-    private val bands32 = FloatArray(32)
+    // Bộ đệm cấp phát sẵn một lần duy nhất cho 96 cột nốt nhạc (gấp 3 lần bản cũ 32 cột — 8 quãng tám 12-TET, ZERO cấp phát rác)
+    private val noteBandCount = 96
+    private val bands32 = FloatArray(noteBandCount)
     private val waveform64 = FloatArray(64)
-    private val zeroBands32 = FloatArray(32)
+    private val zeroBands32 = FloatArray(noteBandCount)
     private val zeroWave64 = FloatArray(64)
 
-    // Bảng biên tần số logarit 32 dải tính sẵn cho nhạc số (45Hz -> 14.5kHz)
-    private val logFreqEdges = DoubleArray(33) { b ->
-        45.0 * exp(ln(14500.0 / 45.0) * (b / 32.0))
+    // Bảng tần số chính xác cho 96 nốt nhạc (mỗi cột = 1 nửa cung semitone từ C1 32.7Hz đến ~14.5kHz)
+    private val logFreqEdges = DoubleArray(noteBandCount + 1) { b ->
+        32.703 * exp(ln(14500.0 / 32.703) * (b / noteBandCount.toDouble()))
     }
 
-    // Bộ đệm cấp phát sẵn cho FFT 256 điểm giọng nói khi xe tắt nhạc (85Hz -> 7.2kHz, zero-allocation)
+    // Bộ đệm cấp phát sẵn cho FFT 256 điểm giọng nói khi xe tắt nhạc (65Hz -> 7.4kHz chia 96 nốt mượt, zero-allocation)
     private val voiceFftRe = FloatArray(256)
     private val voiceFftIm = FloatArray(256)
     private val voiceHann = FloatArray(256) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / 255.0))).toFloat()
     }
-    private val voiceLogEdges = DoubleArray(33) { b ->
-        85.0 * exp(ln(7200.0 / 85.0) * (b / 32.0))
+    private val voiceLogEdges = DoubleArray(noteBandCount + 1) { b ->
+        65.0 * exp(ln(7400.0 / 65.0) * (b / noteBandCount.toDouble()))
     }
-    private val voiceBands32 = FloatArray(32)
+    private val voiceBands32 = FloatArray(noteBandCount)
     private val voiceWave64 = FloatArray(64)
     private var voiceAgcPeak: Float = 1800f
     private var voicePrevEnergy: Float = 0f
@@ -369,21 +370,33 @@ class EdgeLedOverlayController(
         }
         val normDiv = agcPeak.coerceAtLeast(14f)
 
-        // Ánh xạ 32 dải tần nốt nhạc độc lập (Trầm trái -> Giọng hát giữa -> Cao/Treble phải)
-        for (b in 0 until 32) {
+        // Ánh xạ 96 nốt nhạc độc lập (nội suy tuyến tính bin lẻ ở dải trầm để MỖI CỘT nhảy riêng theo đúng nốt nhạc)
+        for (b in 0 until noteBandCount) {
+            val fCenter = 0.5 * (logFreqEdges[b] + logFreqEdges[b + 1])
+            val exactBin = (fCenter * invBinHz).coerceIn(1.0, maxBin.toDouble())
             val k0 = (logFreqEdges[b] * invBinHz).toInt().coerceIn(1, maxBin)
             val k1 = (logFreqEdges[b + 1] * invBinHz).toInt().coerceIn(k0, maxBin)
-            var bandMax = 0f
-            for (k in k0..k1) {
-                val re = fft[k * 2].toFloat()
-                val im = fft[k * 2 + 1].toFloat()
-                val mag = sqrt((re * re + im * im).toDouble()).toFloat()
-                if (mag > bandMax) bandMax = mag
+            val bandMag = if (k1 > k0) {
+                var bandMax = 0f
+                for (k in k0..k1) {
+                    val re = fft[k * 2].toFloat()
+                    val im = fft[k * 2 + 1].toFloat()
+                    val mag = sqrt((re * re + im * im).toDouble()).toFloat()
+                    if (mag > bandMax) bandMax = mag
+                }
+                bandMax
+            } else {
+                val lo = exactBin.toInt().coerceIn(1, maxBin)
+                val hi = (lo + 1).coerceAtMost(maxBin)
+                val frac = (exactBin - lo).toFloat()
+                val mLo = sqrt((fft[lo * 2].toFloat() * fft[lo * 2].toFloat() + fft[lo * 2 + 1].toFloat() * fft[lo * 2 + 1].toFloat()).toDouble()).toFloat()
+                val mHi = sqrt((fft[hi * 2].toFloat() * fft[hi * 2].toFloat() + fft[hi * 2 + 1].toFloat() * fft[hi * 2 + 1].toFloat()).toDouble()).toFloat()
+                mLo + (mHi - mLo) * frac
             }
-            val trebleTilt = 1.0f + b * 0.085f
-            val scaled = ((bandMax * trebleTilt) / normDiv).coerceAtLeast(0f)
-            val curved = (ln(1.0 + scaled * 4.5) / ln(5.5)).toFloat().coerceIn(0f, 1f)
-            bands32[b] = if (curved < 0.045f) 0f else curved
+            val trebleTilt = 1.0f + (b / 3f) * 0.088f
+            val scaled = ((bandMag * trebleTilt) / normDiv).coerceAtLeast(0f)
+            val curved = (ln(1.0 + scaled * 5.2) / ln(6.2)).toFloat().coerceIn(0f, 1f)
+            bands32[b] = if (curved < 0.04f) 0f else curved
         }
 
         val bassAvg = if (rawBassCnt > 0) rawBassSum / rawBassCnt else 0f
@@ -493,19 +506,31 @@ class EdgeLedOverlayController(
         }
         val normDiv = voiceAgcPeak.coerceAtLeast(150f)
 
-        for (b in 0 until 32) {
+        for (b in 0 until noteBandCount) {
+            val fCenter = 0.5 * (voiceLogEdges[b] + voiceLogEdges[b + 1])
+            val exactBin = (fCenter * invBinHz).coerceIn(1.0, 118.0)
             val k0 = (voiceLogEdges[b] * invBinHz).toInt().coerceIn(1, 118)
             val k1 = (voiceLogEdges[b + 1] * invBinHz).toInt().coerceIn(k0, 118)
-            var bandMax = 0f
-            for (k in k0..k1) {
-                val re = voiceFftRe[k]
-                val im = voiceFftIm[k]
-                val mag = sqrt((re * re + im * im).toDouble()).toFloat() / 128f
-                if (mag > bandMax) bandMax = mag
+            val bandMag = if (k1 > k0) {
+                var bandMax = 0f
+                for (k in k0..k1) {
+                    val re = voiceFftRe[k]
+                    val im = voiceFftIm[k]
+                    val mag = sqrt((re * re + im * im).toDouble()).toFloat() / 128f
+                    if (mag > bandMax) bandMax = mag
+                }
+                bandMax
+            } else {
+                val lo = exactBin.toInt().coerceIn(1, 118)
+                val hi = (lo + 1).coerceAtMost(118)
+                val frac = (exactBin - lo).toFloat()
+                val mLo = sqrt((voiceFftRe[lo] * voiceFftRe[lo] + voiceFftIm[lo] * voiceFftIm[lo]).toDouble()).toFloat() / 128f
+                val mHi = sqrt((voiceFftRe[hi] * voiceFftRe[hi] + voiceFftIm[hi] * voiceFftIm[hi]).toDouble()).toFloat() / 128f
+                mLo + (mHi - mLo) * frac
             }
-            val tilt = 1.0f + b * 0.055f
-            val scaled = ((bandMax * tilt) / normDiv).coerceAtLeast(0f)
-            val curved = ((ln(1.0 + scaled * 4.0) / ln(5.0)).toFloat() * envGain).coerceIn(0f, 1f)
+            val tilt = 1.0f + (b / 3f) * 0.055f
+            val scaled = ((bandMag * tilt) / normDiv).coerceAtLeast(0f)
+            val curved = ((ln(1.0 + scaled * 4.5) / ln(5.5)).toFloat() * envGain).coerceIn(0f, 1f)
             val prev = voiceBands32[b]
             voiceBands32[b] = prev + (curved - prev) * (if (curved > prev) 0.58f else 0.32f)
         }

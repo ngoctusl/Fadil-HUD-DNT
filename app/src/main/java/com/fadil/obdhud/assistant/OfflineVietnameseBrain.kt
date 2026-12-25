@@ -276,8 +276,9 @@ object OfflineVietnameseBrain {
             return it
         }
 
-        // 3. Máy tính nhẩm, chia tiền, quy đổi đơn vị & ước lượng xăng/quãng đường
-        tryMathOrConversion(norm, prefs)?.let {
+        // 3. Máy tính nhẩm (hiểu cả số đọc bằng chữ từ Zipformer), chia tiền, quy đổi, tính giờ chạy & tiền đổ đầy bình
+        val mathNorm = normalizeSpokenViNumbers(norm)
+        tryMathOrConversion(mathNorm, prefs, telemetry)?.let {
             lastAssistantSpokenReply = it
             recordTurn("none")
             return it
@@ -599,27 +600,36 @@ object OfflineVietnameseBrain {
         telemetry: TelemetryData?,
         trip: TripStats?
     ): String? {
-        // 1. Giờ hiện tại
-        if (containsAny(norm, "may gio roi", "bay gio la may gio", "xem gio", "cho biet gio")) {
+        // 1. Giờ hiện tại (bắt mọi cách hỏi tự nhiên: "mấy giờ", "bây giờ mấy giờ", "mấy giờ rồi em")
+        if (containsAny(norm, "may gio", "xem gio", "cho biet gio", "gio la may")) {
             val cal = Calendar.getInstance()
             val h = cal.get(Calendar.HOUR_OF_DAY)
             val m = cal.get(Calendar.MINUTE)
             val mStr = if (m == 0) "đúng" else "$m phút"
-            return "Bây giờ là $h giờ $mStr ạ."
+            val period = when (h) {
+                in 5..10 -> "sáng"
+                in 11..13 -> "trưa"
+                in 14..17 -> "chiều"
+                in 18..21 -> "tối"
+                else -> "đêm"
+            }
+            return "Bây giờ là $h giờ $mStr $period rồi $driver ạ."
         }
 
-        // 2. Ngày tháng & thứ trong tuần
-        if (containsAny(norm, "hom nay thu may", "hom nay ngay may", "ngay bao nhieu", "thu may roi")) {
+        // 2. Ngày mai / hôm qua / hôm nay thứ mấy, ngày bao nhiêu
+        if (containsAny(norm, "ngay mai thu may", "mai thu may", "mai ngay may", "ngay mai ngay bao nhieu")) {
+            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+            val dow = vietnameseDayOfWeek(cal.get(Calendar.DAY_OF_WEEK))
+            return "Ngày mai là $dow, ngày ${cal.get(Calendar.DAY_OF_MONTH)} tháng ${cal.get(Calendar.MONTH) + 1} ạ."
+        }
+        if (containsAny(norm, "hom qua thu may", "hom qua ngay may")) {
+            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+            val dow = vietnameseDayOfWeek(cal.get(Calendar.DAY_OF_WEEK))
+            return "Hôm qua là $dow, ngày ${cal.get(Calendar.DAY_OF_MONTH)} tháng ${cal.get(Calendar.MONTH) + 1} ạ."
+        }
+        if (containsAny(norm, "hom nay thu may", "hom nay ngay may", "ngay bao nhieu", "thu may roi", "ngay may roi", "hom nay mung may", "thang may roi", "nam bao nhieu")) {
             val cal = Calendar.getInstance()
-            val dow = when (cal.get(Calendar.DAY_OF_WEEK)) {
-                Calendar.SUNDAY -> "Chủ nhật"
-                Calendar.MONDAY -> "Thứ Hai"
-                Calendar.TUESDAY -> "Thứ Ba"
-                Calendar.WEDNESDAY -> "Thứ Tư"
-                Calendar.THURSDAY -> "Thứ Năm"
-                Calendar.FRIDAY -> "Thứ Sáu"
-                else -> "Thứ Bảy"
-            }
+            val dow = vietnameseDayOfWeek(cal.get(Calendar.DAY_OF_WEEK))
             val d = cal.get(Calendar.DAY_OF_MONTH)
             val mo = cal.get(Calendar.MONTH) + 1
             val y = cal.get(Calendar.YEAR)
@@ -652,10 +662,26 @@ object OfflineVietnameseBrain {
             return "Báo cáo $driver: ${parts.joinToString(", ")}.$alertNote"
         }
 
-        // 5. Hỏi tốc độ, độ cao, độ dốc, quãng đường chuyến đi
-        if (containsAny(norm, "dang chay bao nhieu", "toc do bao nhieu", "toc do hien tai")) {
+        // 5. Hỏi tốc độ, vòng tua, độ cao, độ dốc, quãng đường chuyến đi
+        if (containsAny(norm, "dang chay bao nhieu", "toc do bao nhieu", "toc do hien tai", "chay nhanh khong", "bao nhieu cay mot gio")) {
             val spd = telemetry?.speedKmh
-            return if (spd != null) "Xe đang chạy ở tốc độ $spd ki-lô-mét trên giờ ạ." else "Hiện chưa có tín hiệu tốc độ từ GPS hoặc OBD2 ạ."
+            return if (spd != null) {
+                val note = if (spd == 0) "xe đang dừng đứng yên" else "xe đang chạy $spd cây một giờ"
+                "Hiện tại $note $driver ạ."
+            } else "Hiện chưa có tín hiệu tốc độ từ GPS hoặc OBD2 ạ."
+        }
+        if (containsAny(norm, "vong tua bao nhieu", "vong tua may", "tua may bao nhieu", "rpm bao nhieu")) {
+            val rpm = telemetry?.rpm
+            return if (rpm != null) {
+                val eval = when {
+                    rpm == 0 -> "máy đang tắt"
+                    rpm <= 950 -> "đang nổ ga-lăng-ti rất êm"
+                    rpm <= 2200 -> "dải tua cực kỳ tiết kiệm xăng"
+                    rpm <= 3200 -> "đang kéo khỏe"
+                    else -> "tua khá cao, nới nhẹ ga nếu hết dốc nhé"
+                }
+                "Vòng tua máy đang là $rpm vòng một phút — $eval ạ."
+            } else "Cần kết nối đầu OBD2 Vgate để đọc vòng tua máy trực tiếp ạ."
         }
         if (containsAny(norm, "do cao bao nhieu", "cao bao nhieu met", "doc bao nhieu", "do doc")) {
             val alt = telemetry?.altitudeM
@@ -738,11 +764,83 @@ object OfflineVietnameseBrain {
             containsAny(norm, "tiet kiem xang", "chay do ton xang", "chay it xang") ->
                 "Bí quyết chạy Fadil tiết kiệm xăng: giữ đều ga ở dải 50 đến 70 cây một giờ, tránh thốc ga và phanh gấp, bơm đủ lốp 2 phẩy 3 cân, bỏ bớt đồ nặng không cần thiết trong cốp và bảo dưỡng lọc gió đúng hạn ạ."
 
+            containsAny(norm, "rung vo lang", "lech lai", "vo lang rung", "xe bi rung", "giat vo lang") ->
+                "Vô-lăng rung ở tốc độ 60 đến 80 cây thường do bánh xe mất cân bằng động hoặc dính bùn đất trong la-zăng. Nếu rung đúng lúc rà phanh thì là cong đĩa phanh, còn chạy thẳng bị nhao lái thì $driver đi cân chỉnh độ chụm thước lái là hết ngay ạ."
+
+            containsAny(norm, "dieu hoa khong mat", "dieu hoa yeu", "may lanh khong mat", "dieu hoa nong", "khong ra gio lanh") ->
+                "Điều hòa Fadil kém mát thường do lọc gió điều hòa quá bẩn gây bí gió, thiếu gas R134a hoặc quạt dàn nóng yếu. $driver kiểm tra xem nút A/C đã sáng chưa và đang lấy gió trong chưa; nếu vẫn nóng thì ghé gara vệ sinh lọc gió và kiểm tra áp suất gas nhé."
+
+            containsAny(norm, "phanh keu", "phanh rit", "phanh sau", "mat phanh", "phanh khong an") ->
+                if (containsAny(norm, "mat phanh", "phanh khong an")) {
+                    "Nếu gặp tình huống mất phanh khẩn cấp: $driver bình tĩnh nhả hết ga, bật đèn cảnh báo hazard, gạt cần số về số L để hãm bằng động cơ và kéo phanh tay từ từ nhấp nhả (không giật cứng một phát kẻo văng đuôi xe) rồi đưa xe vào lề an toàn nhé!"
+                } else {
+                    "Phanh kêu rít nhẹ lúc mới chạy buổi sáng hoặc sau mưa thường do rỉ bề mặt đĩa, rà vài nhịp là hết. Nếu kêu ken két liên tục thì má phanh đã mòn tới chốt báo, $driver nhớ ghé xưởng kiểm tra sớm nhé."
+                }
+
+            containsAny(norm, "kho de", "de khong no", "de keu tach", "khong de duoc", "khong no may") ->
+                "Xe khó đề hoặc đề kêu tạch tạch 90 phần trăm là do bình ắc quy DIN45 yếu điện hoặc lỏng cọc bình. $driver kiểm tra xem cần số đã ở đúng vị trí P hoặc N và chân đã đạp phanh chưa; nếu đèn táp-lô tối mờ khi vặn chìa thì cần câu bình hoặc thay bình mới ạ."
+
+            containsAny(norm, "hop so giat", "giat ga", "y ga", "tre ga", "cvt bi giat", "tang toc cham") ->
+                "Hộp số CVT7 của Fadil chạy rất mượt nếu đạp ga đều; nếu thấy ỳ hoặc giật nhẹ ở tốc độ thấp thường do bướm ga bẩn, bugi yếu hoặc dầu hộp số NS-3 đã quá mốc 4 vạn cây. Vệ sinh họng ga và thay dầu CVT đúng chuẩn là lại bốc ngay ạ."
+
+            containsAny(norm, "do nham xang", "do nham dau", "nham nhien lieu") ->
+                "Nếu lỡ đổ nhầm dầu diesel vào xe xăng Fadil, $driver TUYỆT ĐỐI không bật khóa điện hay đề nổ máy! Hãy đẩy xe ra khỏi trụ bơm và gọi cứu hộ hút sạch bình nhiên liệu ngay để tránh hỏng kim phun và bơm xăng nhé."
+
+            containsAny(norm, "chia khoa het pin", "quen chia khoa", "khong mo duoc cua", "remote het pin") ->
+                "Nếu chìa khóa remote hết pin, $driver rút chìa cơ dự phòng để mở cửa lái, còn pin thay rất rẻ là loại pin cúc áo CR2032 mua ở tiệm tạp hóa hoặc nhà sách là tự thay trong 1 phút ạ."
+
+            containsAny(norm, "ket chan ga", "chan ga bi ket") ->
+                "Nếu kẹt chân ga, $driver lập tức đẩy cần số sang số N để ngắt lực kéo động cơ, giữ chắc vô-lăng, đạp phanh mạnh dứt khoát một nhịp để giảm tốc rồi tấp lề tắt máy an toàn nhé!"
+
+            containsAny(norm, "dao lop", "lop mon", "thay lop", "lop bi mon") ->
+                "Fadil dẫn động cầu trước nên hai lốp trước mòn nhanh hơn. $driver nên đảo lốp chéo mỗi 1 vạn cây để 4 lốp mòn đều, và thay mới khi gai lốp mòn tới vạch chỉ báo hoặc lốp đã quá 5 đến 6 năm nhé."
+
             else -> null
         }
     }
 
-    private fun tryMathOrConversion(norm: String, prefs: PrefsManager): String? {
+    private fun tryMathOrConversion(norm: String, prefs: PrefsManager, telemetry: TelemetryData? = null): String? {
+        // 0. Đổ đầy bình hết bao nhiêu tiền (có tính theo % xăng OBD2 thực tế nếu đang cắm!)
+        if (containsAny(norm, "do day binh", "day binh het bao", "day binh bao nhieu", "day binh may tien")) {
+            val price = prefs.fuelPriceVndPerLiter.toDouble()
+            val curPct = telemetry?.fuelLevelPct
+            return if (curPct != null && curPct in 1..95) {
+                val needLiters = 32.0 * (100 - curPct) / 100.0
+                val costK = ((needLiters * price) / 1000.0).roundToInt()
+                val litStr = String.format(Locale.US, "%.1f", needLiters).replace(".", " phẩy ")
+                "Bình xăng hiện còn $curPct phần trăm, đổ đầy bình 32 lít cần thêm khoảng $litStr lít — hết tầm $costK nghìn đồng ạ!"
+            } else {
+                val fullK = ((32.0 * price) / 1000.0).roundToInt()
+                val fromReserveK = ((27.0 * price) / 1000.0).roundToInt()
+                "Bình Fadil 32 lít, nếu đổ từ lúc báo đèn vàng (tầm 27 lít) hết khoảng $fromReserveK nghìn, còn đầy tinh từ cạn là khoảng $fullK nghìn đồng ạ."
+            }
+        }
+
+        // 0B. Đi X km hết mấy tiếng / bao lâu (kèm ước tính xăng luôn!)
+        if (containsAny(norm, "may tieng", "bao lau", "mat bao lau", "het may gio", "chay may tieng")) {
+            val kmMatch = FUEL_KM_REGEX.find(norm)
+            if (kmMatch != null) {
+                val km = kmMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+                if (km != null && km >= 5.0 && km <= 3000.0) {
+                    val liveSpd = telemetry?.speedKmh?.takeIf { it >= 35 }?.toDouble()
+                    val avgSpd = liveSpd ?: 55.0
+                    val minsNormal = ((km / avgSpd) * 60.0).roundToInt()
+                    val h1 = minsNormal / 60
+                    val m1 = minsNormal % 60
+                    val timeStr = when {
+                        h1 > 0 && m1 > 0 -> "$h1 tiếng $m1 phút"
+                        h1 > 0 -> "$h1 tiếng"
+                        else -> "$m1 phút"
+                    }
+                    val liters = km * (6.5 * prefs.fuelVeMultiplier) / 100.0
+                    val costK = ((liters * prefs.fuelPriceVndPerLiter) / 1000.0).roundToInt()
+                    val litStr = String.format(Locale.US, "%.1f", liters).replace(".", " phẩy ")
+                    val basis = if (liveSpd != null) "theo tốc độ hiện tại ${liveSpd.roundToInt()} cây một giờ" else "đường trường/đèo trung bình 55 cây một giờ"
+                    return "Đi ${km.roundToInt()} cây tính $basis sẽ mất khoảng $timeStr, tốn tầm $litStr lít xăng (khoảng $costK nghìn đồng) ạ."
+                }
+            }
+        }
+
         // 1. Chia tiền ăn / chia hóa đơn: "850 nghìn chia 4"
         val splitMatch = SPLIT_BILL_REGEX.find(norm)
         if (splitMatch != null) {
@@ -955,7 +1053,9 @@ object OfflineVietnameseBrain {
             }
         }
 
-        if (bestTopic != null && bestScore >= 14) {
+        val looksFactual = containsAny(norm, "la gi", "tai sao", "vi sao", "o dau", "bao nhieu", "ai la", "nhu the nao", "cach lam")
+        val minChatScore = if (looksFactual) 36 else 22
+        if (bestTopic != null && bestScore >= minChatScore) {
             val formatted = renderTemplate(pickUnique(bestTopic.id, bestTopic.replies), driver)
             recordTurn(bestTopic.followUpTopic)
             return formatted
@@ -976,34 +1076,48 @@ object OfflineVietnameseBrain {
         telemetry: TelemetryData?
     ): String {
         val speed = telemetry?.speedKmh ?: 0
-        val cleanSnippet = raw.trim().replace(Regex("""\s+"""), " ")
-            .split(" ").take(9).joinToString(" ").trimEnd('?', '.', '!', ',')
 
-        // Câu hỏi xác nhận / xin ý kiến ("đúng không", "nhỉ", "ổn không", "được không")
-        if (containsAny(norm, "dung khong", "phai khong", "on khong", "duoc khong", "nhi", "sao nhi", "the nao")) {
+        // 1. Yêu cầu im lặng / bớt nói -> tôn trọng ngay lập tức, không nói dài
+        if (containsAny(norm, "im di", "im lang", "dung noi nua", "thoi dung noi", "lam mom", "noi nhieu qua", "tat tieng")) {
+            lastFollowUpTopic = "none"
+            return "Dạ em im liền ạ, cần gì $driver cứ gọi em nhé!"
+        }
+
+        // 2. Chê / trêu "ngu quá / chậm thế / điếc à / không hiểu" -> tự trào duyên dáng, nhận lỗi thật lòng
+        if (containsAny(norm, "ngu qua", "ngu the", "con ngu", "chan the", "cham the", "diec a", "khong hieu", "noi linh tinh", "ngao a", "do hoi", "vo dung")) {
             return pickUnique(
-                "casual_q2",
+                "casual_roast",
                 listOf(
-                    "Chuẩn luôn đấy $driver ạ! $driver quyết sao là hợp lý nhất rồi.",
-                    "Em thấy quá ổn luôn $driver ơi, cứ theo phương án đó cho thoải mái!",
-                    "Nghe hợp tình hợp lý lắm $driver ạ, em ủng hộ hai tay luôn!",
-                    "Ý $driver chuẩn bài rồi, triển thôi khỏi phải lăn tăn nữa ạ!"
+                    "Hihi em nhận lỗi luôn $driver ơi, não em đang luyện thêm từng ngày! $driver nói gọn lại một chút em trả lời chuẩn ngay ạ.",
+                    "Ui $driver mắng oan... à mà đúng thật, câu vừa rồi em hơi ngố! $driver thử hỏi lại xem em có khôn hơn chưa nào.",
+                    "Dạ em xin rút kinh nghiệm sâu sắc ạ! $driver nói lại yêu cầu cụ thể hơn để em phục vụ chuẩn đét nhé."
                 )
             )
         }
 
-        // Phản hồi lời khen / cảm ơn / tương tác thân mật
-        if (containsAny(norm, "gioi qua", "thong minh", "hay qua", "tuyet voi", "xinh", "de thuong", "yeu qua", "ngon lanh")) {
+        // 3. Tâm trạng tiêu cực / bực mình / mệt mỏi / xui xẻo -> ĐỒNG CẢM THẬT, tuyệt đối không "nghe thú vị phết"!
+        if (containsAny(norm, "buc minh", "tuc qua", "chan qua", "buon qua", "xui qua", "ton tien", "mat tien", "hong roi", "ap luc", "cai nhau", "kho chiu", "phat dien")) {
+            return pickUnique(
+                "casual_empathy",
+                listOf(
+                    "Nghe $driver đang hơi căng thẳng rồi. Thôi hít sâu một hơi cho nhẹ đầu đã $driver nhé, lái xe cứ thong thả thôi, có em ngồi cạnh nghe $driver xả stress đây.",
+                    "Thôi đừng bực nữa $driver ơi, chuyện gì rồi cũng có cách gỡ. Để em bật chút nhạc êm hoặc tám chuyện vui cho đỡ nặng đầu nhé?",
+                    "Chia sẻ với $driver nhé! Đang cầm vô-lăng cứ giữ tâm lý thật thoải mái, mọi chuyện khó để giải quyết từ từ sau ạ."
+                )
+            )
+        }
+
+        // 4. Lời khen / cảm ơn
+        if (containsAny(norm, "gioi qua", "thong minh", "hay qua", "tuyet voi", "xinh", "de thuong", "yeu qua", "ngon lanh", "khon qua")) {
             return pickUnique(
                 "casual_praise",
                 listOf(
                     "Hihi được $driver khen thế này em phổng mũi mất thôi!",
-                    "Cảm ơn $driver nhé, em sẽ cố gắng ngày càng khôn hơn để phục vụ $driver thật chu đáo!",
-                    "Nghe $driver khen là em có thêm năng lượng đồng hành cả chặng đường rồi ạ!"
+                    "Cảm ơn $driver nhé, nghe khen là em có thêm năng lượng đồng hành cả chặng đường rồi ạ!",
+                    "Dạ em sẽ cố gắng ngày càng khôn hơn để phục vụ $driver thật chu đáo ạ!"
                 )
             )
         }
-
         if (containsAny(norm, "cam on", "thank", "tuyet")) {
             return pickUnique(
                 "casual_thanks",
@@ -1015,26 +1129,174 @@ object OfflineVietnameseBrain {
             )
         }
 
-        // Khi đang chạy xe: phản chiếu tự nhiên câu người dùng vừa kể, ngắn gọn không dài dòng
+        // 5. Câu hỏi xác nhận / xin ý kiến tích cực ("đúng không", "ổn không", "được không")
+        if (containsAny(norm, "dung khong", "phai khong", "on khong", "duoc khong", "hop ly khong")) {
+            return pickUnique(
+                "casual_q2",
+                listOf(
+                    "Em thấy hợp lý đấy $driver ạ, cứ phương án nào tiện và an toàn nhất là triển thôi!",
+                    "Nghe ổn áp lắm $driver ơi, em ủng hộ phương án của $driver luôn!",
+                    "Chuẩn luôn $driver ạ, quyết vậy cho gọn nhé!"
+                )
+            )
+        }
+
+        // 6. Tiếp nối ngắn ("nữa đi", "kể tiếp", "còn gì nữa không")
+        if (containsAny(norm, "nua di", "ke tiep", "noi tiep", "con gi nua khong", "ke them")) {
+            return pickUnique(
+                "casual_more_facts",
+                listOf(
+                    "Kể $driver nghe một mẹo hay về Fadil nhé: khi dừng đèn đỏ lâu trên 30 giây, $driver cứ giữ phanh ở số D hoặc về N kéo phanh tay sẽ đỡ nóng dầu hộp số CVT hơn đấy ạ!",
+                    "Một sự thật thú vị cho đỡ buồn ngủ nè $driver: trung bình một chiếc ô tô có hơn 30 nghìn chi tiết, nhưng thứ quyết định an toàn lớn nhất lại chỉ là 4 mảnh cao su lốp tiếp xúc mặt đường bằng bàn tay thôi!",
+                    "Bật mí nhẹ cho $driver: giữ đều ga ở vòng tua 1500 đến 2000 vòng trên Fadil giúp tiết kiệm tới 15 đến 20 phần trăm xăng so với kiểu đạp thốc ga rồi phanh gấp đấy ạ!"
+                )
+            )
+        }
+
+        // 7. Phản hồi tự nhiên, thông minh, ngắn gọn không nhại lại sáo rỗng
         if (speed >= 25) {
             return pickUnique(
-                "casual_drv2",
+                "casual_drv3",
                 listOf(
-                    "Ồ vụ “$cleanSnippet” nghe thú vị phết $driver nhỉ! $driver kể tiếp đi, em vẫn đang nghe đây.",
-                    "Em nghe rõ rồi $driver ạ! Đang chạy êm $speed cây một giờ, vừa đi vừa nói chuyện thế này cực kỳ tỉnh táo luôn.",
-                    "Haha nghe $driver nói mà vui hẳn cả khoang xe lên! $driver cứ thoải mái tâm sự, em đồng hành suốt chặng đường nhé."
+                    "Em nghe rõ rồi $driver ạ! Đang chạy đều $speed cây một giờ, $driver cần em xem thông số xe, tính đường hay kể chuyện cho tỉnh táo cứ bảo nhé.",
+                    "Dạ em vẫn đang lắng nghe đây $driver ơi, có cần em hỗ trợ gì trên chặng đường này không ạ?",
+                    "Rõ luôn $driver ạ! Cứ cầm lái thật êm nhé, cần tra gì hay mở nhạc cứ ới em."
                 )
             )
         }
 
         return pickUnique(
-            "casual_idle2",
+            "casual_idle3",
             listOf(
-                "Ồ “$cleanSnippet” à $driver? Nghe hay đấy, $driver kể rõ hơn chút cho em nghe với!",
-                "Em hiểu ý $driver rồi ạ! Hôm nay tâm trạng $driver thế nào, mình chuẩn bị đi đâu đấy ạ?",
-                "Nghe hợp lý quá $driver ơi! Cần em mở nhạc, chỉ đường hay tra cứu nhanh gì thì cứ bảo em nhé."
+                "Dạ em nghe rõ rồi $driver ạ! Cần em kiểm tra xe, tính toán nhanh, gợi ý ăn uống hay tra cứu gì cứ bảo em nhé.",
+                "Em đây $driver ơi! Hôm nay mình đi đâu đấy ạ, cần em kiểm tra xe trước khi xuất phát không?",
+                "Dạ vâng $driver! Có câu hỏi gì về xe, đường đi hay muốn nghe đố vui cứ nói em nghe nhé."
             )
         )
+    }
+
+    private fun vietnameseDayOfWeek(dow: Int): String = when (dow) {
+        Calendar.SUNDAY -> "Chủ nhật"
+        Calendar.MONDAY -> "Thứ Hai"
+        Calendar.TUESDAY -> "Thứ Ba"
+        Calendar.WEDNESDAY -> "Thứ Tư"
+        Calendar.THURSDAY -> "Thứ Năm"
+        Calendar.FRIDAY -> "Thứ Sáu"
+        else -> "Thứ Bảy"
+    }
+
+    /**
+     * Chuyển số đọc bằng chữ Tiếng Việt (từ Zipformer ASR) sang chữ số để tính nhẩm, chia tiền, tính giờ chạy:
+     * VD: "hai tram nam muoi nghin chia bon" -> "250 nghin chia 4", "mot tram hai muoi cay" -> "120 cay".
+     */
+    private fun normalizeSpokenViNumbers(norm: String): String {
+        val digitWords = mapOf(
+            "khong" to 0, "mot" to 1, "mots" to 1, "hai" to 2, "ba" to 3, "bon" to 4, "tu" to 4,
+            "nam" to 5, "lam" to 5, "sau" to 6, "bay" to 7, "tam" to 8, "chin" to 9
+        )
+        val numTokens = digitWords.keys + setOf("muoi", "tram", "linh", "le", "ruoi")
+        val words = norm.split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return norm
+
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < words.size) {
+            if (words[i] !in numTokens || words[i] == "ruoi" || words[i] == "linh" || words[i] == "le") {
+                out.add(words[i])
+                i++
+                continue
+            }
+            val start = i
+            while (i < words.size && words[i] in numTokens) i++
+            val slice = words.subList(start, i)
+            val nextWord = words.getOrNull(i)
+            val prevWord = out.lastOrNull()
+            val mathContext = setOf(
+                "cong", "tru", "nhan", "chia", "bang", "nghin", "ngan", "k", "trieu",
+                "km", "cay", "tieng", "gio", "phut", "nguoi", "bar", "psi", "can", "ky", "do"
+            )
+            if (slice.size == 1 && nextWord !in mathContext && prevWord !in mathContext) {
+                out.addAll(slice)
+                continue
+            }
+            val parsed = parseViNumberPhrase(slice, digitWords)
+            if (parsed != null) {
+                if (parsed % 1.0 == 0.0) out.add(parsed.toInt().toString())
+                else out.add(parsed.toString())
+            } else {
+                out.addAll(slice)
+            }
+        }
+        return out.joinToString(" ")
+            .replace(Regex("""(\d+)\s+trieu\s+ruoi""")) { "${it.groupValues[1]}.5 trieu" }
+            .replace(Regex("""(\d+)\s+nghin\s+ruoi""")) { "${it.groupValues[1]}.5 nghin" }
+    }
+
+    private fun parseViNumberPhrase(tokens: List<String>, digits: Map<String, Int>): Double? {
+        var total = 0.0
+        var idx = 0
+        val n = tokens.size
+        while (idx < n) {
+            val t = tokens[idx]
+            when {
+                t == "muoi" -> {
+                    total += 10
+                    idx++
+                    if (idx < n && tokens[idx] in digits) {
+                        total += digits[tokens[idx]]!!
+                        idx++
+                    }
+                }
+                t in digits -> {
+                    val d = digits[t]!!
+                    val nxt = tokens.getOrNull(idx + 1)
+                    when (nxt) {
+                        "tram" -> {
+                            total += d * 100
+                            idx += 2
+                            if (idx < n && tokens[idx] == "ruoi") {
+                                total += 50
+                                idx++
+                            } else if (idx < n && (tokens[idx] == "linh" || tokens[idx] == "le")) {
+                                idx++
+                                if (idx < n && tokens[idx] in digits) {
+                                    total += digits[tokens[idx]]!!
+                                    idx++
+                                }
+                            } else if (idx < n && tokens[idx] in digits && tokens.getOrNull(idx + 1) != "muoi") {
+                                total += digits[tokens[idx]]!! * 10
+                                idx++
+                            }
+                        }
+                        "muoi" -> {
+                            total += d * 10
+                            idx += 2
+                            if (idx < n && tokens[idx] in digits) {
+                                total += digits[tokens[idx]]!!
+                                idx++
+                            } else if (idx < n && tokens[idx] == "ruoi") {
+                                total += 5
+                                idx++
+                            }
+                        }
+                        "ruoi" -> {
+                            total += d + 0.5
+                            idx += 2
+                        }
+                        else -> {
+                            total += d
+                            idx++
+                        }
+                    }
+                }
+                t == "tram" -> {
+                    total += 100
+                    idx++
+                }
+                else -> return null
+            }
+        }
+        return if (total > 0 || tokens == listOf("khong")) total else null
     }
 
     private fun loadTopics(context: Context): List<ChatTopic> {
