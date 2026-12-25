@@ -443,11 +443,62 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, OxproSystemController.buildFullOxproStatusReply(context, telemetry), shouldAutoMinimize = false)
         }
 
-        // 6F2. Can thiệp hệ thống OXPRO bằng giọng nói (chia đôi màn hình, quay lại, đa nhiệm, thông báo, chụp màn hình, dọn RAM, tắt màn hình, bấm nút)
+        // 6F2. Can thiệp hệ thống OXPRO bằng giọng nói (chia đôi 2 app, đổi app trước, tắt hết app, vuốt/cuộn, quay lại, đa nhiệm, thông báo, chụp màn hình, dọn RAM, tắt màn hình, chỉnh độ nhạy mic, bấm nút)
+        val splitTwoMatch = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""").find(text)
+        if (splitTwoMatch != null) {
+            val a1 = splitTwoMatch.groupValues[1].replace(Regex("""(?i)\b(?:màn hình|ứng dụng|app)\b"""), "").trim()
+            val a2 = splitTwoMatch.groupValues[2].replace(Regex("""(?i)\b(?:ứng dụng|app|nhé|nha|ạ|giúp anh|giúp em)\b"""), "").trim()
+            if (a1.length >= 2 && a2.length >= 2) {
+                val res = OxproSystemController.openSplitScreenTwoApps(context, a1, a2)
+                return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+            }
+        }
         if (lower.contains("chia đôi màn hình") || lower.contains("chia màn hình")) {
             val ok = OxproAccessibilityService.instance?.performSplitScreenAction() == true
             val reply = if (ok) "Dạ em đã chia đôi màn hình OXPRO rồi ạ!" else "Để chia đôi màn hình bằng giọng nói, anh bật Trợ năng Fadil-HUD trong Cài đặt giúp em nhé!"
             return CommandResult(true, reply, shouldAutoMinimize = ok)
+        }
+        if (lower.contains("quay lại app trước") || lower.contains("chuyển lại app") || lower.contains("app vừa mở") || lower == "đổi app" || lower.contains("đổi sang app trước")) {
+            val res = OxproSystemController.switchToPreviousApp(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+        }
+        if (lower.contains("tắt hết app") || lower.contains("đóng hết app") || lower.contains("tắt tất cả ứng dụng") || lower.contains("đóng tất cả ứng dụng") || lower.contains("đóng tất cả app")) {
+            val res = OxproSystemController.closeAllRunningApps(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+        }
+        if ((lower.contains("tắt") || lower.contains("đóng") || lower.contains("thoát")) &&
+            (lower.contains("cam 360") || lower.contains("camera 360") || lower.contains("cam ba sau muoi") || lower.contains("toàn cảnh"))
+        ) {
+            val res = OxproSystemController.closeCamera360(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+        }
+        if (lower == "kéo xuống" || lower == "cuộn xuống" || lower == "lướt xuống" || lower.endsWith(" kéo xuống") || lower.endsWith(" cuộn xuống")) {
+            val ok = OxproAccessibilityService.instance?.performSwipeGesture("DOWN") == true
+            return CommandResult(true, if (ok) "Đã kéo xuống." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
+        }
+        if (lower == "kéo lên" || lower == "cuộn lên" || lower == "lướt lên" || lower.endsWith(" kéo lên") || lower.endsWith(" cuộn lên")) {
+            val ok = OxproAccessibilityService.instance?.performSwipeGesture("UP") == true
+            return CommandResult(true, if (ok) "Đã kéo lên." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
+        }
+        if (lower == "vuốt trái" || lower == "lướt trái" || lower.endsWith(" vuốt trái")) {
+            val ok = OxproAccessibilityService.instance?.performSwipeGesture("LEFT") == true
+            return CommandResult(true, if (ok) "Đã vuốt trái." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để vuốt màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
+        }
+        if (lower == "vuốt phải" || lower == "lướt phải" || lower.endsWith(" vuốt phải")) {
+            val ok = OxproAccessibilityService.instance?.performSwipeGesture("RIGHT") == true
+            return CommandResult(true, if (ok) "Đã vuốt phải." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để vuốt màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
+        }
+        if (lower.contains("độ nhạy mic") || lower.contains("độ nhạy míc")) {
+            val prefs = PrefsManager(context)
+            val pctNum = Regex("""\d{2,3}""").find(lower)?.value?.toIntOrNull()
+            val nextPct = when {
+                pctNum != null -> pctNum.coerceIn(50, 300)
+                lower.contains("tăng") || lower.contains("cao") || lower.contains("nhạy hơn") -> (prefs.micSensitivityPercent + 20).coerceIn(50, 300)
+                lower.contains("giảm") || lower.contains("thấp") || lower.contains("bớt") -> (prefs.micSensitivityPercent - 20).coerceIn(50, 300)
+                else -> prefs.micSensitivityPercent
+            }
+            prefs.micSensitivityPercent = nextPct
+            return CommandResult(true, "Đã chỉnh độ nhạy mic về $nextPct phần trăm rồi ạ!", shouldAutoMinimize = false)
         }
         if (lower == "quay lại" || lower == "trở lại" || lower == "lùi lại" || lower == "back" || lower.endsWith(" quay lại") || lower.endsWith(" trở lại")) {
             val ok = OxproAccessibilityService.instance?.performBackAction() == true
@@ -583,7 +634,7 @@ object LocalVoiceCommandRouter {
         }
 
         // 8. Mở Camera 360 (OXPRO X360 / FYT / UIS7862 AVM) & Camera hành trình (DVR)
-        if (listOf(
+        if (!lower.contains("tắt") && !lower.contains("đóng") && !lower.contains("thoát") && listOf(
                 "cam 360", "camera 360", "cam ba sau muoi", "xem toàn cảnh", "mở toàn cảnh", "bật toàn cảnh",
                 "mở cam trước", "mở cam sau", "mở cam trái", "mở cam phải", "bật cam trước", "bật cam sau"
             ).any { lower.contains(it) }

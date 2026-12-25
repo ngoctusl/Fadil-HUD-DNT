@@ -12,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import com.fadil.obdhud.assistant.CompanionMemoryStore
+import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
 import com.fadil.obdhud.assistant.FadilMelodyHumEngine
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.data.AlertLevel
@@ -265,19 +266,24 @@ class TtsAlertEngine(
                 append(" Nước làm mát $ect độ C.")
             }
         }
+        val weatherWish = OnlineQuickLookupEngine.getCachedWeatherWish()
+        val weatherSuffix = if (weatherWish.isNotBlank()) " $weatherWish" else ""
         val custom = prefs.customGreetingTemplate.trim()
         if (custom.isNotBlank()) {
-            return custom
+            val hasWeatherTag = custom.contains("{thoitiet}")
+            val rendered = custom
                 .replace("{buoi}", period)
                 .replace("{ten}", name)
                 .replace("{xe}", healthPart.trim())
+                .replace("{thoitiet}", weatherWish)
                 .replace(Regex("\\s+"), " ")
                 .trim()
+            return if (!hasWeatherTag && weatherWish.isNotBlank()) "$rendered $weatherWish" else rendered
         }
         if (prefs.companionModeEnabled) {
-            return companionMemory.buildSmartStartupGreeting(name, healthPart)
+            return (companionMemory.buildSmartStartupGreeting(name, healthPart) + weatherSuffix).trim()
         }
-        return "Chào $period vui vẻ nha $name!$healthPart Mình thắt dây an toàn, kiểm tra cửa xe rồi lên đường thôi, chúc $name lái thật êm và bình an nhé!"
+        return "Chào $period vui vẻ nha $name!$healthPart$weatherSuffix Mình thắt dây an toàn, kiểm tra cửa xe rồi lên đường thôi, chúc $name lái thật êm và bình an nhé!"
     }
 
     private fun buildMaintenanceAndDateReminders(): String {

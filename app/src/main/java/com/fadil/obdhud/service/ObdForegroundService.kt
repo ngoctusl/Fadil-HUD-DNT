@@ -30,6 +30,7 @@ import com.fadil.obdhud.assistant.FadilMelodyHumEngine
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
 import com.fadil.obdhud.assistant.VoiceConversationCoordinator
+import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
 import com.fadil.obdhud.assistant.VoiceModelDownloader
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
@@ -155,6 +156,7 @@ class ObdForegroundService : Service() {
         VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
             alwaysOnVoiceWatcher.reloadOnnxModels()
         }
+        OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, serviceScope)
         serviceScope.launch {
             val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
             if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)
@@ -378,6 +380,7 @@ class ObdForegroundService : Service() {
         } else {
             overlayController.updateMicState(AlwaysOnVoiceWatcher.MicVisualState.OFF)
         }
+        OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, serviceScope)
         serviceScope.launch {
             val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
             if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)

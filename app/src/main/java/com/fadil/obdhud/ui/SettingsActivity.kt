@@ -12,6 +12,9 @@ import android.os.Bundle
 import java.util.Locale
 import android.os.PowerManager
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CompoundButton
@@ -46,6 +49,7 @@ import com.fadil.obdhud.assistant.HeadlessGeminiApiEngine
 import com.fadil.obdhud.assistant.VoiceModelDownloader
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.OxproSystemController
+import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -81,6 +85,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         updatePermissionStatusTexts()
         updateOxproPermissionCard()
+        OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, lifecycleScope)
     }
 
     override fun onPause() {
@@ -1095,6 +1100,8 @@ class SettingsActivity : AppCompatActivity() {
         return String.format(java.util.Locale.US, "Tốc độ đọc: %.2fx (%s)", rate, desc)
     }
 
+    private var fallbackMicTestRecognizer: SpeechRecognizer? = null
+
     private fun startLiveMicTestMode() {
         micTestLines.clear()
         AlwaysOnVoiceWatcher.isMicTestModeActive = true
@@ -1102,7 +1109,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvMicTestStatus.text = "🔴 Đang nghe..."
         binding.tvMicTestTranscript.text = "🎤 Hãy nói thử một câu bình thường (nhỏ hoặc vừa) — chữ nhận diện sẽ hiện ngay tại đây..."
 
+        var receivedLiveWatcherFrame = false
         AlwaysOnVoiceWatcher.liveTestLevelListener = { level01, rms, inSpeech ->
+            receivedLiveWatcherFrame = true
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     binding.pbMicTestLevel.progress = (level01 * 100f).toInt().coerceIn(0, 100)
@@ -1115,13 +1124,77 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         AlwaysOnVoiceWatcher.liveTestTranscriptListener = { text, engineTag ->
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
-                    micTestLines.addFirst("[$timeStr • $engineTag] $text")
-                    while (micTestLines.size > 4) micTestLines.removeLast()
-                    binding.tvMicTestTranscript.text = micTestLines.joinToString("\n")
+            appendMicTestLine(engineTag, text)
+        }
+
+        // Nếu mic rảnh tay đang tắt hoặc AI 68M chưa sẵn sàng sau 1.2s -> tự động bật Android SpeechRecognizer dự phòng!
+        binding.root.postDelayed({
+            if (AlwaysOnVoiceWatcher.isMicTestModeActive && !receivedLiveWatcherFrame && !isFinishing && !isDestroyed) {
+                startFallbackAndroidMicTest()
+            }
+        }, 1_200L)
+    }
+
+    private fun startFallbackAndroidMicTest() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            binding.tvMicTestStatus.text = "⚠️ Hãy bật Mic rảnh tay"
+            return
+        }
+        runCatching {
+            fallbackMicTestRecognizer?.destroy()
+            val sr = SpeechRecognizer.createSpeechRecognizer(this)
+            fallbackMicTestRecognizer = sr
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    binding.tvMicTestStatus.text = "🟢 Đang nghe (Android ASR)"
                 }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    val pct = (((rmsdB + 2f) / 12f) * 100f).toInt().coerceIn(0, 100)
+                    binding.pbMicTestLevel.progress = pct
+                }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    if (AlwaysOnVoiceWatcher.isMicTestModeActive && !isFinishing && !isDestroyed) {
+                        binding.root.postDelayed({
+                            if (AlwaysOnVoiceWatcher.isMicTestModeActive) startFallbackAndroidMicTest()
+                        }, 500L)
+                    }
+                }
+                override fun onResults(results: Bundle?) {
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotBlank()) appendMicTestLine("Android ASR", text)
+                    if (AlwaysOnVoiceWatcher.isMicTestModeActive && !isFinishing && !isDestroyed) {
+                        binding.root.postDelayed({
+                            if (AlwaysOnVoiceWatcher.isMicTestModeActive) startFallbackAndroidMicTest()
+                        }, 300L)
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotBlank()) {
+                        binding.tvMicTestStatus.text = "🟡 $partial"
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            }
+            sr.startListening(intent)
+        }
+    }
+
+    private fun appendMicTestLine(engineTag: String, text: String) {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
+                micTestLines.addFirst("[$timeStr • $engineTag] $text")
+                while (micTestLines.size > 4) micTestLines.removeLast()
+                binding.tvMicTestTranscript.text = micTestLines.joinToString("\n")
             }
         }
     }
@@ -1130,6 +1203,8 @@ class SettingsActivity : AppCompatActivity() {
         AlwaysOnVoiceWatcher.isMicTestModeActive = false
         AlwaysOnVoiceWatcher.liveTestLevelListener = null
         AlwaysOnVoiceWatcher.liveTestTranscriptListener = null
+        runCatching { fallbackMicTestRecognizer?.cancel(); fallbackMicTestRecognizer?.destroy() }
+        fallbackMicTestRecognizer = null
         if (!isFinishing && !isDestroyed) {
             binding.btnTestMicAsr.text = "🎤 Thử nhận diện chữ"
             binding.pbMicTestLevel.progress = 0

@@ -1,6 +1,8 @@
 package com.fadil.obdhud.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -186,6 +188,38 @@ class OxproAccessibilityService : AccessibilityService() {
         } else {
             false
         }
+    }
+
+    /**
+     * Vuốt / cuộn màn hình OXPRO rảnh tay bằng giọng nói ("Kéo xuống", "Kéo lên", "Vuốt trái", "Vuốt phải").
+     */
+    fun performSwipeGesture(direction: String): Boolean {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+        val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+        val path = Path()
+        when (direction.uppercase(Locale.ROOT)) {
+            "DOWN" -> { // Kéo trang xuống (ngón tay vuốt từ dưới lên)
+                path.moveTo(w * 0.5f, h * 0.76f)
+                path.lineTo(w * 0.5f, h * 0.24f)
+            }
+            "UP" -> { // Kéo trang lên (ngón tay vuốt từ trên xuống)
+                path.moveTo(w * 0.5f, h * 0.24f)
+                path.lineTo(w * 0.5f, h * 0.76f)
+            }
+            "LEFT" -> {
+                path.moveTo(w * 0.78f, h * 0.5f)
+                path.lineTo(w * 0.22f, h * 0.5f)
+            }
+            "RIGHT" -> {
+                path.moveTo(w * 0.22f, h * 0.5f)
+                path.lineTo(w * 0.78f, h * 0.5f)
+            }
+            else -> return false
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 260L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
     }
 
     /**

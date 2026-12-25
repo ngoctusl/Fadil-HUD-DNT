@@ -11,6 +11,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -37,6 +40,111 @@ object OnlineQuickLookupEngine {
         val lon: Double,
         val distanceKm: Double?
     )
+
+    data class WeatherContext(
+        val tempC: Int,
+        val humidityPct: Int,
+        val weatherCode: Int,
+        val windKmh: Int,
+        val rainProbPct: Int,
+        val fetchedAtMs: Long
+    )
+
+    @Volatile
+    private var cachedWeather: WeatherContext? = null
+
+    private const val WEATHER_CACHE_TTL_MS = 25L * 60L * 1000L
+
+    /**
+     * Tải ngầm thời tiết thực tế theo GPS xe (chạy song song trong lúc chờ lời chào, không bao giờ làm trễ tiếng).
+     */
+    fun prefetchWeatherContextAsync(context: Context, scope: CoroutineScope) {
+        val cur = cachedWeather
+        if (cur != null && System.currentTimeMillis() - cur.fetchedAtMs < WEATHER_CACHE_TTL_MS) return
+        if (!isOnline(context)) return
+        scope.launch(Dispatchers.IO) {
+            fetchAndCacheWeatherContext(context)
+        }
+    }
+
+    fun fetchAndCacheWeatherContext(context: Context): WeatherContext? {
+        if (!isOnline(context)) return cachedWeather
+        val coords = getBestAvailableCoords(context) ?: (21.0285 to 105.8542)
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=${coords.first}&longitude=${coords.second}" +
+            "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m" +
+            "&daily=precipitation_probability_max" +
+            "&timezone=Asia%2FBangkok&forecast_days=1"
+        val jsonStr = httpGetText(url, timeoutMs = 2_500) ?: return cachedWeather
+        return runCatching {
+            val root = JSONObject(jsonStr)
+            val cur = root.getJSONObject("current")
+            val temp = cur.optDouble("temperature_2m", Double.NaN)
+            if (temp.isNaN()) return cachedWeather
+            val hum = cur.optInt("relative_humidity_2m", -1)
+            val wCode = cur.optInt("weather_code", 0)
+            val wind = cur.optDouble("wind_speed_10m", 0.0).toInt()
+            val rainProb = root.optJSONObject("daily")
+                ?.optJSONArray("precipitation_probability_max")
+                ?.optInt(0, -1) ?: -1
+            val ctx = WeatherContext(
+                tempC = temp.toInt(),
+                humidityPct = hum,
+                weatherCode = wCode,
+                windKmh = wind,
+                rainProbPct = rainProb,
+                fetchedAtMs = System.currentTimeMillis()
+            )
+            cachedWeather = ctx
+            ctx
+        }.getOrElse { cachedWeather }
+    }
+
+    /**
+     * Tạo câu chúc & nhắc nhở lái xe thông minh bám sát ngữ cảnh thời tiết thực tế (mưa, sương mù, nắng nóng, rét đậm, gió to, mát mẻ).
+     */
+    fun getCachedWeatherWish(): String {
+        val w = cachedWeather ?: return ""
+        if (System.currentTimeMillis() - w.fetchedAtMs > 2L * 60L * 60L * 1000L) return ""
+        val t = w.tempC
+        return when {
+            w.weatherCode in listOf(95, 96, 99, 63, 65, 81, 82) ->
+                "Ngoài trời đang mưa khá to khoảng $t độ C, đường trơn và tầm nhìn hẹp — mình nhớ bật đèn chiếu gần, gạt mưa và giữ khoảng cách thật an toàn nhé!"
+            w.weatherCode in listOf(51, 53, 55, 61, 80) ->
+                "Ngoài trời đang có mưa nhẹ khoảng $t độ C, mặt đường hơi trơn — mình đi đều ga và bật sấy kính nếu hơi mờ nhé!"
+            w.weatherCode in listOf(45, 48) ->
+                "Trời đang có sương mù khoảng $t độ C, mình nhớ bật đèn sương mù và quan sát kỹ ở các khúc cua nhé!"
+            t >= 35 ->
+                "Ngoài trời đang nắng nóng tới $t độ C, mình bật điều hòa mát sâu và nhớ uống đủ nước cho tỉnh táo suốt hành trình nhé!"
+            t <= 15 ->
+                "Ngoài trời đang khá lạnh chỉ khoảng $t độ C, mình để máy nổ êm một chút cho ấm dầu rồi lăn bánh, nhớ giữ ấm người nhé!"
+            w.rainProbPct >= 65 ->
+                "Hiện trời khoảng $t độ C nhưng hôm nay khả năng có mưa tới ${w.rainProbPct} phần trăm, mình nhớ mang theo ô và kiểm tra gạt mưa trước khi đi xa nhé!"
+            w.windKmh >= 30 ->
+                "Ngoài trời $t độ C và gió khá mạnh, chạy đoạn đường thoáng mình giữ chắc tay lái nhé!"
+            t in 18..29 ->
+                "Ngoài trời đang mát mẻ khoảng $t độ C, thời tiết cực đẹp để lăn bánh luôn!"
+            t in 30..34 ->
+                "Ngoài trời khoảng $t độ C, hơi ấm — chúc một chặng đường thật mát mẻ và thuận lợi nhé!"
+            else ->
+                "Ngoài trời se lạnh khoảng $t độ C, lái xe rất dễ chịu — chúc chuyến đi thật ấm áp và bình an nhé!"
+        }
+    }
+
+    fun getCompactWeatherForAi(): String {
+        val w = cachedWeather ?: return ""
+        if (System.currentTimeMillis() - w.fetchedAtMs > 2L * 60L * 60L * 1000L) return ""
+        val cond = when (w.weatherCode) {
+            0 -> "trời quang"
+            1, 2, 3 -> "có mây"
+            45, 48 -> "sương mù"
+            51, 53, 55, 61, 80 -> "mưa nhẹ"
+            63, 65, 81, 82 -> "mưa to"
+            95, 96, 99 -> "mưa giông"
+            else -> "ổn định"
+        }
+        val rainPart = if (w.rainProbPct >= 40) ", khả năng mưa ${w.rainProbPct}%" else ""
+        return "thời tiết ngoài trời ${w.tempC}°C ($cond$rainPart)"
+    }
 
     fun isOnline(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false

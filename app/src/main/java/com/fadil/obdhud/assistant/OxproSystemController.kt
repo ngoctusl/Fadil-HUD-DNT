@@ -10,6 +10,8 @@ import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.view.KeyEvent
@@ -243,6 +245,127 @@ object OxproSystemController {
             "Em đã dừng tiến trình nền của $label rồi ạ. Để tắt hẳn 100% cả app chạy ngầm cứng đầu, anh bật Trợ năng Fadil-HUD trong Cài đặt nhé!",
             shouldAutoMinimize = true
         )
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Chia đôi màn hình mở song song 2 ứng dụng bằng 1 câu nói ("Chia đôi Vietmap và YouTube").
+     */
+    fun openSplitScreenTwoApps(context: Context, firstAppSpoken: String, secondAppSpoken: String): ActionOutcome {
+        val acc = OxproAccessibilityService.instance
+            ?: return ActionOutcome(
+                false,
+                "Để chia đôi màn hình mở 2 app cùng lúc, anh bật Trợ năng Fadil-HUD trong Cài đặt giúp em nhé!"
+            )
+        val app1 = CarAppLauncher.resolveAppBySpokenName(context, firstAppSpoken)
+            ?: return ActionOutcome(false, "Em chưa tìm thấy ứng dụng \"$firstAppSpoken\" để chia đôi màn hình ạ.")
+        val app2 = CarAppLauncher.resolveAppBySpokenName(context, secondAppSpoken)
+            ?: return ActionOutcome(false, "Em chưa tìm thấy ứng dụng \"$secondAppSpoken\" để mở cùng ạ.")
+
+        val launch1 = context.packageManager.getLaunchIntentForPackage(app1.first)
+        val launch2 = context.packageManager.getLaunchIntentForPackage(app2.first)
+        if (launch1 == null || launch2 == null) {
+            return ActionOutcome(false, "Một trong hai ứng dụng không hỗ trợ mở giao diện chia đôi màn hình ạ.")
+        }
+
+        runCatching {
+            launch1.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch1)
+        }
+        mainHandler.postDelayed({
+            acc.performSplitScreenAction()
+        }, 650L)
+        mainHandler.postDelayed({
+            runCatching {
+                launch2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                context.startActivity(launch2)
+            }
+        }, 1_350L)
+
+        return ActionOutcome(true, "Dạ em chia đôi màn hình mở ${app1.second} và ${app2.second} ngay ạ!", shouldAutoMinimize = true)
+    }
+
+    /**
+     * Chuyển nhanh về ứng dụng vừa mở trước đó ("Quay lại app trước", "Đổi app").
+     */
+    fun switchToPreviousApp(context: Context): ActionOutcome {
+        val curPkg = getCurrentForegroundApp(context)?.first.orEmpty()
+        val recent = OxproAccessibilityService.getRecentAppsSnapshot(6)
+        val target = recent.firstOrNull { (pkg, _) ->
+            pkg.isNotBlank() && pkg != curPkg && pkg != context.packageName && !isLauncherPackage(context, pkg)
+        }
+        if (target != null) {
+            val intent = context.packageManager.getLaunchIntentForPackage(target.first)
+            if (intent != null) {
+                runCatching {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    context.startActivity(intent)
+                }
+                return ActionOutcome(true, "Dạ em chuyển lại ${target.second} ngay ạ!", shouldAutoMinimize = true)
+            }
+        }
+        val acc = OxproAccessibilityService.instance
+        if (acc != null) {
+            acc.performRecentsAction()
+            return ActionOutcome(true, "Em mở nhanh danh sách app gần đây để anh chọn ạ!", shouldAutoMinimize = true)
+        }
+        return ActionOutcome(false, "Chưa có ứng dụng trước đó để chuyển lại ạ.")
+    }
+
+    /**
+     * Đóng sạch các ứng dụng chạy nền (tự bảo vệ Fadil-HUD, Launcher và ứng dụng gọi điện).
+     */
+    fun closeAllRunningApps(context: Context): ActionOutcome {
+        val amAudio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        runCatching {
+            amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+            amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
+        }
+        OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context)
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        var closedCount = 0
+        runCatching {
+            val recent = OxproAccessibilityService.getRecentAppsSnapshot(10)
+            for ((pkg, _) in recent) {
+                if (pkg == context.packageName || PROTECTED_PACKAGES.contains(pkg) || isLauncherPackage(context, pkg)) continue
+                if (pkg.contains("dialer") || pkg.contains("telecom") || pkg.contains("phone")) continue
+                runCatching { am?.killBackgroundProcesses(pkg) }
+                for (action in listOf("com.syu.ms.kill_app", "com.fyt.kill_app")) {
+                    runCatching { context.sendBroadcast(Intent(action).putExtra("package", pkg).putExtra("pkg", pkg)) }
+                }
+                closedCount++
+            }
+        }
+        val ramRes = cleanHeadUnitRam(context)
+        return ActionOutcome(
+            true,
+            if (closedCount > 0) "Dạ em đã đóng $closedCount ứng dụng vừa mở và đưa về màn hình chính rồi ạ! ${ramRes.spokenReply}"
+            else "Dạ em đã đưa về màn hình chính và dọn sạch ứng dụng chạy nền rồi ạ!",
+            shouldAutoMinimize = true
+        )
+    }
+
+    /**
+     * Tắt Camera 360 chuẩn đầu OXPRO/FYT (gửi broadcast đóng AVM + Back + đóng tiến trình nếu có).
+     */
+    fun closeCamera360(context: Context): ActionOutcome {
+        for (action in listOf("com.syu.avm.close", "com.fyt.avm.close", "com.android.avm.close", "com.xyauto.avm.close")) {
+            runCatching { context.sendBroadcast(Intent(action)) }
+        }
+        val acc = OxproAccessibilityService.instance
+        if (acc != null) {
+            acc.performBackAction()
+        } else {
+            CarAppLauncher.goHome(context)
+        }
+        CarAppLauncher.resolveAppBySpokenName(context, "camera 360")?.let { (pkg, _) ->
+            runCatching {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                am?.killBackgroundProcesses(pkg)
+            }
+        }
+        return ActionOutcome(true, "Dạ em đã tắt Camera 360 rồi ạ!", shouldAutoMinimize = true)
     }
 
     /**

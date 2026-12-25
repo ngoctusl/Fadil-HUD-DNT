@@ -169,6 +169,8 @@ object HeadlessGeminiApiEngine {
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
             val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
             if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")
+            val weatherCtx = OnlineQuickLookupEngine.getCompactWeatherForAi()
+            if (weatherCtx.isNotBlank()) append("Ngữ cảnh thời tiết thực tế: $weatherCtx. ")
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
             if (likes.isNotEmpty()) append("Sở thích đã biết: ${likes.joinToString(", ")}. ")
             if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
