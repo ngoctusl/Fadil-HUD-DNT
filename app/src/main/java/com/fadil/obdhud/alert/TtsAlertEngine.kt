@@ -143,6 +143,11 @@ class TtsAlertEngine(
     private var overspeedHits = 0
     private var overspeedActive = false
     private var lastOverspeedSpokenMs = 0L
+    private var headlightRemindedThisTrip = false
+    private var exitFarewellSpokenThisTrip = false
+    private var wasDrivingEngineOn = false
+    private var engineOffStreak = 0
+    private var lastExitFarewellMs = 0L
 
     private var startedCold = false
     private var warmupAnnounced = false
@@ -332,6 +337,10 @@ class TtsAlertEngine(
         accSleepTimeMs = 0L
         greetingSpokenThisTrip = false
         maintenanceWarnedThisTrip = false
+        headlightRemindedThisTrip = false
+        exitFarewellSpokenThisTrip = false
+        wasDrivingEngineOn = false
+        engineOffStreak = 0
         lastGreetingSpokenMs = 0L
         triggerStandaloneStartupGreetingIfNeeded(data)
     }
@@ -705,7 +714,7 @@ class TtsAlertEngine(
         }
 
         // 3B. Cảnh báo vượt tốc độ cài đặt (hoạt động cả OBD2 lẫn GPS đầu OXPRO)
-        val liveSpd = data.speedKmh ?: data.gpsSpeedKmh
+        val liveSpd = data.speedKmh
         val spdLimit = prefs.overspeedLimitKmh
         if (prefs.overspeedAlertEnabled && liveSpd != null && spdLimit >= 30) {
             if (liveSpd >= spdLimit) {
@@ -830,6 +839,37 @@ class TtsAlertEngine(
             if (now - lastIdlingAlertMs >= 300_000L) {
                 speak("${prefs.driverName} ơi mình nổ máy đứng yên hơn $idleMins phút rồi đó, nếu còn chờ lâu thì tắt máy cho em nghỉ đỡ tốn xăng nha!")
                 lastIdlingAlertMs = now
+            }
+        }
+
+        // 10. Nhắc bật đèn chiếu sáng thông minh cho Fadil 2019 (chỉ nhắc 1 lần/chuyến khi bắt đầu chạy >= 15 km/h lúc trời tối hoặc mưa to/sương mù)
+        if (prefs.headlightReminderEnabled && !headlightRemindedThisTrip && (liveSpd ?: 0) >= 15) {
+            val poorVis = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel()
+            val isDarkEvening = curHour >= 18 || curHour < 5 || (curHour == 5 && Calendar.getInstance().get(Calendar.MINUTE) <= 30)
+            if (poorVis != null) {
+                headlightRemindedThisTrip = true
+                speak("${prefs.driverName} ơi ngoài trời đang có $poorVis, mình nhớ kiểm tra bật đèn chiếu gần và đèn sương mù cho xe đối diện dễ thấy nhé!")
+            } else if (isDarkEvening) {
+                headlightRemindedThisTrip = true
+                speak("${prefs.driverName} ơi trời đang tối rồi, mình nhớ kiểm tra bật đèn chiếu gần nhé!")
+            }
+        }
+
+        // 11. Tự ghim vị trí đỗ xe & nhắc kiểm tra đồ đạc / phanh tay / tắt đèn khi tắt máy kết thúc chuyến đi
+        if (isEngineRunning && data.tripDurationSec >= 90L) {
+            wasDrivingEngineOn = true
+            engineOffStreak = 0
+        } else if (wasDrivingEngineOn && !isEngineRunning && (liveSpd ?: 0) <= 2) {
+            engineOffStreak++
+            if (prefs.exitReminderEnabled && !exitFarewellSpokenThisTrip && engineOffStreak >= 2 && now - lastExitFarewellMs >= 10 * 60_000L) {
+                exitFarewellSpokenThisTrip = true
+                lastExitFarewellMs = now
+                OnlineQuickLookupEngine.getBestAvailableCoords(context)?.let { (lat, lon) ->
+                    prefs.lastParkedLat = lat
+                    prefs.lastParkedLon = lon
+                    prefs.lastParkedTimeMs = now
+                }
+                speak("Tới nơi rồi ${prefs.driverName} ơi! Em đã tự ghim vị trí đỗ xe giúp anh, nhớ kéo phanh tay, tắt đèn và kiểm tra điện thoại, đồ đạc ghế sau trước khi xuống xe nhé!")
             }
         }
 

@@ -259,6 +259,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAutoSkipYtAds.isChecked = prefs.autoSkipYouTubeAdsEnabled
         binding.swOverspeedAlert.isChecked = prefs.overspeedAlertEnabled
         binding.etOverspeedLimit.setText(prefs.overspeedLimitKmh.toString())
+        binding.swHeadlightReminder.isChecked = prefs.headlightReminderEnabled
+        binding.swExitReminder.isChecked = prefs.exitReminderEnabled
         binding.swFuelEco.isChecked = prefs.fuelEcoEnabled
         binding.swAltitudeSlope.isChecked = prefs.altitudeSlopeEnabled
         binding.swHealthScore.isChecked = prefs.healthScoreEnabled
@@ -700,6 +702,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.autoSkipYouTubeAdsEnabled = binding.swAutoSkipYtAds.isChecked
         prefs.overspeedAlertEnabled = binding.swOverspeedAlert.isChecked
         prefs.overspeedLimitKmh = (binding.etOverspeedLimit.text.toString().toIntOrNull() ?: 80).coerceIn(30, 140)
+        prefs.headlightReminderEnabled = binding.swHeadlightReminder.isChecked
+        prefs.exitReminderEnabled = binding.swExitReminder.isChecked
         prefs.fuelEcoEnabled = binding.swFuelEco.isChecked
         prefs.altitudeSlopeEnabled = binding.swAltitudeSlope.isChecked
         prefs.healthScoreEnabled = binding.swHealthScore.isChecked

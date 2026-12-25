@@ -515,6 +515,11 @@
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="km/h" android:textColor="#94A3B8" android:textSize="12sp" />
                 </LinearLayout>
 
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swHeadlightReminder" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Nhắc bật đèn khi tối / mưa to / sương mù" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swExitReminder" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự ghim đỗ xe &amp; nhắc đồ khi tắt máy" android:textColor="@color/text_primary" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="bottom" android:orientation="horizontal">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nước nóng Vàng (°C)" android:textColor="#FBBF24" android:textSize="11sp" />

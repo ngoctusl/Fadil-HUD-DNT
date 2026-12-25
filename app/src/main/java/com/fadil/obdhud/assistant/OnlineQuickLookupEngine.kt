@@ -130,6 +130,19 @@ object OnlineQuickLookupEngine {
         }
     }
 
+    /**
+     * Trả về loại thời tiết tầm nhìn kém hiện tại ("mưa to" / "sương mù" / null) để nhắc bật đèn chiếu sáng.
+     */
+    fun getPoorVisibilityWeatherLabel(): String? {
+        val w = cachedWeather ?: return null
+        if (System.currentTimeMillis() - w.fetchedAtMs > 2L * 60L * 60L * 1000L) return null
+        return when {
+            w.weatherCode in listOf(45, 48) -> "sương mù"
+            w.weatherCode in listOf(63, 65, 81, 82, 95, 96, 99) -> "mưa to"
+            else -> null
+        }
+    }
+
     fun getCompactWeatherForAi(): String {
         val w = cachedWeather ?: return ""
         if (System.currentTimeMillis() - w.fetchedAtMs > 2L * 60L * 60L * 1000L) return ""

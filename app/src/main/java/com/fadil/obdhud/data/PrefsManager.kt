@@ -248,6 +248,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_OVERSPEED_LIMIT_KMH, 80).coerceIn(30, 140)
         set(value) = prefs.edit().putInt(KEY_OVERSPEED_LIMIT_KMH, value.coerceIn(30, 140)).apply()
 
+    /** Nhắc bật đèn chiếu sáng thông minh cho Fadil 2019 khi trời tối (>=18h) hoặc mưa to/sương mù. */
+    var headlightReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HEADLIGHT_REMINDER, true)
+        set(value) = prefs.edit().putBoolean(KEY_HEADLIGHT_REMINDER, value).apply()
+
+    /** Tự ghim vị trí đỗ xe & nhắc kiểm tra đồ đạc / phanh tay / tắt đèn khi kết thúc chuyến đi. */
+    var exitReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EXIT_REMINDER, true)
+        set(value) = prefs.edit().putBoolean(KEY_EXIT_REMINDER, value).apply()
+
     // Địa điểm quen thuộc (Nhà riêng & Cơ quan / Trường học) để dẫn đường 1 câu nói
     var savedHomeLat: Double
         get() = prefs.getFloat(KEY_HOME_LAT, Float.NaN).toDouble()
@@ -676,6 +686,8 @@ class PrefsManager(context: Context) {
         private const val KEY_AUTO_SKIP_YT_ADS = "auto_skip_yt_ads"
         private const val KEY_OVERSPEED_ALERT_ENABLED = "overspeed_alert_enabled"
         private const val KEY_OVERSPEED_LIMIT_KMH = "overspeed_limit_kmh"
+        private const val KEY_HEADLIGHT_REMINDER = "headlight_reminder"
+        private const val KEY_EXIT_REMINDER = "exit_reminder"
         private const val KEY_HOME_LAT = "saved_home_lat"
         private const val KEY_HOME_LON = "saved_home_lon"
         private const val KEY_WORK_LAT = "saved_work_lat"

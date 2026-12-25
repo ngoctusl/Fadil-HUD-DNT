@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.KeyEvent
+import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.EdgeLedMode
 import com.fadil.obdhud.data.FuelLedgerRepository
@@ -556,15 +557,17 @@ object LocalVoiceCommandRouter {
         if (lower.contains("về nhà thôi") || lower.contains("dẫn đường về nhà") || lower.contains("chỉ đường về nhà")) {
             val prefs = PrefsManager(context)
             if (!prefs.savedHomeLat.isNaN() && !prefs.savedHomeLon.isNaN()) {
-                val ok = openNavigationSmart(context, "Nhà riêng", prefs.savedHomeLat, prefs.savedHomeLon)
-                return CommandResult(true, if (ok) "Dạ em mở dẫn đường về Nhà riêng ngay ạ, chúc anh về nhà thật bình an!" else "Chưa mở được bản đồ dẫn đường về nhà ạ.", shouldAutoMinimize = ok)
+                val openedNav = openNavigationSmart(context, "Nhà riêng", prefs.savedHomeLat, prefs.savedHomeLon)
+                val ok = !openedNav.isNullOrBlank()
+                return CommandResult(true, if (ok) "Dạ em mở $openedNav dẫn đường về Nhà riêng ngay ạ, chúc anh về nhà thật bình an!" else "Chưa mở được bản đồ dẫn đường về nhà ạ.", shouldAutoMinimize = ok)
             }
         }
         if (lower.contains("đi làm thôi") || lower.contains("dẫn đường đến cơ quan") || lower.contains("chỉ đường đến cơ quan") || lower.contains("dẫn đường đến trường")) {
             val prefs = PrefsManager(context)
             if (!prefs.savedWorkLat.isNaN() && !prefs.savedWorkLon.isNaN()) {
-                val ok = openNavigationSmart(context, "Cơ quan", prefs.savedWorkLat, prefs.savedWorkLon)
-                return CommandResult(true, if (ok) "Dạ em mở dẫn đường đến Cơ quan ngay ạ, chúc anh một ngày làm việc thật hiệu quả!" else "Chưa mở được bản đồ dẫn đường ạ.", shouldAutoMinimize = ok)
+                val openedNav = openNavigationSmart(context, "Cơ quan", prefs.savedWorkLat, prefs.savedWorkLon)
+                val ok = !openedNav.isNullOrBlank()
+                return CommandResult(true, if (ok) "Dạ em mở $openedNav dẫn đường đến Cơ quan ngay ạ, chúc anh một ngày làm việc thật hiệu quả!" else "Chưa mở được bản đồ dẫn đường ạ.", shouldAutoMinimize = ok)
             }
         }
         if ((lower.contains("bao xa") || lower.contains("mấy cây")) && (lower.contains("về nhà") || lower.contains("tới nhà") || lower.contains("cơ quan") || lower.contains("đến trường"))) {
@@ -586,15 +589,47 @@ object LocalVoiceCommandRouter {
             openVietmap(context)
             return CommandResult(true, "Đã bật chế độ Tập trung lái xe và mở sẵn bản đồ dẫn đường rồi ạ!", shouldAutoMinimize = true)
         }
+        if (lower.contains("đọc thông báo") || lower.contains("có tin nhắn gì") || lower.contains("đọc tin nhắn") || lower.contains("thông báo mới")) {
+            val list = OxproAccessibilityService.getRecentNotifications(3)
+            return if (list.isEmpty()) {
+                val hint = if (OxproAccessibilityService.isConnected) "" else " Anh nhớ bật Trợ năng Fadil-HUD trong Cài đặt để em đọc được thông báo đến nhé!"
+                CommandResult(true, "Hiện chưa có thông báo hay tin nhắn mới nào trên đầu OXPRO ạ.$hint", shouldAutoMinimize = false)
+            } else {
+                val spoken = list.joinToString(". ") { n -> "Từ ${n.appLabel} lúc ${n.timeStr}: ${n.content}" }
+                CommandResult(true, "Thông báo gần nhất trên đầu xe gồm: $spoken.", shouldAutoMinimize = false)
+            }
+        }
+        if (lower.contains("xóa thông báo") || lower.contains("xóa danh sách thông báo")) {
+            val n = OxproAccessibilityService.clearRecentNotifications()
+            return CommandResult(true, if (n > 0) "Đã xóa $n thông báo đã lưu rồi ạ." else "Danh sách thông báo đang trống rồi ạ.", shouldAutoMinimize = false)
+        }
+        if (lower.contains("lịch bảo dưỡng") || lower.contains("sắp phải bảo dưỡng") || lower.contains("kiểm tra giấy tờ") || lower.contains("hạn đăng kiểm") || lower.contains("hạn bảo hiểm")) {
+            val prefs = PrefsManager(context)
+            val items = mutableListOf<String>()
+            val oilRem = (prefs.oilIntervalKm - (prefs.totalOdoKm - prefs.lastOilChangeKm)).toInt()
+            val cvtRem = (prefs.cvtIntervalKm - (prefs.totalOdoKm - prefs.lastCvtChangeKm)).toInt()
+            items.add(if (oilRem <= 0) "dầu máy đã quá hạn ${-oilRem} cây" else "dầu máy còn $oilRem cây nữa mới phải thay")
+            items.add(if (cvtRem <= 0) "dầu hộp số CVT đã quá hạn ${-cvtRem} cây" else "dầu hộp số CVT còn $cvtRem cây")
+            DateReminderHelper.buildDueVoiceReminder("đăng kiểm", prefs.inspectionDueDate)?.let { items.add(it) }
+                ?: if (prefs.inspectionDueDate.isNotBlank()) items.add("hạn đăng kiểm là ngày ${prefs.inspectionDueDate}")
+            DateReminderHelper.buildDueVoiceReminder("bảo hiểm trách nhiệm dân sự", prefs.insuranceDueDate)?.let { items.add(it) }
+                ?: if (prefs.insuranceDueDate.isNotBlank()) items.add("bảo hiểm đến ngày ${prefs.insuranceDueDate}")
+            if (prefs.lastCrankingVoltV > 5f) {
+                val cvStr = String.format(Locale.US, "%.1f", prefs.lastCrankingVoltV).replace(".", " phẩy ")
+                items.add("ắc quy lúc đề nổ gần nhất đạt $cvStr vôn")
+            }
+            return CommandResult(true, "Tổng hợp bảo dưỡng và giấy tờ xe Fadil: ${items.joinToString("; ")}.", shouldAutoMinimize = false)
+        }
         if (lower.contains("tóm tắt chuyến đi") || lower.contains("chuyến đi hôm nay")) {
-            val km = telemetry?.tripDistanceKm ?: 0.0
             val mins = ((telemetry?.tripDurationSec ?: 0L) / 60L).coerceAtLeast(0L)
+            val fuelL = telemetry?.tripFuelLiters ?: 0.0
             val eco = telemetry?.ecoScore ?: 100
             val health = telemetry?.vehicleHealthScore ?: 100
             val costK = (telemetry?.tripFuelCostVnd ?: 0L) / 1000L
-            val kmStr = String.format(Locale.US, "%.1f", km).replace(".", " phẩy ")
-            val costPart = if (costK > 0L) ", ước tính khoảng $costK nghìn tiền xăng" else ""
-            return CommandResult(true, "Chuyến này mình đã chạy được $kmStr cây trong $mins phút$costPart, điểm lái êm đạt $eco trên 100 và sức khỏe xe đạt $health trên 100 ạ!", shouldAutoMinimize = false)
+            val fuelStr = String.format(Locale.US, "%.1f", fuelL).replace(".", " phẩy ")
+            val fuelPart = if (fuelL >= 0.1) ", tiêu hao khoảng $fuelStr lít xăng" else ""
+            val costPart = if (costK > 0L) " (tầm $costK nghìn đồng)" else ""
+            return CommandResult(true, "Chuyến này mình đã lăn bánh được $mins phút$fuelPart$costPart, điểm lái êm đạt $eco trên 100 và sức khỏe xe đạt $health trên 100 ạ!", shouldAutoMinimize = false)
         }
         if (lower == "quay lại" || lower == "trở lại" || lower == "lùi lại" || lower == "back" || lower.endsWith(" quay lại") || lower.endsWith(" trở lại")) {
             val ok = OxproAccessibilityService.instance?.performBackAction() == true

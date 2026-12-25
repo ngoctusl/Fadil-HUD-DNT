@@ -61,6 +61,27 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }
 
+        // 1A. Thu nhận thông báo / tin nhắn đến trên đầu OXPRO (để đọc rảnh tay khi người lái hỏi "Đọc thông báo")
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            if (!isIgnoredOverlayOrSystemPackage(pkg)) {
+                val rawText = event.text?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotBlank() }?.joinToString(" - ").orEmpty()
+                if (rawText.length >= 3) {
+                    val appLabel = CarAppLauncher.getAppLabel(this, pkg)
+                    val timeStr = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date())
+                    val entry = NotificationItem(appLabel, rawText.take(140), timeStr, now)
+                    synchronized(notificationsLock) {
+                        // Tránh lưu trùng cùng 1 nội dung liên tiếp trong 15s
+                        val dup = recentNotifications.firstOrNull()?.let { it.appLabel == entry.appLabel && it.content == entry.content && now - it.timeMs < 15_000L } == true
+                        if (!dup) {
+                            recentNotifications.addFirst(entry)
+                            while (recentNotifications.size > 8) recentNotifications.removeLast()
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         // 1B. Tự động bấm "Bỏ qua quảng cáo" YouTube rảnh tay khi lái xe (rate-limit 1.1s, siêu nhẹ)
         if (YOUTUBE_PACKAGES.contains(pkg) && now - lastAutoSkipCheckMs >= 1_100L) {
             lastAutoSkipCheckMs = now
@@ -367,6 +388,30 @@ class OxproAccessibilityService : AccessibilityService() {
         private var pendingForceStopReturnHome: Boolean = true
         @Volatile
         private var pendingForceStopExpireMs: Long = 0L
+
+        data class NotificationItem(
+            val appLabel: String,
+            val content: String,
+            val timeStr: String,
+            val timeMs: Long
+        )
+
+        private val notificationsLock = Any()
+        private val recentNotifications = ArrayDeque<NotificationItem>()
+
+        fun getRecentNotifications(limit: Int = 3): List<NotificationItem> {
+            synchronized(notificationsLock) {
+                return recentNotifications.take(limit)
+            }
+        }
+
+        fun clearRecentNotifications(): Int {
+            synchronized(notificationsLock) {
+                val n = recentNotifications.size
+                recentNotifications.clear()
+                return n
+            }
+        }
 
         fun getRecentAppsSnapshot(limit: Int = 5): List<Pair<String, String>> {
             synchronized(recentAppsLock) {
