@@ -864,7 +864,7 @@ class TtsAlertEngine(
             if (prefs.exitReminderEnabled && !exitFarewellSpokenThisTrip && engineOffStreak >= 2 && now - lastExitFarewellMs >= 10 * 60_000L) {
                 exitFarewellSpokenThisTrip = true
                 lastExitFarewellMs = now
-                OnlineQuickLookupEngine.getBestAvailableCoords(context)?.let { (lat, lon) ->
+                OnlineQuickLookupEngine.getBestAvailableCoords(appContext)?.let { (lat, lon) ->
                     prefs.lastParkedLat = lat
                     prefs.lastParkedLon = lon
                     prefs.lastParkedTimeMs = now

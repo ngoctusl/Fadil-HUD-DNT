@@ -610,10 +610,18 @@ object LocalVoiceCommandRouter {
             val cvtRem = (prefs.cvtIntervalKm - (prefs.totalOdoKm - prefs.lastCvtChangeKm)).toInt()
             items.add(if (oilRem <= 0) "dầu máy đã quá hạn ${-oilRem} cây" else "dầu máy còn $oilRem cây nữa mới phải thay")
             items.add(if (cvtRem <= 0) "dầu hộp số CVT đã quá hạn ${-cvtRem} cây" else "dầu hộp số CVT còn $cvtRem cây")
-            DateReminderHelper.buildDueVoiceReminder("đăng kiểm", prefs.inspectionDueDate)?.let { items.add(it) }
-                ?: if (prefs.inspectionDueDate.isNotBlank()) items.add("hạn đăng kiểm là ngày ${prefs.inspectionDueDate}")
-            DateReminderHelper.buildDueVoiceReminder("bảo hiểm trách nhiệm dân sự", prefs.insuranceDueDate)?.let { items.add(it) }
-                ?: if (prefs.insuranceDueDate.isNotBlank()) items.add("bảo hiểm đến ngày ${prefs.insuranceDueDate}")
+            val inspDue = DateReminderHelper.buildDueVoiceReminder("đăng kiểm", prefs.inspectionDueDate)
+            if (inspDue != null) {
+                items.add(inspDue)
+            } else if (prefs.inspectionDueDate.isNotBlank()) {
+                items.add("hạn đăng kiểm là ngày ${prefs.inspectionDueDate}")
+            }
+            val insDue = DateReminderHelper.buildDueVoiceReminder("bảo hiểm trách nhiệm dân sự", prefs.insuranceDueDate)
+            if (insDue != null) {
+                items.add(insDue)
+            } else if (prefs.insuranceDueDate.isNotBlank()) {
+                items.add("bảo hiểm đến ngày ${prefs.insuranceDueDate}")
+            }
             if (prefs.lastCrankingVoltV > 5f) {
                 val cvStr = String.format(Locale.US, "%.1f", prefs.lastCrankingVoltV).replace(".", " phẩy ")
                 items.add("ắc quy lúc đề nổ gần nhất đạt $cvStr vôn")
