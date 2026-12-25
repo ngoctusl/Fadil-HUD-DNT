@@ -367,6 +367,12 @@ object OfflineVietnameseBrain {
         lastHealthSymptomMs = System.currentTimeMillis()
     }
 
+    fun getRecentHealthSummaryForLlm(): String? {
+        if (lastHealthSymptomTitle.isBlank()) return null
+        if (System.currentTimeMillis() - lastHealthSymptomMs > 45 * 60_000L) return null
+        return "$lastHealthSymptomTitle — $lastHealthTechnicalDetail"
+    }
+
     private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
     private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s.+\-*/]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")

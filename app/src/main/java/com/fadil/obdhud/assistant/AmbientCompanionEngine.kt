@@ -65,6 +65,22 @@ class AmbientCompanionEngine(
         pausedForVoice = paused
     }
 
+    /**
+     * Nhận mức RMS trực tiếp từ AlwaysOnVoiceWatcher (16kHz) để không phải mở thêm AudioRecord thứ 2
+     * gây tranh chấp phần cứng micro trên đầu Android FYT/OXPRO, đồng thời vẫn cảm nhận được bầu không khí cabin & tiếng va chạm đột ngột.
+     */
+    fun onExternalRmsSample(rms: Double) {
+        if (!prefs.companionModeEnabled) return
+        currentCabinRms = currentCabinRms * 0.75 + rms * 0.25
+        val now = System.currentTimeMillis()
+        if (rms >= 950.0) {
+            lastLoudVoiceMs = now
+        }
+        if (rms >= 4200.0) {
+            lastSuddenSpikeMs = now
+        }
+    }
+
     fun resetTrip() {
         quietCruiseStartMs = 0L
         boredomCountThisTrip = 0
@@ -72,7 +88,7 @@ class AmbientCompanionEngine(
 
     fun getCabinNoiseLevelVi(): String {
         return when {
-            !running -> "đang tắt"
+            !running && currentCabinRms <= 1.0 -> "đang tắt"
             currentCabinRms >= 1800.0 -> "rất sôi nổi"
             currentCabinRms >= 650.0 -> "có tiếng trò chuyện"
             else -> "yên tĩnh"

@@ -200,4 +200,17 @@ object SimpleFormulaEvaluator {
         val expr = expression.uppercase().replace(" ", "")
         return Parser(expr, vars).parseExpression()
     }
+
+    /**
+     * Giải mã PID 01 01 (Monitor status since DTCs cleared):
+     * - Trả về Pair(milOn: Boolean, dtcCount: Int) hoặc null nếu không hợp lệ.
+     * - Byte A: bit 7 (0x80) là đèn Check Engine (MIL), bits 0..6 (0x7F) là số lượng mã lỗi đang lưu.
+     */
+    fun parseMilAndDtcCount(raw: String): Pair<Boolean, Int>? {
+        val bytes = extractPidBytes(raw, "4101", 1) ?: return null
+        val a = bytes[0]
+        val milOn = (a and 0x80) != 0
+        val count = a and 0x7F
+        return milOn to count
+    }
 }

@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +47,8 @@ class AlwaysOnVoiceWatcher(
     private val onLegacySpeakerDetected: (speakerName: String?, newlyEnrolledName: String?) -> Unit,
     private val onMicStateChanged: (MicVisualState) -> Unit = {},
     private val onMicLevelChanged: (Float) -> Unit = {},
-    private val onVoicePcmFrame: (pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) -> Unit = { _, _, _, _ -> }
+    private val onVoicePcmFrame: (pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) -> Unit = { _, _, _, _ -> },
+    private val onCabinRmsSample: (Double) -> Unit = {}
 ) {
     enum class MicVisualState {
         OFF,          // Chủ động tắt mic rảnh tay trong Cài đặt
@@ -178,6 +180,7 @@ class AlwaysOnVoiceWatcher(
         var recorder: AudioRecord? = null
         var aec: AcousticEchoCanceler? = null
         var agc: AutomaticGainControl? = null
+        var ns: NoiseSuppressor? = null
         var hpPrevIn = 0f
         var hpPrevOut = 0f
         var smoothAgcGain = 1.0f
@@ -196,6 +199,8 @@ class AlwaysOnVoiceWatcher(
             aec = null
             runCatching { agc?.release() }
             agc = null
+            runCatching { ns?.release() }
+            ns = null
             hpPrevIn = 0f
             hpPrevOut = 0f
             runCatching { recorder?.stop() }
@@ -279,10 +284,16 @@ class AlwaysOnVoiceWatcher(
                             AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
                         }.getOrNull()
                     }
+                    if (NoiseSuppressor.isAvailable()) {
+                        ns = runCatching {
+                            NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
                     val started = runCatching { rec.startRecording() }.isSuccess
                     if (!started || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         runCatching { aec?.release() }; aec = null
                         runCatching { agc?.release() }; agc = null
+                        runCatching { ns?.release() }; ns = null
                         runCatching { rec.release() }
                         reportMicState(MicVisualState.DISCONNECTED)
                         emitMicLevel(0f, force = true)
@@ -322,6 +333,7 @@ class AlwaysOnVoiceWatcher(
 
                 // 1) Giữ nguyên luồng mic thô tự nhiên (KHÔNG lọc, KHÔNG cắt ngưỡng) cho hiệu ứng LED/HUD khi không bật nhạc
                 val rawRms = computeRms(frameBuf, read)
+                onCabinRmsSample(rawRms.toDouble())
                 val musicActive = audioManager?.isMusicActive == true
                 if (!musicActive) {
                     onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)

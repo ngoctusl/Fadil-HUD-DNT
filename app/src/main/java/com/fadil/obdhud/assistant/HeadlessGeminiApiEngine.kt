@@ -169,7 +169,12 @@ object HeadlessGeminiApiEngine {
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
             if (likes.isNotEmpty()) append("Sở thích đã biết: ${likes.joinToString(", ")}. ")
             if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
-            append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường.")
+            OfflineVietnameseBrain.getRecentHealthSummaryForLlm()?.let { symptom ->
+                append("Cảnh báo sức khỏe xe gần nhất trong chuyến đi: $symptom. ")
+            }
+            append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường. ")
+            append("Nếu người lái muốn thực hiện thao tác thật trên xe (kể cả nói bóng gió tự nhiên như 'chói mắt quá', 'vặn nhỏ nhạc', 'nhớ giúp anh...', 'mở nhạc chill'), hãy trả lời tự nhiên rồi gắn ĐÚNG 1 thẻ lệnh ở cuối câu: ")
+            append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Không giải thích về thẻ lệnh.")
         }
     }
 

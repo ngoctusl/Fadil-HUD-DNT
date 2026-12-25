@@ -225,7 +225,36 @@ class ObdForegroundService : Service() {
         csvLogger = TripCsvLogger(this)
         tripHistoryRepo = TripHistoryRepository(this)
         if (prefs.csvLoggingEnabled) csvLogger.startNewTrip()
-        elmManager = Elm327Manager(this, prefs) { raw -> processTelemetry(raw) }
+        val dtcRepo = DtcOfflineRepository(this)
+        elmManager = Elm327Manager(
+            context = this,
+            prefs = prefs,
+            onTelemetryUpdated = { raw -> processTelemetry(raw) },
+            onNewActiveDtcDetected = { milOn, codes ->
+                val who = prefs.driverName.ifBlank { "anh" }
+                if (codes.isNotEmpty()) {
+                    val primary = dtcRepo.lookup(codes.first())
+                    val extra = if (codes.size > 1) " (kèm ${codes.size - 1} mã khác: ${codes.drop(1).joinToString(", ")})" else ""
+                    val title = "Đèn Check Engine báo lỗi ${primary.code}: ${primary.titleVi}$extra"
+                    val detail = "${primary.descriptionVi} ${primary.actionVi} Khả năng chạy tiếp: ${primary.canDriveVi}."
+                    OfflineVietnameseBrain.recordCarHealthSymptom(title, detail)
+                    val actionTip = primary.actionVi.ifBlank { primary.canDriveVi }
+                    val spoken = "$who ơi, đèn Check Engine vừa phát hiện mã lỗi ${primary.code}, ${primary.titleVi}. $actionTip"
+                    mainHandler.post {
+                        overlayController.showVoiceCard("⚠️ Cảnh báo mã lỗi ${primary.code}", "${primary.titleVi} • ${primary.canDriveVi}", false, 11_000L)
+                        ttsEngine.speak(spoken)
+                    }
+                } else if (milOn) {
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        "Đèn Check Engine vừa sáng",
+                        "ECU báo đèn MIL bật sáng nhưng chưa trả mã Mode 03. Nên kiểm tra nắp bình xăng và quét lỗi chi tiết khi dừng xe."
+                    )
+                    mainHandler.post {
+                        ttsEngine.speak("$who ơi, đèn Check Engine trên xe vừa bật sáng, lúc nào tiện $who dừng xe mở mục quét lỗi để em đọc kỹ hơn nhé!")
+                    }
+                }
+            }
+        )
         demoSimulator = DemoSimulator { raw -> processTelemetry(raw) }
         gpsTracker = GpsElevationTracker(this)
         speedAutoVol = SpeedAutoVolumeController(this, prefs)
@@ -270,6 +299,7 @@ class ObdForegroundService : Service() {
             voiceprintStore = voiceprintStore,
             scope = serviceScope,
             onBargeInInterrupt = {
+                FadilMelodyHumEngine.stop()
                 mainHandler.post { ttsEngine.stopSpeaking() }
             },
             onUnifiedUtterance = { spokenText, sample, match ->
@@ -286,11 +316,20 @@ class ObdForegroundService : Service() {
             },
             onVoicePcmFrame = { pcm, len, rms, floor ->
                 edgeLedController.feedVoicePcm(pcm, len, rms, floor)
+            },
+            onCabinRmsSample = { rms ->
+                ambientCompanion.onExternalRmsSample(rms)
             }
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->
             ambientCompanion.setPausedForVoice(speaking || prefs.alwaysOnVoiceEnabled)
-            alwaysOnVoiceWatcher.setPausedForTts(speaking)
+            alwaysOnVoiceWatcher.setPausedForTts(speaking || FadilMelodyHumEngine.isHumming)
+        }
+        FadilMelodyHumEngine.onHummingStateChanged = { humming ->
+            alwaysOnVoiceWatcher.setPausedForTts(humming || ttsEngine.isSpeakingNow)
+        }
+        FadilMelodyHumEngine.onVisualizerPcm = { pcm, len, rms ->
+            edgeLedController.feedVoicePcm(pcm, len, rms, 110f)
         }
         if (prefs.alwaysOnVoiceEnabled) {
             ambientCompanion.setPausedForVoice(true)
@@ -516,7 +555,8 @@ class ObdForegroundService : Service() {
                     }
                     alwaysOnVoiceWatcher.start()
                 } else {
-                    alwaysOnVoiceWatcher.stop()
+                    FadilMelodyHumEngine.stop()
+        alwaysOnVoiceWatcher.stop()
                     if (prefs.companionModeEnabled && prefs.ambientMicWatchEnabled) ambientCompanion.start() else ambientCompanion.stop()
                 }
             }

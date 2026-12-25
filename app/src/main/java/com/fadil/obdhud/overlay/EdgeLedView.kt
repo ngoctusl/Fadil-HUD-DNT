@@ -647,7 +647,7 @@ class EdgeLedView(context: Context) : View(context) {
         val usableW = w - marginX * 2f
         val slotW = usableW / bandCount
         val barW = (slotW * 0.70f).coerceAtLeast(1.5f * density)
-        val maxBarH = h * 0.34f
+        val maxBarH = h * 0.27f
         val baseY = h - 10f * density
 
         val segH = 3.2f * density
@@ -683,8 +683,8 @@ class EdgeLedView(context: Context) : View(context) {
             val lvl = smoothBands[i]
             if (lvl < 0.025f) continue
             val fracBar = i / (bandCount - 1).toFloat()
-            val centerLift = 0.88f + 0.42f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val bh = (lvl * maxBarH * centerLift).coerceIn(segH, h * 0.46f)
+            val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
+            val bh = (lvl * maxBarH * centerLift).coerceIn(segH, h * 0.36f)
             val left = marginX + i * slotW + (slotW - barW) / 2f
             barRect.set(left - glowPad, baseY - bh - glowPad, left + barW + glowPad, baseY)
             canvas.drawRoundRect(barRect, segRadius * 2f, segRadius * 2f, fillPaint)
@@ -696,8 +696,8 @@ class EdgeLedView(context: Context) : View(context) {
             val lvl = smoothBands[i]
             if (lvl < 0.025f) continue
             val fracBar = i / (bandCount - 1).toFloat()
-            val centerLift = 0.88f + 0.42f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val bh = (lvl * maxBarH * centerLift).coerceIn(segH, h * 0.46f)
+            val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
+            val bh = (lvl * maxBarH * centerLift).coerceIn(segH, h * 0.36f)
             val segCount = (bh / segStep).toInt().coerceIn(1, 36)
             val left = marginX + i * slotW + (slotW - barW) / 2f
             val denom = (segCount - 1).coerceAtLeast(1).toFloat()
@@ -724,8 +724,8 @@ class EdgeLedView(context: Context) : View(context) {
             val fade = ((pFrac - 0.05f) / 0.20f).coerceIn(0f, 1f)
             val left = marginX + i * slotW + (slotW - barW) / 2f
             val fracBar = i / (bandCount - 1).toFloat()
-            val centerLift = 0.88f + 0.42f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val py = baseY - (pFrac * maxBarH * centerLift).coerceIn(segH, h * 0.46f) - peakH - 2.0f * density
+            val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
+            val py = baseY - (pFrac * maxBarH * centerLift).coerceIn(segH, h * 0.36f) - peakH - 2.0f * density
 
             // Quầng ánh sáng mềm đồng màu gradient phía sau đỉnh rơi
             fillPaint.shader = eqGradient
@@ -759,7 +759,7 @@ class EdgeLedView(context: Context) : View(context) {
      */
     private fun drawTranslucentSilkWaves(canvas: Canvas, w: Float, h: Float, alphaScale: Float) {
         val baseY = h * 0.72f
-        val maxAmp = h * 0.34f // Tăng biên độ cơ sở ~2.5x và kết hợp tăng khu trung tâm -> dao động mạnh gấp 3x+
+        val maxAmp = h * 0.25f // Biên độ cơ sở cân đối, gọn mắt kết hợp nhấn nhẹ khu trung tâm
         val energy = maxOf(smoothedAudioLevel, smoothedMidLevel, smoothedTrebleLevel, activeBeatPulse)
 
         // Khi im lặng hoàn toàn -> chỉ giữ 1 tia mảnh dịu để nhẹ GPU
@@ -792,13 +792,13 @@ class EdgeLedView(context: Context) : View(context) {
                 val x = frac * w
                 val edgeTaper = sin(frac * PI).toFloat()
                 // Bùng nổ biên độ đặc biệt mạnh ở khu vực giữa màn hình (frac ~ 0.30..0.70 -> gấp 3x+ tín hiệu!)
-                val centerFocus = 1.0f + 1.15f * exp(-((frac - 0.5f) / 0.22f).pow(2))
+                val centerFocus = 1.0f + 0.85f * exp(-((frac - 0.5f) / 0.22f).pow(2))
                 val wIdx = (i + idxShift) and 63
                 val wPrev = (wIdx - 1) and 63
                 val wNext = (wIdx + 1) and 63
-                val raw = (smoothWaveform[wIdx] * 2.15f).coerceIn(-1.45f, 1.45f)
-                val rawPrev = (smoothWaveform[wPrev] * 2.15f).coerceIn(-1.45f, 1.45f)
-                val rawNext = (smoothWaveform[wNext] * 2.15f).coerceIn(-1.45f, 1.45f)
+                val raw = (smoothWaveform[wIdx] * 1.75f).coerceIn(-1.35f, 1.35f)
+                val rawPrev = (smoothWaveform[wPrev] * 1.75f).coerceIn(-1.35f, 1.35f)
+                val rawNext = (smoothWaveform[wNext] * 1.75f).coerceIn(-1.35f, 1.35f)
                 val bandIdx = ((i * bandCount) / 64).coerceIn(0, bandCount - 1)
                 val bandBoost = 0.65f + smoothBands[bandIdx] * 1.05f
                 val phaseSign = if (harmonicRank == 1) -1f else 1f
@@ -817,7 +817,7 @@ class EdgeLedView(context: Context) : View(context) {
                     else -> -((rawPrev + raw) * 0.5f) * (0.65f + activeBeatPulse * 0.85f)
                 }
                 val shaped = kotlin.math.tanh((baseSample * phaseSign * harmonicRipple * 0.88f).toDouble()).toFloat()
-                val y = (yCenter + shaped * maxAmp * ampScale * edgeTaper * centerFocus).coerceIn(h * 0.14f, h - 6f * density)
+                val y = (yCenter + shaped * maxAmp * ampScale * edgeTaper * centerFocus).coerceIn(h * 0.22f, h - 6f * density)
 
                 if (i == 0) {
                     wavePath.moveTo(x, y)

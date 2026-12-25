@@ -356,11 +356,13 @@ class HeadlessVoiceAssistant(
                 mainHandler.post {
                     if (reqId != requestSeq.get()) return@post
                     if (!aiReply.isNullOrBlank()) {
-                        OfflineVietnameseBrain.recordExternalTurn(spoken, aiReply)
-                        val dur = (aiReply.length * 65L).coerceIn(5_500L, 12_000L)
+                        val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply)
+                        val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
+                        OfflineVietnameseBrain.recordExternalTurn(spoken, spokenReply)
+                        val dur = (spokenReply.length * 65L).coerceIn(5_500L, 12_000L)
                         val spkBadge = spkSnap?.let { " • $it" } ?: ""
-                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", aiReply, false, dur)
-                        onSpeak(aiReply, false)
+                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", spokenReply, false, dur)
+                        onSpeak(spokenReply, false)
                     } else {
                         val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
                         if (!fallback.isNullOrBlank()) {

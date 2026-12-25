@@ -86,6 +86,40 @@ object LocalVoiceCommandRouter {
             }
         }
 
+        // 2B. Tự phổ nhạc & ngân nga đúng cao độ – trường độ nốt nhạc (100% Offline AudioTrack)
+        if (listOf("dừng ngân nga", "thôi đừng ngân", "thôi đừng hát", "tắt ngân nga", "đừng hát nữa").any { lower.contains(it) }) {
+            FadilMelodyHumEngine.stop()
+            return CommandResult(true, "Dạ em dừng ngân nga rồi ạ.", shouldAutoMinimize = true)
+        }
+        val isHumIntent = listOf(
+            "ngân nga", "tự phổ nhạc", "phổ nhạc", "hát ngân nga", "hát cho anh nghe", "hát một đoạn", "hát thử nghe", "ngâm nga"
+        ).any { lower.contains(it) }
+        if (isHumIntent) {
+            val customLyric = extractQuery(
+                text,
+                listOf(
+                    "fadil ơi", "fadil", "em ơi", "tự phổ nhạc câu", "phổ nhạc câu", "tự phổ nhạc bài", "phổ nhạc bài",
+                    "tự phổ nhạc", "phổ nhạc", "ngân nga câu", "ngân nga bài", "ngân nga bản", "ngân nga", "hát ngân nga",
+                    "ngâm nga", "hát cho anh nghe", "hát một đoạn", "hát thử nghe", "nghe thử", "đi em", "nhé", "nha", "đi"
+                )
+            )
+            val style = when {
+                lower.contains("tây bắc") || lower.contains("ngũ cung") || lower.contains("sơn la") -> FadilMelodyHumEngine.HumStyle.TAY_BAC
+                lower.contains("chill") || lower.contains("đêm") || lower.contains("buồn") || lower.contains("nhẹ nhàng") -> FadilMelodyHumEngine.HumStyle.CHILL_NIGHT
+                lower.contains("vui") || lower.contains("sôi động") || lower.contains("đường thoáng") -> FadilMelodyHumEngine.HumStyle.HAPPY_CRUISE
+                customLyric.length >= 6 && !listOf("bài gì", "gì đó", "một bài", "một đoạn").any { customLyric.lowercase().contains(it) } ->
+                    FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT
+                else -> FadilMelodyHumEngine.HumStyle.TAY_BAC
+            }
+            FadilMelodyHumEngine.playComposedHum(
+                context = context,
+                style = style,
+                customLyric = if (style == FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT) customLyric else null,
+                onStatus = { header, body -> onAsyncStatus?.invoke(header, body, false) }
+            )
+            return CommandResult(true, "", shouldAutoMinimize = false)
+        }
+
         // 3 & 4. Mở bài hát / nhạc / video kiểu Kiki Auto (tự động phát ngay trên Zing MP3 / YouTube / ReVanced / Spotify)
         val isYouTubeIntent = lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video") || lower.contains("xem video")
         val isSpotifyIntent = lower.contains("spotify")
@@ -594,6 +628,30 @@ object LocalVoiceCommandRouter {
                     context.startService(
                         Intent(context, ObdForegroundService::class.java)
                             .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
+                    )
+                }
+                "NOTE" -> {
+                    if (arg.length >= 2) {
+                        CompanionMemoryStore(context).addQuickNote(arg)
+                    }
+                }
+                "LIKE" -> {
+                    if (arg.length >= 2) {
+                        CompanionMemoryStore(context).addUserLike(arg)
+                    }
+                }
+                "HUM" -> {
+                    val upperArg = arg.uppercase(Locale.ROOT)
+                    val style = when {
+                        upperArg == "CHILL" || upperArg == "NIGHT" -> FadilMelodyHumEngine.HumStyle.CHILL_NIGHT
+                        upperArg == "HAPPY" || upperArg == "POP" -> FadilMelodyHumEngine.HumStyle.HAPPY_CRUISE
+                        upperArg == "TAY_BAC" || upperArg.isBlank() -> FadilMelodyHumEngine.HumStyle.TAY_BAC
+                        else -> FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT
+                    }
+                    FadilMelodyHumEngine.playComposedHum(
+                        context = context,
+                        style = style,
+                        customLyric = if (style == FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT) arg else null
                     )
                 }
             }

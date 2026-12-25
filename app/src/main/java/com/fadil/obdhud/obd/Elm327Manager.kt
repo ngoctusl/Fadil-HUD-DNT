@@ -6,6 +6,7 @@ import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.dtc.DtcParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +30,8 @@ import java.io.IOException
 class Elm327Manager(
     private val context: Context,
     private val prefs: PrefsManager,
-    private val onTelemetryUpdated: (TelemetryData) -> Unit
+    private val onTelemetryUpdated: (TelemetryData) -> Unit,
+    private val onNewActiveDtcDetected: (milOn: Boolean, codes: List<String>) -> Unit = { _, _ -> }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ioMutex = Mutex()
@@ -139,6 +141,8 @@ class Elm327Manager(
 
     private suspend fun runPollingLoop() {
         var consecutiveNoData = 0
+        var lastReportedDtcSet: Set<String> = emptySet()
+        var lastMilOnState = false
         while (scope.isActive && transport?.isConnected == true) {
             val stepDelay = prefs.pollDelayMs
             pollCycleCount++
@@ -294,6 +298,29 @@ class Elm327Manager(
                     bodyProbeFailCount++
                     if (bodyProbeFailCount >= 3) {
                         bodySensorUnsupported = true
+                    }
+                }
+                delay(stepDelay)
+            }
+
+            // 7B. Tự động canh đèn Check Engine (PID 0101) mỗi 15 vòng (~15 giây) -> bật đèn thì tự đọc mã lỗi Mode 03 ngay
+            if (pollCycleCount == 4 || pollCycleCount % 15 == 0) {
+                val raw0101 = safeQuery("0101", 1500L)
+                val milPair = raw0101?.let { PidParser.parseMilAndDtcCount(it) }
+                if (milPair != null) {
+                    val (milOn, dtcCount) = milPair
+                    if (milOn || dtcCount > 0) {
+                        val raw03 = safeQuery("03", 2500L)
+                        val codes = raw03?.let { DtcParser.parseDtcCodes(it, "43") }.orEmpty()
+                        val codeSet = codes.toSet()
+                        if ((milOn && !lastMilOnState) || (codeSet.isNotEmpty() && codeSet != lastReportedDtcSet)) {
+                            lastMilOnState = milOn
+                            lastReportedDtcSet = codeSet
+                            onNewActiveDtcDetected(milOn, codes)
+                        }
+                    } else {
+                        lastMilOnState = false
+                        lastReportedDtcSet = emptySet()
                     }
                 }
                 delay(stepDelay)

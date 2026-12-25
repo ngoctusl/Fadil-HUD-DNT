@@ -12,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import com.fadil.obdhud.assistant.CompanionMemoryStore
+import com.fadil.obdhud.assistant.FadilMelodyHumEngine
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.DateReminderHelper
@@ -43,7 +44,8 @@ class TtsAlertEngine(
     var onTtsSpeakingChanged: ((Boolean) -> Unit)? = null
 
     // Bộ chống tự nghe nhầm giọng chính mình (Self-Echo Guard)
-    @Volatile private var isSpeakingNow: Boolean = false
+    @Volatile var isSpeakingNow: Boolean = false
+        private set
     @Volatile private var lastSpokenNorm: String = ""
     @Volatile private var lastSpokenEndMs: Long = 0L
     @Volatile private var lastSpokenStartMs: Long = 0L
@@ -1004,6 +1006,7 @@ class TtsAlertEngine(
             mainHandler.postDelayed(deferredNavRunnable, 600L)
             return
         }
+        if (FadilMelodyHumEngine.isHumming) FadilMelodyHumEngine.stop()
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
         if (!isTtsReady || tts == null) {
@@ -1029,14 +1032,14 @@ class TtsAlertEngine(
         if (chunks.size <= 1) {
             val uid = UUID.randomUUID().toString()
             finalUtteranceId = uid
-            res = runCatching { tts?.speak(spoken, mode, params, uid) }.getOrDefault(TextToSpeech.ERROR)
+            res = runCatching { tts?.speak(spoken, mode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
         } else {
             val lastUid = UUID.randomUUID().toString()
             finalUtteranceId = lastUid
             for (idx in chunks.indices) {
                 val chunkMode = if (idx == 0) mode else TextToSpeech.QUEUE_ADD
                 val uid = if (idx == chunks.lastIndex) lastUid else "${lastUid}_$idx"
-                res = runCatching { tts?.speak(chunks[idx], chunkMode, params, uid) }.getOrDefault(TextToSpeech.ERROR)
+                res = runCatching { tts?.speak(chunks[idx], chunkMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
                 if (res != TextToSpeech.SUCCESS) break
                 if (idx < chunks.lastIndex) {
                     val pauseMs = if (chunks[idx].endsWith("?") || chunks[idx].endsWith("!")) 230L else 175L
