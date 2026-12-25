@@ -201,7 +201,59 @@ object OfflineVietnameseBrain {
         val speakerName: String = ""
     )
 
+    private const val HISTORY_PREFS = "fadil_conv_history_prefs"
+    private const val KEY_RECENT_TURNS = "recent_turns_json"
     private val recentTurns = ArrayDeque<DialogueTurn>()
+    @Volatile private var historyLoaded = false
+
+    fun ensureHistoryLoaded(context: Context) {
+        if (historyLoaded) return
+        synchronized(recentTurns) {
+            if (historyLoaded) return
+            historyLoaded = true
+            runCatching {
+                val raw = context.applicationContext
+                    .getSharedPreferences(HISTORY_PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_RECENT_TURNS, null) ?: return
+                val arr = JSONArray(raw)
+                recentTurns.clear()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val u = o.optString("u", "")
+                    val un = o.optString("un", "")
+                    val d = o.optString("d", "chat")
+                    val a = o.optString("a", "")
+                    val ts = o.optLong("ts", 0L)
+                    val spk = o.optString("spk", "")
+                    if (u.isNotBlank() && a.isNotBlank()) {
+                        recentTurns.addLast(DialogueTurn(u, un, d, a, ts, spk))
+                    }
+                }
+                while (recentTurns.size > 12) recentTurns.removeFirst()
+            }
+        }
+    }
+
+    private fun persistHistory(context: Context?) {
+        val ctx = context?.applicationContext ?: return
+        runCatching {
+            val arr = JSONArray()
+            synchronized(recentTurns) {
+                for (t in recentTurns) {
+                    arr.put(org.json.JSONObject().apply {
+                        put("u", t.userRaw.take(220))
+                        put("un", t.userNorm.take(220))
+                        put("d", t.domain)
+                        put("a", t.reply.take(360))
+                        put("ts", t.timeMs)
+                        put("spk", t.speakerName)
+                    })
+                }
+            }
+            ctx.getSharedPreferences(HISTORY_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_RECENT_TURNS, arr.toString()).apply()
+        }
+    }
     private var lastAssistantSpokenReply: String = ""
     private var lastUserTopicHint: String = ""
     private var lastDomain: String = "none"
@@ -212,18 +264,21 @@ object OfflineVietnameseBrain {
 
     fun getRecentTurnsForLlm(): List<Pair<String, String>> {
         val now = System.currentTimeMillis()
-        return recentTurns
-            .filter { (now - it.timeMs) <= 10 * 60_000L }
-            .takeLast(6)
-            .map { t ->
-                val taggedUser = if (t.speakerName.isNotBlank()) "[${t.speakerName}]: ${t.userRaw}" else t.userRaw
-                taggedUser to t.reply
-            }
+        return synchronized(recentTurns) {
+            recentTurns
+                .filter { (now - it.timeMs) <= 60 * 60_000L }
+                .takeLast(10)
+                .map { t ->
+                    val taggedUser = if (t.speakerName.isNotBlank()) "[${t.speakerName}]: ${t.userRaw}" else t.userRaw
+                    taggedUser to t.reply
+                }
+        }
     }
 
-    fun recordExternalTurn(userRaw: String, assistantReply: String, speakerName: String? = null) {
+    fun recordExternalTurn(userRaw: String, assistantReply: String, speakerName: String? = null, context: Context? = null) {
+        if (context != null) ensureHistoryLoaded(context)
         val norm = normalizeAsrPhoneticTypos(foldVi(userRaw))
-        rememberTurn(userRaw, norm, "gemini_headless", assistantReply, speakerName?.trim().orEmpty())
+        rememberTurn(userRaw, norm, "gemini_headless", assistantReply, speakerName?.trim().orEmpty(), context)
         detectAndTrackEntity(norm)
         recordTurn("casual_chat")
     }
@@ -237,7 +292,9 @@ object OfflineVietnameseBrain {
             "may gio", "hom nay thu may", "ngay bao nhieu", "may ngay nua",
             "xang con", "con xang", "nuoc lam mat", "nhiet do nuoc", "nuoc nong",
             "ac quy", "dien ap", "toc do", "vong tua", "do cao", "do doc",
-            "tinh trang xe", "kiem tra xe", "suc khoe xe", "tom tat chuyen di",
+            "tinh trang xe", "tinh trang may", "tinh trang dong co", "kiem tra xe", "kiem tra may", "kiem tra dong co",
+            "may moc", "may khoe khong", "may on khong", "may co sao khong", "may the nao", "thong so may", "thong so xe",
+            "suc khoe xe", "tom tat chuyen di",
             "thay dau", "thay nhot", "dau cvt", "dang kiem", "bao hiem",
             "nho giup", "ghi nho", "nay anh dan gi", "xoa ghi nho",
             "do vui", "choi noi tu", "do dung sai", "tung dong xu", "so ngau nhien",
@@ -350,12 +407,16 @@ object OfflineVietnameseBrain {
         userNorm: String,
         domain: String,
         reply: String,
-        speakerName: String = currentTurnSpeaker
+        speakerName: String = currentTurnSpeaker,
+        context: Context? = null
     ) {
         lastAssistantSpokenReply = reply
         lastDomain = domain
-        recentTurns.addLast(DialogueTurn(userRaw, userNorm, domain, reply, System.currentTimeMillis(), speakerName))
-        while (recentTurns.size > 8) recentTurns.removeFirst()
+        synchronized(recentTurns) {
+            recentTurns.addLast(DialogueTurn(userRaw, userNorm, domain, reply, System.currentTimeMillis(), speakerName))
+            while (recentTurns.size > 12) recentTurns.removeFirst()
+        }
+        persistHistory(context)
     }
 
     private fun rememberNumeric(value: Double, unit: String) {
@@ -483,6 +544,7 @@ object OfflineVietnameseBrain {
         speakerOverride: String? = null,
         requireHighConfidence: Boolean = false
     ): String? {
+        ensureHistoryLoaded(context)
         val raw = rawText.trim()
         if (raw.isBlank()) return null
         val norm = normalizeAsrPhoneticTypos(foldVi(raw))
@@ -538,6 +600,18 @@ object OfflineVietnameseBrain {
             rememberTurn(raw, norm, "memory", it, driver)
             recordTurn("none")
             return it
+        }
+
+        // 0B2. Hỏi nhớ lại cuộc trò chuyện gần nhất
+        if (containsAny(norm, "vua nay noi gi", "vua noi gi", "nhac lai cuoc tro chuyen", "nho cuoc tro chuyen", "vua hoi gi", "lich su tro chuyen")) {
+            val last = synchronized(recentTurns) { recentTurns.lastOrNull() }
+            val reply = if (last != null) {
+                "Dạ em vẫn nhớ mà $driver! Vừa nãy $driver có nói “${last.userRaw.take(80)}”, và em đã trả lời: ${last.reply.take(120)}"
+            } else {
+                "Dạ $driver ơi, mình mới bắt đầu trò chuyện thôi, cứ nói chuyện thoải mái để em ghi nhớ cùng $driver nhé!"
+            }
+            lastAssistantSpokenReply = reply
+            return reply
         }
 
         // 0C. Hỏi lại bệnh / tình trạng sức khỏe / mức xăng / tổng quan chuyến đi & bảo dưỡng tổng thể
@@ -684,6 +758,7 @@ object OfflineVietnameseBrain {
 
         // 11. Phản hồi trò chuyện tự nhiên, thông minh, phản chiếu đúng ý người nói (không lặp sáo rỗng)
         val casualReply = buildNaturalOfflineConversation(raw, norm, driver, telemetry)
+        rememberTurn(raw, norm, "casual_chat", casualReply, driver, context)
         lastAssistantSpokenReply = casualReply
         lastUserTopicHint = raw
         recordTurn("casual_chat")
@@ -802,7 +877,9 @@ object OfflineVietnameseBrain {
             "em bi om gi", "em bi sao", "bi lam sao", "bi benh gi", "om gi the", "sao keu om",
             "sao keu sot", "sao keu doi", "can di kham gi", "kham gi", "chi tiet ky thuat",
             "em co khoe khong", "suc khoe em", "suc khoe xe", "xe co bi gi khong", "em on khong",
-            "em met khong", "kiem tra suc khoe", "tinh trang xe", "xe khoe khong", "xe the nao", "kiem tra xe"
+            "em met khong", "kiem tra suc khoe", "tinh trang xe", "tinh trang may", "tinh trang dong co",
+            "kiem tra may", "kiem tra dong co", "may moc", "may khoe khong", "may on khong", "may co sao khong",
+            "may the nao", "dong co the nao", "thong so may", "thong so xe", "xe khoe khong", "xe the nao", "kiem tra xe"
         )
         val asksAboutFuel = containsAny(
             norm,
@@ -1139,7 +1216,7 @@ object OfflineVietnameseBrain {
         }
 
         // 4. Hỏi tình trạng xe tổng hợp từ OBD2 / GPS thời gian thực
-        if (containsAny(norm, "xe sao roi", "tinh trang xe", "kiem tra xe", "xe on khong", "xe co sao khong", "suc khoe xe")) {
+        if (containsAny(norm, "xe sao roi", "tinh trang xe", "tinh trang may", "tinh trang dong co", "kiem tra xe", "kiem tra may", "kiem tra dong co", "may moc", "may on khong", "may co sao khong", "may khoe khong", "may the nao", "xe on khong", "xe co sao khong", "suc khoe xe")) {
             if (telemetry == null) return "Dịch vụ theo dõi xe đang sẵn sàng, chưa ghi nhận cảnh báo bất thường nào ạ."
             val parts = mutableListOf<String>()
             telemetry.coolantTempC?.let { parts.add("nước làm mát $it độ C") }

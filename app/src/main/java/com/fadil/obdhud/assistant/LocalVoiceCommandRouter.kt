@@ -768,7 +768,13 @@ object LocalVoiceCommandRouter {
         //    câu hỏi sức khỏe tổng quát ("xe khỏe không", "tình trạng xe", "kiểm tra xe") chuyển xuống OfflineVietnameseBrain
         //    để kết hợp cả bệnh vừa cảnh báo + mức xăng + lịch bảo dưỡng + gợi ý kỹ thuật!
         val isSpecQuestion = listOf("chuẩn", "loại nào", "bao nhiêu là", "mấy vôn là", "thay loại", "thay bình").any { lower.contains(it) }
-        if (!isSpecQuestion && (lower.contains("nhiệt độ nước") || lower.contains("ắc quy bao nhiêu") || lower.contains("điện áp bao nhiêu"))) {
+        val isEngineOrStatusQuery = listOf(
+            "tình trạng máy", "tình trạng động cơ", "tình trạng xe",
+            "kiểm tra máy", "kiểm tra động cơ", "kiểm tra xe",
+            "máy móc", "máy khỏe không", "máy ổn không", "máy có sao không", "máy thế nào", "động cơ thế nào",
+            "thông số máy", "thông số xe", "nhiệt độ nước", "ắc quy bao nhiêu", "điện áp bao nhiêu"
+        ).any { lower.contains(it) }
+        if (!isSpecQuestion && isEngineOrStatusQuery) {
             return CommandResult(true, buildVehicleStatusReply(telemetry), shouldAutoMinimize = false)
         }
 
@@ -1100,8 +1106,51 @@ object LocalVoiceCommandRouter {
 
     private fun isPackageInstalled(context: Context, pkg: String): Boolean {
         return runCatching {
-            context.packageManager.getLaunchIntentForPackage(pkg) != null
+            if (context.packageManager.getLaunchIntentForPackage(pkg) != null) return true
+            val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+            context.packageManager.queryIntentActivities(mainIntent, 0).isNotEmpty()
         }.getOrDefault(false)
+    }
+
+    private fun findInstalledZingPackage(context: Context): String? {
+        val known = listOf("com.zing.mp3", "com.zing.mp3.lite", "vn.zing.mp3")
+        known.firstOrNull { isPackageInstalled(context, it) }?.let { return it }
+        return runCatching {
+            val pm = context.packageManager
+            val apps = pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                0
+            )
+            apps.firstOrNull { ri ->
+                val pkg = ri.activityInfo?.packageName?.lowercase().orEmpty()
+                val label = ri.loadLabel(pm)?.toString()?.lowercase().orEmpty()
+                pkg.contains("zing.mp3") || (label.contains("zing") && label.contains("mp3")) || label == "zing mp3"
+            }?.activityInfo?.packageName
+        }.getOrNull()
+    }
+
+    private fun launchAppUiWithMediaPlay(context: Context, pkg: String, sendPlayKey: Boolean = true): Boolean {
+        val pm = context.packageManager
+        val launch = pm.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        } ?: runCatching {
+            val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+            val ri = pm.queryIntentActivities(mainIntent, 0).firstOrNull()
+            ri?.activityInfo?.let { ai ->
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = ComponentName(ai.packageName, ai.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+            }
+        }.getOrNull()
+        if (launch != null && tryStartActivity(context, launch)) {
+            if (sendPlayKey) {
+                mainHandler.postDelayed({ sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY) }, 1_500L)
+            }
+            return true
+        }
+        return false
     }
 
     /**
@@ -1118,14 +1167,15 @@ object LocalVoiceCommandRouter {
         preferZing: Boolean = false,
         preferSpotify: Boolean = false
     ): String? {
-        if (preferZing && openMediaAppPlayFromSearch(context, "com.zing.mp3", query)) return "Zing MP3"
+        val zingPkg = findInstalledZingPackage(context)
+        if (preferZing && zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = false)) return "Zing MP3"
         if (preferSpotify && openMediaAppPlayFromSearch(context, "com.spotify.music", query)) return "Spotify"
         if (preferYouTube && openYouTube(context, query)) return "YouTube"
 
         // Không chỉ định app cụ thể -> ưu tiên mở bài hát tự phát giống Kiki nhất
         if (query.isNotBlank()) {
-            // 1. Nếu có Zing MP3 và gọi "nhạc" -> thử Zing MP3 MEDIA_PLAY_FROM_SEARCH
-            if (isPackageInstalled(context, "com.zing.mp3") && openMediaAppPlayFromSearch(context, "com.zing.mp3", query)) {
+            // 1. Nếu có Zing MP3 và gọi "nhạc" -> thử Zing MP3
+            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = true)) {
                 return "Zing MP3"
             }
             // 2. Nếu có YouTube / ReVanced / SmartTube -> tìm thẳng videoId và mở tự phát ngay!
@@ -1143,7 +1193,7 @@ object LocalVoiceCommandRouter {
             }
             if (tryStartActivity(context, genericPlay)) return "trình phát nhạc"
         } else {
-            if (openMediaAppPlayFromSearch(context, "com.zing.mp3", "")) return "Zing MP3"
+            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, "", allowFallbackToYouTube = false)) return "Zing MP3"
             if (openYouTube(context, "")) return "YouTube"
             if (openMediaAppPlayFromSearch(context, "com.google.android.apps.youtube.music", "")) return "YouTube Music"
             if (openMediaAppPlayFromSearch(context, "com.spotify.music", "")) return "Spotify"
@@ -1245,10 +1295,10 @@ object LocalVoiceCommandRouter {
                                 runCatching { am?.isMusicActive == true }.getOrDefault(false)
                             runCatching { browser.disconnect() }
                             if (activeMediaBrowser === browser) activeMediaBrowser = null
-                            if (!playing && cleanQuery.isNotBlank()) {
+                            if (!playing) {
                                 fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                             }
-                        }, 3_500L)
+                        }, 2_600L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
@@ -1290,73 +1340,85 @@ object LocalVoiceCommandRouter {
         cleanQuery: String,
         allowFallbackToYouTube: Boolean
     ) {
+        val isZing = pkg.contains("zing", ignoreCase = true)
         if (cleanQuery.isNotBlank()) {
-            // Ưu tiên dự phòng tự phát bằng YouTube/ReVanced (chắc chắn tìm ra bài & phát ngay)
             if (allowFallbackToYouTube && openYouTube(appCtx, cleanQuery)) return
-            // Với Zing MP3: mở trang tìm kiếm deep-link thay vì Activity MEDIA_PLAY_FROM_SEARCH hay báo lỗi rồi tự tắt
-            if (pkg == "com.zing.mp3") {
-                val zingSearchUri = Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=${Uri.encode(cleanQuery)}")
-                val deepIntent = Intent(Intent.ACTION_VIEW, zingSearchUri).apply {
-                    setPackage("com.zing.mp3")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (isZing) {
+                val deepUris = listOf(
+                    Uri.parse("zingmp3://search?q=${Uri.encode(cleanQuery)}"),
+                    Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=${Uri.encode(cleanQuery)}")
+                )
+                for (uri in deepUris) {
+                    val deepIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (deepIntent.resolveActivity(appCtx.packageManager) != null && tryStartActivity(appCtx, deepIntent)) {
+                        return
+                    }
                 }
-                if (tryStartActivity(appCtx, deepIntent)) return
-                if (openYouTube(appCtx, cleanQuery)) return
             }
         }
-        val launch = appCtx.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (launch != null && tryStartActivity(appCtx, launch)) {
-            mainHandler.postDelayed({ sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY) }, 1200L)
+        if (launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)) return
+        if (allowFallbackToYouTube && cleanQuery.isNotBlank()) {
+            openYouTube(appCtx, cleanQuery)
         }
     }
 
-    private fun openMediaAppPlayFromSearch(context: Context, pkg: String, query: String): Boolean {
+    private fun openMediaAppPlayFromSearch(
+        context: Context,
+        pkg: String,
+        query: String,
+        allowFallbackToYouTube: Boolean = true
+    ): Boolean {
         if (!isPackageInstalled(context, pkg)) return false
         val cleanQuery = normalizeMusicSearchQuery(query)
+        val isZing = pkg.contains("zing", ignoreCase = true)
 
-        // Ưu tiên 1 (Chuẩn Kiki Auto): Phát nhạc CHẠY NỀN trực tiếp qua MediaBrowserService (không bung app báo lỗi)
-        if (tryPlayViaBackgroundMediaBrowser(context, pkg, cleanQuery, allowFallbackToYouTube = true)) {
+        // Nếu người dùng chỉ yêu cầu "mở Zing MP3" / "bật Spotify" (không kèm tên bài) -> MỞ THẲNG GIAO DIỆN APP NGAY + tự bấm Play!
+        if (cleanQuery.isBlank()) {
+            return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
+        }
+
+        // Ưu tiên 1 (Chuẩn Kiki Auto): Phát nhạc CHẠY NỀN trực tiếp qua MediaBrowserService
+        if (tryPlayViaBackgroundMediaBrowser(context, pkg, cleanQuery, allowFallbackToYouTube = allowFallbackToYouTube)) {
             return true
         }
 
-        // Ưu tiên 2 (Nếu app không có MediaBrowserService):
-        if (cleanQuery.isNotBlank()) {
-            if (pkg == "com.zing.mp3") {
-                // Tránh Activity MEDIA_PLAY_FROM_SEARCH lỗi trên Zing MP3 -> dùng deep-link tìm kiếm hoặc YouTube tự phát
-                val zingSearchUri = Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=${Uri.encode(cleanQuery)}")
-                val deepIntent = Intent(Intent.ACTION_VIEW, zingSearchUri).apply {
-                    setPackage("com.zing.mp3")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (tryStartActivity(context, deepIntent)) return true
-                if (openYouTube(context, cleanQuery)) return true
-            } else {
-                val isGenre = isGenreOrPlaylistQuery(cleanQuery)
-                val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+        // Ưu tiên 2 (Nếu app không hỗ trợ MediaBrowserService):
+        if (isZing) {
+            val deepUris = listOf(
+                Uri.parse("zingmp3://search?q=${Uri.encode(cleanQuery)}"),
+                Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=${Uri.encode(cleanQuery)}")
+            )
+            for (uri in deepUris) {
+                val deepIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                     setPackage(pkg)
-                    if (isGenre) {
-                        putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                        putExtra(SearchManager.QUERY, cleanQuery)
-                    } else {
-                        putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                        putExtra(SearchManager.QUERY, cleanQuery)
-                        putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
-                    }
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (tryStartActivity(context, playIntent)) return true
+                if (deepIntent.resolveActivity(context.packageManager) != null && tryStartActivity(context, deepIntent)) {
+                    return true
+                }
             }
+            if (launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)) return true
+            if (allowFallbackToYouTube && openYouTube(context, cleanQuery)) return true
+        } else {
+            val isGenre = isGenreOrPlaylistQuery(cleanQuery)
+            val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                setPackage(pkg)
+                if (isGenre) {
+                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                    putExtra(SearchManager.QUERY, cleanQuery)
+                } else {
+                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                    putExtra(SearchManager.QUERY, cleanQuery)
+                    putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, playIntent)) return true
         }
-        val launch = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (launch != null && tryStartActivity(context, launch)) {
-            mainHandler.postDelayed({ sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY) }, 1200L)
-            return true
-        }
-        return false
+        return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
     }
 
     private fun openZingMp3(context: Context, query: String): Boolean {

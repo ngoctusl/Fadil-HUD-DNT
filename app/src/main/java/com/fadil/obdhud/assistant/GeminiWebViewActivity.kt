@@ -53,6 +53,8 @@ class GeminiWebViewActivity : AppCompatActivity() {
 
     private var isWaitingGemini = false
     private var lastResponseCountBeforeSend = 0
+    private var lastReplyTextBeforeSend = ""
+    private var lastSentUserPrompt = ""
     private var lastSeenReplyText = ""
     private var spokenCharCount = 0
     private var hasStartedStreamingSpeech = false
@@ -316,8 +318,8 @@ class GeminiWebViewActivity : AppCompatActivity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
         }
         val started = runCatching { recognizer.startListening(intent) }.isSuccess
@@ -393,6 +395,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
             ""
         }
         val finalPrompt = if (contextLine.isNotBlank()) "$contextLine $spoken" else spoken
+        lastSentUserPrompt = spoken
         binding.tvCopilotStatus.text = "✨ Đang hỏi Gemini Pro..."
         sendPromptToGeminiWeb(finalPrompt, speakReply = true)
     }
@@ -403,8 +406,9 @@ class GeminiWebViewActivity : AppCompatActivity() {
             (function() {
                 var responses = document.querySelectorAll('model-response, .model-response-text, message-content');
                 var prevCount = responses.length;
+                var prevLastText = prevCount > 0 ? (responses[prevCount - 1].innerText || '').trim() : '';
                 var input = document.querySelector('div.ql-editor[contenteditable="true"], rich-textarea div[contenteditable="true"], div[role="textbox"][contenteditable="true"], textarea');
-                if (!input) return JSON.stringify({ok: false, reason: 'no_input', count: prevCount});
+                if (!input) return JSON.stringify({ok: false, reason: 'no_input', count: prevCount, lastText: prevLastText});
                 input.focus();
                 if (input.tagName === 'TEXTAREA') {
                     input.value = $escaped;
@@ -422,7 +426,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
                         input.dispatchEvent(ev);
                     }
                 }, 80);
-                return JSON.stringify({ok: true, count: prevCount});
+                return JSON.stringify({ok: true, count: prevCount, lastText: prevLastText});
             })();
         """.trimIndent()
 
@@ -442,6 +446,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
                 return@evaluateJavascript
             }
             lastResponseCountBeforeSend = parsed.optInt("count", 0)
+            lastReplyTextBeforeSend = parsed.optString("lastText", "").trim()
             lastSeenReplyText = ""
             spokenCharCount = 0
             hasStartedStreamingSpeech = false
@@ -484,23 +489,30 @@ class GeminiWebViewActivity : AppCompatActivity() {
             val text = parsed?.optString("text", "").orEmpty()
             val streaming = parsed?.optBoolean("streaming", false) ?: false
 
-            val hasNewReply = text.isNotBlank() && (count > lastResponseCountBeforeSend || text != lastSeenReplyText)
-            if (hasNewReply && text.isNotBlank()) {
+            // Tuyệt đối KHÔNG đọc lại tin nhắn cũ trước khi Gemini thực sự tạo phản hồi mới!
+            val isTrulyNew = text.isNotBlank() &&
+                text != lastReplyTextBeforeSend &&
+                (count > lastResponseCountBeforeSend || streaming)
+
+            if (isTrulyNew) {
                 binding.tvCopilotTranscript.text = "Gemini: ${stripCmdTagsForSpeech(text)}"
-                // Streaming TTS: vừa thấy xong câu đầu tiên là đọc ngay không chờ hết toàn bộ câu trả lời!
+                // Streaming TTS: vừa thấy xong câu đầu tiên của phản hồi MỚI là đọc ngay
                 flushStreamingSentences(text)
             }
 
-            if (hasNewReply && !streaming && text == lastSeenReplyText) {
+            if (isTrulyNew && !streaming && text == lastSeenReplyText) {
                 stableTicks++
             } else {
-                if (text.isNotBlank()) lastSeenReplyText = text
+                if (isTrulyNew) lastSeenReplyText = text
                 stableTicks = 0
             }
 
-            if (lastSeenReplyText.isNotBlank() && !streaming && stableTicks >= 1) {
+            if (isTrulyNew && lastSeenReplyText.isNotBlank() && !streaming && stableTicks >= 1) {
                 isWaitingGemini = false
                 val (cleanReply, launchedApp) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(this, lastSeenReplyText)
+                if (lastSentUserPrompt.isNotBlank() && cleanReply.isNotBlank()) {
+                    OfflineVietnameseBrain.recordExternalTurn(lastSentUserPrompt, cleanReply, prefs.driverName, this)
+                }
                 binding.tvCopilotStatus.text = if (launchedApp) "✨ Đã trả lời & mở ứng dụng" else "🔊 Gemini Pro đã trả lời"
                 binding.tvCopilotTranscript.text = "Gemini: $cleanReply"
 
@@ -606,7 +618,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
         const val EXTRA_INITIAL_PROMPT = "extra_initial_prompt"
         const val DEFAULT_GEMINI_URL = "https://gemini.google.com/app"
-        private const val PARTIAL_FAST_COMMIT_MS = 950L
+        private const val PARTIAL_FAST_COMMIT_MS = 2_400L
         private const val INITIAL_POLL_DELAY_MS = 350L
         private const val POLL_INTERVAL_MS = 280L
         private const val MAX_SPOKEN_CHARS = 480

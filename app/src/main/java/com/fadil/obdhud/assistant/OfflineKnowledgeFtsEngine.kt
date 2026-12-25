@@ -308,10 +308,10 @@ object OfflineKnowledgeFtsEngine {
         }
 
         val chosen = bestDoc ?: return null
-        val minScore = if (requireHighConfidence) 9.2 else 7.6
+        val minScore = if (requireHighConfidence) 11.2 else 9.4
         val enoughEvidence = bestHasExactPhrase ||
-            (bestDirectHits >= 2 && bestCoverage >= 0.48 && (bestSharedBigrams >= 1 || bestDirectHits >= 3)) ||
-            (rawTokens.size == 1 && bestDirectHits == 1 && bestScore >= 10.5)
+            (bestDirectHits >= 2 && bestCoverage >= 0.62 && (bestSharedBigrams >= 1 || bestDirectHits >= 3)) ||
+            (rawTokens.size == 1 && bestDirectHits == 1 && bestScore >= 12.0)
         if (bestScore < minScore || !enoughEvidence) {
             return null
         }

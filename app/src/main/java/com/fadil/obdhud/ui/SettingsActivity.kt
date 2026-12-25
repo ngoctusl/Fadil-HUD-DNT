@@ -804,7 +804,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         if (profiles.isEmpty()) {
-            builder.setMessage("${aiStatus.progressText}\n\nChưa có mẫu giọng nào. Quý khách bấm 'Thu mẫu mới (3 câu)' để đăng ký giọng 👑 Chủ xe trước — chỉ Chủ xe mới có quyền đặt tên khi Fadil tò mò hỏi người lạ trên xe.")
+            builder.setMessage("${aiStatus.progressText}\n\nChưa có mẫu giọng nào. Ông chủ bấm 'Thu mẫu mới (3 câu)' để đăng ký giọng 👑 Chủ xe trước — chỉ Chủ xe mới có quyền đặt tên khi Fadil tò mò hỏi người lạ trên xe.")
         } else {
             builder.setItems(labels) { _, which ->
                 showSingleVoiceProfileActionDialog(store, profiles[which])
@@ -1036,7 +1036,7 @@ class SettingsActivity : AppCompatActivity() {
             val willBeOwner = makeOwnerIfNone && !store.hasOwner()
             val input = android.widget.EditText(this@SettingsActivity).apply {
                 hint = if (willBeOwner) "Nhập tên Chủ xe (VD: anh Tú)" else "Nhập tên gọi (VD: vợ yêu, bạn Nam...)"
-                if (willBeOwner && prefs.driverName.isNotBlank() && prefs.driverName != "quý khách") {
+                if (willBeOwner && prefs.driverName.isNotBlank() && !prefs.driverName.equals("quý khách", ignoreCase = true)) {
                     setText(prefs.driverName)
                 }
             }
@@ -1050,7 +1050,7 @@ class SettingsActivity : AppCompatActivity() {
                 )
                 .setView(input)
                 .setPositiveButton("Lưu mẫu giọng") { _, _ ->
-                    val name = input.text.toString().trim().ifBlank { "Quý khách" }
+                    val name = input.text.toString().trim().ifBlank { "Ông chủ" }
                     val savedProfile = store.enrollNamedProfile(
                         name = name,
                         embeddings = samples.map { it.embedding },

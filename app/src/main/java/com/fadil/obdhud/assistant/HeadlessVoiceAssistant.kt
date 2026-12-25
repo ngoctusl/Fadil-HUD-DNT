@@ -178,8 +178,8 @@ class HeadlessVoiceAssistant(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             if (!isOnline()) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -375,7 +375,8 @@ class HeadlessVoiceAssistant(
         val telemetry = telemetryProvider()
         val trip = tripStatsProvider()
         val resolvedSpeaker = currentSpeakerName?.trim()?.takeIf { it.isNotBlank() }
-            ?: PrefsManager(context).driverName.ifBlank { "anh" }
+            ?: PrefsManager(context).driverName.ifBlank { "ông chủ" }
+        OfflineVietnameseBrain.ensureHistoryLoaded(context)
         isBusyHandlingTurn = true
         activeTurnSpeaker = resolvedSpeaker
         val queuePrefix = if (isQueuedFollowUp) "Còn $resolvedSpeaker ơi, " else ""
@@ -400,7 +401,8 @@ class HeadlessVoiceAssistant(
             val reply = localRes.spokenReply
             if (reply.isNotBlank()) {
                 val finalReply = "$queuePrefix$reply"
-                onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken” → $finalReply", false, 6_000L)
+                OfflineVietnameseBrain.recordExternalTurn(spoken, reply, resolvedSpeaker, context)
+                onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken”\n→ $finalReply", false, 6_500L)
                 onSpeak(finalReply, isQueuedFollowUp)
                 scheduleBusyReleaseAndDrain(finalReply.length)
             } else {
@@ -410,13 +412,16 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        // Tầng 1.5: Nếu có Gemini API Key + có mạng 4G và câu nói mang tính trò chuyện tự do/câu hỏi mở (không phải lệnh/thông số tức thì)
-        // -> gọi Headless Gemini Flash chạy ngầm (< 1s, KHÔNG mở WebView, mang theo thông số xe + 6 lượt hội thoại!)
+        // Tầng 1.5: Nếu có Gemini API Key + có mạng 4G (cả bấm mic lẫn nói rảnh tay!) và không phải lệnh/thông số tức thì
+        // -> ưu tiên gọi Headless Gemini Flash chạy ngầm (< 1s, mang theo lịch sử hội thoại + thông số xe -> trả lời ĐÚNG Ý NHẤT!)
+        val onlineNow = isOnline()
+        val isDetLocal = OfflineVietnameseBrain.isDeterministicLocalQuery(spoken)
+        val isLiveWeb = OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
         val canUseHeadlessAi = HeadlessGeminiApiEngine.hasApiKey(context) &&
-            isOnline() &&
-            !isAutoTriggeredTurn &&
-            !OfflineVietnameseBrain.isDeterministicLocalQuery(spoken) &&
-            !OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
+            onlineNow &&
+            spoken.trim().length >= 4 &&
+            !isDetLocal &&
+            !isLiveWeb
 
         if (canUseHeadlessAi) {
             val appCtxAi = context.applicationContext
@@ -432,10 +437,10 @@ class HeadlessVoiceAssistant(
                         val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply, resolvedSpeaker)
                         val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
                         val finalReply = "$queuePrefix$spokenReply"
-                        OfflineVietnameseBrain.recordExternalTurn(spoken, spokenReply, resolvedSpeaker)
+                        OfflineVietnameseBrain.recordExternalTurn(spoken, spokenReply, resolvedSpeaker, appCtxAi)
                         val dur = (finalReply.length * 65L).coerceIn(5_500L, 12_000L)
                         val spkBadge = spkSnap?.let { " • $it" } ?: ""
-                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", finalReply, false, dur)
+                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", "“$spoken”\n→ $finalReply", false, dur)
                         onSpeak(finalReply, isQueuedFollowUp)
                         scheduleBusyReleaseAndDrain(finalReply.length)
                     } else {
@@ -455,20 +460,32 @@ class HeadlessVoiceAssistant(
             return
         }
 
+        val lowForRouting = spoken.lowercase()
+        val isOpenFactualOnlineQuestion = onlineNow && !isDetLocal && listOf(
+            "là gì", "là ai", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
+            "ai là", "cách làm", "so sánh", "có nên", "giải thích", "kể về", "thông tin về",
+            "thời tiết", "giá vàng", "tỷ giá", "tin tức", "lịch sử", "thủ đô", "dân số", "công thức"
+        ).any { lowForRouting.contains(it) } && !listOf("em là gì", "em là ai", "em tên gì", "tôi là ai", "anh là ai").any { lowForRouting.contains(it) }
+
         // Tầng 1.5B: Bộ não Tiếng Việt 100% OFFLINE (< 5ms, KHÔNG MỞ TAB!)
-        val offlineReply = OfflineVietnameseBrain.tryReply(
-            context = context,
-            rawText = spoken,
-            telemetry = telemetry,
-            tripStats = trip,
-            speakerOverride = currentSpeakerName,
-            requireHighConfidence = isAutoTriggeredTurn
-        )
+        // Khi đang có mạng và ông chủ hỏi câu kiến thức mở/tra cứu -> KHÔNG để kho offline khớp lỏng trả lời lạc đề, nhường xuống tầng tra mạng!
+        val offlineReply = if (isOpenFactualOnlineQuestion || isLiveWeb) {
+            null
+        } else {
+            OfflineVietnameseBrain.tryReply(
+                context = context,
+                rawText = spoken,
+                telemetry = telemetry,
+                tripStats = trip,
+                speakerOverride = currentSpeakerName,
+                requireHighConfidence = isAutoTriggeredTurn || onlineNow
+            )
+        }
         if (!offlineReply.isNullOrBlank()) {
             val finalReply = "$queuePrefix$offlineReply"
             val showDuration = (finalReply.length * 65L).coerceIn(5_500L, 11_000L)
             val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
-            onVoiceUiUpdate("🚘 Fadil$spkBadge", finalReply, false, showDuration)
+            onVoiceUiUpdate("🚘 Fadil$spkBadge", "“$spoken”\n→ $finalReply", false, showDuration)
             onSpeak(finalReply, isQueuedFollowUp)
             scheduleBusyReleaseAndDrain(finalReply.length)
             return
@@ -485,8 +502,8 @@ class HeadlessVoiceAssistant(
             "kiểm tra", "xem", "nhiệt độ", "xăng", "ắc quy", "lốp", "đường", "đi đâu", "giúp"
         ).any { lowSpoken.contains(it) }
 
-        // Nếu nghe nền mà khớp ý định trò chuyện/hỏi -> thử lại bộ não offline ở mức tự nhiên trước khi bỏ qua
-        if (isAutoTriggeredTurn && looksLikeRealQuestion) {
+        // Nếu đang OFFLINE và nghe nền khớp ý định trò chuyện/hỏi -> thử lại bộ não offline ở mức tự nhiên
+        if (!onlineNow && isAutoTriggeredTurn && looksLikeRealQuestion) {
             val naturalReply = OfflineVietnameseBrain.tryReply(
                 context = context,
                 rawText = spoken,
@@ -521,7 +538,7 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        val who = currentSpeakerName ?: PrefsManager(context).driverName.ifBlank { "anh" }
+        val who = currentSpeakerName ?: PrefsManager(context).driverName.ifBlank { "ông chủ" }
         val waitMsg = "Dạ câu này để em tra nhanh trên mạng cho chính xác, $who đợi em một chút nhé!"
         onVoiceUiUpdate("🌐 Đang tra mạng...", "“$spoken” • $waitMsg", false, 8_000L)
         onSpeak(waitMsg, false)
@@ -534,8 +551,9 @@ class HeadlessVoiceAssistant(
                 if (reqId != requestSeq.get()) return@post
                 if (!quickAns.isNullOrBlank()) {
                     val finalAns = "$queuePrefix$quickAns"
+                    OfflineVietnameseBrain.recordExternalTurn(spoken, quickAns, resolvedSpeaker, appCtx)
                     val dur = (finalAns.length * 65L).coerceIn(6_500L, 12_000L)
-                    onVoiceUiUpdate("🌐 Tra cứu nhanh • $resolvedSpeaker", finalAns, false, dur)
+                    onVoiceUiUpdate("🌐 Tra cứu nhanh • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
                     onSpeak(finalAns, isQueuedFollowUp)
                     scheduleBusyReleaseAndDrain(finalAns.length)
                 } else {
@@ -563,6 +581,6 @@ class HeadlessVoiceAssistant(
     }
 
     companion object {
-        private const val PARTIAL_FAST_COMMIT_MS = 1_550L
+        private const val PARTIAL_FAST_COMMIT_MS = 2_450L
     }
 }

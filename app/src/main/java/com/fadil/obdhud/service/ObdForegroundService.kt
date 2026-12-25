@@ -308,13 +308,28 @@ class ObdForegroundService : Service() {
                 mainHandler.post { ttsEngine.stopSpeaking() }
             },
             onUnifiedUtterance = { spokenText, sample, match ->
+                val heardClean = spokenText.trim()
+                if (heardClean.length >= 2) {
+                    mainHandler.post {
+                        overlayController.showVoiceCard("🗣️ Em vừa nghe được", "“$heardClean”", false, 4_500L)
+                    }
+                }
                 voiceCoordinator.onUnifiedUtterance(spokenText, sample, match)
             },
             onLegacySpeakerDetected = { speakerName, newlyEnrolledName ->
                 headlessVoice.startAutoDetectedListen(speakerName, newlyEnrolledName)
             },
             onMicStateChanged = { micState ->
-                mainHandler.post { overlayController.updateMicState(micState) }
+                mainHandler.post {
+                    overlayController.updateMicState(micState)
+                    when (micState) {
+                        AlwaysOnVoiceWatcher.MicVisualState.LISTENING ->
+                            overlayController.showVoiceCard("🎤 Đang nghe...", "Ông chủ cứ nói tự nhiên, em đang lắng nghe...", true, 12_000L)
+                        AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC ->
+                            overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của ông chủ...", true, 8_000L)
+                        else -> Unit
+                    }
+                }
             },
             onMicLevelChanged = { lvl ->
                 mainHandler.post { overlayController.updateMicLevel(lvl) }

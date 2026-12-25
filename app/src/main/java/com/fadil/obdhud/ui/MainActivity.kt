@@ -764,7 +764,7 @@ class MainActivity : AppCompatActivity() {
                 val vnd = etVnd.text.toString().replace(".", "").replace(",", "").toLongOrNull() ?: 0L
                 val odo = etOdo.text.toString().replace(',', '.').toDoubleOrNull() ?: prefs.totalOdoKm.toDouble()
                 if (liters <= 0.0 || vnd <= 0L) {
-                    Toast.makeText(this, "Quý khách vui lòng nhập số lít và số tiền hợp lệ", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Ông chủ vui lòng nhập số lít và số tiền hợp lệ", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 val msg = FuelLedgerRepository(this).addFillUp(prefs, liters, vnd, odo, etNote.text.toString())

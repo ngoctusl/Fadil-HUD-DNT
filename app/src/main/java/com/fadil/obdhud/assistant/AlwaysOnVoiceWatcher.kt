@@ -199,6 +199,8 @@ class AlwaysOnVoiceWatcher(
         var utterancePos = 0
         var zeroFramesStreak = 0
         var lastZeroRecoveryMs = 0L
+        var musicNoiseFloor = 180f
+        var preferVoiceCommFallback = false
 
         fun releaseRecorder() {
             runCatching { aec?.release() }
@@ -253,10 +255,20 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 if (recorder == null) {
-                    // Ưu tiên VOICE_RECOGNITION trước để đầu Android ô tô FYT/OXPRO không bị giảm chất lượng nhạc
+                    // Ưu tiên VOICE_RECOGNITION trước; nếu FYT/OXPRO bị tụt tín hiệu khi đang bật nhạc thì tự đảo sang VOICE_COMMUNICATION (có DSP khử vọng loa)
+                    val primarySource = if (preferVoiceCommFallback) {
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                    } else {
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION
+                    }
+                    val secondarySource = if (preferVoiceCommFallback) {
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION
+                    } else {
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                    }
                     val rec = runCatching {
                         AudioRecord(
-                            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                            primarySource,
                             SpeakerVoiceprintEngine.SAMPLE_RATE,
                             AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT,
@@ -264,7 +276,15 @@ class AlwaysOnVoiceWatcher(
                         )
                     }.getOrNull() ?: runCatching {
                         AudioRecord(
-                            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                            secondarySource,
+                            SpeakerVoiceprintEngine.SAMPLE_RATE,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            minBuf * 2
+                        )
+                    }.getOrNull() ?: runCatching {
+                        AudioRecord(
+                            MediaRecorder.AudioSource.MIC,
                             SpeakerVoiceprintEngine.SAMPLE_RATE,
                             AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT,
@@ -373,6 +393,7 @@ class AlwaysOnVoiceWatcher(
                         val nowMs = System.currentTimeMillis()
                         if (nowMs - lastZeroRecoveryMs >= 6_000L) {
                             lastZeroRecoveryMs = nowMs
+                            preferVoiceCommFallback = !preferVoiceCommFallback
                             releaseRecorder()
                             resetCapture()
                             reportMicState(MicVisualState.DISCONNECTED)
@@ -464,12 +485,16 @@ class AlwaysOnVoiceWatcher(
                 if (isMicTestModeActive) {
                     liveTestLevelListener?.invoke(visualVoiceLvl, rms, inSpeech)
                 }
+                if (musicActive && !inSpeech) {
+                    musicNoiseFloor = (musicNoiseFloor * 0.94f + rms * 0.06f).coerceIn(45f, 1800f)
+                }
                 // Khuếch đại mềm mượt (Far-Field Software AGC + soft-limiter) riêng cho speechBuf:
-                // Ghế sau nói nhỏ (rms 24..700) được kéo lên rõ tới 5.5x, ghế trước nói to tự nén mượt không vỡ tiếng
+                // Giữ độ khuếch đại đủ mạnh ngay cả khi đang mở nhạc trên xe để AEC/Silero vẫn bắt rõ giọng ông chủ
                 val targetGain = when {
                     farField && !musicActive && rms >= 24f -> (1450f / rms).coerceIn(1.0f, 5.5f)
-                    farField && musicActive && rms in 120f..850f -> (1350f / rms).coerceIn(1.0f, 2.4f)
+                    farField && musicActive && rms in 45f..1150f -> (1550f / rms).coerceIn(1.0f, 3.6f)
                     !musicActive && rms in 45f..700f -> (1200f / rms).coerceIn(1.0f, 3.2f)
+                    musicActive && rms in 60f..1000f -> (1350f / rms).coerceIn(1.0f, 2.4f)
                     else -> 1.0f
                 }
                 val agcCoeff = if (targetGain < smoothAgcGain) 0.38f else 0.14f
@@ -491,9 +516,9 @@ class AlwaysOnVoiceWatcher(
 
                 val isHumanVoice = if (sileroProb != null) {
                     val baseVadThresh = when {
-                        musicActive -> if (farField) 0.48f else 0.52f
-                        farField -> 0.36f
-                        else -> 0.34f
+                        musicActive -> if (farField) 0.36f else 0.40f
+                        farField -> 0.34f
+                        else -> 0.33f
                     }
                     val sensVadDelta = when {
                         sensMult >= 2.0f -> -0.07f
@@ -502,13 +527,18 @@ class AlwaysOnVoiceWatcher(
                         sensMult < 0.95f -> 0.05f
                         else -> 0f
                     }
-                    val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.22f, 0.72f)
+                    val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.20f, 0.68f)
                     val minRmsGate = when {
-                        musicActive -> if (farField) 260f else 380f
-                        farField -> 32f
-                        else -> 85f
+                        musicActive -> if (farField) 70f else 110f
+                        farField -> 30f
+                        else -> 75f
                     }
-                    sileroProb >= vadThresh && rms >= minRmsGate
+                    val passesEnergy = if (musicActive) {
+                        rms >= minRmsGate || rms >= musicNoiseFloor * 1.18f
+                    } else {
+                        rms >= minRmsGate
+                    }
+                    sileroProb >= vadThresh && passesEnergy
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
@@ -583,8 +613,13 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
 
-                // Chờ người nói dứt câu hoàn toàn (~770ms im lặng = 24 khung) hoặc đạt giới hạn 10 giây
-                val utteranceComplete = silenceFrames >= END_OF_SPEECH_SILENCE_FRAMES || utterancePos >= maxUtteranceSamples - chunkSamples
+                // Chờ người nói dứt câu hoàn toàn (~1.47s khi yên tĩnh để không cắt ngang lúc lấy hơi; ~0.90s khi có nhạc để nhạc nền không giữ treo mic)
+                val effectiveEndSilenceFrames = if (musicActive) {
+                    if (utterancePos >= chunkSamples * 120) 14 else 28
+                } else {
+                    END_OF_SPEECH_SILENCE_FRAMES
+                }
+                val utteranceComplete = silenceFrames >= effectiveEndSilenceFrames || utterancePos >= maxUtteranceSamples - chunkSamples
                 if (utteranceComplete) {
                     val capturedLen = utterancePos
                     val voicedTotal = speechFrames
@@ -718,7 +753,7 @@ class AlwaysOnVoiceWatcher(
     }
 
     companion object {
-        private const val END_OF_SPEECH_SILENCE_FRAMES = 32 // ~1.02s im lặng thật -> không bao giờ cắt ngang lúc người lái lấy hơi giữa câu
+        private const val END_OF_SPEECH_SILENCE_FRAMES = 46 // ~1.47s im lặng thật -> không cắt ngang khi ông chủ dừng lấy hơi giữa câu
         private const val MIN_VOICED_FRAMES = 5             // ~160ms giọng nói tối thiểu -> bắt nhạy từ gọi ngắn ("Fadil", "Con vợ")
         private const val TRIGGER_COOLDOWN_MS = 1_200L
         private const val UNIFIED_COOLDOWN_MS = 350L

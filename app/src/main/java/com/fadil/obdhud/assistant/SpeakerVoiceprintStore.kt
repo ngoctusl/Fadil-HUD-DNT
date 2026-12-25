@@ -74,7 +74,7 @@ class SpeakerVoiceprintStore(context: Context) {
             list.add(
                 VoiceProfile(
                     id = obj.optString("id", UUID.randomUUID().toString()),
-                    name = obj.optString("name", "Giọng nói"),
+                    name = obj.optString("name", "Giọng nói").let { if (it.equals("quý khách", ignoreCase = true)) "Ông chủ" else it },
                     isNamed = obj.optBoolean("isNamed", false),
                     isOwner = obj.optBoolean("isOwner", false),
                     allowReply = obj.optBoolean("allowReply", true),
@@ -221,7 +221,7 @@ class SpeakerVoiceprintStore(context: Context) {
         pitchHz: Float,
         makeOwner: Boolean = false
     ): VoiceProfile {
-        val cleanName = name.trim().ifBlank { "Quý khách" }
+        val cleanName = name.trim().ifBlank { "Ông chủ" }.let { if (it.equals("quý khách", ignoreCase = true)) "Ông chủ" else it }
         val cleanVecs = embeddings.filter { it.size >= 16 }.map { it.copyOf() }
         val profiles = loadProfiles().toMutableList()
         val now = System.currentTimeMillis()

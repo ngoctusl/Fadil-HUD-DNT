@@ -39,7 +39,7 @@ object HeadlessGeminiApiEngine {
         if (apiKey.length < 20) return null
         if (!OnlineQuickLookupEngine.isOnline(context)) return null
 
-        val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
+        val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "ông chủ" }
         val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm()
 

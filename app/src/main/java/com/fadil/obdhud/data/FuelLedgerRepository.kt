@@ -118,7 +118,7 @@ class FuelLedgerRepository(context: Context) {
     fun formatLedgerReport(prefs: PrefsManager): String {
         val entries = loadAll()
         if (entries.isEmpty()) {
-            return "Chưa có dữ liệu đổ xăng nào.\nBấm \"⛽ Ghi đổ xăng\" để lưu lần đổ đầu tiên, Fadil sẽ tự tính chi phí và hiệu chỉnh hệ số VE cho đúng xe của quý khách."
+            return "Chưa có dữ liệu đổ xăng nào.\nBấm \"⛽ Ghi đổ xăng\" để lưu lần đổ đầu tiên, Fadil sẽ tự tính chi phí và hiệu chỉnh hệ số VE cho đúng xe của ông chủ."
         }
         val monthVnd = getCurrentMonthTotalVnd()
         val totalVnd = entries.sumOf { it.totalVnd }

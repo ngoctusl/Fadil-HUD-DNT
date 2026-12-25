@@ -372,8 +372,22 @@ class PrefsManager(context: Context) {
     }
 
     var driverName: String
-        get() = prefs.getString(KEY_DRIVER_NAME, "anh") ?: "anh"
-        set(value) = prefs.edit().putString(KEY_DRIVER_NAME, value.trim().ifBlank { "anh" }).apply()
+        get() {
+            val saved = prefs.getString(KEY_DRIVER_NAME, "ông chủ")?.trim().orEmpty()
+            return when {
+                saved.isBlank() -> "ông chủ"
+                saved.equals("quý khách", ignoreCase = true) -> {
+                    prefs.edit().putString(KEY_DRIVER_NAME, "ông chủ").apply()
+                    "ông chủ"
+                }
+                else -> saved
+            }
+        }
+        set(value) {
+            val clean = value.trim()
+            val finalName = if (clean.isBlank() || clean.equals("quý khách", ignoreCase = true)) "ông chủ" else clean
+            prefs.edit().putString(KEY_DRIVER_NAME, finalName).apply()
+        }
 
     var rolloffReminderEnabled: Boolean
         get() = prefs.getBoolean(KEY_ROLLOFF_REMINDER, true)
