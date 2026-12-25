@@ -956,69 +956,43 @@ object OfflineVietnameseBrain {
         if (!asksPoem) return null
 
         val tayBacPoems = listOf(
-            "Dạ em ngâm tặng $driver bốn câu lục bát Tây Bắc nghe cho êm nhé:
-" +
-                "Đèo cao mây phủ lưng trời,
-" +
-                "Fadil lướt nhẹ gọi mời gió xuân.
-" +
-                "Đường xa có bạn ân cần,
-" +
-                "Vững tay lái nhỏ, muôn phần bình an.
-" +
+            "Dạ em ngâm tặng $driver bốn câu lục bát Tây Bắc nghe cho êm nhé:\n" +
+                "Đèo cao mây phủ lưng trời,\n" +
+                "Fadil lướt nhẹ gọi mời gió xuân.\n" +
+                "Đường xa có bạn ân cần,\n" +
+                "Vững tay lái nhỏ, muôn phần bình an.\n" +
                 "Nghe có êm tai không $driver ơi?",
-            "Gửi $driver đôi vần nhớ núi rừng Sơn La ạ:
-" +
-                "Sương giăng trắng xóa sườn đồi,
-" +
-                "Hoa ban nở muộn gọi người phương xa.
-" +
-                "Vòng xe uốn lượn mượt mà,
-" +
+            "Gửi $driver đôi vần nhớ núi rừng Sơn La ạ:\n" +
+                "Sương giăng trắng xóa sườn đồi,\n" +
+                "Hoa ban nở muộn gọi người phương xa.\n" +
+                "Vòng xe uốn lượn mượt mà,\n" +
                 "Đường về ấm áp như là mùa xuân."
         )
         val funnyPoems = listOf(
-            "Có ngay bốn câu thơ vui giải khuây cho $driver tỉnh táo nhé:
-" +
-                "Fadil nhỏ nhắn mà hăng,
-" +
-                "Leo đèo vượt dốc chẳng bằng lòng thua.
-" +
-                "Đường đông cứ giữ đều ga,
-" +
-                "Xăng ăn tiết kiệm, cả nhà đều vui!
-" +
+            "Có ngay bốn câu thơ vui giải khuây cho $driver tỉnh táo nhé:\n" +
+                "Fadil nhỏ nhắn mà hăng,\n" +
+                "Leo đèo vượt dốc chẳng bằng lòng thua.\n" +
+                "Đường đông cứ giữ đều ga,\n" +
+                "Xăng ăn tiết kiệm, cả nhà đều vui!\n" +
                 "Hihi, $driver thấy em làm thơ có duyên không nào?",
-            "Em tặng $driver bài thơ vui trên đường nha:
-" +
-                "Ra đường nhớ giữ khoảng xa,
-" +
-                "Đèn xanh mới chạy, đừng mà vội nha.
-" +
-                "Có em ngồi cạnh ngân nga,
-" +
+            "Em tặng $driver bài thơ vui trên đường nha:\n" +
+                "Ra đường nhớ giữ khoảng xa,\n" +
+                "Đèn xanh mới chạy, đừng mà vội nha.\n" +
+                "Có em ngồi cạnh ngân nga,\n" +
                 "Đường dài hóa ngắn, về nhà bình yên."
         )
         val lovePoems = listOf(
-            "Dạ em đọc tặng $driver bốn câu lục bát dịu dàng nhé:
-" +
-                "Chiều nghiêng nắng đổ ven đường,
-" +
-                "Gió lay khẽ chạm vấn vương mây trời.
-" +
-                "Dẫu đi muôn dặm xa xôi,
-" +
+            "Dạ em đọc tặng $driver bốn câu lục bát dịu dàng nhé:\n" +
+                "Chiều nghiêng nắng đổ ven đường,\n" +
+                "Gió lay khẽ chạm vấn vương mây trời.\n" +
+                "Dẫu đi muôn dặm xa xôi,\n" +
                 "Bình yên vẫn đợi nụ cười người thương."
         )
         val nightPoems = listOf(
-            "Đêm xuống rồi, em ngâm nhỏ tặng $driver vài câu cho thư thái nhé:
-" +
-                "Đèn vàng trải nhẹ đường khuya,
-" +
-                "Bánh xe quay đều đón mùa gió sương.
-" +
-                "Lòng thanh thản giữa dặm trường,
-" +
+            "Đêm xuống rồi, em ngâm nhỏ tặng $driver vài câu cho thư thái nhé:\n" +
+                "Đèn vàng trải nhẹ đường khuya,\n" +
+                "Bánh xe quay đều đón mùa gió sương.\n" +
+                "Lòng thanh thản giữa dặm trường,\n" +
                 "Chậm thôi một nhịp, yêu thương ngập tràn."
         )
 

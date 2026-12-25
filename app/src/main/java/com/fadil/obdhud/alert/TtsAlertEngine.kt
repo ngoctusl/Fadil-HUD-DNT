@@ -951,14 +951,9 @@ class TtsAlertEngine(
      * chủ động chuyển giọng ngâm thơ chậm ấm + bật nhạc đệm ngũ cung đúng lúc và tắt mượt khi hết thơ.
      */
     private fun splitProseAndPoetrySegments(raw: String): List<SpeechSegment> {
-        val normalizedNewlines = raw.replace("
-", "
-").replace("", "
-")
-        val rawLines = if (normalizedNewlines.contains("
-")) {
-            normalizedNewlines.split("
-").map { it.trim() }
+        val normalizedNewlines = raw.replace("\r\n", "\n").replace("\r", "\n")
+        val rawLines = if (normalizedNewlines.contains("\n")) {
+            normalizedNewlines.split("\n").map { it.trim() }
         } else if (normalizedNewlines.contains(" / ")) {
             normalizedNewlines.split(" / ").map { it.trim() }
         } else {
@@ -1190,8 +1185,7 @@ class TtsAlertEngine(
         if (seg.isPoetry) {
             // Bật nhạc đệm ngũ cung siêu êm & chuyển sang giọng ngâm thơ chậm ấm, ngắt nhịp từng câu thơ
             FadilMelodyHumEngine.startSoftPoetryPad(appContext)
-            applyDynamicProsody(seg.lines.joinToString("
-"), isPoetry = true)
+            applyDynamicProsody(seg.lines.joinToString("\n"), isPoetry = true)
             val playable = seg.lines.map { line ->
                 if (line.isBlank()) "" else normalizeForVietnameseTts(line)
             }

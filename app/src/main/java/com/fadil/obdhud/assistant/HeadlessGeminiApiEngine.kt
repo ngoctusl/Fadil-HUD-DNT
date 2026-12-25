@@ -214,28 +214,21 @@ object HeadlessGeminiApiEngine {
 
     private fun sanitizeForSpokenTts(raw: String): String {
         val cleaned = raw
-            .replace("
-", "
-")
+            .replace("\r\n", "\n")
             .replace(Regex("""[*_`#~]+"""), "")
             .replace(Regex("""(?m)^\s*[-•]\s+"""), "")
             .trim()
-        val lines = cleaned.split("
-").map { it.trim() }
+        val lines = cleaned.split("\n").map { it.trim() }
         val shortVerseLines = lines.count { l ->
             val wc = l.split(Regex("""\s+""")).count { it.isNotBlank() }
             wc in 4..10 && !l.endsWith(":")
         }
         return if (shortVerseLines >= 2) {
             // Giữ nguyên ngắt dòng thơ để TtsAlertEngine tự nhận diện nhịp thơ & bật nhạc đệm êm
-            cleaned.replace(Regex("""
-{3,}"""), "
-
-").take(680)
+            cleaned.replace(Regex("""\n{3,}"""), "\n\n").take(680)
         } else {
             cleaned
-                .replace(Regex("""
-+"""), ". ")
+                .replace(Regex("""\n+"""), ". ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .take(460)
