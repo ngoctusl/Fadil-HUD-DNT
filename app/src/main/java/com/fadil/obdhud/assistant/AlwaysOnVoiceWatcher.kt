@@ -195,7 +195,7 @@ class AlwaysOnVoiceWatcher(
         var speechFrames = 0
         var silenceFrames = 0
         var bargeInStreak = 0
-        var ttsEchoBaselineRms = 650f
+        var ttsPeakEchoRms = 1400f
         var utterancePos = 0
         var zeroFramesStreak = 0
         var lastZeroRecoveryMs = 0L
@@ -386,25 +386,37 @@ class AlwaysOnVoiceWatcher(
                 val nowGuardMs = System.currentTimeMillis()
                 val inTtsGuard = pausedForTts || nowGuardMs < ttsMuteUntilMs
                 if (inTtsGuard) {
-                    // Chế độ Chen ngang ngắt lời (Barge-in như Gemini Live) khi người dùng bật trong Cài đặt:
-                    // Giữ preRing để không mất âm tiết đầu câu chen ngang, chỉ ngắt khi giọng người nói vượt trội rõ rệt so với nền loa TTS (~224ms liên tiếp)
-                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && (nowGuardMs - ttsStartedAtMs) >= 320L) {
+                    val ttsElapsedMs = nowGuardMs - ttsStartedAtMs
+                    // Trong 900ms đầu khi loa xe bắt đầu phát TTS -> LUÔN đo đỉnh vang loa thật của xe (ttsPeakEchoRms) và TUYỆT ĐỐI không tự ngắt lời chính mình
+                    if (pausedForTts && ttsElapsedMs < 900L) {
+                        if (ttsElapsedMs < 120L) {
+                            ttsPeakEchoRms = maxOf(1400f, rms * 1.15f)
+                        } else if (rms > ttsPeakEchoRms) {
+                            ttsPeakEchoRms = rms
+                        }
+                        bargeInStreak = 0
+                    }
+
+                    // Chế độ Chen ngang ngắt lời (chỉ chạy khi người dùng chủ động bật trong Cài đặt VÀ sau 900ms hiệu chuẩn đỉnh vang loa)
+                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && ttsElapsedMs >= 900L) {
                         System.arraycopy(speechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
                         preRingIdx = (preRingIdx + 1) % preRingCount
                         if (preRingFilled < preRingCount) preRingFilled++
 
                         val bargeProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
-                        val bargeRmsThreshold = maxOf(1050f, ttsEchoBaselineRms * 1.68f, noiseFloor * 3.1f)
-                        val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.62f)
+                        // Ngưỡng rất chặt: giọng người nói chen ngang phải vượt xa đỉnh vang loa TTS thật của xe (>= 2.15x và >= 3400 RMS) trong ~320ms liên tiếp
+                        val bargeRmsThreshold = maxOf(3400f, ttsPeakEchoRms * 2.15f, noiseFloor * 4.2f)
+                        val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.72f)
                         if (isStrongUserVoice) {
                             bargeInStreak++
                         } else {
-                            // Cập nhật mềm mức nền loa TTS để thích nghi với âm lượng đầu xe
-                            ttsEchoBaselineRms = (ttsEchoBaselineRms * 0.92f + rms * 0.08f).coerceIn(280f, 3500f)
+                            if (rms > ttsPeakEchoRms && rms < 6500f) {
+                                ttsPeakEchoRms = ttsPeakEchoRms * 0.85f + rms * 0.15f
+                            }
                             bargeInStreak = (bargeInStreak - 1).coerceAtLeast(0)
                         }
 
-                        if (bargeInStreak >= 7) {
+                        if (bargeInStreak >= 10) {
                             lastBargeInMs = nowGuardMs
                             pausedForTts = false
                             ttsMuteUntilMs = 0L
@@ -423,7 +435,7 @@ class AlwaysOnVoiceWatcher(
                         continue
                     }
 
-                    // Nếu tắt chen ngang hoặc đang ở đuôi vang 850ms -> xả sạch bộ đệm vòng để tuyệt đối không tự nghe lại mình
+                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS + 850ms đuôi vang -> TUYỆT ĐỐI không tự nghe lại mình hay tự cắt tiếng
                     if (inSpeech || preRingFilled > 0 || speechFrames > 0) {
                         resetCapture()
                         sileroVad.resetState()

@@ -182,7 +182,8 @@ object FadilMelodyHumEngine {
         context: Context,
         style: HumStyle,
         customLyric: String? = null,
-        onStatus: ((header: String, body: String) -> Unit)? = null
+        onStatus: ((header: String, body: String) -> Unit)? = null,
+        startDelayMs: Long = 0L
     ): String {
         stop()
         val cleanedLyric = customLyric?.trim().orEmpty()
@@ -203,11 +204,22 @@ object FadilMelodyHumEngine {
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
-            val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            if (startDelayMs > 0L) {
+                var waited = 0L
+                while (waited < startDelayMs && !stopRequested && !Thread.currentThread().isInterrupted) {
+                    val step = minOf(80L, startDelayMs - waited)
+                    try { Thread.sleep(step) } catch (_: InterruptedException) { return@thread }
+                    waited += step
+                }
+                if (stopRequested || Thread.currentThread().isInterrupted) return@thread
+            }
+
+            val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(attrs)
                 .setAcceptsDelayedFocusGain(false)
                 .setOnAudioFocusChangeListener { change ->
-                    if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    // Chỉ dừng khi bị app khác chiếm hẳn loa (AUDIOFOCUS_LOSS); không tự ngắt khi TTS nội bộ phát lời giới thiệu
+                    if (change == AudioManager.AUDIOFOCUS_LOSS) {
                         stopRequested = true
                     }
                 }
@@ -238,6 +250,7 @@ object FadilMelodyHumEngine {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
+                runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
                 track.play()
                 renderAndStreamNotes(track, notes, bpm)
             } catch (_: Throwable) {
@@ -438,8 +451,8 @@ object FadilMelodyHumEngine {
                 val h5 = sin(voicePhase * 5.0) * (0.015 + 0.04 * vBlend)
                 val rawVoice = (h1 + h2 + h3 + h4 + h5) * env
 
-                // Lọc thông thấp nhẹ mô phỏng khoang miệng khép ấm (tránh chói tai)
-                val lpAlpha = 0.22 + 0.18 * vBlend
+                // Lọc thông thấp nhẹ mô phỏng khoang miệng khép ấm nhưng rõ tiếng trong khoang ô tô
+                val lpAlpha = 0.28 + 0.20 * vBlend
                 lpState += (rawVoice - lpState) * lpAlpha
 
                 // Đệm hợp âm piano điện ấm áp phía sau
@@ -447,9 +460,9 @@ object FadilMelodyHumEngine {
                 chordPhase2 += 2.0 * PI * chordF2 / SAMPLE_RATE
                 chordPhase3 += 2.0 * PI * chordF3 / SAMPLE_RATE
                 chordEnv *= 0.99992
-                val pad = (sin(chordPhase1) + 0.65 * sin(chordPhase2) + 0.55 * sin(chordPhase3)) * 0.11 * chordEnv
+                val pad = (sin(chordPhase1) + 0.65 * sin(chordPhase2) + 0.55 * sin(chordPhase3)) * 0.13 * chordEnv
 
-                val mixed = ((lpState * 0.72 + pad) * 24_500.0)
+                val mixed = ((lpState * 0.78 + pad) * 27_500.0)
                     .toInt()
                     .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                     .toShort()

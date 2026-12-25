@@ -1226,26 +1226,11 @@ class TtsAlertEngine(
             val spoken = normalizeForVietnameseTts(rawText)
             if (spoken.isBlank()) return speakNextSegment(firstMode)
             applyDynamicProsody(rawText, isPoetry = false)
-            val chunks = splitNaturalSpeechChunks(spoken)
-            if (chunks.size <= 1) {
-                val uid = "PROSE_${UUID.randomUUID()}"
-                finalUtteranceId = uid
-                return runCatching { tts?.speak(spoken, firstMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
-            }
-            val lastUid = "PROSE_${UUID.randomUUID()}"
-            finalUtteranceId = lastUid
-            var res = TextToSpeech.ERROR
-            for (idx in chunks.indices) {
-                val chunkMode = if (idx == 0) firstMode else TextToSpeech.QUEUE_ADD
-                val uid = if (idx == chunks.lastIndex) lastUid else "${lastUid}_$idx"
-                res = runCatching { tts?.speak(chunks[idx], chunkMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
-                if (res != TextToSpeech.SUCCESS) break
-                if (idx < chunks.lastIndex) {
-                    val pauseMs = if (chunks[idx].endsWith("?") || chunks[idx].endsWith("!")) 230L else 175L
-                    runCatching { tts?.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, "${lastUid}_p$idx") }
-                }
-            }
-            return res
+            // Đọc văn xuôi liền mạch thành 1 utterance duy nhất (dấu chấm/phẩy tự tạo nhịp nghỉ chuẩn trong Google TTS)
+            // -> Tránh lỗi đứt tiếng / nuốt câu đầu do playSilentUtterance liên tiếp trên đầu Android ô tô FYT/OXPRO!
+            val uid = "PROSE_${UUID.randomUUID()}"
+            finalUtteranceId = uid
+            return runCatching { tts?.speak(spoken, firstMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
         }
     }
 

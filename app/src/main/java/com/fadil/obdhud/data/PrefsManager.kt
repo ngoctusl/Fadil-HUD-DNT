@@ -268,7 +268,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_CURIOUS_STRANGER_NAMING, value).apply()
 
     var bargeInPriorityListenEnabled: Boolean
-        get() = prefs.getBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, true)
+        get() = prefs.getBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, false)
         set(value) = prefs.edit().putBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, value).apply()
 
     var reverseAutoHideEnabled: Boolean

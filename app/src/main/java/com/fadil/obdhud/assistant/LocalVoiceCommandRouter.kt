@@ -91,8 +91,11 @@ object LocalVoiceCommandRouter {
             FadilMelodyHumEngine.stop()
             return CommandResult(true, "Dạ em dừng ngân nga rồi ạ.", shouldAutoMinimize = true)
         }
-        val isHumIntent = listOf(
-            "ngân nga", "tự phổ nhạc", "phổ nhạc", "hát ngân nga", "hát cho anh nghe", "hát một đoạn", "hát thử nghe", "ngâm nga"
+        val wantsExternalMusicApp = lower.contains("zing") || lower.contains("youtube") || lower.contains("spotify") || lower.contains("mở bài") || lower.contains("bật bài")
+        val isHumIntent = !wantsExternalMusicApp && listOf(
+            "ngân nga", "tự phổ nhạc", "phổ nhạc", "hát ngân nga", "hát cho anh nghe", "hát cho chị nghe",
+            "hát cho em nghe", "hát một đoạn", "hát một bài", "hát thử nghe", "hát nghe xem", "hát nghe đi",
+            "hát đi", "hát xem", "em hát", "hát lên", "ngâm nga"
         ).any { lower.contains(it) }
         if (isHumIntent) {
             val customLyric = extractQuery(
@@ -100,7 +103,8 @@ object LocalVoiceCommandRouter {
                 listOf(
                     "fadil ơi", "fadil", "em ơi", "tự phổ nhạc câu", "phổ nhạc câu", "tự phổ nhạc bài", "phổ nhạc bài",
                     "tự phổ nhạc", "phổ nhạc", "ngân nga câu", "ngân nga bài", "ngân nga bản", "ngân nga", "hát ngân nga",
-                    "ngâm nga", "hát cho anh nghe", "hát một đoạn", "hát thử nghe", "nghe thử", "đi em", "nhé", "nha", "đi"
+                    "ngâm nga", "hát cho anh nghe", "hát cho chị nghe", "hát cho em nghe", "hát một đoạn", "hát một bài",
+                    "hát thử nghe", "hát nghe xem", "hát nghe đi", "hát đi", "hát xem", "em hát", "hát lên", "nghe thử", "đi em", "nhé", "nha", "đi"
                 )
             )
             val style = when {
@@ -132,7 +136,7 @@ object LocalVoiceCommandRouter {
             ).any { lower.contains(it) }
 
         if (isSongOrMusicIntent) {
-            val query = extractQuery(
+            val rawMusicQuery = extractQuery(
                 text,
                 listOf(
                     "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp mình", "giúp em", "hãy",
@@ -140,11 +144,15 @@ object LocalVoiceCommandRouter {
                     "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
                     "mở ca khúc", "bật ca khúc", "mở bài", "bật bài", "phát bài", "nghe bài",
                     "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc",
-                    "mở video", "xem video", "mở youtube", "trên youtube", "youtube", "du túp",
-                    "mở zing mp3", "mở zing", "trên zing mp3", "trên zing", "zing mp3", "zing",
-                    "mở spotify", "trên spotify", "spotify", "tìm bài", "tìm"
+                    "bằng youtube", "qua youtube", "trên youtube", "mở youtube", "mở video", "xem video", "youtube", "du túp",
+                    "bằng zing mp3", "bằng zingmp3", "bằng zing", "qua zing mp3", "qua zingmp3", "qua zing",
+                    "trên zing mp3", "trên zingmp3", "trên zing", "mở zing mp3", "mở zingmp3", "mở zing",
+                    "zing mp3", "zingmp3", "zing",
+                    "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
+                    "tìm bài", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
                 )
             )
+            val query = normalizeMusicSearchQuery(rawMusicQuery)
             val appUsed = playMusicLikeKiki(
                 context = context,
                 query = query,
@@ -660,10 +668,14 @@ object LocalVoiceCommandRouter {
                         upperArg == "TAY_BAC" || upperArg.isBlank() -> FadilMelodyHumEngine.HumStyle.TAY_BAC
                         else -> FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT
                     }
+                    // Đợi câu dẫn TTS đọc xong rồi mới bắt đầu ngân nga để không bị trùng AudioFocus
+                    val spokenIntroLen = rawReply.replace(CMD_REGEX, "").trim().length
+                    val delayMs = if (spokenIntroLen > 0) (spokenIntroLen * 65L + 450L).coerceIn(700L, 4_200L) else 0L
                     FadilMelodyHumEngine.playComposedHum(
                         context = context,
                         style = style,
-                        customLyric = if (style == FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT) arg else null
+                        customLyric = if (style == FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT) arg else null,
+                        startDelayMs = delayMs
                     )
                 }
             }
@@ -797,21 +809,57 @@ object LocalVoiceCommandRouter {
         return null
     }
 
+    private fun normalizeMusicSearchQuery(raw: String): String {
+        var q = raw.trim()
+            .replace(Regex("""(?i)\b(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?\b"""), " ")
+            .replace(Regex("""(?i)\b(zing\s*mp3|zingmp3|mp3)\b"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', ',', '.', '!', '?', '“', '”', '"')
+        if (q.isBlank()) return ""
+        val low = q.lowercase(Locale("vi", "VN"))
+        val genreWords = listOf(
+            "remix", "vinahouse", "bolero", "lofi", "chill", "edm", "acoustic",
+            "trẻ", "vàng", "đỏ", "không lời", "trữ tình", "thiếu nhi", "quê hương",
+            "sôi động", "nhẹ nhàng", "tết", "xuân", "nonstop"
+        )
+        if (!low.startsWith("nhạc ") && genreWords.any { low == it || low.startsWith("$it ") }) {
+            q = "nhạc $q"
+        }
+        return q
+    }
+
+    private fun isGenreOrPlaylistQuery(query: String): Boolean {
+        val low = query.lowercase(Locale("vi", "VN"))
+        return listOf(
+            "nhạc ", "remix", "vinahouse", "bolero", "lofi", "chill", "edm", "acoustic",
+            "nonstop", "tuyển tập", "liên khúc", "playlist", "không lời", "trữ tình", "sôi động"
+        ).any { low.contains(it) }
+    }
+
     private fun openMediaAppPlayFromSearch(context: Context, pkg: String, query: String): Boolean {
         if (!isPackageInstalled(context, pkg)) return false
-        if (query.isNotBlank()) {
+        val cleanQuery = normalizeMusicSearchQuery(query)
+        if (cleanQuery.isNotBlank()) {
+            val isGenre = isGenreOrPlaylistQuery(cleanQuery)
             val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 setPackage(pkg)
-                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                putExtra(SearchManager.QUERY, query)
-                putExtra(MediaStore.EXTRA_MEDIA_TITLE, query)
+                // Với thể loại/playlist (nhạc remix, bolero, lofi...) dùng unstructured focus "vnd.android.cursor.item/*"
+                // và KHÔNG ép EXTRA_MEDIA_TITLE để Zing MP3 tìm được cả playlist/tuyển tập thay vì báo không thấy bài hát rồi tự tắt!
+                if (isGenre || pkg == "com.zing.mp3") {
+                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                    putExtra(SearchManager.QUERY, cleanQuery)
+                } else {
+                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                    putExtra(SearchManager.QUERY, cleanQuery)
+                    putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
+                }
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (tryStartActivity(context, playIntent)) return true
 
             val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
                 setPackage(pkg)
-                putExtra(SearchManager.QUERY, query)
+                putExtra(SearchManager.QUERY, cleanQuery)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (tryStartActivity(context, searchIntent)) return true
