@@ -500,6 +500,102 @@ object LocalVoiceCommandRouter {
             prefs.micSensitivityPercent = nextPct
             return CommandResult(true, "Đã chỉnh độ nhạy mic về $nextPct phần trăm rồi ạ!", shouldAutoMinimize = false)
         }
+        if (lower.contains("tự động bỏ qua quảng cáo") || lower.contains("tự bỏ qua quảng cáo")) {
+            val prefs = PrefsManager(context)
+            val turnOff = lower.contains("tắt") || lower.contains("ngừng") || lower.contains("dừng")
+            prefs.autoSkipYouTubeAdsEnabled = !turnOff
+            val msg = if (!turnOff) "Đã bật tự động bỏ qua quảng cáo YouTube rảnh tay rồi ạ!" else "Đã tắt tự động bỏ qua quảng cáo YouTube ạ."
+            return CommandResult(true, msg, shouldAutoMinimize = false)
+        }
+        if (lower.contains("cảnh báo tốc độ") || lower.contains("báo quá tốc độ") || lower.contains("giới hạn tốc độ")) {
+            val prefs = PrefsManager(context)
+            val limitNum = Regex("""\d{2,3}""").find(lower)?.value?.toIntOrNull()
+            return when {
+                lower.contains("tắt") -> {
+                    prefs.overspeedAlertEnabled = false
+                    CommandResult(true, "Đã tắt cảnh báo vượt tốc độ rồi ạ.", shouldAutoMinimize = false)
+                }
+                limitNum != null && limitNum in 30..140 -> {
+                    prefs.overspeedAlertEnabled = true
+                    prefs.overspeedLimitKmh = limitNum
+                    CommandResult(true, "Đã đặt cảnh báo vượt tốc độ ở mức $limitNum ki-lô-mét trên giờ rồi ạ!", shouldAutoMinimize = false)
+                }
+                else -> {
+                    prefs.overspeedAlertEnabled = true
+                    CommandResult(true, "Đã bật cảnh báo vượt tốc độ ở mức ${prefs.overspeedLimitKmh} cây một giờ ạ!", shouldAutoMinimize = false)
+                }
+            }
+        }
+        // Địa điểm quen thuộc (Nhà riêng & Cơ quan/Trường học): lưu GPS hiện tại, dẫn đường 1 câu, hỏi khoảng cách offline
+        if ((lower.contains("lưu") || lower.contains("đặt") || lower.contains("đây là")) &&
+            (lower.contains("nhà riêng") || lower.contains("nhà tôi") || lower.contains("nhà mình") || lower.contains("vị trí nhà"))
+        ) {
+            val coords = OnlineQuickLookupEngine.getBestAvailableCoords(context)
+            return if (coords != null) {
+                val prefs = PrefsManager(context)
+                prefs.savedHomeLat = coords.first
+                prefs.savedHomeLon = coords.second
+                CommandResult(true, "Dạ em đã lưu tọa độ GPS hiện tại làm Nhà riêng rồi ạ! Từ sau anh chỉ cần nói «Về nhà thôi» là em dẫn đường ngay.", shouldAutoMinimize = false)
+            } else {
+                CommandResult(true, "Chưa bắt được tín hiệu GPS hiện tại nên chưa lưu được tọa độ Nhà riêng ạ.", shouldAutoMinimize = false)
+            }
+        }
+        if ((lower.contains("lưu") || lower.contains("đặt") || lower.contains("đây là")) &&
+            (lower.contains("cơ quan") || lower.contains("trường tôi") || lower.contains("trường mình") || lower.contains("nơi làm việc") || lower.contains("chỗ làm"))
+        ) {
+            val coords = OnlineQuickLookupEngine.getBestAvailableCoords(context)
+            return if (coords != null) {
+                val prefs = PrefsManager(context)
+                prefs.savedWorkLat = coords.first
+                prefs.savedWorkLon = coords.second
+                CommandResult(true, "Dạ em đã lưu tọa độ GPS hiện tại làm Cơ quan rồi ạ! Từ sau anh chỉ cần nói «Đi làm thôi» là em dẫn đường ngay.", shouldAutoMinimize = false)
+            } else {
+                CommandResult(true, "Chưa bắt được tín hiệu GPS hiện tại nên chưa lưu được tọa độ Cơ quan ạ.", shouldAutoMinimize = false)
+            }
+        }
+        if (lower.contains("về nhà thôi") || lower.contains("dẫn đường về nhà") || lower.contains("chỉ đường về nhà")) {
+            val prefs = PrefsManager(context)
+            if (!prefs.savedHomeLat.isNaN() && !prefs.savedHomeLon.isNaN()) {
+                val ok = openNavigationSmart(context, "Nhà riêng", prefs.savedHomeLat, prefs.savedHomeLon)
+                return CommandResult(true, if (ok) "Dạ em mở dẫn đường về Nhà riêng ngay ạ, chúc anh về nhà thật bình an!" else "Chưa mở được bản đồ dẫn đường về nhà ạ.", shouldAutoMinimize = ok)
+            }
+        }
+        if (lower.contains("đi làm thôi") || lower.contains("dẫn đường đến cơ quan") || lower.contains("chỉ đường đến cơ quan") || lower.contains("dẫn đường đến trường")) {
+            val prefs = PrefsManager(context)
+            if (!prefs.savedWorkLat.isNaN() && !prefs.savedWorkLon.isNaN()) {
+                val ok = openNavigationSmart(context, "Cơ quan", prefs.savedWorkLat, prefs.savedWorkLon)
+                return CommandResult(true, if (ok) "Dạ em mở dẫn đường đến Cơ quan ngay ạ, chúc anh một ngày làm việc thật hiệu quả!" else "Chưa mở được bản đồ dẫn đường ạ.", shouldAutoMinimize = ok)
+            }
+        }
+        if ((lower.contains("bao xa") || lower.contains("mấy cây")) && (lower.contains("về nhà") || lower.contains("tới nhà") || lower.contains("cơ quan") || lower.contains("đến trường"))) {
+            val prefs = PrefsManager(context)
+            val isHome = lower.contains("nhà")
+            val tLat = if (isHome) prefs.savedHomeLat else prefs.savedWorkLat
+            val tLon = if (isHome) prefs.savedHomeLon else prefs.savedWorkLon
+            val cur = OnlineQuickLookupEngine.getBestAvailableCoords(context)
+            if (!tLat.isNaN() && !tLon.isNaN() && cur != null) {
+                val distKm = OnlineQuickLookupEngine.haversineKm(cur.first, cur.second, tLat, tLon)
+                val estMin = ((distKm / 38.0) * 60.0).toInt().coerceAtLeast(1)
+                val distStr = String.format(Locale.US, "%.1f", distKm).replace(".", " phẩy ")
+                val lbl = if (isHome) "Nhà riêng" else "Cơ quan"
+                return CommandResult(true, "Hiện còn cách $lbl khoảng $distStr ki-lô-mét theo đường chim bay, ước tính chạy khoảng $estMin phút nữa là tới ạ!", shouldAutoMinimize = false)
+            }
+        }
+        if (lower.contains("chế độ tập trung") || lower.contains("chế độ cao tốc")) {
+            applyMoodCommand(context, DriveMood.MOUNTAIN)
+            openVietmap(context)
+            return CommandResult(true, "Đã bật chế độ Tập trung lái xe và mở sẵn bản đồ dẫn đường rồi ạ!", shouldAutoMinimize = true)
+        }
+        if (lower.contains("tóm tắt chuyến đi") || lower.contains("chuyến đi hôm nay")) {
+            val km = telemetry?.tripDistanceKm ?: 0.0
+            val mins = ((telemetry?.tripDurationSec ?: 0L) / 60L).coerceAtLeast(0L)
+            val eco = telemetry?.ecoScore ?: 100
+            val health = telemetry?.vehicleHealthScore ?: 100
+            val costK = (telemetry?.tripFuelCostVnd ?: 0L) / 1000L
+            val kmStr = String.format(Locale.US, "%.1f", km).replace(".", " phẩy ")
+            val costPart = if (costK > 0L) ", ước tính khoảng $costK nghìn tiền xăng" else ""
+            return CommandResult(true, "Chuyến này mình đã chạy được $kmStr cây trong $mins phút$costPart, điểm lái êm đạt $eco trên 100 và sức khỏe xe đạt $health trên 100 ạ!", shouldAutoMinimize = false)
+        }
         if (lower == "quay lại" || lower == "trở lại" || lower == "lùi lại" || lower == "back" || lower.endsWith(" quay lại") || lower.endsWith(" trở lại")) {
             val ok = OxproAccessibilityService.instance?.performBackAction() == true
             val reply = if (ok) "Dạ đã quay lại." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để bấm Quay lại bằng giọng nói ạ."

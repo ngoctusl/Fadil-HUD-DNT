@@ -508,6 +508,13 @@
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="phút" android:textColor="#94A3B8" android:textSize="12sp" />
                 </LinearLayout>
 
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swAutoSkipYtAds" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động bỏ qua quảng cáo YouTube" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swOverspeedAlert" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:text="Cảnh báo vượt tốc độ:" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etOverspeedLimit" android:layout_width="64dp" android:layout_height="wrap_content" android:gravity="center" android:hint="80" android:inputType="number" android:textColor="@color/text_primary" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="km/h" android:textColor="#94A3B8" android:textSize="12sp" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="bottom" android:orientation="horizontal">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nước nóng Vàng (°C)" android:textColor="#FBBF24" android:textSize="11sp" />

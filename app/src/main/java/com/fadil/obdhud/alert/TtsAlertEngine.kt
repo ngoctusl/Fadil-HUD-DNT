@@ -140,6 +140,9 @@ class TtsAlertEngine(
 
     private var highRpmHits = 0
     private var lastHighRpmSpokenMs = 0L
+    private var overspeedHits = 0
+    private var overspeedActive = false
+    private var lastOverspeedSpokenMs = 0L
 
     private var startedCold = false
     private var warmupAnnounced = false
@@ -701,6 +704,30 @@ class TtsAlertEngine(
             highRpmHits = 0
         }
 
+        // 3B. Cảnh báo vượt tốc độ cài đặt (hoạt động cả OBD2 lẫn GPS đầu OXPRO)
+        val liveSpd = data.speedKmh ?: data.gpsSpeedKmh
+        val spdLimit = prefs.overspeedLimitKmh
+        if (prefs.overspeedAlertEnabled && liveSpd != null && spdLimit >= 30) {
+            if (liveSpd >= spdLimit) {
+                overspeedHits++
+                if (overspeedHits >= 3) {
+                    val newlyOver = !overspeedActive
+                    overspeedActive = true
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("Quá tốc độ $liveSpd/$spdLimit km/h")
+                    if (newlyOver || now - lastOverspeedSpokenMs >= maxOf(cooldownMs, 60_000L)) {
+                        speak("${prefs.driverName} ơi tốc độ đang là $liveSpd cây một giờ, vượt mức $spdLimit rồi — mình nới nhẹ chân ga cho an toàn nhé!")
+                        lastOverspeedSpokenMs = now
+                    }
+                }
+            } else if (liveSpd <= spdLimit - 5) {
+                overspeedHits = 0
+                overspeedActive = false
+            }
+        } else {
+            overspeedHits = 0
+            overspeedActive = false
+        }
 
         // 4. Chẩn đoán sớm quạt két nước / giắc quạt lỏng (đặc thù Fadil) & van hằng nhiệt
         if (prefs.fanThermostatWatchEnabled && ect != null && isEngineRunning) {

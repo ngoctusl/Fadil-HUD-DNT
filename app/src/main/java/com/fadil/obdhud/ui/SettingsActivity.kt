@@ -256,6 +256,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.swCooldownAssist.isChecked = prefs.cooldownAssistEnabled
         binding.swIdlingAlert.isChecked = prefs.idlingAlertEnabled
         binding.etIdlingMin.setText(prefs.idlingAlertMinutes.toString())
+        binding.swAutoSkipYtAds.isChecked = prefs.autoSkipYouTubeAdsEnabled
+        binding.swOverspeedAlert.isChecked = prefs.overspeedAlertEnabled
+        binding.etOverspeedLimit.setText(prefs.overspeedLimitKmh.toString())
         binding.swFuelEco.isChecked = prefs.fuelEcoEnabled
         binding.swAltitudeSlope.isChecked = prefs.altitudeSlopeEnabled
         binding.swHealthScore.isChecked = prefs.healthScoreEnabled
@@ -694,6 +697,9 @@ class SettingsActivity : AppCompatActivity() {
         prefs.cooldownAssistEnabled = binding.swCooldownAssist.isChecked
         prefs.idlingAlertEnabled = binding.swIdlingAlert.isChecked
         prefs.idlingAlertMinutes = binding.etIdlingMin.text.toString().toIntOrNull() ?: 5
+        prefs.autoSkipYouTubeAdsEnabled = binding.swAutoSkipYtAds.isChecked
+        prefs.overspeedAlertEnabled = binding.swOverspeedAlert.isChecked
+        prefs.overspeedLimitKmh = (binding.etOverspeedLimit.text.toString().toIntOrNull() ?: 80).coerceIn(30, 140)
         prefs.fuelEcoEnabled = binding.swFuelEco.isChecked
         prefs.altitudeSlopeEnabled = binding.swAltitudeSlope.isChecked
         prefs.healthScoreEnabled = binding.swHealthScore.isChecked

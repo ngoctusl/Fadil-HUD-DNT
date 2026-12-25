@@ -234,6 +234,37 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_MIC_SENSITIVITY_PCT, 120).coerceIn(50, 300)
         set(value) = prefs.edit().putInt(KEY_MIC_SENSITIVITY_PCT, value.coerceIn(50, 300)).apply()
 
+    /** Tự động bấm "Bỏ qua quảng cáo" YouTube trên đầu OXPRO qua Trợ năng. */
+    var autoSkipYouTubeAdsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SKIP_YT_ADS, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_SKIP_YT_ADS, value).apply()
+
+    /** Cảnh báo giọng nói khi vượt tốc độ cài đặt (hoạt động cả GPS lẫn OBD2). */
+    var overspeedAlertEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OVERSPEED_ALERT_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_OVERSPEED_ALERT_ENABLED, value).apply()
+
+    var overspeedLimitKmh: Int
+        get() = prefs.getInt(KEY_OVERSPEED_LIMIT_KMH, 80).coerceIn(30, 140)
+        set(value) = prefs.edit().putInt(KEY_OVERSPEED_LIMIT_KMH, value.coerceIn(30, 140)).apply()
+
+    // Địa điểm quen thuộc (Nhà riêng & Cơ quan / Trường học) để dẫn đường 1 câu nói
+    var savedHomeLat: Double
+        get() = prefs.getFloat(KEY_HOME_LAT, Float.NaN).toDouble()
+        set(value) = prefs.edit().putFloat(KEY_HOME_LAT, value.toFloat()).apply()
+
+    var savedHomeLon: Double
+        get() = prefs.getFloat(KEY_HOME_LON, Float.NaN).toDouble()
+        set(value) = prefs.edit().putFloat(KEY_HOME_LON, value.toFloat()).apply()
+
+    var savedWorkLat: Double
+        get() = prefs.getFloat(KEY_WORK_LAT, Float.NaN).toDouble()
+        set(value) = prefs.edit().putFloat(KEY_WORK_LAT, value.toFloat()).apply()
+
+    var savedWorkLon: Double
+        get() = prefs.getFloat(KEY_WORK_LON, Float.NaN).toDouble()
+        set(value) = prefs.edit().putFloat(KEY_WORK_LON, value.toFloat()).apply()
+
     var autoLearnNewVoices: Boolean
         get() = prefs.getBoolean(KEY_AUTO_LEARN_VOICES, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_LEARN_VOICES, value).apply()
@@ -642,6 +673,13 @@ class PrefsManager(context: Context) {
         private const val KEY_CUSTOM_GREETING_TEMPLATE = "custom_greeting_template"
         private const val KEY_STARTUP_GREETING_DELAY_SEC = "startup_greeting_delay_sec"
         private const val KEY_MIC_SENSITIVITY_PCT = "mic_sensitivity_pct"
+        private const val KEY_AUTO_SKIP_YT_ADS = "auto_skip_yt_ads"
+        private const val KEY_OVERSPEED_ALERT_ENABLED = "overspeed_alert_enabled"
+        private const val KEY_OVERSPEED_LIMIT_KMH = "overspeed_limit_kmh"
+        private const val KEY_HOME_LAT = "saved_home_lat"
+        private const val KEY_HOME_LON = "saved_home_lon"
+        private const val KEY_WORK_LAT = "saved_work_lat"
+        private const val KEY_WORK_LON = "saved_work_lon"
         private const val KEY_GEMINI_CHAT_URL = "gemini_chat_url"
         private const val KEY_COPILOT_ATTACH_TELEMETRY = "copilot_attach_telemetry"
         private const val KEY_DRIVE_MOOD = "drive_mood"

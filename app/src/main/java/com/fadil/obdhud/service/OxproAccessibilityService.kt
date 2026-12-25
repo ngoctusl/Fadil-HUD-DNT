@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.fadil.obdhud.assistant.CarAppLauncher
+import com.fadil.obdhud.data.PrefsManager
 import java.util.Locale
 
 /**
@@ -60,6 +61,14 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }
 
+        // 1B. Tự động bấm "Bỏ qua quảng cáo" YouTube rảnh tay khi lái xe (rate-limit 1.1s, siêu nhẹ)
+        if (YOUTUBE_PACKAGES.contains(pkg) && now - lastAutoSkipCheckMs >= 1_100L) {
+            lastAutoSkipCheckMs = now
+            if (PrefsManager(this).autoSkipYouTubeAdsEnabled) {
+                tryAutoSkipYouTubeAd()
+            }
+        }
+
         // 2. Ghi nhận ứng dụng đang mở thực sự (bỏ qua SystemUI, bàn phím, overlay HUD của chính mình)
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (!isIgnoredOverlayOrSystemPackage(pkg)) {
@@ -75,6 +84,29 @@ class OxproAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+        }
+    }
+
+    private var lastAutoSkipCheckMs: Long = 0L
+
+    private fun tryAutoSkipYouTubeAd() {
+        val root = rootInActiveWindow ?: return
+        val knownIds = listOf(
+            "com.google.android.youtube:id/skip_ad_button",
+            "com.google.android.youtube:id/skip_ad_button_text",
+            "com.google.android.youtube:id/modern_skip_ad_text",
+            "app.revanced.android.youtube:id/skip_ad_button",
+            "app.revanced.android.youtube:id/skip_ad_button_text"
+        )
+        for (vid in knownIds) {
+            val found = runCatching { root.findAccessibilityNodeInfosByViewId(vid) }.getOrNull()?.firstOrNull()
+            if (found != null && found.isEnabled && found.isVisibleToUser) {
+                if (clickNodeOrParent(found)) return
+            }
+        }
+        val textNode = findNodeByTextKeywords(root, listOf("bỏ qua quảng cáo", "bo qua quang cao", "skip ad", "skip ads"))
+        if (textNode != null && textNode.isEnabled && textNode.isVisibleToUser) {
+            clickNodeOrParent(textNode)
         }
     }
 
@@ -297,6 +329,13 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private val YOUTUBE_PACKAGES = setOf(
+            "com.google.android.youtube",
+            "app.revanced.android.youtube",
+            "com.vanced.android.youtube",
+            "com.google.android.youtube.tv",
+            "com.liskovsoft.smarttubetv.beta"
+        )
         @Volatile
         var instance: OxproAccessibilityService? = null
             private set
