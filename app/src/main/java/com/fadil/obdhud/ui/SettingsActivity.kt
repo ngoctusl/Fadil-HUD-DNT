@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import java.util.Locale
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.AdapterView
@@ -72,9 +73,17 @@ class SettingsActivity : AppCompatActivity() {
         setupListeners()
     }
 
+    private val micTestLines = ArrayDeque<String>()
+
     override fun onResume() {
         super.onResume()
         updatePermissionStatusTexts()
+        updateOxproPermissionCard()
+    }
+
+    override fun onPause() {
+        stopLiveMicTestMode()
+        super.onPause()
     }
 
     private fun setupSpinners() {
@@ -191,6 +200,23 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+        binding.btnTestMicAsr.setOnClickListener {
+            if (AlwaysOnVoiceWatcher.isMicTestModeActive) {
+                stopLiveMicTestMode()
+            } else {
+                startLiveMicTestMode()
+            }
+        }
+        binding.btnEnableOxproAccessibility.setOnClickListener {
+            OxproSystemController.openAccessibilitySettings(this)
+        }
+        binding.btnEnableOxproUsageStats.setOnClickListener {
+            OxproSystemController.openUsageStatsSettings(this)
+        }
+        binding.btnEnableOxproWriteSettings.setOnClickListener {
+            OxproSystemController.openWriteSettingsPermission(this)
+        }
+        updateOxproPermissionCard()
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
         binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
@@ -1065,6 +1091,62 @@ class SettingsActivity : AppCompatActivity() {
             else -> "Nhanh gọn"
         }
         return String.format(java.util.Locale.US, "Tốc độ đọc: %.2fx (%s)", rate, desc)
+    }
+
+    private fun startLiveMicTestMode() {
+        micTestLines.clear()
+        AlwaysOnVoiceWatcher.isMicTestModeActive = true
+        binding.btnTestMicAsr.text = "⏹ Dừng thử"
+        binding.tvMicTestStatus.text = "🔴 Đang nghe..."
+        binding.tvMicTestTranscript.text = "🎤 Hãy nói thử một câu bình thường (nhỏ hoặc vừa) — chữ nhận diện sẽ hiện ngay tại đây..."
+
+        AlwaysOnVoiceWatcher.liveTestLevelListener = { level01, rms, inSpeech ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    binding.pbMicTestLevel.progress = (level01 * 100f).toInt().coerceIn(0, 100)
+                    binding.tvMicTestStatus.text = if (inSpeech) {
+                        "🟢 Đang bắt giọng (RMS ${rms.toInt()})"
+                    } else {
+                        "⚪ Chờ giọng (RMS ${rms.toInt()})"
+                    }
+                }
+            }
+        }
+        AlwaysOnVoiceWatcher.liveTestTranscriptListener = { text, engineTag ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
+                    micTestLines.addFirst("[$timeStr • $engineTag] $text")
+                    while (micTestLines.size > 4) micTestLines.removeLast()
+                    binding.tvMicTestTranscript.text = micTestLines.joinToString("\n")
+                }
+            }
+        }
+    }
+
+    private fun stopLiveMicTestMode() {
+        AlwaysOnVoiceWatcher.isMicTestModeActive = false
+        AlwaysOnVoiceWatcher.liveTestLevelListener = null
+        AlwaysOnVoiceWatcher.liveTestTranscriptListener = null
+        if (!isFinishing && !isDestroyed) {
+            binding.btnTestMicAsr.text = "🎤 Thử nhận diện chữ"
+            binding.pbMicTestLevel.progress = 0
+            binding.tvMicTestStatus.text = "Đã dừng"
+        }
+    }
+
+    private fun updateOxproPermissionCard() {
+        val accOk = OxproSystemController.isAccessibilityEnabled(this)
+        val usageOk = OxproSystemController.hasUsageStatsPermission(this)
+        val writeOk = OxproSystemController.hasWriteSettingsPermission(this)
+        val fg = OxproSystemController.getCurrentForegroundApp(this)?.second ?: "Chưa đọc được"
+        binding.tvOxproPermStatus.text = buildString {
+            append(if (accOk) "✅ Trợ năng OXPRO: ĐÃ BẬT (đóng hẳn app, chia đôi, bấm nút)\n" else "⚠️ Trợ năng OXPRO: Chưa bật (bấm nút bên dưới -> Fadil HUD)\n")
+            append(if (usageOk) "✅ Đọc App đang mở: Đã cấp" else "○ Đọc App đang mở: Chưa cấp")
+            append("  •  ")
+            append(if (writeOk) "✅ Độ sáng: Đã cấp" else "○ Độ sáng: Chưa cấp")
+            if (accOk || usageOk) append("\n📱 App gần nhất nhận được: $fg")
+        }
     }
 
     private fun formatMicSensitivityLabel(pct: Int): String {

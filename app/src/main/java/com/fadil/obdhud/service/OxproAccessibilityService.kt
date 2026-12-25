@@ -1,0 +1,304 @@
+package com.fadil.obdhud.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.fadil.obdhud.assistant.CarAppLauncher
+import java.util.Locale
+
+/**
+ * Dịch vụ Trợ năng chuyên dụng cho đầu Android ô tô OXPRO X360 (FYT/UIS7862):
+ * - Nhận biết tức thì (<50ms) ứng dụng nào đang mở trên màn hình & lịch sử app gần đây.
+ * - Hỗ trợ đóng hẳn (Buộc dừng / Force Stop) bất kỳ ứng dụng nào theo lệnh giọng nói mà không cần root.
+ * - Thực thi các thao tác hệ thống: Quay lại, Trang chủ, Đa nhiệm, Chia đôi màn hình, Thông báo, Chụp màn hình.
+ * - Đọc tóm tắt nội dung đang hiện trên màn hình và bấm nút trên màn hình bằng giọng nói (VD: "Bỏ qua quảng cáo").
+ */
+class OxproAccessibilityService : AccessibilityService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        isConnected = true
+    }
+
+    override fun onDestroy() {
+        if (instance === this) {
+            instance = null
+        }
+        isConnected = false
+        clearForceStopState()
+        super.onDestroy()
+    }
+
+    override fun onInterrupt() {
+        // Không cần xử lý đặc biệt
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val pkg = event.packageName?.toString()?.trim().orEmpty()
+        if (pkg.isBlank()) return
+
+        // 1. Luồng tự động bấm "Buộc dừng" -> "OK" khi người dùng ra lệnh tắt hẳn 1 app
+        val now = System.currentTimeMillis()
+        if (pendingForceStopPkg != null) {
+            if (now > pendingForceStopExpireMs) {
+                clearForceStopState()
+            } else if (pkg == "com.android.settings" || pkg.contains("settings")) {
+                handlePendingForceStopWindow()
+                return
+            }
+        }
+
+        // 2. Ghi nhận ứng dụng đang mở thực sự (bỏ qua SystemUI, bàn phím, overlay HUD của chính mình)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (!isIgnoredOverlayOrSystemPackage(pkg)) {
+                val label = CarAppLauncher.getAppLabel(this, pkg)
+                currentForegroundPackage = pkg
+                currentForegroundLabel = label
+                lastForegroundUpdateMs = now
+                synchronized(recentAppsLock) {
+                    recentApps.removeAll { it.first == pkg }
+                    recentApps.addFirst(pkg to label)
+                    while (recentApps.size > 10) {
+                        recentApps.removeLast()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isIgnoredOverlayOrSystemPackage(pkg: String): Boolean {
+        if (pkg == packageName) return true
+        val low = pkg.lowercase(Locale.ROOT)
+        return low == "com.android.systemui" ||
+            low.contains("inputmethod") ||
+            low.contains("keyboard") ||
+            low.contains("gboard") ||
+            low.contains("labankey") ||
+            low == "android"
+    }
+
+    /**
+     * Khởi chạy quy trình tự động mở Thông tin ứng dụng -> bấm "Buộc dừng" -> xác nhận "OK" -> về màn hình chính.
+     */
+    fun requestForceStopPackage(targetPkg: String, returnHomeAfter: Boolean = true): Boolean {
+        if (targetPkg.isBlank() || targetPkg == packageName) return false
+        pendingForceStopPkg = targetPkg
+        pendingForceStopStage = 1
+        pendingForceStopReturnHome = returnHomeAfter
+        pendingForceStopExpireMs = System.currentTimeMillis() + 5_500L
+
+        return runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$targetPkg")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            startActivity(intent)
+            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 450L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 1_050L)
+            true
+        }.getOrElse {
+            clearForceStopState()
+            false
+        }
+    }
+
+    private fun handlePendingForceStopWindow() {
+        val target = pendingForceStopPkg ?: return
+        if (System.currentTimeMillis() > pendingForceStopExpireMs) {
+            clearForceStopState()
+            return
+        }
+        val root = rootInActiveWindow ?: return
+
+        if (pendingForceStopStage == 1) {
+            val stopNode = findNodeByTextKeywords(
+                root,
+                listOf("buộc dừng", "buoc dung", "force stop", "dừng ứng dụng", "tat ung dung", "buộc đóng")
+            )
+            if (stopNode != null) {
+                if (!stopNode.isEnabled) {
+                    // Ứng dụng đã tắt sẵn từ trước
+                    val goHome = pendingForceStopReturnHome
+                    clearForceStopState()
+                    if (goHome) {
+                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 160L)
+                    }
+                    return
+                }
+                if (clickNodeOrParent(stopNode)) {
+                    pendingForceStopStage = 2
+                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 320L)
+                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 750L)
+                }
+            }
+        } else if (pendingForceStopStage == 2) {
+            // Ưu tiên nút xác nhận dialog (android:id/button1) hoặc chữ OK / Buộc dừng
+            val confirmBtn = root.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
+                ?: findNodeByTextKeywords(
+                    root,
+                    listOf("ok", "buộc dừng", "buoc dung", "force stop", "đồng ý", "dong y", "xác nhận")
+                )
+            if (confirmBtn != null && confirmBtn.isEnabled) {
+                if (clickNodeOrParent(confirmBtn)) {
+                    val goHome = pendingForceStopReturnHome
+                    clearForceStopState()
+                    synchronized(recentAppsLock) {
+                        recentApps.removeAll { it.first == target }
+                    }
+                    if (currentForegroundPackage == target) {
+                        currentForegroundPackage = ""
+                        currentForegroundLabel = ""
+                    }
+                    if (goHome) {
+                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 240L)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearForceStopState() {
+        pendingForceStopPkg = null
+        pendingForceStopStage = 0
+        pendingForceStopExpireMs = 0L
+    }
+
+    fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+    fun performBackAction(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun performRecentsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+    fun performNotificationsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    fun performQuickSettingsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+    fun performSplitScreenAction(): Boolean = performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+
+    fun performScreenshotAction(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        } else {
+            false
+        }
+    }
+
+    /**
+     * Bấm vào nút/chữ đang hiển thị trên màn hình OXPRO theo giọng nói (VD: "Bỏ qua quảng cáo", "Tiếp tục", "Phát").
+     */
+    fun clickNodeBySpokenText(spokenQuery: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val norm = CarAppLauncher.foldVietnamese(spokenQuery)
+        if (norm.length < 2) return false
+        val keywords = mutableListOf(norm)
+        if (norm.contains("bo qua") || norm.contains("quang cao")) {
+            keywords.addAll(listOf("bỏ qua quảng cáo", "bỏ qua", "skip ad", "skip ads", "skip"))
+        }
+        val target = findNodeByTextKeywords(root, keywords) ?: return false
+        return clickNodeOrParent(target)
+    }
+
+    /**
+     * Đọc nhanh tối đa [maxItems] dòng chữ chính đang hiển thị trên màn hình hiện tại.
+     */
+    fun readVisibleScreenSummary(maxItems: Int = 6): String {
+        val root = rootInActiveWindow ?: return ""
+        val items = LinkedHashSet<String>()
+        collectReadableTexts(root, items, maxItems)
+        return items.joinToString(", ")
+    }
+
+    private fun collectReadableTexts(node: AccessibilityNodeInfo?, out: LinkedHashSet<String>, maxItems: Int) {
+        if (node == null || out.size >= maxItems) return
+        val txt = node.text?.toString()?.trim().orEmpty()
+        if (txt.length in 2..48 && !txt.all { it.isDigit() || it == ':' || it == '/' || it == '.' }) {
+            out.add(txt)
+        }
+        if (out.size >= maxItems) return
+        for (i in 0 until node.childCount) {
+            collectReadableTexts(node.getChild(i), out, maxItems)
+            if (out.size >= maxItems) break
+        }
+    }
+
+    private fun findNodeByTextKeywords(
+        node: AccessibilityNodeInfo?,
+        keywords: List<String>
+    ): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val textNorm = CarAppLauncher.foldVietnamese(node.text?.toString().orEmpty())
+        val descNorm = CarAppLauncher.foldVietnamese(node.contentDescription?.toString().orEmpty())
+        for (kw in keywords) {
+            val kwNorm = CarAppLauncher.foldVietnamese(kw)
+            if (kwNorm.isBlank()) continue
+            if (textNorm == kwNorm || descNorm == kwNorm ||
+                (kwNorm.length >= 4 && (textNorm.contains(kwNorm) || descNorm.contains(kwNorm)))
+            ) {
+                return node
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val found = findNodeByTextKeywords(node.getChild(i), keywords)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+        var cur: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (cur != null && depth < 5) {
+            if (cur.isClickable && cur.isEnabled) {
+                if (cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            cur = cur.parent
+            depth++
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    companion object {
+        @Volatile
+        var instance: OxproAccessibilityService? = null
+            private set
+
+        @Volatile
+        var isConnected: Boolean = false
+            private set
+
+        @Volatile
+        var currentForegroundPackage: String = ""
+            private set
+
+        @Volatile
+        var currentForegroundLabel: String = ""
+            private set
+
+        @Volatile
+        var lastForegroundUpdateMs: Long = 0L
+            private set
+
+        private val recentAppsLock = Any()
+        private val recentApps = ArrayDeque<Pair<String, String>>()
+
+        @Volatile
+        private var pendingForceStopPkg: String? = null
+        @Volatile
+        private var pendingForceStopStage: Int = 0
+        @Volatile
+        private var pendingForceStopReturnHome: Boolean = true
+        @Volatile
+        private var pendingForceStopExpireMs: Long = 0L
+
+        fun getRecentAppsSnapshot(limit: Int = 5): List<Pair<String, String>> {
+            synchronized(recentAppsLock) {
+                return recentApps.take(limit)
+            }
+        }
+    }
+}

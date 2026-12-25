@@ -20,6 +20,7 @@ import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.service.ObdForegroundService
+import com.fadil.obdhud.service.OxproAccessibilityService
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -413,20 +414,130 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 
-        // 6F. Hỏi tình trạng màn hình OXPRO & kết nối Wi-Fi hoàn toàn OFFLINE
-        if (lower.contains("màn hình thế nào") || lower.contains("thông số màn hình") || lower.contains("nhiệt độ màn hình") || lower.contains("wi-fi thế nào") || lower.contains("wifi thế nào")) {
-            val parts = mutableListOf<String>()
-            telemetry?.headUnitTempC?.let { parts.add("Nhiệt độ chip màn hình OXPRO đang là $it độ C") }
-            telemetry?.freeRamPct?.let { parts.add("RAM còn trống $it phần trăm") }
-            val net = if (telemetry?.isOnline == true) {
-                val bars = telemetry.wifiLevel.coerceIn(0, 4)
-                "Wi-Fi đang kết nối mức $bars trên 4 vạch"
-            } else {
-                "hiện chưa có kết nối mạng"
+        // 6F. Hỏi ứng dụng đang mở, nội dung màn hình & toàn bộ tình trạng đầu OXPRO (100% OFFLINE)
+        if (lower.contains("đang mở app") || lower.contains("đang mở ứng dụng") || lower.contains("app nào đang mở") ||
+            lower.contains("app gì đang mở") || lower.contains("màn hình đang mở") || lower.contains("đang chạy app") ||
+            lower.contains("đang chạy ứng dụng") || lower.contains("ứng dụng nào đang chạy") || lower.contains("màn hình đang hiện gì")
+        ) {
+            val fg = OxproSystemController.getCurrentForegroundApp(context)
+            val recent = OxproSystemController.getRecentAppsLabels(context, 4)
+            if (fg != null) {
+                val screenPeek = if (lower.contains("hiện gì") || lower.contains("xem gì")) {
+                    val summary = OxproAccessibilityService.instance?.readVisibleScreenSummary(5).orEmpty()
+                    if (summary.isNotBlank()) " Trên màn hình đang có: $summary." else ""
+                } else ""
+                val recExtra = if (recent.size > 1) " Trước đó vừa mở: ${recent.drop(1).take(2).joinToString(", ")}." else ""
+                return CommandResult(true, "Màn hình OXPRO hiện đang mở ${fg.second} ạ.$screenPeek$recExtra", shouldAutoMinimize = false)
             }
-            parts.add(net)
-            telemetry?.gpsAccuracyM?.let { parts.add("sai số GPS $it mét") }
-            return CommandResult(true, parts.joinToString(", ") + ".", shouldAutoMinimize = false)
+            return CommandResult(
+                true,
+                "Em chưa đọc được tên app đang mở vì chưa bật Trợ năng Fadil-HUD. Anh vào Cài đặt bấm Bật Trợ năng OXPRO giúp em là em biết tuốt luôn nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+
+        if (lower.contains("màn hình thế nào") || lower.contains("thông số màn hình") || lower.contains("nhiệt độ màn hình") ||
+            lower.contains("wi-fi thế nào") || lower.contains("wifi thế nào") || lower.contains("đầu oxpro") ||
+            lower.contains("đầu xe thế nào") || lower.contains("ram còn bao nhiêu") || lower.contains("kiểm tra đầu")
+        ) {
+            return CommandResult(true, OxproSystemController.buildFullOxproStatusReply(context, telemetry), shouldAutoMinimize = false)
+        }
+
+        // 6F2. Can thiệp hệ thống OXPRO bằng giọng nói (chia đôi màn hình, quay lại, đa nhiệm, thông báo, chụp màn hình, dọn RAM, tắt màn hình, bấm nút)
+        if (lower.contains("chia đôi màn hình") || lower.contains("chia màn hình")) {
+            val ok = OxproAccessibilityService.instance?.performSplitScreenAction() == true
+            val reply = if (ok) "Dạ em đã chia đôi màn hình OXPRO rồi ạ!" else "Để chia đôi màn hình bằng giọng nói, anh bật Trợ năng Fadil-HUD trong Cài đặt giúp em nhé!"
+            return CommandResult(true, reply, shouldAutoMinimize = ok)
+        }
+        if (lower == "quay lại" || lower == "trở lại" || lower == "lùi lại" || lower == "back" || lower.endsWith(" quay lại") || lower.endsWith(" trở lại")) {
+            val ok = OxproAccessibilityService.instance?.performBackAction() == true
+            val reply = if (ok) "Dạ đã quay lại." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để bấm Quay lại bằng giọng nói ạ."
+            return CommandResult(true, reply, shouldAutoMinimize = ok)
+        }
+        if (lower.contains("mở đa nhiệm") || lower.contains("xem app gần đây") || lower.contains("ứng dụng gần đây")) {
+            val ok = OxproAccessibilityService.instance?.performRecentsAction() == true
+            val reply = if (ok) "Dạ em mở danh sách ứng dụng gần đây ạ!" else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để mở đa nhiệm bằng giọng nói ạ."
+            return CommandResult(true, reply, shouldAutoMinimize = ok)
+        }
+        if (lower.contains("kéo thanh thông báo") || lower.contains("mở thanh thông báo") || lower.contains("xem thông báo")) {
+            val ok = OxproAccessibilityService.instance?.performNotificationsAction() == true
+            val reply = if (ok) "Dạ em kéo thanh thông báo xuống rồi ạ!" else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để mở thanh thông báo ạ."
+            return CommandResult(true, reply, shouldAutoMinimize = ok)
+        }
+        if (lower.contains("chụp màn hình") || lower.contains("chụp ảnh màn hình")) {
+            val ok = OxproAccessibilityService.instance?.performScreenshotAction() == true
+            val reply = if (ok) "Dạ em đã chụp màn hình OXPRO xong ạ!" else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để chụp màn hình bằng giọng nói ạ."
+            return CommandResult(true, reply, shouldAutoMinimize = ok)
+        }
+        if (lower.contains("dọn ram") || lower.contains("giải phóng ram") || lower.contains("giải phóng bộ nhớ") || lower.contains("tăng tốc màn hình")) {
+            val res = OxproSystemController.cleanHeadUnitRam(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("tắt màn hình") || lower.contains("tối đen màn hình") || lower.contains("ngủ màn hình")) {
+            val res = OxproSystemController.turnOffScreen(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = true)
+        }
+        if (lower.contains("sáng tối đa") || lower.contains("độ sáng tối đa")) {
+            val res = OxproSystemController.setScreenBrightnessPercent(context, 100)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("độ sáng") && Regex("""\d{1,3}""").containsMatchIn(lower)) {
+            val pct = Regex("""\d{1,3}""").find(lower)?.value?.toIntOrNull()
+            if (pct != null && pct in 5..100) {
+                val res = OxproSystemController.setScreenBrightnessPercent(context, pct)
+                return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+            }
+        }
+        if ((lower.contains("âm lượng") || lower.contains("volume")) && Regex("""\d{1,3}""").containsMatchIn(lower)) {
+            val pct = Regex("""\d{1,3}""").find(lower)?.value?.toIntOrNull()
+            if (pct != null && pct in 0..100) {
+                val res = OxproSystemController.setMediaVolumePercent(context, pct)
+                return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+            }
+        }
+        if (lower.contains("bật lại tiếng") || lower.contains("mở lại tiếng") || lower.contains("bỏ tắt tiếng")) {
+            val res = OxproSystemController.setMediaMute(context, false)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("bỏ qua quảng cáo") || lower.startsWith("bấm ") || lower.startsWith("chạm vào ") || lower.startsWith("nhấn ")) {
+            val targetBtn = if (lower.contains("bỏ qua quảng cáo")) {
+                "bỏ qua quảng cáo"
+            } else {
+                extractQuery(text, listOf("bấm vào", "bấm", "chạm vào", "chạm", "nhấn vào", "nhấn", "nút"))
+            }
+            if (targetBtn.length >= 2) {
+                val ok = OxproAccessibilityService.instance?.clickNodeBySpokenText(targetBtn) == true
+                if (ok) {
+                    return CommandResult(true, "Dạ em đã bấm $targetBtn rồi ạ!", shouldAutoMinimize = true)
+                }
+            }
+        }
+
+        // 6F3. Tắt / Đóng ứng dụng theo yêu cầu ("Tắt YouTube", "Đóng Zing MP3", "Tắt app này", "Đóng ứng dụng đang mở"...)
+        if (lower.contains("tắt app này") || lower.contains("đóng app này") || lower.contains("thoát app này") ||
+            lower.contains("tắt ứng dụng này") || lower.contains("đóng ứng dụng này") ||
+            lower.contains("tắt ứng dụng đang mở") || lower.contains("đóng ứng dụng đang mở") ||
+            lower.contains("tắt app đang mở") || lower.contains("đóng app đang mở")
+        ) {
+            val res = OxproSystemController.closeCurrentForegroundApp(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+        }
+
+        if (lower.startsWith("tắt ") || lower.startsWith("đóng ") || lower.startsWith("thoát ") ||
+            lower.contains(" tắt ") || lower.contains(" đóng ") || lower.contains(" thoát ")
+        ) {
+            val closeQuery = extractQuery(
+                text,
+                listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy", "hẳn", "ứng dụng", "app", "tắt", "đóng", "thoát", "đi", "luôn")
+            )
+            val blockedClose = listOf("đèn", "nhạc", "tiếng", "loa", "máy", "màn hình", "mic", "lắng nghe", "hiệu ứng", "tự động", "cảnh báo", "âm thanh", "wi-fi", "wifi", "bluetooth")
+            if (closeQuery.length >= 2 && blockedClose.none { closeQuery.lowercase(Locale.ROOT).startsWith(it) }) {
+                val resolved = CarAppLauncher.resolveAppBySpokenName(context, closeQuery)
+                if (resolved != null) {
+                    val res = OxproSystemController.closeAppBySpokenName(context, closeQuery)
+                    return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+                }
+            }
         }
 
         // 6G. Hỏi sổ xăng & tiền xăng tháng này (không cướp câu hỏi "nên đổ xăng gì", "đổ xăng 92 hay 95")
@@ -665,6 +776,40 @@ object LocalVoiceCommandRouter {
                     if (arg.length >= 4) {
                         val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).driverName.ifBlank { "anh" }
                         CompanionMemoryStore(context).addSpeakerMemory(targetSpk, arg, importance = 4)
+                    }
+                }
+                "CLOSE_APP" -> {
+                    if (arg.length >= 2) {
+                        OxproSystemController.closeAppBySpokenName(context, arg)
+                        executedExternalApp = true
+                    }
+                }
+                "CLOSE_CURRENT" -> {
+                    OxproSystemController.closeCurrentForegroundApp(context)
+                    executedExternalApp = true
+                }
+                "OPEN_APP" -> {
+                    if (arg.length >= 2 && CarAppLauncher.openAppBySpokenName(context, arg).opened) {
+                        executedExternalApp = true
+                    }
+                }
+                "OXPRO" -> {
+                    val up = arg.uppercase(Locale.ROOT)
+                    when {
+                        up == "HOME" -> { OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context); executedExternalApp = true }
+                        up == "BACK" -> { OxproAccessibilityService.instance?.performBackAction(); executedExternalApp = true }
+                        up == "RECENTS" -> { OxproAccessibilityService.instance?.performRecentsAction(); executedExternalApp = true }
+                        up == "SPLIT" -> { OxproAccessibilityService.instance?.performSplitScreenAction(); executedExternalApp = true }
+                        up == "NOTIF" -> { OxproAccessibilityService.instance?.performNotificationsAction(); executedExternalApp = true }
+                        up == "SCREENSHOT" -> { OxproAccessibilityService.instance?.performScreenshotAction() }
+                        up == "CLEAN_RAM" -> { OxproSystemController.cleanHeadUnitRam(context) }
+                        up == "SCREEN_OFF" -> { OxproSystemController.turnOffScreen(context); executedExternalApp = true }
+                        up == "BRIGHTNESS_UP" -> { CarAppLauncher.adjustScreenBrightness(context, increase = true) }
+                        up == "BRIGHTNESS_DOWN" -> { CarAppLauncher.adjustScreenBrightness(context, increase = false) }
+                        up.startsWith("CLICK:") -> {
+                            val btn = arg.substringAfter(":").trim()
+                            if (btn.isNotBlank()) OxproAccessibilityService.instance?.clickNodeBySpokenText(btn)
+                        }
                     }
                 }
                 "HUM" -> {

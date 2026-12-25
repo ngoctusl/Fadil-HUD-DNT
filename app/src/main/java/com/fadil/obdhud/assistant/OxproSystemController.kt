@@ -1,0 +1,434 @@
+package com.fadil.obdhud.assistant
+
+import android.app.ActivityManager
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
+import android.view.KeyEvent
+import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.service.OxproAccessibilityService
+import java.util.Locale
+
+/**
+ * Bộ tổng chỉ huy đầu Android ô tô OXPRO X360 (FYT/UIS7862):
+ * - Biết chính xác ứng dụng đang mở trên màn hình & các ứng dụng gần đây (Trợ năng + UsageStats).
+ * - Tắt hẳn bất kỳ ứng dụng nào người dùng muốn (Media Stop + killBackgroundProcesses + FYT broadcast + Auto Force-Stop qua Trợ năng).
+ * - Đọc toàn bộ tình trạng đầu OXPRO (App đang mở, RAM trống, CPU, âm lượng, độ sáng, Wi-Fi, Bluetooth, GPS) để báo cáo và cấp ngữ cảnh cho AI.
+ * - Can thiệp hệ thống bằng giọng nói: chia đôi màn hình, quay lại, đa nhiệm, thông báo, chụp màn hình, tắt màn hình, chỉnh độ sáng/âm lượng chính xác, dọn RAM, bấm nút trên màn hình.
+ */
+object OxproSystemController {
+
+    data class ActionOutcome(
+        val success: Boolean,
+        val spokenReply: String,
+        val shouldAutoMinimize: Boolean = false
+    )
+
+    private val MEDIA_PACKAGES = setOf(
+        "com.zing.mp3",
+        "com.spotify.music",
+        "com.google.android.apps.youtube.music",
+        "ht.nct",
+        "com.google.android.youtube",
+        "app.revanced.android.youtube",
+        "com.vanced.android.youtube",
+        "com.liskovsoft.smarttubetv.beta",
+        "com.teamsmart.videomanager.tv",
+        "com.syu.radio",
+        "com.fyt.radio",
+        "com.android.fmradio",
+        "com.ss.android.ugc.trill",
+        "com.zhiliaoapp.musically"
+    )
+
+    private val PROTECTED_PACKAGES = setOf(
+        "com.android.systemui",
+        "com.android.settings",
+        "android"
+    )
+
+    fun isAccessibilityEnabled(context: Context): Boolean {
+        if (OxproAccessibilityService.isConnected && OxproAccessibilityService.instance != null) return true
+        return runCatching {
+            val enabled = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            enabled.contains(context.packageName, ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
+    fun hasUsageStatsPermission(context: Context): Boolean {
+        return runCatching {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+    }
+
+    fun hasWriteSettingsPermission(context: Context): Boolean {
+        return runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun openUsageStatsSettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun openWriteSettingsPermission(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    /**
+     * Lấy cặp (packageName, tên hiển thị) của ứng dụng đang mở trên màn hình OXPRO.
+     * Ưu tiên OxproAccessibilityService (<50ms), fallback sang UsageStatsManager.
+     */
+    fun getCurrentForegroundApp(context: Context): Pair<String, String>? {
+        val accPkg = OxproAccessibilityService.currentForegroundPackage
+        if (accPkg.isNotBlank() && accPkg != context.packageName) {
+            val lbl = OxproAccessibilityService.currentForegroundLabel.ifBlank {
+                CarAppLauncher.getAppLabel(context, accPkg)
+            }
+            return accPkg to lbl
+        }
+
+        if (hasUsageStatsPermission(context)) {
+            return runCatching {
+                val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+                val end = System.currentTimeMillis()
+                val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, end - 120_000L, end)
+                    .orEmpty()
+                    .filter { it.packageName != context.packageName && !PROTECTED_PACKAGES.contains(it.packageName) }
+                val latest = stats.maxByOrNull { it.lastTimeUsed } ?: return null
+                latest.packageName to CarAppLauncher.getAppLabel(context, latest.packageName)
+            }.getOrNull()
+        }
+        return null
+    }
+
+    fun getRecentAppsLabels(context: Context, limit: Int = 5): List<String> {
+        val accRecent = OxproAccessibilityService.getRecentAppsSnapshot(limit)
+            .map { it.second }
+            .filter { it.isNotBlank() }
+        if (accRecent.isNotEmpty()) return accRecent
+
+        if (hasUsageStatsPermission(context)) {
+            return runCatching {
+                val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
+                val end = System.currentTimeMillis()
+                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, end - 30 * 60_000L, end)
+                    .orEmpty()
+                    .filter { it.packageName != context.packageName && !PROTECTED_PACKAGES.contains(it.packageName) }
+                    .sortedByDescending { it.lastTimeUsed }
+                    .take(limit)
+                    .map { CarAppLauncher.getAppLabel(context, it.packageName) }
+                    .distinct()
+            }.getOrDefault(emptyList())
+        }
+        return emptyList()
+    }
+
+    private fun isLauncherPackage(context: Context, pkg: String): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homePkg = runCatching {
+            context.packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
+        }.getOrNull()
+        return pkg == homePkg || pkg.lowercase(Locale.ROOT).contains("launcher")
+    }
+
+    /**
+     * Tắt ứng dụng theo tên người dùng nói ("Tắt YouTube", "Đóng Zing MP3", "Tắt Vietmap", "Đóng Zalo"...).
+     */
+    fun closeAppBySpokenName(context: Context, spokenNameRaw: String): ActionOutcome {
+        val resolved = CarAppLauncher.resolveAppBySpokenName(context, spokenNameRaw)
+            ?: return ActionOutcome(false, "Em không tìm thấy ứng dụng \"$spokenNameRaw\" trên màn hình OXPRO ạ.")
+        val (pkg, label) = resolved
+        return closePackageInternal(context, pkg, label)
+    }
+
+    /**
+     * Tắt ứng dụng đang mở ngay trước mắt ("Tắt app này", "Đóng ứng dụng đang mở", "Thoát app này").
+     */
+    fun closeCurrentForegroundApp(context: Context): ActionOutcome {
+        val fg = getCurrentForegroundApp(context)
+        if (fg == null) {
+            CarAppLauncher.goHome(context)
+            return ActionOutcome(
+                true,
+                "Em đã đưa màn hình về trang chủ rồi ạ. Để em biết chính xác app đang mở và đóng hẳn từng app, anh bật giúp em Trợ năng Fadil-HUD trong Cài đặt nhé!"
+            )
+        }
+        val (pkg, label) = fg
+        if (isLauncherPackage(context, pkg)) {
+            return ActionOutcome(true, "Hiện màn hình đang ở trang chủ rồi, không có ứng dụng nào đang mở ạ.")
+        }
+        return closePackageInternal(context, pkg, label)
+    }
+
+    private fun closePackageInternal(context: Context, pkg: String, label: String): ActionOutcome {
+        if (pkg == context.packageName || PROTECTED_PACKAGES.contains(pkg)) {
+            return ActionOutcome(true, "Ứng dụng hệ thống này không nên tắt để tránh lỗi đầu xe ạ.")
+        }
+
+        // 1. Nếu là app nghe nhạc/video hoặc đang có tiếng nhạc -> dừng phát media ngay lập tức
+        val amAudio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (MEDIA_PACKAGES.contains(pkg) || amAudio?.isMusicActive == true) {
+            runCatching {
+                amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+                amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+                amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+                amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
+            }
+        }
+
+        // 2. Nếu app đang nằm ở tiền cảnh -> đưa về Home trước rồi mới kill tiến trình nền
+        val currentFg = getCurrentForegroundApp(context)?.first
+        if (currentFg == pkg) {
+            OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context)
+        }
+
+        // 3. Thử kill background processes chuẩn Android + broadcast đóng app riêng của đầu FYT/SYU
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.killBackgroundProcesses(pkg)
+        }
+        for (action in listOf("com.syu.ms.kill_app", "com.fyt.kill_app", "com.xyauto.kill_app")) {
+            runCatching {
+                context.sendBroadcast(Intent(action).putExtra("package", pkg).putExtra("pkg", pkg))
+            }
+        }
+
+        // 4. Nếu đã bật Trợ năng OXPRO -> tự động bấm "Buộc dừng" -> "OK" -> quay về trang chủ (tắt hẳn 100% mọi app!)
+        val acc = OxproAccessibilityService.instance
+        if (acc != null) {
+            val triggered = acc.requestForceStopPackage(pkg, returnHomeAfter = true)
+            if (triggered) {
+                return ActionOutcome(true, "Dạ em đang đóng hẳn $label ngay ạ!", shouldAutoMinimize = true)
+            }
+        }
+
+        return ActionOutcome(
+            true,
+            "Em đã dừng tiến trình nền của $label rồi ạ. Để tắt hẳn 100% cả app chạy ngầm cứng đầu, anh bật Trợ năng Fadil-HUD trong Cài đặt nhé!",
+            shouldAutoMinimize = true
+        )
+    }
+
+    /**
+     * Dọn RAM an toàn cho đầu OXPRO (dừng các tiến trình nền không thiết yếu, giữ nguyên Fadil-HUD & launcher).
+     */
+    fun cleanHeadUnitRam(context: Context): ActionOutcome {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return ActionOutcome(false, "Chưa đọc được bộ nhớ RAM của đầu màn hình ạ.")
+
+        val beforeInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(beforeInfo)
+        val beforeAvailMb = beforeInfo.availMem / (1024L * 1024L)
+
+        var killedCount = 0
+        runCatching {
+            val installed = context.packageManager.getInstalledApplications(0)
+            for (app in installed) {
+                val pkg = app.packageName
+                if (pkg == context.packageName || PROTECTED_PACKAGES.contains(pkg) || isLauncherPackage(context, pkg)) continue
+                if (pkg.startsWith("com.android.") || pkg.startsWith("com.google.android.gms")) continue
+                runCatching {
+                    am.killBackgroundProcesses(pkg)
+                    killedCount++
+                }
+            }
+        }
+        runCatching { context.sendBroadcast(Intent("com.syu.ms.clean_memory")) }
+
+        val afterInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(afterInfo)
+        val afterAvailMb = afterInfo.availMem / (1024L * 1024L)
+        val totalMb = (afterInfo.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
+        val freePct = ((afterAvailMb * 100L) / totalMb).toInt().coerceIn(0, 100)
+        val gained = (afterAvailMb - beforeAvailMb).coerceAtLeast(0L)
+        val extra = if (gained >= 15L) ", giải phóng thêm khoảng $gained mê-ga-bai" else ""
+
+        return ActionOutcome(
+            true,
+            "Em đã dọn tiến trình nền cho đầu OXPRO xong$extra, RAM trống hiện đạt $freePct phần trăm (${afterAvailMb} mê) ạ!"
+        )
+    }
+
+    /**
+     * Chỉnh độ sáng màn hình chính xác theo phần trăm (0..100%).
+     */
+    fun setScreenBrightnessPercent(context: Context, percent: Int): ActionOutcome {
+        val clamped = percent.coerceIn(5, 100)
+        if (!hasWriteSettingsPermission(context)) {
+            return ActionOutcome(
+                false,
+                "Để em chỉnh độ sáng màn hình OXPRO, anh cấp quyền Thay đổi cài đặt hệ thống trong Cài đặt giúp em nhé!"
+            )
+        }
+        return runCatching {
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val val255 = (clamped * 255 / 100).coerceIn(10, 255)
+            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, val255)
+            ActionOutcome(true, "Đã chỉnh độ sáng màn hình về $clamped phần trăm ạ!")
+        }.getOrElse {
+            ActionOutcome(false, "Đầu màn hình chưa cho phép chỉnh độ sáng trực tiếp ạ.")
+        }
+    }
+
+    /**
+     * Tắt màn hình (chế độ tối đen khi lái đêm trên đầu OXPRO/FYT).
+     */
+    fun turnOffScreen(context: Context): ActionOutcome {
+        for (action in listOf("com.syu.ms.screen_off", "com.fyt.screen.off", "com.xyauto.screen.off", "android.intent.action.SCREEN_OFF_CAR")) {
+            runCatching { context.sendBroadcast(Intent(action)) }
+        }
+        if (hasWriteSettingsPermission(context)) {
+            runCatching {
+                Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 8)
+            }
+        }
+        return ActionOutcome(true, "Đã gửi lệnh tắt sáng màn hình OXPRO để đỡ chói mắt rồi ạ!")
+    }
+
+    /**
+     * Chỉnh âm lượng media chính xác theo phần trăm (0..100%).
+     */
+    fun setMediaVolumePercent(context: Context, percent: Int): ActionOutcome {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return ActionOutcome(false, "Không truy cập được bộ âm thanh đầu xe ạ.")
+        val clamped = percent.coerceIn(0, 100)
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = (max * clamped / 100).coerceIn(0, max)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        return ActionOutcome(true, "Đã chỉnh âm lượng lên $clamped phần trăm ạ!")
+    }
+
+    fun setMediaMute(context: Context, mute: Boolean): ActionOutcome {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return ActionOutcome(false, "Không truy cập được bộ âm thanh đầu xe ạ.")
+        am.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE,
+            0
+        )
+        return ActionOutcome(true, if (mute) "Đã tắt tiếng nhạc trên đầu xe ạ." else "Đã mở lại tiếng nhạc rồi ạ!")
+    }
+
+    /**
+     * Báo cáo đầy đủ tình trạng đầu OXPRO (ứng dụng đang mở, RAM, CPU, độ sáng, âm lượng, Wi-Fi, Bluetooth, GPS).
+     */
+    fun buildFullOxproStatusReply(context: Context, telemetry: TelemetryData?): String {
+        val parts = mutableListOf<String>()
+
+        val fg = getCurrentForegroundApp(context)
+        if (fg != null) {
+            parts.add("Màn hình đang mở ${fg.second}")
+        }
+
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (am != null) {
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            val availMb = mi.availMem / (1024L * 1024L)
+            val totalMb = (mi.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
+            val freePct = ((availMb * 100L) / totalMb).toInt().coerceIn(0, 100)
+            parts.add("RAM trống $freePct phần trăm ($availMb mê)")
+        } else {
+            telemetry?.freeRamPct?.let { parts.add("RAM trống $it phần trăm") }
+        }
+
+        telemetry?.headUnitTempC?.let { parts.add("nhiệt độ chip OXPRO $it độ C") }
+
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audio != null) {
+            val maxV = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val curV = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val volPct = (curV * 100 / maxV).coerceIn(0, 100)
+            parts.add("âm lượng $volPct phần trăm")
+        }
+
+        runCatching {
+            val br = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            if (br >= 0) {
+                val brPct = (br * 100 / 255).coerceIn(1, 100)
+                parts.add("độ sáng $brPct phần trăm")
+            }
+        }
+
+        val btOn = runCatching {
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter: BluetoothAdapter? = bm?.adapter
+            adapter?.isEnabled == true
+        }.getOrDefault(false)
+        parts.add(if (btOn) "Bluetooth đang bật" else "Bluetooth đang tắt")
+
+        if (telemetry?.isOnline == true) {
+            val bars = telemetry.wifiLevel.coerceIn(0, 4)
+            parts.add("mạng đang kết nối $bars trên 4 vạch")
+        } else {
+            parts.add("chưa có kết nối mạng")
+        }
+
+        return parts.joinToString(", ") + "."
+    }
+
+    /**
+     * Tóm tắt ngắn gọn ngữ cảnh đầu OXPRO để nạp vào AI Gemini (biết ngay app đang mở, nhạc, RAM, âm lượng, độ sáng).
+     */
+    fun buildCompactContextForAi(context: Context): String {
+        val items = mutableListOf<String>()
+        getCurrentForegroundApp(context)?.let { items.add("đang mở app ${it.second}") }
+        val recent = getRecentAppsLabels(context, 4)
+        if (recent.size > 1) {
+            items.add("app gần đây: ${recent.drop(1).joinToString(", ")}")
+        }
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audio != null) {
+            val maxV = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val volPct = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxV).coerceIn(0, 100)
+            items.add("âm lượng $volPct%")
+            if (audio.isMusicActive) items.add("đang phát nhạc")
+        }
+        val acc = OxproAccessibilityService.instance
+        if (acc != null) {
+            items.add("Trợ năng OXPRO đã bật (có thể đóng hẳn app, chia đôi màn hình, bấm nút)")
+        }
+        return items.joinToString(", ")
+    }
+}

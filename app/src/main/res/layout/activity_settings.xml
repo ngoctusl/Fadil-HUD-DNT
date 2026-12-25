@@ -368,6 +368,119 @@
                         android:text="Kéo sang phải để tăng độ nhạy (đỡ phải nói to) • Kéo sang trái nếu xe ồn dễ bắt nhầm"
                         android:textColor="#94A3B8"
                         android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <Button
+                            android:id="@+id/btnTestMicAsr"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:backgroundTint="#10B981"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="🎤 Thử nhận diện chữ"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+                        <ProgressBar
+                            android:id="@+id/pbMicTestLevel"
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="0dp"
+                            android:layout_height="10dp"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:max="100"
+                            android:progress="0"
+                            android:progressTint="#38BDF8" />
+                        <TextView
+                            android:id="@+id/tvMicTestStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="Chưa thử"
+                            android:textColor="#94A3B8"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvMicTestTranscript"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="#0B1324"
+                        android:minLines="2"
+                        android:maxLines="4"
+                        android:padding="8dp"
+                        android:text="Bảng kiểm tra giọng nói: bấm «Thử nhận diện chữ» rồi nói thử (vừa nói vừa kéo thanh độ nhạy ở trên) để xem app nghe có ra đúng chữ không."
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="#152238"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🛡️ Quyền điều khiển sâu đầu OXPRO (Đóng app &amp; Biết app đang mở)"
+                        android:textColor="#FBBF24"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/tvOxproPermStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Đang kiểm tra quyền OXPRO..."
+                        android:textColor="#CBD5E1"
+                        android:textSize="11.5sp" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+                        <Button
+                            android:id="@+id/btnEnableOxproAccessibility"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#0EA5E9"
+                            android:text="Bật Trợ năng OXPRO"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11.5sp" />
+                        <Button
+                            android:id="@+id/btnEnableOxproUsageStats"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#334155"
+                            android:text="Đọc App đang mở"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11.5sp" />
+                        <Button
+                            android:id="@+id/btnEnableOxproWriteSettings"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#334155"
+                            android:text="Chỉnh độ sáng"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:layout_marginBottom="6dp" android:background="#152238" android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp">

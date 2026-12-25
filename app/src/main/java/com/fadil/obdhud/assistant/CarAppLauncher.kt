@@ -466,6 +466,85 @@ object CarAppLauncher {
         }.getOrDefault(false)
     }
 
+    fun foldVietnamese(input: String): String = foldVi(input)
+
+    fun getAppLabel(context: Context, packageName: String): String {
+        return runCatching {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(appInfo)?.toString()?.trim().takeIf { !it.isNullOrBlank() } ?: packageName
+        }.getOrElse { packageName }
+    }
+
+    /**
+     * Phân giải tên ứng dụng người dùng nói thành cặp (packageName, tên hiển thị) trên đầu OXPRO.
+     * Dùng chung cho cả lệnh Mở app và lệnh Tắt / Đóng app.
+     */
+    fun resolveAppBySpokenName(context: Context, spokenNameRaw: String): Pair<String, String>? {
+        val norm = foldVi(spokenNameRaw)
+        if (norm.length < 2) return null
+
+        val pm = context.packageManager
+        fun isInstalled(pkg: String): Boolean = runCatching { pm.getApplicationInfo(pkg, 0); true }.getOrDefault(false)
+
+        // 1. Các nhóm đặc thù ô tô (Camera 360, Hành trình, Radio, CarPlay)
+        if (norm.contains("360") || norm.contains("cam 360") || norm.contains("camera 360")) {
+            val saved = PrefsManager(context).cam360Package
+            if (saved.isNotBlank() && isInstalled(saved)) return saved to "Camera 360"
+            CAM360_PACKAGES.firstOrNull { isInstalled(it) }?.let { return it to "Camera 360" }
+        }
+        if (norm.contains("hanh trinh") || norm.contains("dvr") || norm.contains("dashcam")) {
+            DASHCAM_PACKAGES.firstOrNull { isInstalled(it) }?.let { return it to "Camera hành trình" }
+        }
+        if (norm.contains("radio") || norm == "fm" || norm.contains("dai fm")) {
+            RADIO_PACKAGES.firstOrNull { isInstalled(it) }?.let { return it to "Radio FM" }
+        }
+        if (norm.contains("carplay") || norm.contains("zlink") || norm.contains("carlink") || norm.contains("android auto")) {
+            CARPLAY_PACKAGES.firstOrNull { isInstalled(it) }?.let { return it to "CarPlay / Android Auto" }
+        }
+
+        // 2. Bảng ánh xạ tên ứng dụng quen thuộc
+        for ((aliases, pkgs) in APP_ALIAS_PACKAGES) {
+            if (aliases.any { norm == it || norm.contains(it) }) {
+                for (pkg in pkgs) {
+                    if (isInstalled(pkg)) {
+                        return pkg to getAppLabel(context, pkg)
+                    }
+                }
+            }
+        }
+
+        // 3. Khớp mờ trên toàn bộ ứng dụng có icon
+        val installed = listLauncherApps(context)
+        val queryTokens = norm.split(' ').filter { it.length >= 2 }.toSet()
+        var bestApp: InstalledApp? = null
+        var bestScore = 0
+        for (app in installed) {
+            if (app.packageName == context.packageName) continue
+            val lbl = app.labelNorm
+            if (lbl.isBlank()) continue
+            val score = when {
+                lbl == norm -> 100
+                lbl.startsWith(norm) -> 82
+                lbl.contains(norm) -> 70
+                norm.contains(lbl) && lbl.length >= 3 -> 64
+                else -> {
+                    val appTokens = lbl.split(' ').filter { it.length >= 2 }.toSet()
+                    if (queryTokens.isNotEmpty() && appTokens.isNotEmpty()) {
+                        val overlap = queryTokens.count { qt -> appTokens.any { at -> at == qt || at.startsWith(qt) } }
+                        val ratio = overlap.toDouble() / queryTokens.size.toDouble()
+                        if (overlap >= 1 && ratio >= 0.65) (overlap * 22 + (ratio * 20).toInt()) else 0
+                    } else 0
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score
+                bestApp = app
+            }
+        }
+        return if (bestApp != null && bestScore >= 40) bestApp.packageName to bestApp.label else null
+    }
+
     private fun foldVi(input: String): String {
         val lower = input.lowercase(Locale.ROOT).replace('đ', 'd')
         val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)

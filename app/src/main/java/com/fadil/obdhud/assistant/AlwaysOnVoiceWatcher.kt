@@ -461,6 +461,9 @@ class AlwaysOnVoiceWatcher(
                     0f
                 }
                 emitMicLevel(visualVoiceLvl)
+                if (isMicTestModeActive) {
+                    liveTestLevelListener?.invoke(visualVoiceLvl, rms, inSpeech)
+                }
                 // Khuếch đại mềm mượt (Far-Field Software AGC + soft-limiter) riêng cho speechBuf:
                 // Ghế sau nói nhỏ (rms 24..700) được kéo lên rõ tới 5.5x, ghế trước nói to tự nén mượt không vỡ tiếng
                 val targetGain = when {
@@ -602,6 +605,15 @@ class AlwaysOnVoiceWatcher(
                     emitMicLevel(0f, force = true)
                     normalizeUtteranceInPlace(utteranceBuf, capturedLen)
                     val spokenText = zipformerAsr.transcribe(utteranceBuf, capturedLen)?.trim().orEmpty()
+                    if (isMicTestModeActive) {
+                        if (spokenText.isNotBlank()) {
+                            liveTestTranscriptListener?.invoke(spokenText, "Offline AI 68M")
+                        } else if (voicedTotal >= MIN_VOICED_FRAMES) {
+                            liveTestTranscriptListener?.invoke("(Có tiếng nhưng chưa rõ chữ — thử kéo tăng độ nhạy Mic lên)", "Chưa rõ")
+                        }
+                        reportMicState(MicVisualState.STANDBY)
+                        continue
+                    }
                     if (spokenText.length < 2) {
                         // Nếu VAD thu được đoạn thoại dài đáng kể nhưng ASR không tách được chữ rõ -> báo coordinator hỏi lại nếu đang trong mạch hội thoại
                         if (voicedTotal >= MIN_VOICED_FRAMES + 4) {
@@ -710,5 +722,15 @@ class AlwaysOnVoiceWatcher(
         private const val MIN_VOICED_FRAMES = 5             // ~160ms giọng nói tối thiểu -> bắt nhạy từ gọi ngắn ("Fadil", "Con vợ")
         private const val TRIGGER_COOLDOWN_MS = 1_200L
         private const val UNIFIED_COOLDOWN_MS = 350L
+
+        /** Chế độ Thử nhận diện Mic trực tiếp ngay trong Cài đặt (hiển thị sóng + chữ nhận được, không thực thi lệnh). */
+        @Volatile
+        var isMicTestModeActive: Boolean = false
+
+        @Volatile
+        var liveTestLevelListener: ((level01: Float, rms: Float, inSpeech: Boolean) -> Unit)? = null
+
+        @Volatile
+        var liveTestTranscriptListener: ((text: String, engineTag: String) -> Unit)? = null
     }
 }

@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Fadil HUD - DNT</string>
     <string name="settings_title">Cài đặt Fadil HUD - DNT</string>
+    <string name="oxpro_accessibility_desc">Cho phép Fadil HUD nhận biết ứng dụng đang mở trên đầu OXPRO, đóng ứng dụng bằng giọng nói, chia đôi màn hình, quay lại và bấm nút trên màn hình khi lái xe.</string>
 </resources>

@@ -167,6 +167,8 @@ object HeadlessGeminiApiEngine {
             append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi đọc thơ, ca dao hoặc sáng tác thơ (4 đến 8 câu), LUÔN xuống dòng rõ ràng sau mỗi câu thơ để bộ đọc tự động nhận diện vần nhịp và bật nhạc đệm êm. ")
             append("Bối cảnh hiện tại: lúc $timeStr. ")
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
+            val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
+            if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
             if (likes.isNotEmpty()) append("Sở thích đã biết: ${likes.joinToString(", ")}. ")
             if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
@@ -179,7 +181,7 @@ object HeadlessGeminiApiEngine {
             }
             append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường. ")
             append("Nếu người lái muốn thực hiện thao tác thật trên xe (kể cả nói bóng gió tự nhiên như 'chói mắt quá', 'vặn nhỏ nhạc', 'nhớ giúp anh...', 'mở nhạc chill'), hãy trả lời tự nhiên rồi gắn ĐÚNG 1 thẻ lệnh ở cuối câu: ")
-            append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:MEM:chuyện vui/thông tin quan trọng của người đang nói], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Nếu người nói vừa kể chuyện vui hoặc chi tiết cá nhân đáng nhớ, hãy âm thầm gắn [CMD:MEM:...] ở cuối câu. Không giải thích về thẻ lệnh.")
+            append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], [CMD:CLOSE_CURRENT:], [CMD:OXPRO:HOME|BACK|RECENTS|SPLIT|NOTIF|SCREENSHOT|CLEAN_RAM|SCREEN_OFF|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLICK:tên nút], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:MEM:chuyện vui/thông tin quan trọng của người đang nói], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Nếu người nói vừa kể chuyện vui hoặc chi tiết cá nhân đáng nhớ, hãy âm thầm gắn [CMD:MEM:...] ở cuối câu. Không giải thích về thẻ lệnh.")
         }
     }
 
