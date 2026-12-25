@@ -197,7 +197,8 @@ object OfflineVietnameseBrain {
         val userNorm: String,
         val domain: String,
         val reply: String,
-        val timeMs: Long
+        val timeMs: Long,
+        val speakerName: String = ""
     )
 
     private val recentTurns = ArrayDeque<DialogueTurn>()
@@ -207,17 +208,22 @@ object OfflineVietnameseBrain {
     private var activeEntity: String = "none"
     private var activeEntityMs: Long = 0L
 
+    private var currentTurnSpeaker: String = ""
+
     fun getRecentTurnsForLlm(): List<Pair<String, String>> {
         val now = System.currentTimeMillis()
         return recentTurns
             .filter { (now - it.timeMs) <= 10 * 60_000L }
-            .takeLast(5)
-            .map { it.userRaw to it.reply }
+            .takeLast(6)
+            .map { t ->
+                val taggedUser = if (t.speakerName.isNotBlank()) "[${t.speakerName}]: ${t.userRaw}" else t.userRaw
+                taggedUser to t.reply
+            }
     }
 
-    fun recordExternalTurn(userRaw: String, assistantReply: String) {
+    fun recordExternalTurn(userRaw: String, assistantReply: String, speakerName: String? = null) {
         val norm = normalizeAsrPhoneticTypos(foldVi(userRaw))
-        rememberTurn(userRaw, norm, "gemini_headless", assistantReply)
+        rememberTurn(userRaw, norm, "gemini_headless", assistantReply, speakerName?.trim().orEmpty())
         detectAndTrackEntity(norm)
         recordTurn("casual_chat")
     }
@@ -339,11 +345,17 @@ object OfflineVietnameseBrain {
         "Sơn La có hồ thủy điện lớn nhất Đông Nam Á, công suất 2.400 mê-ga-oát, cung cấp nguồn điện cực lớn cho cả nước đấy {driver} ạ!"
     )
 
-    private fun rememberTurn(userRaw: String, userNorm: String, domain: String, reply: String) {
+    private fun rememberTurn(
+        userRaw: String,
+        userNorm: String,
+        domain: String,
+        reply: String,
+        speakerName: String = currentTurnSpeaker
+    ) {
         lastAssistantSpokenReply = reply
         lastDomain = domain
-        recentTurns.addLast(DialogueTurn(userRaw, userNorm, domain, reply, System.currentTimeMillis()))
-        while (recentTurns.size > 6) recentTurns.removeFirst()
+        recentTurns.addLast(DialogueTurn(userRaw, userNorm, domain, reply, System.currentTimeMillis(), speakerName))
+        while (recentTurns.size > 8) recentTurns.removeFirst()
     }
 
     private fun rememberNumeric(value: Double, unit: String) {
@@ -404,6 +416,7 @@ object OfflineVietnameseBrain {
             ?: return null
         val prefs = PrefsManager(context)
         val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
+        currentTurnSpeaker = driver
         return humanizeVietnameseReply(rawReply, driver)
     }
 
@@ -514,8 +527,15 @@ object OfflineVietnameseBrain {
         }
 
         // 0B2. Trí nhớ hội thoại dài hạn: ghi chú nhanh bằng giọng nói, nhớ sở thích & điểm đến
+        if (containsAny(norm, "em nho gi ve", "nho gi ve anh", "nho gi ve chi", "nho gi ve toi", "nho gi ve minh", "nho chuyen cua", "nho ve anh khong", "nho ve toi khong")) {
+            CompanionMemoryStore(context).recallSpeakerMemoriesVi(driver, raw)?.let { recalled ->
+                rememberTurn(raw, norm, "memory", recalled, driver)
+                recordTurn("none")
+                return recalled
+            }
+        }
         tryConversationalMemory(context, raw, norm, driver)?.let {
-            rememberTurn(raw, norm, "memory", it)
+            rememberTurn(raw, norm, "memory", it, driver)
             recordTurn("none")
             return it
         }

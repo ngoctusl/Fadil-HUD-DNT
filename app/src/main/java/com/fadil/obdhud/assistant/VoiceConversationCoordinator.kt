@@ -78,6 +78,15 @@ class VoiceConversationCoordinator(
         val effectiveProfile = if (likelyOwnerVoiceShift) owner else profile
         val isUnknownOrUnnamed = effectiveProfile == null || !effectiveProfile.isNamed
         if (isUnknownOrUnnamed) {
+            // Lưu ngay giọng lạ kèm đoạn thoại chữ dài + ghi âm ngắn để Chủ xe luôn có thể vào Cài đặt nghe lại & xác nhận tên
+            if (effectiveProfile == null && !likelyOwnerVoiceShift && isMeaningfulSentence(spoken)) {
+                voiceprintStore.recordPendingUnnamedVoice(
+                    embedding = sample.embedding,
+                    pitchHz = sample.pitchHz,
+                    transcript = spoken,
+                    pcm = sample.previewPcm
+                )
+            }
             if (prefs.curiousStrangerNamingEnabled &&
                 owner != null &&
                 !likelyOwnerVoiceShift &&

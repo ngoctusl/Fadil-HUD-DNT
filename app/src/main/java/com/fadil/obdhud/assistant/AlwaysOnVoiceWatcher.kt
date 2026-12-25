@@ -558,6 +558,13 @@ class AlwaysOnVoiceWatcher(
                         )
                     }
 
+                    match.profile?.let { matchedProfile ->
+                        voiceprintStore.updateProfileSampleMedia(
+                            id = matchedProfile.id,
+                            transcript = spokenText,
+                            pcm = effectiveSample.previewPcm
+                        )
+                    }
                     lastTriggerMs = now
                     onUnifiedUtterance(spokenText, effectiveSample, match)
                     if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {

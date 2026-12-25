@@ -714,15 +714,20 @@ class SettingsActivity : AppCompatActivity() {
         }
         val labels = profiles.map { p ->
             val ownerTag = if (p.isOwner) "👑 CHỦ XE • " else ""
-            val tag = if (p.isNamed) "✅" else "🆕"
+            val tag = if (p.isNamed) "✅" else "🆕 CHỜ XÁC NHẬN"
             val modelTag = if (p.isNeural) "AI 192D" else "DSP 24D"
             val replyTag = if (p.allowReply) "Trả lời: BẬT" else "Trả lời: TẮT"
-            "$ownerTag$tag ${p.name} • $modelTag (${p.embeddings.size} mẫu) • ${SpeakerVoiceprintEngine.describePitchVi(p.pitchHz)} • $replyTag"
+            val hasClip = p.audioClipPath.isNotBlank() && java.io.File(p.audioClipPath).exists()
+            val clipTag = if (hasClip) " • 🔊 Có ghi âm" else ""
+            val quotePreview = p.sampleTranscript.trim().take(72).let { q ->
+                if (q.isNotBlank()) "\n💬 “$q${if (p.sampleTranscript.length > 72) "…" else ""}”" else ""
+            }
+            "$ownerTag$tag ${p.name} • $modelTag (${p.embeddings.size} mẫu) • ${SpeakerVoiceprintEngine.describePitchVi(p.pitchHz)} • $replyTag$clipTag$quotePreview"
         }.toTypedArray()
 
         val builder = AlertDialog.Builder(this)
             .setTitle("🎙️ Chủ xe & mẫu giọng (${profiles.size}/12) • $aiBadge")
-            .setPositiveButton("➕ Thu mẫu mới (3 câu)") { _, _ ->
+            .setPositiveButton("➕ Thu mẫu mới (6 câu)") { _, _ ->
                 startRecordNewVoiceProfile(makeOwnerIfNone = true)
             }
             .setNegativeButton("Đóng", null)
@@ -752,14 +757,25 @@ class SettingsActivity : AppCompatActivity() {
         store: SpeakerVoiceprintStore,
         profile: SpeakerVoiceprintStore.VoiceProfile
     ) {
+        val clipFile = profile.audioClipPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+        val hasClip = clipFile != null && clipFile.exists() && clipFile.length() > 44L
+        val clipDurText = if (hasClip && clipFile != null) {
+            String.format(java.util.Locale.US, "%.1fs", SpeakerVoiceprintEngine.getPreviewDurationSec(clipFile))
+        } else {
+            ""
+        }
+        val playLabel = if (hasClip) "🔊 Nghe lại đoạn ghi âm ngắn ($clipDurText)" else "🔇 Chưa có đoạn ghi âm ngắn"
         val toggleLabel = if (profile.allowReply) "🔇 Tắt trả lời giọng này" else "🔊 Bật trả lời giọng này"
         val ownerLabel = if (profile.isOwner) "👑 Đang là Chủ xe (có quyền đặt tên)" else "👑 Đặt làm Chủ xe (quyền đặt tên người lạ)"
+
         AlertDialog.Builder(this)
             .setTitle("${if (profile.isOwner) "👑 " else ""}${profile.name} (${profile.embeddings.size} mẫu)")
             .setItems(
                 arrayOf(
+                    playLabel,
+                    "✏️ Xác nhận / Đặt tên người này (xem thoại dài)",
+                    "🧠 Xem trí nhớ & phong cách nói của người này",
                     ownerLabel,
-                    "✏️ Đặt tên / Đổi tên người này",
                     "🎤 Thu thêm 1 mẫu giọng (tăng độ nét)",
                     toggleLabel,
                     "🗑️ Xóa mẫu giọng này"
@@ -767,47 +783,121 @@ class SettingsActivity : AppCompatActivity() {
             ) { _, idx ->
                 when (idx) {
                     0 -> {
+                        if (hasClip && clipFile != null) {
+                            Toast.makeText(this, "🔊 Đang phát đoạn ghi âm ngắn của ${profile.name}...", Toast.LENGTH_SHORT).show()
+                            SpeakerVoiceprintEngine.playPreviewWavAsync(clipFile)
+                        } else {
+                            Toast.makeText(this, "Chưa có đoạn ghi âm cho giọng này (hãy nói vài câu hoặc thu thêm mẫu).", Toast.LENGTH_SHORT).show()
+                        }
+                        showSingleVoiceProfileActionDialog(store, profile)
+                    }
+                    1 -> {
+                        showRenameWithTranscriptAndAudioDialog(store, profile, clipFile, hasClip, clipDurText)
+                    }
+                    2 -> {
+                        val memProfile = com.fadil.obdhud.assistant.CompanionMemoryStore(this).getSpeakerMemoryProfile(profile.name)
+                        val msg = if (memProfile != null) {
+                            val entriesText = if (memProfile.entries.isNotEmpty()) {
+                                memProfile.entries.takeLast(10).reversed().joinToString("\n• ", prefix = "• ") { it.text }
+                            } else {
+                                "Chưa có kỷ niệm cụ thể nào được lưu."
+                            }
+                            "Phong cách nói: ${memProfile.speakingStyle}\nSố lượt trò chuyện: ${memProfile.interactionCount}\nTổng ký ức đã lưu: ${memProfile.entries.size}/200\n\nKý ức gần đây:\n$entriesText"
+                        } else {
+                            "Chưa có dữ liệu trí nhớ riêng cho ${profile.name}. Khi người này nói chuyện với Fadil, xe sẽ tự học phong cách và lưu các câu chuyện/thông tin quan trọng."
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle("🧠 Trí nhớ riêng về ${profile.name}")
+                            .setMessage(msg)
+                            .setPositiveButton("Đóng") { _, _ -> showSingleVoiceProfileActionDialog(store, profile) }
+                            .show()
+                    }
+                    3 -> {
                         store.setOwner(profile.id)
                         Toast.makeText(this, "Đã đặt ${profile.name} làm 👑 Chủ xe!", Toast.LENGTH_SHORT).show()
                         showVoiceProfileManagerDialog()
                     }
-                    1 -> {
-                        val input = android.widget.EditText(this).apply {
-                            setText(if (profile.isNamed) profile.name else "")
-                            hint = "VD: anh Tú, vợ yêu, bạn Nam..."
-                        }
-                        AlertDialog.Builder(this)
-                            .setTitle("Đặt tên mẫu giọng nói")
-                            .setMessage("Fadil sẽ tự xưng hô bằng tên này khi nhận ra giọng nói của họ.")
-                            .setView(input)
-                            .setPositiveButton("Lưu tên") { _, _ ->
-                                val newName = input.text.toString().trim()
-                                if (newName.isNotBlank()) {
-                                    store.renameProfile(profile.id, newName)
-                                    Toast.makeText(this, "Đã đặt tên: $newName", Toast.LENGTH_SHORT).show()
-                                }
-                                showVoiceProfileManagerDialog()
-                            }
-                            .setNegativeButton("Hủy", null)
-                            .show()
-                    }
-                    2 -> {
+                    4 -> {
                         startAddSampleToExistingProfile(store, profile)
                     }
-                    3 -> {
+                    5 -> {
                         store.setAllowReply(profile.id, !profile.allowReply)
                         Toast.makeText(this, "Đã cập nhật quyền trả lời cho ${profile.name}", Toast.LENGTH_SHORT).show()
                         showVoiceProfileManagerDialog()
                     }
-                    4 -> {
+                    6 -> {
+                        SpeakerVoiceprintEngine.stopPreviewPlayback()
                         store.deleteProfile(profile.id)
                         Toast.makeText(this, "Đã xóa ${profile.name}", Toast.LENGTH_SHORT).show()
                         showVoiceProfileManagerDialog()
                     }
                 }
             }
-            .setNegativeButton("Quay lại") { _, _ -> showVoiceProfileManagerDialog() }
+            .setNegativeButton("Quay lại") { _, _ ->
+                SpeakerVoiceprintEngine.stopPreviewPlayback()
+                showVoiceProfileManagerDialog()
+            }
             .show()
+    }
+
+    private fun showRenameWithTranscriptAndAudioDialog(
+        store: SpeakerVoiceprintStore,
+        profile: SpeakerVoiceprintStore.VoiceProfile,
+        clipFile: java.io.File?,
+        hasClip: Boolean,
+        clipDurText: String
+    ) {
+        val transcriptText = profile.sampleTranscript.trim().ifBlank {
+            "(Chưa có đoạn thoại dài ghi nhận — hãy bấm Nghe lại giọng hoặc thu mẫu để phân biệt)"
+        }
+        val input = android.widget.EditText(this).apply {
+            setText(if (profile.isNamed) profile.name else "")
+            hint = "Nhập tên để xác nhận (VD: anh Tú, vợ yêu, bạn Nam...)"
+        }
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (18 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            val tvTranscript = android.widget.TextView(this@SettingsActivity).apply {
+                text = "📝 Đoạn thoại đã ghi nhận:\n“$transcriptText”\n\n${SpeakerVoiceprintEngine.describePitchVi(profile.pitchHz)} • ${profile.embeddings.size} mẫu giọng"
+                textSize = 14f
+                setPadding(0, 0, 0, pad / 2)
+            }
+            addView(tvTranscript)
+            addView(input)
+        }
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("✏️ Xác nhận tên người nói")
+            .setView(container)
+            .setPositiveButton("Lưu tên") { _, _ ->
+                SpeakerVoiceprintEngine.stopPreviewPlayback()
+                val newName = input.text.toString().trim()
+                if (newName.isNotBlank()) {
+                    store.renameProfile(profile.id, newName)
+                    Toast.makeText(this, "✅ Đã xác nhận tên: $newName", Toast.LENGTH_SHORT).show()
+                }
+                showVoiceProfileManagerDialog()
+            }
+            .setNegativeButton("Hủy") { _, _ ->
+                SpeakerVoiceprintEngine.stopPreviewPlayback()
+            }
+            .apply {
+                if (hasClip && clipFile != null) {
+                    setNeutralButton("🔊 Nghe lại ($clipDurText)", null)
+                }
+            }
+            .create()
+
+        dlg.setOnShowListener {
+            if (hasClip && clipFile != null) {
+                dlg.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                    Toast.makeText(this, "🔊 Đang phát đoạn ghi âm ngắn...", Toast.LENGTH_SHORT).show()
+                    SpeakerVoiceprintEngine.playPreviewWavAsync(clipFile)
+                }
+            }
+        }
+        dlg.show()
     }
 
     private fun startAddSampleToExistingProfile(
@@ -836,6 +926,7 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this@SettingsActivity, "Chưa thu được giọng nói rõ ràng, thử lại nhé.", Toast.LENGTH_LONG).show()
             } else {
                 store.addSampleToProfile(profile.id, sample.embedding, sample.pitchHz)
+                store.updateProfileSampleMedia(profile.id, null, sample.previewPcm)
                 Toast.makeText(this@SettingsActivity, "✅ Đã bổ sung mẫu giọng cho ${profile.name}!", Toast.LENGTH_SHORT).show()
             }
             showVoiceProfileManagerDialog()
@@ -890,7 +981,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             AlertDialog.Builder(this@SettingsActivity)
-                .setTitle("✅ Đã thu ${samples.size}/3 câu ${if (isNeural) "AI CAM++ 192D" else "DSP 24D"}")
+                .setTitle("✅ Đã thu ${samples.size}/6 câu ${if (isNeural) "AI CAM++ 192D" else "DSP 24D"}")
                 .setMessage(
                     if (willBeOwner)
                         "Đây là hồ sơ đầu tiên nên sẽ tự động đặt làm 👑 Chủ xe (có quyền đặt tên cho người lạ bằng giọng nói):"
@@ -900,11 +991,17 @@ class SettingsActivity : AppCompatActivity() {
                 .setView(input)
                 .setPositiveButton("Lưu mẫu giọng") { _, _ ->
                     val name = input.text.toString().trim().ifBlank { "Quý khách" }
-                    store.enrollNamedProfile(
+                    val savedProfile = store.enrollNamedProfile(
                         name = name,
                         embeddings = samples.map { it.embedding },
                         pitchHz = avgPitch,
                         makeOwner = willBeOwner
+                    )
+                    val bestClip = samples.mapNotNull { it.previewPcm }.maxByOrNull { it.size }
+                    store.updateProfileSampleMedia(
+                        id = savedProfile.id,
+                        transcript = "Xin chào VinFast Fadil, hôm nay trời đẹp quá (mẫu đăng ký chủ động)",
+                        pcm = bestClip
                     )
                     Toast.makeText(
                         this@SettingsActivity,

@@ -48,9 +48,20 @@ class HeadlessVoiceAssistant(
     private var hasCommittedTurn = false
     private var currentSpeakerName: String? = null
     private var isAutoTriggeredTurn = false
+    private data class QueuedSpeakerTurn(
+        val spoken: String,
+        val speakerName: String?,
+        val isAutoTriggered: Boolean,
+        val enqueuedMs: Long
+    )
+
     private var lastPartialText = ""
     private var partialCommitRunnable: Runnable? = null
     private val requestSeq = AtomicLong(0L)
+    private val speakerQueue = ArrayDeque<QueuedSpeakerTurn>()
+    private var isBusyHandlingTurn = false
+    private var activeTurnSpeaker: String? = null
+    private var busyReleaseRunnable: Runnable? = null
 
     fun toggleListen() {
         mainHandler.post {
@@ -76,15 +87,43 @@ class HeadlessVoiceAssistant(
     fun processUnifiedUtterance(spoken: String, speakerName: String?, isAutoTriggered: Boolean) {
         mainHandler.post {
             if (isListening) return@post
+            val now = System.currentTimeMillis()
+            val resolvedSpeaker = speakerName?.trim()?.takeIf { it.isNotBlank() }
+                ?: PrefsManager(context).driverName.ifBlank { "anh" }
+            val activeSpk = activeTurnSpeaker?.trim()
+            val isDifferentSpeaker = isBusyHandlingTurn &&
+                !activeSpk.isNullOrBlank() &&
+                !activeSpk.equals(resolvedSpeaker, ignoreCase = true)
+
+            if (isDifferentSpeaker) {
+                while (speakerQueue.isNotEmpty() && now - speakerQueue.first().enqueuedMs > 25_000L) {
+                    speakerQueue.removeFirst()
+                }
+                if (speakerQueue.size >= 3) speakerQueue.removeFirst()
+                speakerQueue.addLast(QueuedSpeakerTurn(spoken, resolvedSpeaker, isAutoTriggered, now))
+                onVoiceUiUpdate(
+                    "👥 Đã ghi nhận câu hỏi của $resolvedSpeaker",
+                    "Trả lời xong $activeSpk em sẽ quay sang $resolvedSpeaker ngay...",
+                    false,
+                    3_000L
+                )
+                return@post
+            }
+
             currentSpeakerName = speakerName
             isAutoTriggeredTurn = isAutoTriggered
-            handleSpokenText(spoken)
+            handleSpokenText(spoken, isQueuedFollowUp = false)
         }
     }
 
     fun shutdown() {
         mainHandler.post {
             requestSeq.incrementAndGet()
+            busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+            busyReleaseRunnable = null
+            isBusyHandlingTurn = false
+            activeTurnSpeaker = null
+            speakerQueue.clear()
             clearPartialCommitTimer()
             isListening = false
             runCatching { speechRecognizer?.cancel() }
@@ -308,10 +347,41 @@ class HeadlessVoiceAssistant(
         partialCommitRunnable = null
     }
 
-    private fun handleSpokenText(spoken: String) {
+    private fun scheduleBusyReleaseAndDrain(spokenReplyLen: Int) {
+        busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+        val holdMs = (spokenReplyLen * 62L + 900L).coerceIn(1_800L, 11_000L)
+        val r = Runnable {
+            isBusyHandlingTurn = false
+            activeTurnSpeaker = null
+            drainNextQueuedSpeaker()
+        }
+        busyReleaseRunnable = r
+        mainHandler.postDelayed(r, holdMs)
+    }
+
+    private fun drainNextQueuedSpeaker() {
+        val now = System.currentTimeMillis()
+        while (speakerQueue.isNotEmpty() && now - speakerQueue.first().enqueuedMs > 25_000L) {
+            speakerQueue.removeFirst()
+        }
+        val next = speakerQueue.removeFirstOrNull() ?: return
+        currentSpeakerName = next.speakerName
+        isAutoTriggeredTurn = next.isAutoTriggered
+        handleSpokenText(next.spoken, isQueuedFollowUp = true)
+    }
+
+    private fun handleSpokenText(spoken: String, isQueuedFollowUp: Boolean = false) {
         val reqId = requestSeq.incrementAndGet()
         val telemetry = telemetryProvider()
         val trip = tripStatsProvider()
+        val resolvedSpeaker = currentSpeakerName?.trim()?.takeIf { it.isNotBlank() }
+            ?: PrefsManager(context).driverName.ifBlank { "anh" }
+        isBusyHandlingTurn = true
+        activeTurnSpeaker = resolvedSpeaker
+        val queuePrefix = if (isQueuedFollowUp) "Còn $resolvedSpeaker ơi, " else ""
+
+        // Tự động học phong cách nói & lưu ký ức văn bản riêng cho từng người nói
+        runCatching { CompanionMemoryStore(context).observeSpeakerUtterance(resolvedSpeaker, spoken) }
 
         // Tầng 1: Lệnh điều khiển cục bộ & dẫn đường thông minh tức thì (không mở tab)
         val localRes = LocalVoiceCommandRouter.tryHandleLocalCommand(
@@ -329,10 +399,13 @@ class HeadlessVoiceAssistant(
         if (localRes.handled) {
             val reply = localRes.spokenReply
             if (reply.isNotBlank()) {
-                onVoiceUiUpdate("⚡ Lệnh nhanh", "“$spoken” → $reply", false, 6_000L)
-                onSpeak(reply, false)
+                val finalReply = "$queuePrefix$reply"
+                onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken” → $finalReply", false, 6_000L)
+                onSpeak(finalReply, isQueuedFollowUp)
+                scheduleBusyReleaseAndDrain(finalReply.length)
             } else {
                 onVoiceUiUpdate("⚡ Lệnh nhanh", "Đã thực hiện: $spoken", false, 3_500L)
+                scheduleBusyReleaseAndDrain(25)
             }
             return
         }
@@ -356,19 +429,25 @@ class HeadlessVoiceAssistant(
                 mainHandler.post {
                     if (reqId != requestSeq.get()) return@post
                     if (!aiReply.isNullOrBlank()) {
-                        val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply)
+                        val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply, resolvedSpeaker)
                         val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
-                        OfflineVietnameseBrain.recordExternalTurn(spoken, spokenReply)
-                        val dur = (spokenReply.length * 65L).coerceIn(5_500L, 12_000L)
+                        val finalReply = "$queuePrefix$spokenReply"
+                        OfflineVietnameseBrain.recordExternalTurn(spoken, spokenReply, resolvedSpeaker)
+                        val dur = (finalReply.length * 65L).coerceIn(5_500L, 12_000L)
                         val spkBadge = spkSnap?.let { " • $it" } ?: ""
-                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", spokenReply, false, dur)
-                        onSpeak(spokenReply, false)
+                        onVoiceUiUpdate("✨ Fadil AI$spkBadge", finalReply, false, dur)
+                        onSpeak(finalReply, isQueuedFollowUp)
+                        scheduleBusyReleaseAndDrain(finalReply.length)
                     } else {
                         val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
                         if (!fallback.isNullOrBlank()) {
-                            val dur = (fallback.length * 65L).coerceIn(5_500L, 11_000L)
-                            onVoiceUiUpdate("🚘 Fadil", fallback, false, dur)
-                            onSpeak(fallback, false)
+                            val finalFallback = "$queuePrefix$fallback"
+                            val dur = (finalFallback.length * 65L).coerceIn(5_500L, 11_000L)
+                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", finalFallback, false, dur)
+                            onSpeak(finalFallback, isQueuedFollowUp)
+                            scheduleBusyReleaseAndDrain(finalFallback.length)
+                        } else {
+                            scheduleBusyReleaseAndDrain(10)
                         }
                     }
                 }
@@ -386,10 +465,12 @@ class HeadlessVoiceAssistant(
             requireHighConfidence = isAutoTriggeredTurn
         )
         if (!offlineReply.isNullOrBlank()) {
-            val showDuration = (offlineReply.length * 65L).coerceIn(5_500L, 11_000L)
+            val finalReply = "$queuePrefix$offlineReply"
+            val showDuration = (finalReply.length * 65L).coerceIn(5_500L, 11_000L)
             val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
-            onVoiceUiUpdate("🚘 Fadil$spkBadge", offlineReply, false, showDuration)
-            onSpeak(offlineReply, false)
+            onVoiceUiUpdate("🚘 Fadil$spkBadge", finalReply, false, showDuration)
+            onSpeak(finalReply, isQueuedFollowUp)
+            scheduleBusyReleaseAndDrain(finalReply.length)
             return
         }
 
@@ -415,15 +496,20 @@ class HeadlessVoiceAssistant(
                 requireHighConfidence = false
             )
             if (!naturalReply.isNullOrBlank()) {
-                val showDuration = (naturalReply.length * 65L).coerceIn(5_500L, 11_000L)
+                val finalReply = "$queuePrefix$naturalReply"
+                val showDuration = (finalReply.length * 65L).coerceIn(5_500L, 11_000L)
                 val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
-                onVoiceUiUpdate("🚘 Fadil$spkBadge", naturalReply, false, showDuration)
-                onSpeak(naturalReply, false)
+                onVoiceUiUpdate("🚘 Fadil$spkBadge", finalReply, false, showDuration)
+                onSpeak(finalReply, isQueuedFollowUp)
+                scheduleBusyReleaseAndDrain(finalReply.length)
                 return
             }
         }
         if (isAutoTriggeredTurn && !looksLikeRealQuestion) {
             onVoiceUiClear()
+            isBusyHandlingTurn = false
+            activeTurnSpeaker = null
+            drainNextQueuedSpeaker()
             return
         }
 
@@ -447,12 +533,15 @@ class HeadlessVoiceAssistant(
             mainHandler.post {
                 if (reqId != requestSeq.get()) return@post
                 if (!quickAns.isNullOrBlank()) {
-                    val dur = (quickAns.length * 65L).coerceIn(6_500L, 12_000L)
-                    onVoiceUiUpdate("🌐 Tra cứu nhanh", quickAns, false, dur)
-                    onSpeak(quickAns, false)
+                    val finalAns = "$queuePrefix$quickAns"
+                    val dur = (finalAns.length * 65L).coerceIn(6_500L, 12_000L)
+                    onVoiceUiUpdate("🌐 Tra cứu nhanh • $resolvedSpeaker", finalAns, false, dur)
+                    onSpeak(finalAns, isQueuedFollowUp)
+                    scheduleBusyReleaseAndDrain(finalAns.length)
                 } else {
                     onVoiceUiUpdate("✨ Đang mở Gemini tra chi tiết...", "“$spoken”", false, 4_500L)
-                    onSpeak("Để em mở Gemini tra chi tiết cho $who ngay nhé!", false)
+                    onSpeak("Để em mở Gemini tra chi tiết cho $who ngay nhé!", isQueuedFollowUp)
+                    scheduleBusyReleaseAndDrain(40)
                     runCatching {
                         appCtx.startActivity(
                             Intent(appCtx, GeminiWebViewActivity::class.java).apply {

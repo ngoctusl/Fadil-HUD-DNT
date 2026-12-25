@@ -40,7 +40,7 @@ object HeadlessGeminiApiEngine {
         if (!OnlineQuickLookupEngine.isOnline(context)) return null
 
         val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
-        val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, telemetry, tripStats)
+        val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm()
 
         val contents = JSONArray()
@@ -61,7 +61,7 @@ object HeadlessGeminiApiEngine {
         contents.put(
             JSONObject().apply {
                 put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", userSpoken.trim())))
+                put("parts", JSONArray().put(JSONObject().put("text", "[$driver]: ${userSpoken.trim()}")))
             }
         )
 
@@ -138,6 +138,7 @@ object HeadlessGeminiApiEngine {
         context: Context,
         prefs: PrefsManager,
         driver: String,
+        currentSpoken: String,
         telemetry: TelemetryData?,
         tripStats: TripStats?
     ): String {
@@ -169,12 +170,16 @@ object HeadlessGeminiApiEngine {
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
             if (likes.isNotEmpty()) append("Sở thích đã biết: ${likes.joinToString(", ")}. ")
             if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
+            mem.getAssociativeMemoryForLlm(driver, currentSpoken)?.let { spkMem ->
+                append("Trí nhớ riêng về người đang nói ($driver): $spkMem. ")
+            }
+            append("Trong lịch sử hội thoại có gắn thẻ [Tên]: ở đầu mỗi lượt — hãy phân biệt rõ từng người đang hỏi trên xe, trả lời đúng câu hỏi và gọi đúng tên người đang nói hiện tại là '$driver'. ")
             OfflineVietnameseBrain.getRecentHealthSummaryForLlm()?.let { symptom ->
                 append("Cảnh báo sức khỏe xe gần nhất trong chuyến đi: $symptom. ")
             }
             append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường. ")
             append("Nếu người lái muốn thực hiện thao tác thật trên xe (kể cả nói bóng gió tự nhiên như 'chói mắt quá', 'vặn nhỏ nhạc', 'nhớ giúp anh...', 'mở nhạc chill'), hãy trả lời tự nhiên rồi gắn ĐÚNG 1 thẻ lệnh ở cuối câu: ")
-            append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Không giải thích về thẻ lệnh.")
+            append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:MEM:chuyện vui/thông tin quan trọng của người đang nói], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Nếu người nói vừa kể chuyện vui hoặc chi tiết cá nhân đáng nhớ, hãy âm thầm gắn [CMD:MEM:...] ở cuối câu. Không giải thích về thẻ lệnh.")
         }
     }
 

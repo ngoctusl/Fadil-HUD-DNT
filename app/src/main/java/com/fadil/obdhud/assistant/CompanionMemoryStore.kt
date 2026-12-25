@@ -327,4 +327,349 @@ class CompanionMemoryStore(context: Context) {
         save(st.copy(recentSpokenIds = updatedIds))
         return chosen.second
     }
+
+    data class MemoryEntry(
+        val text: String,
+        val importance: Int = 3,       // 1..5 (5 = cốt lõi / kỷ niệm rất quan trọng)
+        val recallCount: Int = 0,      // số lần được gợi nhớ (càng nhắc càng bền như trí nhớ con người)
+        val createdMs: Long = 0L,
+        val lastRecalledMs: Long = 0L
+    )
+
+    data class SpeakerMemoryProfile(
+        val displayName: String,
+        val speakingStyle: String = "tự nhiên, thân thiện",
+        val entries: List<MemoryEntry> = emptyList(),
+        val interactionCount: Int = 0,
+        val lastSeenMs: Long = 0L
+    )
+
+    private fun speakerKey(name: String): String =
+        name.trim().lowercase(Locale("vi", "VN")).replace(Regex("""\s+"""), " ")
+
+    private fun tokenizeViKeywords(text: String): Set<String> {
+        val stop = setOf(
+            "la", "va", "cua", "cho", "voi", "nhung", "thi", "ma", "nay", "kia", "do",
+            "anh", "chi", "em", "toi", "minh", "ban", "noi", "hoi", "ngay", "hom", "nay",
+            "mot", "hai", "cac", "nhieu", "rat", "qua", "lam", "nhe", "nha", "roi", "chua",
+            "co", "khong", "duoc", "bi", "se", "dang", "da", "o", "tai", "ve", "len", "xuong"
+        )
+        val folded = java.text.Normalizer.normalize(text.lowercase(Locale("vi", "VN")), java.text.Normalizer.Form.NFD)
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .replace('đ', 'd')
+        return folded.split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 2 && it !in stop }
+            .toSet()
+    }
+
+    @Synchronized
+    private fun loadAllSpeakerMemories(): MutableMap<String, SpeakerMemoryProfile> {
+        val map = linkedMapOf<String, SpeakerMemoryProfile>()
+        if (!speakerMemoryFile.exists()) return map
+        runCatching {
+            val root = JSONObject(speakerMemoryFile.readText())
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val obj = root.optJSONObject(k) ?: continue
+                val entries = mutableListOf<MemoryEntry>()
+
+                // Đọc định dạng mới (entries có trọng số & số lần nhớ lại)
+                val entArr = obj.optJSONArray("entries")
+                if (entArr != null) {
+                    for (i in 0 until entArr.length()) {
+                        val eObj = entArr.optJSONObject(i) ?: continue
+                        val txt = eObj.optString("text", "").trim()
+                        if (txt.isNotBlank()) {
+                            entries.add(
+                                MemoryEntry(
+                                    text = txt,
+                                    importance = eObj.optInt("importance", 3).coerceIn(1, 5),
+                                    recallCount = eObj.optInt("recallCount", 0).coerceAtLeast(0),
+                                    createdMs = eObj.optLong("createdMs", 0L),
+                                    lastRecalledMs = eObj.optLong("lastRecalledMs", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+                // Tương thích ngược với mảng chuỗi "memories" cũ nếu có
+                if (entries.isEmpty()) {
+                    val memArr = obj.optJSONArray("memories")
+                    if (memArr != null) {
+                        val now = System.currentTimeMillis()
+                        for (i in 0 until memArr.length()) {
+                            val s = memArr.optString(i).trim()
+                            if (s.isNotBlank()) {
+                                entries.add(MemoryEntry(text = s, importance = 3, createdMs = now))
+                            }
+                        }
+                    }
+                }
+                map[k] = SpeakerMemoryProfile(
+                    displayName = obj.optString("displayName", k),
+                    speakingStyle = obj.optString("speakingStyle", "tự nhiên, thân thiện"),
+                    entries = entries,
+                    interactionCount = obj.optInt("interactionCount", 0),
+                    lastSeenMs = obj.optLong("lastSeenMs", 0L)
+                )
+            }
+        }
+        return map
+    }
+
+    @Synchronized
+    private fun saveAllSpeakerMemories(map: Map<String, SpeakerMemoryProfile>) {
+        runCatching {
+            val root = JSONObject()
+            for ((k, p) in map) {
+                val entArr = JSONArray()
+                // Giữ tối đa 200 ký ức văn bản cho mỗi người nói (ưu tiên ký ức quan trọng + hay nhắc + mới nhất)
+                val trimmed = if (p.entries.size > MAX_MEMORIES_PER_SPEAKER) {
+                    p.entries.sortedByDescending {
+                        it.importance * 10.0 + it.recallCount * 2.5 + (it.createdMs / 86_400_000.0) * 0.01
+                    }.take(MAX_MEMORIES_PER_SPEAKER).sortedBy { it.createdMs }
+                } else {
+                    p.entries
+                }
+                for (e in trimmed) {
+                    entArr.put(
+                        JSONObject().apply {
+                            put("text", e.text)
+                            put("importance", e.importance)
+                            put("recallCount", e.recallCount)
+                            put("createdMs", e.createdMs)
+                            put("lastRecalledMs", e.lastRecalledMs)
+                        }
+                    )
+                }
+                root.put(
+                    k,
+                    JSONObject().apply {
+                        put("displayName", p.displayName)
+                        put("speakingStyle", p.speakingStyle)
+                        put("entries", entArr)
+                        put("interactionCount", p.interactionCount)
+                        put("lastSeenMs", p.lastSeenMs)
+                    }
+                )
+            }
+            // Lưu dạng văn bản JSON dễ đọc (plain-text readable storage)
+            speakerMemoryFile.writeText(root.toString(2))
+        }
+    }
+
+    private fun mergeOrAddEntry(
+        existing: List<MemoryEntry>,
+        newText: String,
+        importance: Int,
+        now: Long
+    ): List<MemoryEntry> {
+        val clean = newText.trim().take(220)
+        if (clean.length < 4) return existing
+        val newKw = tokenizeViKeywords(clean)
+        val list = existing.toMutableList()
+
+        // Hợp nhất ký ức trùng chủ đề (Memory Consolidation như não người)
+        val dupIdx = list.indexOfFirst { old ->
+            if (old.text.equals(clean, ignoreCase = true)) return@indexOfFirst true
+            val oldKw = tokenizeViKeywords(old.text)
+            if (oldKw.size < 2 || newKw.size < 2) return@indexOfFirst false
+            val inter = oldKw.intersect(newKw).size
+            val denom = minOf(oldKw.size, newKw.size).coerceAtLeast(1)
+            inter.toFloat() / denom.toFloat() >= 0.55f
+        }
+        if (dupIdx >= 0) {
+            val old = list[dupIdx]
+            val mergedText = if (clean.length >= old.text.length) clean else old.text
+            list[dupIdx] = old.copy(
+                text = mergedText,
+                importance = maxOf(old.importance, importance).coerceAtMost(5),
+                recallCount = old.recallCount + 1,
+                lastRecalledMs = now
+            )
+        } else {
+            list.add(
+                MemoryEntry(
+                    text = clean,
+                    importance = importance.coerceIn(1, 5),
+                    recallCount = 0,
+                    createdMs = now,
+                    lastRecalledMs = now
+                )
+            )
+        }
+        return list
+    }
+
+    /**
+     * Tự động học cách nói chuyện cơ bản và lưu trữ mọi thông tin / câu chuyện vui / chi tiết quan trọng
+     * của TỪNG người nói vào kho văn bản dài hạn (tối đa 200 ký ức/người).
+     */
+    @Synchronized
+    fun observeSpeakerUtterance(speakerName: String, spokenRaw: String) {
+        val cleanName = speakerName.trim()
+        val spoken = spokenRaw.trim()
+        if (cleanName.length < 2 || spoken.length < 4) return
+        val now = System.currentTimeMillis()
+        val key = speakerKey(cleanName)
+        val map = loadAllSpeakerMemories()
+        val old = map[key] ?: SpeakerMemoryProfile(displayName = cleanName)
+
+        val low = spoken.lowercase(Locale("vi", "VN"))
+        val wc = low.split(Regex("""\s+""")).count { it.isNotBlank() }
+        val inferredStyle = when {
+            listOf("haha", "hihi", "buồn cười", "đùa", "trêu", "chém gió", "kể chuyện cười", "đố vui", "nhé em yêu", "con vợ").any { low.contains(it) } ->
+                "vui vẻ, hay trêu đùa thân mật"
+            listOf("mệt", "buồn", "áp lực", "tâm sự", "nhớ nhà", "căng thẳng", "thơ", "ngân nga", "chill").any { low.contains(it) } ->
+                "tình cảm, nhẹ nhàng, hay tâm sự"
+            listOf("làm ơn", "giúp mình", "cảm ơn em", "nhờ em", "ạ").any { low.contains(it) } ->
+                "lịch sự, nhẹ nhàng, gần gũi"
+            wc <= 5 ->
+                "ngắn gọn, dứt khoát, đi thẳng vào ý chính"
+            else -> old.speakingStyle
+        }
+
+        val extracted = extractPersonalMemoryAndImportance(spoken, low)
+        val updatedEntries = if (extracted != null) {
+            mergeOrAddEntry(old.entries, extracted.first, extracted.second, now)
+        } else {
+            old.entries
+        }
+
+        map[key] = old.copy(
+            displayName = cleanName,
+            speakingStyle = inferredStyle,
+            entries = updatedEntries,
+            interactionCount = old.interactionCount + 1,
+            lastSeenMs = now
+        )
+        saveAllSpeakerMemories(map)
+    }
+
+    private fun extractPersonalMemoryAndImportance(raw: String, low: String): Pair<String, Int>? {
+        if (raw.length !in 10..220) return null
+        if (raw.endsWith("?")) return null
+        val highTriggers = listOf(
+            "nhớ giúp", "nhớ cho", "ghi nhớ", "quan trọng là", "đừng quên",
+            "sinh nhật", "kỷ niệm", "nhà tôi ở", "nhà anh ở", "nhà chị ở",
+            "quê tôi ở", "quê anh ở", "quê chị ở", "tôi làm nghề", "anh làm nghề", "chị làm nghề",
+            "vợ tôi", "chồng tôi", "con tôi", "gia đình tôi", "tên thật"
+        )
+        if (highTriggers.any { low.contains(it) }) return raw.trim().take(200) to 5
+
+        val mediumTriggers = listOf(
+            "tôi thích ", "anh thích ", "chị thích ", "em thích ", "mình thích ",
+            "tôi không thích ", "anh không thích ", "chị không thích ", "hay ăn ", "hay uống ",
+            "chuyện vui là", "hôm nay vui quá", "buồn cười quá", "hôm nay tôi vừa",
+            "hôm nay anh vừa", "hôm nay chị vừa", "sắp đi ", "chuẩn bị đi ", "cuối tuần này",
+            "vừa mới ", "mới mua ", "đang làm ", "công việc "
+        )
+        if (mediumTriggers.any { low.contains(it) }) return raw.trim().take(200) to 4
+
+        // Lưu thêm các câu kể chuyện đời thường đủ dài (>= 8 từ, không phải lệnh điều khiển xe)
+        val wc = low.split(Regex("""\s+""")).count { it.isNotBlank() }
+        val isCommand = listOf("bật ", "tắt ", "mở ", "dẫn đường", "tăng âm", "giảm âm", "chuyển bài", "mấy giờ").any { low.startsWith(it) }
+        if (wc >= 8 && !isCommand) {
+            return raw.trim().take(200) to 2
+        }
+        return null
+    }
+
+    @Synchronized
+    fun addSpeakerMemory(speakerName: String, memoryText: String, importance: Int = 4) {
+        val cleanName = speakerName.trim()
+        val cleanMem = memoryText.trim().take(220)
+        if (cleanName.length < 2 || cleanMem.length < 4) return
+        val now = System.currentTimeMillis()
+        val key = speakerKey(cleanName)
+        val map = loadAllSpeakerMemories()
+        val old = map[key] ?: SpeakerMemoryProfile(displayName = cleanName)
+        val updated = mergeOrAddEntry(old.entries, cleanMem, importance, now)
+        map[key] = old.copy(
+            displayName = cleanName,
+            entries = updated,
+            lastSeenMs = now
+        )
+        saveAllSpeakerMemories(map)
+    }
+
+    /**
+     * Truy hồi trí nhớ theo cơ chế liên tưởng như con người:
+     * Chấm điểm = (độ trùng từ khóa bối cảnh * 3.0) + (độ quan trọng * 0.8) + (độ mới) + (số lần gợi nhớ * 0.4).
+     * Chỉ kéo ra tối đa 4 ký ức liên quan nhất + 2 ký ức cốt lõi nhất để prompt gọn mà siêu sâu sắc!
+     */
+    @Synchronized
+    fun getAssociativeMemoryForLlm(speakerName: String, currentSpoken: String): String? {
+        val key = speakerKey(speakerName)
+        val map = loadAllSpeakerMemories()
+        val p = map[key] ?: return null
+        val sb = StringBuilder()
+        sb.append("Phong cách nói chuyện của ${p.displayName}: ${p.speakingStyle} (đã trò chuyện ${p.interactionCount} lần)")
+
+        if (p.entries.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            val queryKw = tokenizeViKeywords(currentSpoken)
+            val scored = p.entries.mapIndexed { idx, e ->
+                val eKw = tokenizeViKeywords(e.text)
+                val overlap = if (queryKw.isNotEmpty() && eKw.isNotEmpty()) queryKw.intersect(eKw).size else 0
+                val ageDays = ((now - e.createdMs).coerceAtLeast(0L) / 86_400_000.0).coerceAtMost(365.0)
+                val recencyBoost = 1.5 / (1.0 + ageDays / 14.0)
+                val score = overlap * 3.0 + e.importance * 0.8 + recencyBoost + e.recallCount.coerceAtMost(10) * 0.4
+                Triple(idx, e, score)
+            }
+
+            val topContext = scored.sortedByDescending { it.third }.take(4)
+            val topCore = scored
+                .filter { s -> topContext.none { it.first == s.first } && s.second.importance >= 4 }
+                .sortedByDescending { it.second.importance * 10 + it.second.recallCount }
+                .take(2)
+            val recalled = (topContext + topCore).distinctBy { it.first }
+
+            if (recalled.isNotEmpty()) {
+                sb.append(". Ký ức gợi nhớ liên quan về ${p.displayName}: ")
+                sb.append(recalled.joinToString("; ") { it.second.text })
+
+                // Củng cố ký ức vừa được gợi lại (tăng recallCount giống trí nhớ sinh học)
+                val updatedEntries = p.entries.toMutableList()
+                for (r in recalled) {
+                    val cur = updatedEntries[r.first]
+                    updatedEntries[r.first] = cur.copy(
+                        recallCount = cur.recallCount + 1,
+                        lastRecalledMs = now
+                    )
+                }
+                map[key] = p.copy(entries = updatedEntries)
+                saveAllSpeakerMemories(map)
+            }
+        }
+        return sb.toString()
+    }
+
+    @Synchronized
+    fun getSpeakerMemoryProfile(speakerName: String): SpeakerMemoryProfile? {
+        return loadAllSpeakerMemories()[speakerKey(speakerName)]
+    }
+
+    @Synchronized
+    fun recallSpeakerMemoriesVi(speakerName: String, queryHint: String = ""): String? {
+        val key = speakerKey(speakerName)
+        val p = loadAllSpeakerMemories()[key] ?: return null
+        return if (p.entries.isNotEmpty()) {
+            val queryKw = tokenizeViKeywords(queryHint)
+            val top = p.entries.sortedByDescending { e ->
+                val overlap = if (queryKw.isNotEmpty()) tokenizeViKeywords(e.text).intersect(queryKw).size else 0
+                overlap * 3.0 + e.importance * 1.2 + e.recallCount * 0.3
+            }.take(3)
+            "Dạ em nhớ chứ ${p.displayName} ơi! ${p.displayName} nói chuyện kiểu ${p.speakingStyle}. Trong ${p.entries.size} ký ức em lưu về ${p.displayName}, nổi bật có: ${top.joinToString("; ") { it.text }}."
+        } else if (p.interactionCount >= 2) {
+            "Em nhớ giọng của ${p.displayName} rồi, ${p.displayName} nói chuyện kiểu ${p.speakingStyle}. ${p.displayName} cứ kể thêm chuyện vui hay điều quan trọng để em lưu vào trí nhớ riêng cho ${p.displayName} nhé!"
+        } else {
+            null
+        }
+    }
+
+    companion object {
+        private const val MAX_MEMORIES_PER_SPEAKER = 200
+    }
 }

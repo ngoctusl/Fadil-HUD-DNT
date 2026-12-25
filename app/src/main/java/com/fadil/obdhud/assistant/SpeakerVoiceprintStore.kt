@@ -3,6 +3,7 @@ package com.fadil.obdhud.assistant
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.exp
@@ -25,7 +26,9 @@ class SpeakerVoiceprintStore(context: Context) {
         val embeddings: List<FloatArray>,
         val pitchHz: Float,
         val sampleCount: Int,
-        val lastHeardMs: Long
+        val lastHeardMs: Long,
+        val sampleTranscript: String = "",
+        val audioClipPath: String = ""
     ) {
         val primaryEmbedding: FloatArray get() = embeddings.first()
         val isNeural: Boolean get() = embeddings.any { it.size >= NEURAL_DIM_MIN }
@@ -38,7 +41,9 @@ class SpeakerVoiceprintStore(context: Context) {
         val ownerScore: Float = 0f
     )
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val clipDir: File get() = File(appContext.filesDir, "speaker_clips")
 
     @Synchronized
     fun loadProfiles(): List<VoiceProfile> {
@@ -76,7 +81,9 @@ class SpeakerVoiceprintStore(context: Context) {
                     embeddings = embList,
                     pitchHz = obj.optDouble("pitchHz", 150.0).toFloat(),
                     sampleCount = obj.optInt("sampleCount", embList.size),
-                    lastHeardMs = obj.optLong("lastHeardMs", 0L)
+                    lastHeardMs = obj.optLong("lastHeardMs", 0L),
+                    sampleTranscript = obj.optString("sampleTranscript", ""),
+                    audioClipPath = obj.optString("audioClipPath", "")
                 )
             )
         }
@@ -317,8 +324,129 @@ class SpeakerVoiceprintStore(context: Context) {
     }
 
     @Synchronized
+    fun updateProfileSampleMedia(id: String, transcript: String?, pcm: ShortArray?) {
+        val cleanText = transcript?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
+        val profiles = loadProfiles().toMutableList()
+        val idx = profiles.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = profiles[idx]
+
+        // Nối đoạn thoại chữ dài (tối đa 420 ký tự) gồm nhiều câu nói gần nhất để Chủ xe đọc là nhận ra ngay
+        val mergedTranscript = if (cleanText.length >= 4) {
+            val existingParts = old.sampleTranscript.split(" • ").map { it.trim() }.filter { it.isNotBlank() }
+            if (existingParts.any { it.equals(cleanText, ignoreCase = true) }) {
+                old.sampleTranscript
+            } else {
+                val combined = (existingParts + cleanText).takeLast(5).joinToString(" • ")
+                if (combined.length > 420) combined.takeLast(420).trimStart('•', ' ') else combined
+            }
+        } else {
+            old.sampleTranscript
+        }
+
+        // Lưu đoạn ghi âm ngắn WAV (ưu tiên giữ bản rõ/dài hơn hoặc tạo mới nếu chưa có)
+        var clipPath = old.audioClipPath
+        if (pcm != null && pcm.size >= SpeakerVoiceprintEngine.SAMPLE_RATE / 2) {
+            val targetFile = File(clipDir, "voice_${old.id}.wav")
+            val oldDur = if (targetFile.exists()) SpeakerVoiceprintEngine.getPreviewDurationSec(targetFile) else 0f
+            val newDur = pcm.size.toFloat() / SpeakerVoiceprintEngine.SAMPLE_RATE.toFloat()
+            if (!targetFile.exists() || (oldDur < 2.2f && newDur > oldDur + 0.4f) || (!old.isNamed && newDur >= 1.5f)) {
+                if (SpeakerVoiceprintEngine.savePreviewWav(targetFile, pcm)) {
+                    clipPath = targetFile.absolutePath
+                }
+            }
+        }
+
+        profiles[idx] = old.copy(
+            sampleTranscript = mergedTranscript,
+            audioClipPath = clipPath,
+            lastHeardMs = System.currentTimeMillis()
+        )
+        saveProfiles(profiles)
+    }
+
+    /**
+     * Lưu giọng lạ chưa đặt tên vào kho kèm đoạn thoại dài + file ghi âm ngắn để Chủ xe có thể vào Cài đặt
+     * nghe lại & đọc thoại rồi xác nhận đặt tên sau.
+     */
+    @Synchronized
+    fun recordPendingUnnamedVoice(
+        embedding: FloatArray,
+        pitchHz: Float,
+        transcript: String,
+        pcm: ShortArray?
+    ): VoiceProfile? {
+        if (embedding.size < 16 || embedding.all { it == 0f }) return null
+        val profiles = loadProfiles().toMutableList()
+        val now = System.currentTimeMillis()
+        val isNeural = embedding.size >= NEURAL_DIM_MIN
+        val unnamedMatchThresh = if (isNeural) 0.50f else 0.72f
+
+        // Nếu giọng lạ này khớp với 1 hồ sơ chưa đặt tên đã lưu trước đó -> gộp thêm thoại & mẫu thay vì tạo trùng
+        var bestIdx = -1
+        var bestScore = -1f
+        for (i in profiles.indices) {
+            val p = profiles[i]
+            if (p.isNamed) continue
+            val sameDim = p.embeddings.filter { it.size == embedding.size }
+            for (v in sameDim) {
+                val s = computeSimilarity(embedding, pitchHz, v, p.pitchHz)
+                if (s > bestScore) {
+                    bestScore = s
+                    bestIdx = i
+                }
+            }
+        }
+
+        val targetId: String
+        if (bestIdx >= 0 && bestScore >= unnamedMatchThresh) {
+            val old = profiles[bestIdx]
+            val mergedVecs = (old.embeddings.filter { it.size == embedding.size } + listOf(embedding.copyOf())).takeLast(MAX_CENTROIDS_PER_PROFILE)
+            profiles[bestIdx] = old.copy(
+                embeddings = mergedVecs,
+                pitchHz = (old.pitchHz + pitchHz) * 0.5f,
+                sampleCount = old.sampleCount + 1,
+                lastHeardMs = now
+            )
+            targetId = old.id
+            saveProfiles(profiles)
+        } else {
+            if (profiles.size >= MAX_PROFILES) {
+                val dropIdx = profiles.indexOfFirst { !it.isNamed && !it.isOwner }
+                if (dropIdx >= 0) {
+                    val dropped = profiles.removeAt(dropIdx)
+                    if (dropped.audioClipPath.isNotBlank()) runCatching { File(dropped.audioClipPath).delete() }
+                } else {
+                    return null
+                }
+            }
+            val nextNum = computeNextAutoNumber(profiles)
+            val created = VoiceProfile(
+                id = UUID.randomUUID().toString(),
+                name = "Giọng nói #$nextNum",
+                isNamed = false,
+                isOwner = false,
+                allowReply = true,
+                embeddings = listOf(embedding.copyOf()),
+                pitchHz = pitchHz,
+                sampleCount = 1,
+                lastHeardMs = now
+            )
+            profiles.add(created)
+            targetId = created.id
+            saveProfiles(profiles)
+        }
+        updateProfileSampleMedia(targetId, transcript, pcm)
+        return loadProfiles().firstOrNull { it.id == targetId }
+    }
+
+    @Synchronized
     fun deleteProfile(id: String) {
-        val profiles = loadProfiles().filterNot { it.id == id }
+        val all = loadProfiles()
+        all.firstOrNull { it.id == id }?.audioClipPath?.takeIf { it.isNotBlank() }?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        val profiles = all.filterNot { it.id == id }
         saveProfiles(profiles)
     }
 
@@ -352,6 +480,8 @@ class SpeakerVoiceprintStore(context: Context) {
                     put("pitchHz", p.pitchHz.toDouble())
                     put("sampleCount", p.sampleCount)
                     put("lastHeardMs", p.lastHeardMs)
+                    put("sampleTranscript", p.sampleTranscript)
+                    put("audioClipPath", p.audioClipPath)
                 }
             )
         }

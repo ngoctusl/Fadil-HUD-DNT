@@ -585,7 +585,11 @@ object LocalVoiceCommandRouter {
      * Tách và thực thi các thẻ lệnh [CMD:TYPE:ARG] từ câu trả lời của Gemini Pro.
      * Trả về Pair(văn bản sạch để đọc TTS, có mở app khác hay không).
      */
-    fun processGeminiResponseAndExecute(context: Context, rawReply: String): Pair<String, Boolean> {
+    fun processGeminiResponseAndExecute(
+        context: Context,
+        rawReply: String,
+        speakerName: String? = null
+    ): Pair<String, Boolean> {
         var executedExternalApp = false
         val matches = CMD_REGEX.findAll(rawReply).toList()
         for (m in matches) {
@@ -638,6 +642,14 @@ object LocalVoiceCommandRouter {
                 "LIKE" -> {
                     if (arg.length >= 2) {
                         CompanionMemoryStore(context).addUserLike(arg)
+                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).driverName.ifBlank { "anh" }
+                        CompanionMemoryStore(context).addSpeakerMemory(targetSpk, "Thích $arg", importance = 4)
+                    }
+                }
+                "MEM", "MEMORY" -> {
+                    if (arg.length >= 4) {
+                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).driverName.ifBlank { "anh" }
+                        CompanionMemoryStore(context).addSpeakerMemory(targetSpk, arg, importance = 4)
                     }
                 }
                 "HUM" -> {

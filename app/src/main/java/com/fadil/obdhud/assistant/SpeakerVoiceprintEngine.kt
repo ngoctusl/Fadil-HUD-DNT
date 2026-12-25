@@ -2,9 +2,15 @@ package com.fadil.obdhud.assistant
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -33,7 +39,8 @@ object SpeakerVoiceprintEngine {
         val embedding: FloatArray,
         val pitchHz: Float,
         val voicedFrames: Int,
-        val isNeural: Boolean = false
+        val isNeural: Boolean = false,
+        val previewPcm: ShortArray? = null
     )
 
     // 16 tần số tâm theo thang Mel phủ trọn dải formant giọng người Việt (120Hz -> 3900Hz)
@@ -136,7 +143,8 @@ object SpeakerVoiceprintEngine {
                     embedding = neuralEmb,
                     pitchHz = dsp?.pitchHz ?: estimateQuickPitch(pcm, totalSamples),
                     voicedFrames = dsp?.voicedFrames ?: (totalSamples / HOP_SIZE),
-                    isNeural = true
+                    isNeural = true,
+                    previewPcm = copyPreviewClip(pcm, totalSamples)
                 )
             }
         }
@@ -207,7 +215,7 @@ object SpeakerVoiceprintEngine {
 
         pitches.sort()
         val medianPitch = pitches[pitches.size / 2]
-        return VoiceprintSample(emb, medianPitch, voicedCount, isNeural = false)
+        return VoiceprintSample(emb, medianPitch, voicedCount, isNeural = false, previewPcm = copyPreviewClip(pcm, totalSamples))
     }
 
     private fun estimateQuickPitch(pcm: ShortArray, totalSamples: Int): Float {
@@ -274,6 +282,126 @@ object SpeakerVoiceprintEngine {
         } finally {
             camPlus.close()
         }
+    }
+
+    private const val MAX_PREVIEW_SAMPLES = SAMPLE_RATE * 5 // Tối đa 5 giây (~160 KB WAV)
+    @Volatile
+    private var activePreviewTrack: AudioTrack? = null
+
+    private fun copyPreviewClip(pcm: ShortArray, totalSamples: Int): ShortArray? {
+        val len = totalSamples.coerceAtMost(pcm.size).coerceAtMost(MAX_PREVIEW_SAMPLES)
+        if (len < SAMPLE_RATE / 2) return null
+        return pcm.copyOf(len)
+    }
+
+    /**
+     * Lưu đoạn ghi âm ngắn (16kHz 16-bit mono WAV) để Chủ xe nghe lại khi xác nhận tên trong Cài đặt.
+     */
+    fun savePreviewWav(file: File, pcm: ShortArray): Boolean {
+        val len = pcm.size.coerceAtMost(MAX_PREVIEW_SAMPLES)
+        if (len < SAMPLE_RATE / 2) return false
+        return runCatching {
+            file.parentFile?.mkdirs()
+            val dataBytes = len * 2
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+                put("RIFF".toByteArray(Charsets.US_ASCII))
+                putInt(36 + dataBytes)
+                put("WAVE".toByteArray(Charsets.US_ASCII))
+                put("fmt ".toByteArray(Charsets.US_ASCII))
+                putInt(16)
+                putShort(1) // PCM
+                putShort(1) // Mono
+                putInt(SAMPLE_RATE)
+                putInt(SAMPLE_RATE * 2)
+                putShort(2)
+                putShort(16)
+                put("data".toByteArray(Charsets.US_ASCII))
+                putInt(dataBytes)
+            }.array()
+            val pcmBytes = ByteArray(dataBytes)
+            val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until len) bb.putShort(pcm[i])
+            FileOutputStream(file).use { out ->
+                out.write(header)
+                out.write(pcmBytes)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun getPreviewDurationSec(file: File): Float {
+        if (!file.exists() || file.length() <= 44L) return 0f
+        val samples = (file.length() - 44L) / 2L
+        return samples.toFloat() / SAMPLE_RATE.toFloat()
+    }
+
+    fun stopPreviewPlayback() {
+        val t = activePreviewTrack
+        activePreviewTrack = null
+        if (t != null) {
+            runCatching { t.stop() }
+            runCatching { t.release() }
+        }
+    }
+
+    /**
+     * Phát lại đoạn ghi âm ngắn của mẫu giọng nói qua loa xe (an toàn, tự ngắt clip cũ nếu bấm nhanh).
+     */
+    fun playPreviewWavAsync(file: File, onFinished: (() -> Unit)? = null): Boolean {
+        if (!file.exists() || file.length() <= 44L) return false
+        stopPreviewPlayback()
+        Thread {
+            var track: AudioTrack? = null
+            try {
+                val raw = file.readBytes()
+                if (raw.size <= 44) return@Thread
+                val pcmSize = raw.size - 44
+                val minBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(4096)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                activePreviewTrack = track
+                track.play()
+                var offset = 44
+                while (offset < raw.size && activePreviewTrack === track) {
+                    val toWrite = (raw.size - offset).coerceAtMost(4096)
+                    val written = track.write(raw, offset, toWrite)
+                    if (written <= 0) break
+                    offset += written
+                }
+                if (activePreviewTrack === track) {
+                    val waitMs = ((pcmSize / 2L) * 1000L / SAMPLE_RATE).coerceIn(200L, 450L)
+                    Thread.sleep(waitMs)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                if (track != null) {
+                    if (activePreviewTrack === track) activePreviewTrack = null
+                    runCatching { track.stop() }
+                    runCatching { track.release() }
+                }
+                onFinished?.invoke()
+            }
+        }.start()
+        return true
     }
 
     fun describePitchVi(pitchHz: Float): String {
