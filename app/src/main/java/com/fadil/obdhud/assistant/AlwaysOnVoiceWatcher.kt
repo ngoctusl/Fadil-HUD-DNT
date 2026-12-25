@@ -346,14 +346,22 @@ class AlwaysOnVoiceWatcher(
                 onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
 
                 // 2) Tách riêng bản sao speechBuf có lọc thông cao (115Hz khi bật Thu xa toàn cabin để cắt ù lốp/điều hòa, 85Hz khi thường)
+                //    và áp dụng trực tiếp hệ số Độ nhạy Mic người dùng chỉnh (50%..300%, có bộ giới hạn mềm chống vỡ tiếng)
                 val farField = prefs.farFieldCabinMicEnabled
+                val sensMult = (prefs.micSensitivityPercent / 100f).coerceIn(0.5f, 3.0f)
                 val alpha = if (farField) 0.955f else 0.967f
                 for (i in 0 until read) {
                     val x = frameBuf[i].toFloat()
                     val y = alpha * (hpPrevOut + x - hpPrevIn)
                     hpPrevIn = x
                     hpPrevOut = y
-                    speechBuf[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    val scaled = y * sensMult
+                    val soft = if (kotlin.math.abs(scaled) > 22000f) {
+                        val sign = if (scaled >= 0f) 1f else -1f
+                        val over = (kotlin.math.abs(scaled) - 22000f) / 10767f
+                        sign * (22000f + 10767f * kotlin.math.tanh(over.toDouble()).toFloat())
+                    } else scaled
+                    speechBuf[i] = soft.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                 }
 
                 val rms = computeRms(speechBuf, read)
@@ -405,7 +413,7 @@ class AlwaysOnVoiceWatcher(
 
                         val bargeProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
                         // Ngưỡng rất chặt: giọng người nói chen ngang phải vượt xa đỉnh vang loa TTS thật của xe (>= 2.15x và >= 3400 RMS) trong ~320ms liên tiếp
-                        val bargeRmsThreshold = maxOf(3400f, ttsPeakEchoRms * 2.15f, noiseFloor * 4.2f)
+                        val bargeRmsThreshold = maxOf(3400f * sensMult.coerceAtLeast(1.0f), ttsPeakEchoRms * 2.15f, noiseFloor * 4.2f)
                         val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.72f)
                         if (isStrongUserVoice) {
                             bargeInStreak++
@@ -479,11 +487,19 @@ class AlwaysOnVoiceWatcher(
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
 
                 val isHumanVoice = if (sileroProb != null) {
-                    val vadThresh = when {
+                    val baseVadThresh = when {
                         musicActive -> if (farField) 0.48f else 0.52f
                         farField -> 0.36f
                         else -> 0.34f
                     }
+                    val sensVadDelta = when {
+                        sensMult >= 2.0f -> -0.07f
+                        sensMult >= 1.4f -> -0.04f
+                        sensMult <= 0.7f -> 0.09f
+                        sensMult < 0.95f -> 0.05f
+                        else -> 0f
+                    }
+                    val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.22f, 0.72f)
                     val minRmsGate = when {
                         musicActive -> if (farField) 260f else 380f
                         farField -> 32f
@@ -667,7 +683,9 @@ class AlwaysOnVoiceWatcher(
             if (a > peak) peak = a
         }
         val farField = prefs.farFieldCabinMicEnabled
-        val minPeak = if (farField) 180 else 350
+        val sensMult = (prefs.micSensitivityPercent / 100f).coerceIn(0.5f, 3.0f)
+        val baseMinPeak = if (farField) 180 else 350
+        val minPeak = (baseMinPeak / sensMult).toInt().coerceIn(80, 600)
         val maxGain = if (farField) 6.5f else 4.5f
         if (peak in minPeak..15000) {
             val gain = (21000f / peak).coerceIn(1.1f, maxGain)

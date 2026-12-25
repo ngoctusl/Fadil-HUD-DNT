@@ -161,6 +161,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
         binding.etDriverName.setText(prefs.driverName)
+        binding.etGreetingDelaySec.setText(prefs.startupGreetingDelaySec.toString())
         binding.etCustomGreeting.setText(prefs.customGreetingTemplate)
         binding.swRolloffReminder.isChecked = prefs.rolloffReminderEnabled
         binding.swBodySensorProbe.isChecked = prefs.bodySensorProbeEnabled
@@ -176,6 +177,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAmbientMicWatch.isChecked = prefs.ambientMicWatchEnabled
         binding.swAlwaysOnVoice.isChecked = prefs.alwaysOnVoiceEnabled
         binding.swFarFieldCabinMic.isChecked = prefs.farFieldCabinMicEnabled
+        val micSensPct = prefs.micSensitivityPercent
+        binding.sbMicSensitivity.progress = ((micSensPct - 50) / 10).coerceIn(0, 25)
+        binding.tvMicSensitivityLabel.text = formatMicSensitivityLabel(micSensPct)
+        binding.sbMicSensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                val pct = (50 + p * 10).coerceIn(50, 300)
+                binding.tvMicSensitivityLabel.text = formatMicSensitivityLabel(pct)
+                if (fromUser) {
+                    prefs.micSensitivityPercent = pct
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
         binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
@@ -616,6 +631,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.rapidHeatAlertEnabled = binding.swRapidHeat.isChecked
         prefs.startupGreetingEnabled = binding.swStartupGreeting.isChecked
         prefs.driverName = binding.etDriverName.text.toString()
+        prefs.startupGreetingDelaySec = (binding.etGreetingDelaySec.text.toString().toIntOrNull() ?: 5).coerceIn(0, 30)
         prefs.customGreetingTemplate = binding.etCustomGreeting.text.toString()
         prefs.rolloffReminderEnabled = binding.swRolloffReminder.isChecked
         prefs.bodySensorProbeEnabled = binding.swBodySensorProbe.isChecked
@@ -631,6 +647,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ambientMicWatchEnabled = binding.swAmbientMicWatch.isChecked
         prefs.alwaysOnVoiceEnabled = binding.swAlwaysOnVoice.isChecked
         prefs.farFieldCabinMicEnabled = binding.swFarFieldCabinMic.isChecked
+        prefs.micSensitivityPercent = (50 + binding.sbMicSensitivity.progress * 10).coerceIn(50, 300)
         prefs.autoLearnNewVoices = binding.swAutoLearnVoices.isChecked
         prefs.onlyReplyNamedVoices = binding.swOnlyReplyNamedVoices.isChecked
         prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked
@@ -1048,6 +1065,17 @@ class SettingsActivity : AppCompatActivity() {
             else -> "Nhanh gọn"
         }
         return String.format(java.util.Locale.US, "Tốc độ đọc: %.2fx (%s)", rate, desc)
+    }
+
+    private fun formatMicSensitivityLabel(pct: Int): String {
+        val desc = when {
+            pct <= 70 -> "Giảm nhạy — chống ồn cabin mạnh"
+            pct <= 100 -> "Tiêu chuẩn"
+            pct <= 150 -> "Nhạy vừa — nói nhỏ vẫn bắt"
+            pct <= 220 -> "Nhạy cao — nói khẽ vẫn nghe rõ"
+            else -> "Siêu nhạy — thu cực xa toàn xe"
+        }
+        return "🎙️ Độ nhạy Mic: ${pct}% ($desc)"
     }
 
     private fun formatTtsPitchLabel(pitch: Float): String {

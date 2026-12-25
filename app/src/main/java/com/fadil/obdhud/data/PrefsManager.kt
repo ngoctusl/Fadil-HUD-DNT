@@ -183,6 +183,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_CUSTOM_GREETING_TEMPLATE, "") ?: ""
         set(value) = prefs.edit().putString(KEY_CUSTOM_GREETING_TEMPLATE, value.trim()).apply()
 
+    var startupGreetingDelaySec: Int
+        get() = prefs.getInt(KEY_STARTUP_GREETING_DELAY_SEC, 5).coerceIn(0, 30)
+        set(value) = prefs.edit().putInt(KEY_STARTUP_GREETING_DELAY_SEC, value.coerceIn(0, 30)).apply()
+
     // --- Trợ lý giọng nói Co-Pilot & WebView Gemini Pro riêng ---
     var geminiChatUrl: String
         get() = prefs.getString(KEY_GEMINI_CHAT_URL, "https://gemini.google.com/app") ?: "https://gemini.google.com/app"
@@ -224,6 +228,11 @@ class PrefsManager(context: Context) {
     var farFieldCabinMicEnabled: Boolean
         get() = prefs.getBoolean(KEY_FAR_FIELD_CABIN_MIC, true)
         set(value) = prefs.edit().putBoolean(KEY_FAR_FIELD_CABIN_MIC, value).apply()
+
+    /** Độ nhạy Mic rảnh tay (50%..300%, mặc định 120% để nói nhỏ tự nhiên vẫn bắt rõ). */
+    var micSensitivityPercent: Int
+        get() = prefs.getInt(KEY_MIC_SENSITIVITY_PCT, 120).coerceIn(50, 300)
+        set(value) = prefs.edit().putInt(KEY_MIC_SENSITIVITY_PCT, value.coerceIn(50, 300)).apply()
 
     var autoLearnNewVoices: Boolean
         get() = prefs.getBoolean(KEY_AUTO_LEARN_VOICES, true)
@@ -631,6 +640,8 @@ class PrefsManager(context: Context) {
 
         private const val KEY_STARTUP_GREETING = "startup_greeting"
         private const val KEY_CUSTOM_GREETING_TEMPLATE = "custom_greeting_template"
+        private const val KEY_STARTUP_GREETING_DELAY_SEC = "startup_greeting_delay_sec"
+        private const val KEY_MIC_SENSITIVITY_PCT = "mic_sensitivity_pct"
         private const val KEY_GEMINI_CHAT_URL = "gemini_chat_url"
         private const val KEY_COPILOT_ATTACH_TELEMETRY = "copilot_attach_telemetry"
         private const val KEY_DRIVE_MOOD = "drive_mood"

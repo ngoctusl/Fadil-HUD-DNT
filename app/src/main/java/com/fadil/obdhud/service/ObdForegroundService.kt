@@ -151,12 +151,13 @@ class ObdForegroundService : Service() {
         if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
             elmManager.start()
         }
-        // Chờ 5 giây cho đầu OXPRO ổn định hoàn toàn (tránh lag/giật tiếng) rồi mới phát lời chào
+        // Chờ theo thời gian cài đặt (mặc định 5s) cho đầu OXPRO ổn định rồi mới phát lời chào
         VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
             alwaysOnVoiceWatcher.reloadOnnxModels()
         }
         serviceScope.launch {
-            kotlinx.coroutines.delay(5_000L)
+            val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
+            if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)
             ttsEngine.onAccWake(_telemetry.value, forceAfterSuspend = fromSuspendJump)
             kotlinx.coroutines.delay(2_500L)
             if (prefs.alwaysOnVoiceEnabled) alwaysOnVoiceWatcher.start()
@@ -378,7 +379,8 @@ class ObdForegroundService : Service() {
             overlayController.updateMicState(AlwaysOnVoiceWatcher.MicVisualState.OFF)
         }
         serviceScope.launch {
-            kotlinx.coroutines.delay(5_000L)
+            val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
+            if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)
             ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
             kotlinx.coroutines.delay(2_500L)
             if (prefs.alwaysOnVoiceEnabled && !alwaysOnVoiceWatcher.isRunning()) {

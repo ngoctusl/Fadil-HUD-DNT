@@ -268,7 +268,9 @@
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swStartupGreeting" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Chào, chúc bình an &amp; nhắc an toàn khi nổ máy" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etDriverName" android:layout_width="140dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:hint="Tên gọi" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etDriverName" android:layout_width="120dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:hint="Tên gọi" android:textColor="@color/text_primary" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Chào sau (s):" android:textColor="#94A3B8" android:textSize="12sp" />
+                    <EditText android:id="@+id/etGreetingDelaySec" android:layout_width="54dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:gravity="center" android:hint="5" android:inputType="number" android:textColor="@color/text_primary" android:textSize="13sp" />
                     <Button android:id="@+id/btnTestGreeting" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="8dp" android:text="Thử lời chào" android:textSize="12sp" />
                 </LinearLayout>
 
@@ -338,6 +340,36 @@
                     <Switch android:id="@+id/swFarFieldCabinMic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thu xa toàn cabin (ghế trước + ghế sau)" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="#152238"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <TextView
+                        android:id="@+id/tvMicSensitivityLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🎙️ Độ nhạy Mic: 120% (Nhạy vừa — nói nhỏ vẫn bắt)"
+                        android:textColor="#38BDF8"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                    <SeekBar
+                        android:id="@+id/sbMicSensitivity"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:max="25" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Kéo sang phải để tăng độ nhạy (đỡ phải nói to) • Kéo sang trái nếu xe ồn dễ bắt nhầm"
+                        android:textColor="#94A3B8"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:layout_marginBottom="6dp" android:background="#152238" android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp">
                     <TextView android:id="@+id/tvVoiceAiModelStatus" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="8dp" android:text="🧠 Đang kiểm tra gói AI nhận diện giọng nói..." android:textColor="#E2E8F0" android:textSize="12sp" />
                     <Button android:id="@+id/btnDownloadVoiceAi" android:layout_width="wrap_content" android:layout_height="36dp" android:backgroundTint="#10B981" android:text="⬇️ Tải AI 68M" android:textColor="#FFFFFF" android:textSize="12sp" />
@@ -358,20 +390,39 @@
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swCooldownAssist" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Nhắc giải nhiệt trước khi tắt máy" android:textColor="@color/text_primary" />
-                    <Switch android:id="@+id/swIdlingAlert" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Cảnh báo nổ máy chờ lâu" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etIdlingMin" android:layout_width="90dp" android:layout_height="wrap_content" android:hint="Phút (5)" android:inputType="number" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swIdlingAlert" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:text="Cảnh báo nổ máy chờ lâu:" android:textColor="@color/text_primary" />
+                    <EditText android:id="@+id/etIdlingMin" android:layout_width="60dp" android:layout_height="wrap_content" android:gravity="center" android:hint="5" android:inputType="number" android:textColor="@color/text_primary" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="phút" android:textColor="#94A3B8" android:textSize="12sp" />
                 </LinearLayout>
 
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
-                    <EditText android:id="@+id/etEctWarn" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ECT Vàng (°C)" android:inputType="number" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etEctDanger" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="ECT Đỏ (°C)" android:inputType="number" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etVoltRun" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Áp nổ máy (V)" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="bottom" android:orientation="horizontal">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nước nóng Vàng (°C)" android:textColor="#FBBF24" android:textSize="11sp" />
+                        <EditText android:id="@+id/etEctWarn" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="100" android:inputType="number" android:textColor="@color/text_primary" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nước nóng Đỏ (°C)" android:textColor="#F87171" android:textSize="11sp" />
+                        <EditText android:id="@+id/etEctDanger" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="105" android:inputType="number" android:textColor="@color/text_primary" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Áp nổ máy min (V)" android:textColor="#38BDF8" android:textSize="11sp" />
+                        <EditText android:id="@+id/etVoltRun" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="12.8" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
+                    </LinearLayout>
                     <Button android:id="@+id/btnToggleAdvAlert" android:layout_width="wrap_content" android:layout_height="38dp" android:backgroundTint="#334155" android:text="Ngưỡng nâng cao ▾" android:textSize="12sp" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/rowAdvAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:visibility="gone">
-                    <EditText android:id="@+id/etVoltAcc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Áp ACC (V)" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etCooldown" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Cooldown (s)" android:inputType="number" android:textColor="@color/text_primary" />
-                    <EditText android:id="@+id/etHyst" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Hyst (°C)" android:inputType="number" android:textColor="@color/text_primary" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Áp ACC min (V)" android:textColor="#94A3B8" android:textSize="11sp" />
+                        <EditText android:id="@+id/etVoltAcc" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="11.8" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Giãn cách báo (s)" android:textColor="#94A3B8" android:textSize="11sp" />
+                        <EditText android:id="@+id/etCooldown" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="45" android:inputType="number" android:textColor="@color/text_primary" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Độ trễ hạ nhiệt (°C)" android:textColor="#94A3B8" android:textSize="11sp" />
+                        <EditText android:id="@+id/etHyst" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="3" android:inputType="number" android:textColor="@color/text_primary" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
 
