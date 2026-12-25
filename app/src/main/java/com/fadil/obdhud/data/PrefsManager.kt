@@ -318,8 +318,20 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_CURIOUS_STRANGER_NAMING, value).apply()
 
     var bargeInPriorityListenEnabled: Boolean
-        get() = prefs.getBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, false)
-        set(value) = prefs.edit().putBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, value).apply()
+        get() {
+            if (!prefs.getBoolean("barge_in_default_v3511_migrated", false)) {
+                prefs.edit()
+                    .putBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, true)
+                    .putBoolean("barge_in_default_v3511_migrated", true)
+                    .apply()
+                return true
+            }
+            return prefs.getBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, true)
+        }
+        set(value) = prefs.edit()
+            .putBoolean(KEY_BARGE_IN_PRIORITY_LISTEN, value)
+            .putBoolean("barge_in_default_v3511_migrated", true)
+            .apply()
 
     var reverseAutoHideEnabled: Boolean
         get() = prefs.getBoolean(KEY_REVERSE_AUTO_HIDE, true)
@@ -388,6 +400,19 @@ class PrefsManager(context: Context) {
             val finalName = if (clean.isBlank() || clean.equals("quý khách", ignoreCase = true)) "ông chủ" else clean
             prefs.edit().putString(KEY_DRIVER_NAME, finalName).apply()
         }
+
+    /** Trả về tên gọi chuẩn nhất của Chủ xe (ưu tiên tên hồ sơ giọng Chủ xe đã đặt, sau đó đến driverName). */
+    fun resolveActiveOwnerName(context: Context): String {
+        val ownerName = runCatching {
+            com.fadil.obdhud.assistant.SpeakerVoiceprintStore(context)
+                .getOwnerProfile()
+                ?.takeIf { it.isNamed && it.name.isNotBlank() }
+                ?.name
+                ?.trim()
+        }.getOrNull()
+        val raw = ownerName ?: driverName
+        return if (raw.isBlank() || raw.equals("quý khách", ignoreCase = true)) "ông chủ" else raw
+    }
 
     var rolloffReminderEnabled: Boolean
         get() = prefs.getBoolean(KEY_ROLLOFF_REMINDER, true)
@@ -657,6 +682,16 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_VOICE_NOTES_JSON, value).apply()
 
     companion object {
+        /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
+        fun selfPronounFor(driverName: String): String {
+            val low = driverName.trim().lowercase()
+            if (low == "ông chủ" || low.startsWith("ông chủ ")) return "em"
+            val elderPrefixes = listOf("chú ", "bác ", "cô ", "bà ", "ông ")
+            if (elderPrefixes.any { low.startsWith(it) } || low in setOf("chú", "bác", "cô", "bà", "ông")) {
+                return "cháu"
+            }
+            return "em"
+        }
         private const val KEY_CONN_MODE = "conn_mode"
         private const val KEY_BT_ADDRESS = "bt_address"
         private const val KEY_BT_NAME = "bt_name"

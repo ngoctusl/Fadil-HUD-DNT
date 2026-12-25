@@ -89,7 +89,7 @@ class HeadlessVoiceAssistant(
             if (isListening) return@post
             val now = System.currentTimeMillis()
             val resolvedSpeaker = speakerName?.trim()?.takeIf { it.isNotBlank() }
-                ?: PrefsManager(context).driverName.ifBlank { "anh" }
+                ?: PrefsManager(context).resolveActiveOwnerName(context)
             val activeSpk = activeTurnSpeaker?.trim()
             val isDifferentSpeaker = isBusyHandlingTurn &&
                 !activeSpk.isNullOrBlank() &&
@@ -347,6 +347,13 @@ class HeadlessVoiceAssistant(
         partialCommitRunnable = null
     }
 
+    fun onExternalBargeIn() {
+        busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+        busyReleaseRunnable = null
+        isBusyHandlingTurn = false
+        activeTurnSpeaker = null
+    }
+
     private fun scheduleBusyReleaseAndDrain(spokenReplyLen: Int) {
         busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
         val holdMs = (spokenReplyLen * 62L + 900L).coerceIn(1_800L, 11_000L)
@@ -375,7 +382,8 @@ class HeadlessVoiceAssistant(
         val telemetry = telemetryProvider()
         val trip = tripStatsProvider()
         val resolvedSpeaker = currentSpeakerName?.trim()?.takeIf { it.isNotBlank() }
-            ?: PrefsManager(context).driverName.ifBlank { "ông chủ" }
+            ?: PrefsManager(context).resolveActiveOwnerName(context)
+        val selfPronoun = PrefsManager.selfPronounFor(resolvedSpeaker)
         OfflineVietnameseBrain.ensureHistoryLoaded(context)
         isBusyHandlingTurn = true
         activeTurnSpeaker = resolvedSpeaker
@@ -532,14 +540,15 @@ class HeadlessVoiceAssistant(
 
         // Tầng 2: Tra cứu online chính xác (luôn có câu yêu cầu đợi -> tra nhanh trên HUD trước, cần chuyên sâu mới mở Gemini)
         if (!isOnline()) {
-            val noNetMsg = "Hiện em chưa có mạng 4G để tra câu này trên mạng. Nhưng anh vẫn cứ hỏi sức khỏe xe, bảo dưỡng, luật giao thông, tính nhẩm, đố vui hoặc tâm sự với em thoải mái nhé!"
-            onVoiceUiUpdate("🚘 Fadil", noNetMsg, false, 7_500L)
+            val noNetMsg = "Hiện $selfPronoun chưa có mạng 4G để tra câu này trên mạng. Nhưng $resolvedSpeaker vẫn cứ hỏi tình trạng máy, bảo dưỡng, luật giao thông, tính nhẩm hay trò chuyện với $selfPronoun thoải mái nhé!"
+            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $noNetMsg", false, 7_500L)
             onSpeak(noNetMsg, false)
+            scheduleBusyReleaseAndDrain(noNetMsg.length)
             return
         }
 
-        val who = currentSpeakerName ?: PrefsManager(context).driverName.ifBlank { "ông chủ" }
-        val waitMsg = "Dạ câu này để em tra nhanh trên mạng cho chính xác, $who đợi em một chút nhé!"
+        val who = resolvedSpeaker
+        val waitMsg = "Dạ câu này để $selfPronoun tra nhanh trên mạng cho chính xác, $who đợi $selfPronoun một chút nhé!"
         onVoiceUiUpdate("🌐 Đang tra mạng...", "“$spoken” • $waitMsg", false, 8_000L)
         onSpeak(waitMsg, false)
 

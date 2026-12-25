@@ -198,7 +198,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
             }
         }
         binding.btnCopilotTrain.setOnClickListener {
-            val prompt = LocalVoiceCommandRouter.buildCopilotTrainingPrompt(prefs.driverName)
+            val prompt = LocalVoiceCommandRouter.buildCopilotTrainingPrompt(prefs.resolveActiveOwnerName(this))
             sendPromptToGeminiWeb(prompt, speakReply = true)
             binding.tvCopilotStatus.text = "Đã gửi luật Co-Pilot vào Gemini Pro..."
         }
@@ -261,7 +261,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
                     ?.firstOrNull()?.trim().orEmpty()
                 if (partial.isNotBlank()) {
                     lastPartialText = partial
-                    binding.tvCopilotTranscript.text = "Bạn: $partial"
+                    binding.tvCopilotTranscript.text = "${prefs.resolveActiveOwnerName(this@GeminiWebViewActivity)}: $partial"
                     schedulePartialFastCommit()
                 }
             }
@@ -338,7 +338,8 @@ class GeminiWebViewActivity : AppCompatActivity() {
     }
 
     private fun handleSpokenInput(spoken: String) {
-        binding.tvCopilotTranscript.text = "Bạn: $spoken"
+        val ownerName = prefs.resolveActiveOwnerName(this)
+        binding.tvCopilotTranscript.text = "$ownerName: $spoken"
         val currentTelemetry = obdService?.telemetry?.value
 
         // Tầng 1: Thử xử lý lệnh điều khiển cục bộ tức thì (thay Kiki)
@@ -346,7 +347,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         if (localRes.handled) {
             binding.tvCopilotStatus.text = "⚡ Thực hiện lệnh tức thì"
             if (localRes.spokenReply.isNotBlank()) {
-                binding.tvCopilotTranscript.text = "Bạn: $spoken  →  ${localRes.spokenReply}"
+                binding.tvCopilotTranscript.text = "$ownerName: $spoken  →  ${localRes.spokenReply}"
                 speakViaService(localRes.spokenReply, queueAdd = false)
             }
             if (localRes.shouldAutoMinimize) {
@@ -368,7 +369,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
         val offlineReply = OfflineVietnameseBrain.tryReply(this, spoken, currentTelemetry)
         if (!offlineReply.isNullOrBlank()) {
             binding.tvCopilotStatus.text = "⚡ Trả lời Offline tức thì"
-            binding.tvCopilotTranscript.text = "Bạn: $spoken  →  $offlineReply"
+            binding.tvCopilotTranscript.text = "$ownerName: $spoken  →  $offlineReply"
             speakViaService(offlineReply, queueAdd = false)
             if (binding.swContinuousChat.isChecked) {
                 val estSpeakMs = (offlineReply.length * 52L).coerceIn(1600L, 9500L)
@@ -511,7 +512,7 @@ class GeminiWebViewActivity : AppCompatActivity() {
                 isWaitingGemini = false
                 val (cleanReply, launchedApp) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(this, lastSeenReplyText)
                 if (lastSentUserPrompt.isNotBlank() && cleanReply.isNotBlank()) {
-                    OfflineVietnameseBrain.recordExternalTurn(lastSentUserPrompt, cleanReply, prefs.driverName, this)
+                    OfflineVietnameseBrain.recordExternalTurn(lastSentUserPrompt, cleanReply, prefs.resolveActiveOwnerName(this), this)
                 }
                 binding.tvCopilotStatus.text = if (launchedApp) "✨ Đã trả lời & mở ứng dụng" else "🔊 Gemini Pro đã trả lời"
                 binding.tvCopilotTranscript.text = "Gemini: $cleanReply"

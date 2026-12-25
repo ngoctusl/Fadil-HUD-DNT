@@ -39,7 +39,7 @@ object HeadlessGeminiApiEngine {
         if (apiKey.length < 20) return null
         if (!OnlineQuickLookupEngine.isOnline(context)) return null
 
-        val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "ông chủ" }
+        val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
         val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm()
 
@@ -162,7 +162,8 @@ object HeadlessGeminiApiEngine {
 
         return buildString {
             append("Bạn là Fadil — người bạn đồng hành bằng giọng nói trên chiếc VinFast Fadil 2019 màu đỏ. ")
-            append("Bạn xưng 'em', gọi người đang nói là '$driver'. ")
+            val selfPronoun = PrefsManager.selfPronounFor(driver)
+            append("Bạn xưng '$selfPronoun', LUÔN gọi người đang nói đúng tên là '$driver' (tuyệt đối không gọi nhầm thành 'bạn', 'quý khách' hay đại từ khác). ")
             append("Phong cách: nói chuyện tự nhiên, ấm áp, thông minh, dí dỏm nhẹ nhàng như một người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
             append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi đọc thơ, ca dao hoặc sáng tác thơ (4 đến 8 câu), LUÔN xuống dòng rõ ràng sau mỗi câu thơ để bộ đọc tự động nhận diện vần nhịp và bật nhạc đệm êm. ")
             append("Bối cảnh hiện tại: lúc $timeStr. ")

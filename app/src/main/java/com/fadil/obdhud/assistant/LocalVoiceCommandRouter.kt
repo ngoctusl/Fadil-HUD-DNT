@@ -136,7 +136,12 @@ object LocalVoiceCommandRouter {
         // 3 & 4. Mở bài hát / nhạc / video kiểu Kiki Auto (tự động phát ngay trên Zing MP3 / YouTube / ReVanced / Spotify)
         val isYouTubeIntent = lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video") || lower.contains("xem video")
         val isSpotifyIntent = lower.contains("spotify")
-        val isZingIntent = lower.contains("zing")
+        val isZingIntent = listOf(
+            "zing", "zinh", "mp3", "mờ pê ba", "em pê ba",
+            "trên dinh", "bằng dinh", "qua dinh", "mở dinh",
+            "trên rinh", "bằng rinh", "qua rinh", "mở rinh",
+            "trên jing", "bằng jing", "trên ring"
+        ).any { lower.contains(it) }
         val isSongOrMusicIntent = isZingIntent || isSpotifyIntent || isYouTubeIntent ||
             listOf(
                 "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
@@ -156,7 +161,8 @@ object LocalVoiceCommandRouter {
                     "bằng youtube", "qua youtube", "trên youtube", "mở youtube", "mở video", "xem video", "youtube", "du túp",
                     "bằng zing mp3", "bằng zingmp3", "bằng zing", "qua zing mp3", "qua zingmp3", "qua zing",
                     "trên zing mp3", "trên zingmp3", "trên zing", "mở zing mp3", "mở zingmp3", "mở zing",
-                    "zing mp3", "zingmp3", "zing",
+                    "trên dinh", "bằng dinh", "qua dinh", "mở dinh", "trên rinh", "bằng rinh", "qua rinh", "mở rinh",
+                    "trên zinh", "bằng zinh", "trên jing", "trên ring", "zing mp3", "zingmp3", "zing", "zinh", "mp3",
                     "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
                     "tìm bài", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
                 )
@@ -170,6 +176,7 @@ object LocalVoiceCommandRouter {
                 preferSpotify = isSpotifyIntent
             )
             val reply = when {
+                appUsed == null && isZingIntent -> "Chưa tìm thấy ứng dụng Zing MP3 trên màn hình xe ạ."
                 appUsed == null -> "Chưa tìm thấy ứng dụng nghe nhạc hoặc YouTube trên màn hình xe."
                 query.isNotBlank() -> "Dạ em mở $appUsed bật bài $query ngay ạ!"
                 else -> "Dạ em mở $appUsed ngay đây ạ!"
@@ -748,7 +755,7 @@ object LocalVoiceCommandRouter {
 
         // 6H. Trí nhớ lịch sử mở máy, Bật/tắt lắng nghe (đố vui & tâm sự chuyển xuống OfflineVietnameseBrain đa lượt thông minh hơn)
         if (lower.contains("fadil nhớ gì") || lower.contains("hôm nay đi mấy chuyến") || lower.contains("mở máy mấy lần")) {
-            val driver = PrefsManager(context).driverName.ifBlank { "anh" }
+            val driver = PrefsManager(context).resolveActiveOwnerName(context)
             val reply = CompanionMemoryStore(context).buildMemorySummaryReply(driver)
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
@@ -855,7 +862,7 @@ object LocalVoiceCommandRouter {
                         .trim()
                         .removePrefix("nữa").removePrefix("sau").removePrefix("thì").removePrefix("nhớ")
                         .trim(' ', ',', '.', '!')
-                    val driver = PrefsManager(context).driverName.ifBlank { "anh" }
+                    val driver = PrefsManager(context).resolveActiveOwnerName(context)
                     CarAppLauncher.scheduleVoiceTimer(delayMs, afterTime, driver) { ringMsg ->
                         onAsyncStatus?.invoke("⏰ Hẹn giờ Fadil", ringMsg, true)
                     }
@@ -871,7 +878,7 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, if (n > 0) "Đã xóa toàn bộ $n ghi chú đã lưu ạ." else "Sổ ghi chú đang trống ạ.", shouldAutoMinimize = true)
         }
         if (listOf("đọc ghi chú", "xem ghi chú", "có ghi chú gì", "mở ghi chú").any { lower.contains(it) }) {
-            val driver = PrefsManager(context).driverName.ifBlank { "anh" }
+            val driver = PrefsManager(context).resolveActiveOwnerName(context)
             return CommandResult(true, CarAppLauncher.readVoiceNotesSummary(context, driver), shouldAutoMinimize = false)
         }
         if (listOf("ghi chú ", "lưu ghi chú ", "nhớ giúp anh ", "nhớ giúp em ", "nhớ giúp tôi ", "note lại ").any { lower.contains(it) }) {
@@ -964,13 +971,13 @@ object LocalVoiceCommandRouter {
                 "LIKE" -> {
                     if (arg.length >= 2) {
                         CompanionMemoryStore(context).addUserLike(arg)
-                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).driverName.ifBlank { "anh" }
+                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).resolveActiveOwnerName(context)
                         CompanionMemoryStore(context).addSpeakerMemory(targetSpk, "Thích $arg", importance = 4)
                     }
                 }
                 "MEM", "MEMORY" -> {
                     if (arg.length >= 4) {
-                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).driverName.ifBlank { "anh" }
+                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).resolveActiveOwnerName(context)
                         CompanionMemoryStore(context).addSpeakerMemory(targetSpk, arg, importance = 4)
                     }
                 }
@@ -1052,8 +1059,9 @@ object LocalVoiceCommandRouter {
     }
 
     fun buildCopilotTrainingPrompt(driverName: String): String {
-        val who = driverName.trim().ifBlank { "anh" }
-        return "Từ giờ bạn chính là chiếc xe VinFast Fadil 2019 màu đỏ biết nói chuyện thông minh, tự xưng là em và gọi người lái là $who (không dùng cách xưng hô cứng nhắc như quý khách hay báo cáo). " +
+        val who = driverName.trim().ifBlank { "ông chủ" }
+        val self = PrefsManager.selfPronounFor(who)
+        return "Từ giờ bạn chính là chiếc xe VinFast Fadil 2019 màu đỏ biết nói chuyện thông minh, tự xưng là '$self' và LUÔN gọi người lái đúng tên là '$who' (tuyệt đối không gọi nhầm thành 'bạn', 'quý khách' hay đại từ khác). " +
             "Trò chuyện tự nhiên, ấm áp, hóm hỉnh vừa phải và sắc bén; trả lời ngắn gọn 2-3 câu dễ nghe khi đang lái xe, tuyệt đối không dùng ký tự markdown hay emoji. Nếu $who hỏi về lỗi xe hoặc kỹ thuật thì giải thích rõ ràng, chuẩn xác và gợi ý cách kiểm tra cụ thể. " +
             "Khi $who muốn mở ứng dụng hoặc điều khiển nhạc, hãy đáp tự nhiên rồi thêm ĐÚNG 1 thẻ lệnh ở cuối câu: " +
             "[CMD:ZING:tên bài hát hoặc thể loại] để mở Zing MP3, " +
@@ -1113,7 +1121,7 @@ object LocalVoiceCommandRouter {
     }
 
     private fun findInstalledZingPackage(context: Context): String? {
-        val known = listOf("com.zing.mp3", "com.zing.mp3.lite", "vn.zing.mp3")
+        val known = listOf("com.zing.mp3", "com.vng.zingmp3", "com.zing.mp3.lite", "vn.zing.mp3")
         known.firstOrNull { isPackageInstalled(context, it) }?.let { return it }
         return runCatching {
             val pm = context.packageManager
@@ -1168,8 +1176,14 @@ object LocalVoiceCommandRouter {
         preferSpotify: Boolean = false
     ): String? {
         val zingPkg = findInstalledZingPackage(context)
-        if (preferZing && zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = false)) return "Zing MP3"
-        if (preferSpotify && openMediaAppPlayFromSearch(context, "com.spotify.music", query)) return "Spotify"
+        // Khi chủ xe chỉ định rõ Zing MP3 -> TUYỆT ĐỐI KHÔNG tự nhảy sang YouTube!
+        if (preferZing) {
+            val targetZing = zingPkg ?: "com.zing.mp3"
+            if (openMediaAppPlayFromSearch(context, targetZing, query, allowFallbackToYouTube = false)) return "Zing MP3"
+            if (launchAppUiWithMediaPlay(context, targetZing, sendPlayKey = true)) return "Zing MP3"
+            return null
+        }
+        if (preferSpotify && openMediaAppPlayFromSearch(context, "com.spotify.music", query, allowFallbackToYouTube = false)) return "Spotify"
         if (preferYouTube && openYouTube(context, query)) return "YouTube"
 
         // Không chỉ định app cụ thể -> ưu tiên mở bài hát tự phát giống Kiki nhất

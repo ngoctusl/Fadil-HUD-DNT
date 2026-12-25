@@ -236,7 +236,7 @@ class ObdForegroundService : Service() {
             prefs = prefs,
             onTelemetryUpdated = { raw -> processTelemetry(raw) },
             onNewActiveDtcDetected = { milOn, codes ->
-                val who = prefs.driverName.ifBlank { "anh" }
+                val who = prefs.resolveActiveOwnerName(this)
                 if (codes.isNotEmpty()) {
                     val primary = dtcRepo.lookup(codes.first())
                     val extra = if (codes.size > 1) " (kèm ${codes.size - 1} mã khác: ${codes.drop(1).joinToString(", ")})" else ""
@@ -305,7 +305,13 @@ class ObdForegroundService : Service() {
             scope = serviceScope,
             onBargeInInterrupt = {
                 FadilMelodyHumEngine.stop()
-                mainHandler.post { ttsEngine.stopSpeaking() }
+                mainHandler.post {
+                    ttsEngine.stopSpeaking()
+                    headlessVoice.onExternalBargeIn()
+                    val owner = prefs.resolveActiveOwnerName(this@ObdForegroundService)
+                    val self = PrefsManager.selfPronounFor(owner)
+                    overlayController.showVoiceCard("🎤 Đang nghe $owner...", "Dạ $self dừng đọc rồi, $owner nói tiếp đi ạ!", true, 12_000L)
+                }
             },
             onUnifiedUtterance = { spokenText, sample, match ->
                 val heardClean = spokenText.trim()
@@ -322,11 +328,13 @@ class ObdForegroundService : Service() {
             onMicStateChanged = { micState ->
                 mainHandler.post {
                     overlayController.updateMicState(micState)
+                    val owner = prefs.resolveActiveOwnerName(this@ObdForegroundService)
+                    val self = PrefsManager.selfPronounFor(owner)
                     when (micState) {
                         AlwaysOnVoiceWatcher.MicVisualState.LISTENING ->
-                            overlayController.showVoiceCard("🎤 Đang nghe...", "Ông chủ cứ nói tự nhiên, em đang lắng nghe...", true, 12_000L)
+                            overlayController.showVoiceCard("🎤 Đang nghe $owner...", "$owner cứ nói tự nhiên, $self đang lắng nghe...", true, 12_000L)
                         AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC ->
-                            overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của ông chủ...", true, 8_000L)
+                            overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của $owner...", true, 8_000L)
                         else -> Unit
                     }
                 }

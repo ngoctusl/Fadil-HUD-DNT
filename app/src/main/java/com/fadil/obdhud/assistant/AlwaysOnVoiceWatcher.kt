@@ -416,36 +416,36 @@ class AlwaysOnVoiceWatcher(
                 val inTtsGuard = pausedForTts || nowGuardMs < ttsMuteUntilMs
                 if (inTtsGuard) {
                     val ttsElapsedMs = nowGuardMs - ttsStartedAtMs
-                    // Trong 900ms đầu khi loa xe bắt đầu phát TTS -> LUÔN đo đỉnh vang loa thật của xe (ttsPeakEchoRms) và TUYỆT ĐỐI không tự ngắt lời chính mình
-                    if (pausedForTts && ttsElapsedMs < 900L) {
+                    // Trong 550ms đầu khi loa xe bắt đầu phát TTS -> đo đỉnh vang loa thật của xe (ttsPeakEchoRms) để phân biệt giọng chủ xe nói chen ngang
+                    if (pausedForTts && ttsElapsedMs < 550L) {
                         if (ttsElapsedMs < 120L) {
-                            ttsPeakEchoRms = maxOf(1400f, rms * 1.15f)
+                            ttsPeakEchoRms = maxOf(650f, rms * 1.12f)
                         } else if (rms > ttsPeakEchoRms) {
                             ttsPeakEchoRms = rms
                         }
                         bargeInStreak = 0
                     }
 
-                    // Chế độ Chen ngang ngắt lời (chỉ chạy khi người dùng chủ động bật trong Cài đặt VÀ sau 900ms hiệu chuẩn đỉnh vang loa)
-                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && ttsElapsedMs >= 900L) {
+                    // Chế độ Chen ngang ngắt lời (bật mặc định): cho phép nói cắt lời ngay khi trợ lý đang đọc
+                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && ttsElapsedMs >= 550L) {
                         System.arraycopy(speechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
                         preRingIdx = (preRingIdx + 1) % preRingCount
                         if (preRingFilled < preRingCount) preRingFilled++
 
                         val bargeProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
-                        // Ngưỡng rất chặt: giọng người nói chen ngang phải vượt xa đỉnh vang loa TTS thật của xe (>= 2.15x và >= 3400 RMS) trong ~320ms liên tiếp
-                        val bargeRmsThreshold = maxOf(3400f * sensMult.coerceAtLeast(1.0f), ttsPeakEchoRms * 2.15f, noiseFloor * 4.2f)
-                        val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.72f)
+                        // Ngưỡng thực tế trong khoang lái: vượt đỉnh vang loa TTS (>= 1.48x) & >= 950 RMS trong ~192ms liên tiếp
+                        val bargeRmsThreshold = maxOf(950f, ttsPeakEchoRms * 1.48f, noiseFloor * 2.4f)
+                        val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.56f)
                         if (isStrongUserVoice) {
                             bargeInStreak++
                         } else {
-                            if (rms > ttsPeakEchoRms && rms < 6500f) {
-                                ttsPeakEchoRms = ttsPeakEchoRms * 0.85f + rms * 0.15f
+                            if (rms > ttsPeakEchoRms && rms < 4500f) {
+                                ttsPeakEchoRms = ttsPeakEchoRms * 0.90f + rms * 0.10f
                             }
                             bargeInStreak = (bargeInStreak - 1).coerceAtLeast(0)
                         }
 
-                        if (bargeInStreak >= 10) {
+                        if (bargeInStreak >= 6) {
                             lastBargeInMs = nowGuardMs
                             pausedForTts = false
                             ttsMuteUntilMs = 0L
@@ -457,10 +457,11 @@ class AlwaysOnVoiceWatcher(
                             utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
                             preRingFilled = 0
                             reportMicState(MicVisualState.LISTENING)
-                            emitMicLevel(0.75f, force = true)
+                            emitMicLevel(0.8f, force = true)
                             continue
                         }
-                        emitMicLevel(0f)
+                        val liveDuringTts = if (rms > ttsPeakEchoRms * 1.15f) ((rms - ttsPeakEchoRms) / 1500f).coerceIn(0.05f, 0.5f) else 0f
+                        emitMicLevel(liveDuringTts)
                         continue
                     }
 
