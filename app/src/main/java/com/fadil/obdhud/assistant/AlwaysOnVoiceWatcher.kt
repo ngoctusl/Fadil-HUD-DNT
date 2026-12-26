@@ -209,6 +209,7 @@ class AlwaysOnVoiceWatcher(
         var lastZeroRecoveryMs = 0L
         var musicNoiseFloor = 180f
         var musicSeenInUtterance = false
+        var maxSileroProbInUtterance = 0f
         var audioSourceIdx = 0
 
         fun releaseRecorder() {
@@ -236,6 +237,7 @@ class AlwaysOnVoiceWatcher(
             lastVoicedUtterancePos = 0
             preRingFilled = 0
             musicSeenInUtterance = false
+            maxSileroProbInUtterance = 0f
             if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
                 reportMicState(MicVisualState.STANDBY)
             }
@@ -547,17 +549,17 @@ class AlwaysOnVoiceWatcher(
                         farField -> 12f
                         else -> 32f
                     }
-                    // Khi KHÔNG bật nhạc: ưu tiên tối đa giọng nhỏ (sileroProb >= 0.45 & rms >= 8f)
-                    // Khi ĐANG bật nhạc xe: yêu cầu giọng nói phải nổi lên trên nền nhạc loa (tránh mic bắt lời ca sĩ)
+                    // Khi KHÔNG bật nhạc: yêu cầu tiếng nói nổi lên trên nền ồn xe (noiseFloor * 1.18f) hoặc Silero rất chắc chắn (>= 0.60 & >= noiseFloor * 1.04f)
+                    // -> Cabin yên tĩnh (noiseFloor ~20-50) vẫn bắt cực nhạy giọng nhỏ; đang chạy xe/bật quạt gió (noiseFloor 150-800) sẽ chặn sạch tiếng máy/lốp/gió!
                     val highConfSoftVoice = if (musicActive) {
                         sileroProb >= 0.62f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
                     } else {
-                        sileroProb >= 0.45f && rms >= 8f
+                        sileroProb >= 0.60f && rms >= maxOf(10f, noiseFloor * 1.04f)
                     }
                     val passesEnergy = highConfSoftVoice || if (musicActive) {
                         rms >= maxOf(minRmsGate, musicNoiseFloor * 1.22f)
                     } else {
-                        rms >= minRmsGate
+                        rms >= maxOf(minRmsGate, noiseFloor * 1.18f)
                     }
                     val detected = sileroProb >= vadThresh && passesEnergy
                     if (!detected && !inSpeech && !musicActive) {
@@ -582,12 +584,13 @@ class AlwaysOnVoiceWatcher(
                         speechFrames++
                         val minStartFrames = when {
                             musicActive -> 4
-                            sileroProb != null && sileroProb >= 0.50f -> 2
-                            else -> 3
+                            sileroProb != null && sileroProb >= 0.58f -> 3
+                            else -> 4
                         }
                         if (speechFrames >= minStartFrames) { // ~96-128ms tiếng người -> bắt nhạy từ gọi ngắn nhưng không nháy widget vì tiếng trống nhạc
                             inSpeech = true
                             silenceFrames = 0
+                            maxSileroProbInUtterance = sileroProb ?: 0f
                             utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
                             lastVoicedUtterancePos = utterancePos
                             reportMicState(MicVisualState.LISTENING)
@@ -609,6 +612,9 @@ class AlwaysOnVoiceWatcher(
                 // Khi đang lái xe ồn đường và câu đã kéo dài > 3.2s, nếu Silero không còn chắc chắn có tiếng người -> tính vào im lặng để không bị kẹt thu 10s!
                 val weakTailOnRoadNoise = utterancePos >= chunkSamples * 100 &&
                     sileroProb != null && sileroProb < 0.36f && rms < noiseFloor * 1.45f
+                if (sileroProb != null && sileroProb > maxSileroProbInUtterance) {
+                    maxSileroProbInUtterance = sileroProb
+                }
                 if (isHumanVoice && !weakTailOnRoadNoise) {
                     speechFrames++
                     silenceFrames = 0
@@ -661,11 +667,16 @@ class AlwaysOnVoiceWatcher(
                     val rawCapturedLen = utterancePos
                     val voicedEndPos = lastVoicedUtterancePos
                     val voicedTotal = speechFrames
+                    val peakSileroProb = maxSileroProbInUtterance
                     val wasMusicPlaying = musicActive || musicSeenInUtterance
                     resetCapture()
                     sileroVad.resetState()
 
                     if (voicedTotal < MIN_VOICED_FRAMES || rawCapturedLen < chunkSamples * 12) {
+                        continue
+                    }
+                    // Chặn tiếng ồn xe (quạt gió, ổ gà, xi-nhan, gầm lốp) có xác suất Silero đỉnh quá thấp trước khi khuếch đại 12x đưa vào Zipformer
+                    if (sileroVad.isReady && peakSileroProb < 0.52f && voicedTotal < 12) {
                         continue
                     }
                     // Cắt bớt đuôi im lặng/ồn mặt đường (giữ lại ~192ms đệm tự nhiên sau tiếng nói cuối) -> ASR nhanh hơn 30-50% & CAM++ chính xác hơn!
@@ -703,6 +714,12 @@ class AlwaysOnVoiceWatcher(
                         continue
                     }
                     val extractedSample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
+                    // Nếu cả CAM++ lẫn DSP 24D đều KHÔNG tìm thấy sóng hài giọng người (tiếng ồn xe, ổ gà, quạt gió, xi-nhan...)
+                    // -> loại bỏ ngay thay vì gán nhầm thành giọng Chủ xe! Chỉ cho qua khi là câu nói thì thầm dài có Silero đỉnh rất cao (>= 0.72).
+                    if (extractedSample == null && !(voicedTotal >= 14 && peakSileroProb >= 0.72f)) {
+                        reportMicState(MicVisualState.STANDBY)
+                        continue
+                    }
                     val effectiveSample = extractedSample ?: SpeakerVoiceprintEngine.VoiceprintSample(
                         embedding = FloatArray(192),
                         pitchHz = 0f,
@@ -723,7 +740,7 @@ class AlwaysOnVoiceWatcher(
                         )
                     } else {
                         SpeakerVoiceprintStore.MatchResult(
-                            profile = voiceprintStore.getOwnerProfile(),
+                            profile = null,
                             score = 0f,
                             newlyAutoEnrolled = false
                         )
