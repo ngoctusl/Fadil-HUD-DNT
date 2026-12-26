@@ -30,6 +30,7 @@ import com.fadil.obdhud.data.HudStyle
 import com.fadil.obdhud.data.ObdProtocol
 import android.view.View
 import androidx.core.content.FileProvider
+import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TtsVoicePreset
 import com.fadil.obdhud.data.SettingsBackupManager
@@ -130,6 +131,39 @@ class SettingsActivity : AppCompatActivity() {
 
         // Overlay
         binding.spHudStyle.setSelection(HudStyle.entries.indexOf(prefs.hudStyle).coerceAtLeast(0))
+        val curCar = CarKnowledgeRepository.getActiveCar(this)
+        binding.btnSelectCarProfile.text = "🚘 Xe: ${curCar.name}"
+        binding.btnSelectCarProfile.setOnClickListener {
+            val cars = CarKnowledgeRepository.getAllCars(this)
+            val labels = cars.map { "${it.name} (${it.brand})" }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("🚘 Chọn dòng xe (có/không OBD2 đều dùng được)")
+                .setItems(labels) { _, which ->
+                    val picked = cars[which]
+                    prefs.selectedCarId = picked.id
+                    binding.btnSelectCarProfile.text = "🚘 Xe: ${picked.name}"
+                    Toast.makeText(this, "Đã chuyển hồ sơ xe sang ${picked.name}. Mọi câu hỏi sẽ ưu tiên bám sát xe này!", Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
+        }
+        binding.btnCompareCars.setOnClickListener {
+            val myCar = CarKnowledgeRepository.getActiveCar(this)
+            val others = CarKnowledgeRepository.getAllCars(this).filter { it.id != myCar.id }
+            val labels = others.map { "${it.name} (${it.brand})" }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("⚖️ Chọn xe để so sánh với ${myCar.name}")
+                .setItems(labels) { _, which ->
+                    val other = others[which]
+                    AlertDialog.Builder(this)
+                        .setTitle("⚖️ ${myCar.brand} vs ${other.brand}")
+                        .setMessage(CarKnowledgeRepository.compareCarsText(myCar, other))
+                        .setPositiveButton("Đóng", null)
+                        .show()
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
+        }
         binding.swSimpleBeginnerMode.isChecked = prefs.simpleBeginnerModeEnabled
         binding.llTechAlertsGroup.visibility = if (prefs.simpleBeginnerModeEnabled) View.GONE else View.VISIBLE
         binding.btnToggleTechAlerts.text = if (binding.llTechAlertsGroup.visibility == View.VISIBLE) "⚙️ Ẩn cảnh báo kỹ thuật nâng cao ▴" else "⚙️ Tùy chọn cảnh báo kỹ thuật nâng cao ▸"

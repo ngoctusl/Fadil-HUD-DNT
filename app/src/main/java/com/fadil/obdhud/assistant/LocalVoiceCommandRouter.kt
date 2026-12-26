@@ -17,6 +17,7 @@ import android.view.KeyEvent
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.EdgeLedMode
+import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
@@ -522,6 +523,22 @@ object LocalVoiceCommandRouter {
                 "Tổng tiền xăng tháng này là $monthStr. $lastStr",
                 shouldAutoMinimize = false
             )
+        }
+
+        // 6C-00E. Nhận diện xe qua mã VIN OBD2 (09 02) & Thư viện xe đa hãng + Hướng dẫn chi tiết 0ms OFFLINE
+        if (listOf("xe gì đây", "đây là xe gì", "nhận diện xe", "số khung vin", "mã vin", "đọc vin").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            val vin = prefs.detectedVin
+            val reply = if (vin.isNotBlank()) {
+                "Qua cổng OBD2 em đọc được: ${CarKnowledgeRepository.decodeVinSummary(context, vin)}."
+            } else {
+                val activeCar = CarKnowledgeRepository.getActiveCar(context)
+                "Hiện cổng OBD2 chưa trả về mã VIN (có thể chưa cắm hoặc cục ELM327 không hỗ trợ Mode 09). App đang dùng hồ sơ: ${activeCar.name}."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        CarKnowledgeRepository.answerOfflineQuestion(context, lower)?.let { kbReply ->
+            return CommandResult(true, kbReply, shouldAutoMinimize = false)
         }
 
         // 6C-0A. Sổ tay Fadil 0ms OFFLINE (bên bình xăng, áp suất lốp, đỗ xe trên dốc)

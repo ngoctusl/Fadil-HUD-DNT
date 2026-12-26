@@ -130,6 +130,16 @@ class PrefsManager(context: Context) {
     fun isQuietModeActive(nowMs: Long = System.currentTimeMillis()): Boolean =
         quietUntilMs > nowMs
 
+    /** Mã số khung VIN 17 ký tự đọc tự động qua OBD2 Mode 09 02 (nếu adapter/ECU hỗ trợ). */
+    var detectedVin: String
+        get() = prefs.getString(KEY_DETECTED_VIN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_DETECTED_VIN, value.trim().uppercase()).apply()
+
+    /** ID hồ sơ xe đang chọn trong Thư viện xe offline (mặc định VinFast Fadil). */
+    var selectedCarId: String
+        get() = prefs.getString(KEY_SELECTED_CAR_ID, "vinfast_fadil") ?: "vinfast_fadil"
+        set(value) = prefs.edit().putString(KEY_SELECTED_CAR_ID, value.trim()).apply()
+
     // --- Viền LED 4 cạnh màn hình (Cảnh báo + Nháy theo nhạc) v2.6.0 ---
     var edgeLedEnabled: Boolean
         get() = prefs.getBoolean(KEY_EDGE_LED_ENABLED, true)
@@ -955,6 +965,8 @@ class PrefsManager(context: Context) {
         private const val KEY_PARKED_TIMER_START_MS = "parked_timer_start_ms"
         private const val KEY_CHILD_BACKSEAT_REMINDER = "child_backseat_reminder"
         private const val KEY_QUIET_UNTIL_MS = "quiet_until_ms"
+        private const val KEY_DETECTED_VIN = "detected_vin"
+        private const val KEY_SELECTED_CAR_ID = "selected_car_id"
         private const val DEFAULT_GROQ_KEYS_B64 = "Z3NrX2k1NjFTak5VekNVS0E4WUJnOU0wV0dkeWIzRllWeFpPQmJHZHV0Vjd1M0JEdjRRNTN5M1YKZ3NrX29pelhsM2xOTVpRVHUzWHFOWFUzV0dkeWIzRll1b2FmOERqTW4zYjRvNVZEcFljNXFPZXcKZ3NrX3E2aGZyS3Q2cXZoMlJ6MW9MQVdZV0dkeWIzRllGTVREd21SWU5raUk0eEdoc3F4MDU5SEoKZ3NrXzdSYlRMUkx0QnhqbnNMcE8zZ2N3V0dkeWIzRllyMkFwRDZqVk43VkQ3QmVKdHNvNGpOUUkKZ3NrX2N0enpTc3E0THVIUDhkdDY1dUhOV0dkeWIzRlk3Z09SaHJmUVhZenI2anBmWDBDRjk0aUQ="
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"

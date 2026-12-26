@@ -1,0 +1,671 @@
+{
+  "version": "1.0",
+  "wmiMap": {
+    "RLV": "VinFast (Việt Nam)",
+    "RLL": "VinFast (Việt Nam)",
+    "RLM": "Mercedes-Benz (Việt Nam)",
+    "RL4": "Toyota (Việt Nam)",
+    "RL0": "Ford (Việt Nam)",
+    "RLH": "Honda (Việt Nam)",
+    "RLN": "Mazda / Kia (THACO Việt Nam)",
+    "RLE": "Mitsubishi / Isuzu (Việt Nam)",
+    "RNY": "Hyundai Thành Công (Việt Nam)",
+    "JTD": "Toyota (Nhật Bản)",
+    "JTM": "Toyota (Nhật Bản)",
+    "JHM": "Honda (Nhật Bản)",
+    "JMZ": "Mazda (Nhật Bản)",
+    "JM1": "Mazda (Nhật Bản)",
+    "JMY": "Mitsubishi (Nhật Bản)",
+    "JN1": "Nissan (Nhật Bản)",
+    "JS1": "Suzuki (Nhật Bản)",
+    "JF1": "Subaru (Nhật Bản)",
+    "JTH": "Lexus (Nhật Bản)",
+    "KMH": "Hyundai (Hàn Quốc)",
+    "KNA": "Kia (Hàn Quốc)",
+    "KL1": "Chevrolet / Daewoo (Hàn Quốc)",
+    "LSJ": "MG (SAIC)",
+    "LC0": "BYD",
+    "WDB": "Mercedes-Benz (Đức)",
+    "WDD": "Mercedes-Benz (Đức)",
+    "WBA": "BMW (Đức)",
+    "WAU": "Audi (Đức)",
+    "WP0": "Porsche (Đức)",
+    "VF3": "Peugeot (Pháp)",
+    "YV1": "Volvo (Thụy Điển)"
+  },
+  "cars": [
+    {
+      "id": "vinfast_fadil",
+      "name": "VinFast Fadil 1.4L (2019–2022)",
+      "brand": "VinFast",
+      "aliases": [
+        "fadil",
+        "vinfast fadil",
+        "fa đin",
+        "phadil"
+      ],
+      "fuelType": "Xăng RON 95 (E5 được nhưng nên ưu tiên RON 95 cho êm máy)",
+      "fuelCapSide": "Bên PHẢI (phía ghế phụ)",
+      "tankLiters": "32 lít",
+      "tirePressureBar": "2,2 kg/cm² (32 PSI) cả 4 bánh; chở đủ 5 người bánh sau 2,4 kg/cm²",
+      "engineOilSpec": "5W-30 chuẩn Dexos 1 Gen 2 (3,5L; thay cả lọc 3,7L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "CVT Jatco JF015E",
+      "transmissionNote": "Thay dầu CVT chuẩn NS-3/J4 mỗi 40.000 km; tránh thốc ga đột ngột khi máy còn nguội và dùng số L khi đổ đèo dài.",
+      "batterySpec": "DIN45 (12V – 45Ah, cọc chìm)",
+      "coolantNote": "Nước làm mát màu cam/đỏ chuẩn Dex-Cool (không trộn lẫn màu xanh lá).",
+      "commonIssues": "Bình ắc quy DIN45 nhanh yếu nếu hay nghe nhạc ACC; hộp số CVT dễ nóng nếu chạy đèo dài chỉ để D; lốp 185/55R15 dễ xì chậm nếu non hơi.",
+      "beginnerTips": "Đổ đèo dài nhớ gạt về L hãm máy. Rửa xe/đỗ dốc kéo chặt phanh tay trước khi về P. Nắp nước rửa kính là nắp màu XANH có hình vòi phun."
+    },
+    {
+      "id": "toyota_vios",
+      "name": "Toyota Vios 1.5L",
+      "brand": "Toyota",
+      "aliases": [
+        "vios",
+        "toyota vios",
+        "vi ốt"
+      ],
+      "fuelType": "Xăng RON 92 hoặc RON 95",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "42 lít",
+      "tirePressureBar": "2,2–2,3 kg/cm² (32–33 PSI) cả 4 bánh",
+      "engineOilSpec": "0W-20 hoặc 5W-30 (3,3L; thay cả lọc 3,5L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "CVT hoặc MT 5 cấp",
+      "transmissionNote": "Thay dầu hộp số CVT Toyota FE mỗi 40.000–60.000 km; số sàn thay mỗi 40.000 km.",
+      "batterySpec": "12V – 45Ah (cọc phải/trái tùy đời)",
+      "coolantNote": "Toyota Super Long Life Coolant màu hồng.",
+      "commonIssues": "Cộc tay lái nhẹ theo tuổi xe, cao su càng A chai, cách âm gầm vừa phải.",
+      "beginnerTips": "Xe rất lành và tiết kiệm xăng (~5,5–6,5L/100km). Nhớ giữ vệ sinh lọc gió điều hòa mỗi 10.000 km."
+    },
+    {
+      "id": "hyundai_accent",
+      "name": "Hyundai Accent 1.4L / 1.5L",
+      "brand": "Hyundai",
+      "aliases": [
+        "accent",
+        "hyundai accent",
+        "ác xen"
+      ],
+      "fuelType": "Xăng RON 92 hoặc RON 95",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "45 lít",
+      "tirePressureBar": "2,2–2,3 kg/cm² (32–33 PSI)",
+      "engineOilSpec": "5W-30 hoặc 0W-20 (3,3L–3,6L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 6 cấp / CVT (đời mới) / MT",
+      "transmissionNote": "Thay dầu hộp số mỗi 40.000–60.000 km tùy điều kiện chạy phố kẹt xe.",
+      "batterySpec": "DIN45–DIN55 (12V – 45–55Ah)",
+      "coolantNote": "Nước làm mát màu xanh dương/xanh lá theo xe Hyundai.",
+      "commonIssues": "Điều hòa hàng ghế sau mát chậm nếu lọc gió bẩn; ắc quy zin thường bền khoảng 2–2,5 năm.",
+      "beginnerTips": "Đổ đèo dài chuyển sang chế độ +/- (số tay) về số 2 hoặc 3 để hãm bằng động cơ."
+    },
+    {
+      "id": "hyundai_i10",
+      "name": "Hyundai Grand i10 1.2L",
+      "brand": "Hyundai",
+      "aliases": [
+        "i10",
+        "grand i10",
+        "hyundai i10"
+      ],
+      "fuelType": "Xăng RON 92 hoặc RON 95",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "37 lít",
+      "tirePressureBar": "2,2–2,3 kg/cm² (32–33 PSI)",
+      "engineOilSpec": "5W-30 (3,2L–3,5L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 4 cấp hoặc MT 5 cấp",
+      "transmissionNote": "Hộp số AT 4 cấp bền, nên thay dầu mỗi 40.000 km.",
+      "batterySpec": "12V – 40–45Ah",
+      "coolantNote": "Nước làm mát màu xanh lá Hyundai/Kia.",
+      "commonIssues": "Cột lái điện đôi khi kêu lục cục khi vào đường xấu, giảm xóc sau hơi mềm khi chở 5 người.",
+      "beginnerTips": "Kiểm tra áp suất lốp đều mỗi 2 tuần vì lốp nhỏ rất dễ nhận thấy xóc khi căng hoặc ì khi non."
+    },
+    {
+      "id": "kia_morning",
+      "name": "Kia Morning 1.25L",
+      "brand": "Kia",
+      "aliases": [
+        "morning",
+        "kia morning",
+        "mo ning"
+      ],
+      "fuelType": "Xăng RON 92 hoặc RON 95",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "35 lít",
+      "tirePressureBar": "2,2–2,3 kg/cm² (32–33 PSI)",
+      "engineOilSpec": "5W-30 (3,2L–3,5L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 4 cấp hoặc MT 5 cấp",
+      "transmissionNote": "Thay dầu hộp số mỗi 40.000 km để vào số mượt.",
+      "batterySpec": "12V – 40–45Ah",
+      "coolantNote": "Nước làm mát màu xanh lá Kia.",
+      "commonIssues": "Dây curoa tổng kêu rít buổi sáng ẩm, rotuyn cân bằng nhanh mòn khi hay đi đường ổ gà.",
+      "beginnerTips": "Rất hợp đi phố hẹp; khi đi cao tốc giữ tốc độ 80–100 km/h và đều ga để đỡ bồng bềnh."
+    },
+    {
+      "id": "mitsubishi_xpander",
+      "name": "Mitsubishi Xpander 1.5L",
+      "brand": "Mitsubishi",
+      "aliases": [
+        "xpander",
+        "mitsubishi xpander",
+        "ích pan đơ"
+      ],
+      "fuelType": "Xăng RON 95 (hoặc RON 92)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "45 lít",
+      "tirePressureBar": "2,2 kg/cm² trước / 2,4–2,6 kg/cm² sau khi đủ tải",
+      "engineOilSpec": "0W-20 hoặc 5W-30 (4,0L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 4 cấp hoặc CVT",
+      "transmissionNote": "Khi leo/đổ đèo chở đủ 7 người nhớ chuyển sang nút O/D Off (hoặc L) để giữ lực kéo và hãm máy.",
+      "batterySpec": "12V – 45–55Ah",
+      "coolantNote": "Nước làm mát màu xanh dương Mitsubishi.",
+      "commonIssues": "Phuộc trước đôi khi chảy dầu ở xe chạy nhiều đường xấu; chở 7 người leo dốc gắt cần lấy đà sớm.",
+      "beginnerTips": "Khi đủ tải 7 người nên bơm 2 bánh sau căng hơn (khoảng 2,5 cân) để xe vững và ít hao xăng."
+    },
+    {
+      "id": "mazda_cx5",
+      "name": "Mazda CX-5 2.0L / 2.5L",
+      "brand": "Mazda",
+      "aliases": [
+        "cx5",
+        "cx-5",
+        "mazda cx5",
+        "mazda cx-5"
+      ],
+      "fuelType": "Xăng RON 95 (động cơ SkyActiv nén cao)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "56 lít (bản AWD 58L)",
+      "tirePressureBar": "2,3–2,5 kg/cm² (33–36 PSI)",
+      "engineOilSpec": "0W-20 hoặc 5W-30 (4,2L–4,5L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 6 cấp SkyActiv-Drive",
+      "transmissionNote": "Thay dầu hộp số mỗi 60.000 km; chuyển chế độ M (-/+) khi đổ đèo.",
+      "batterySpec": "Q85 (hỗ trợ i-Stop, phải thay đúng loại EFB/AGM)",
+      "coolantNote": "Mazda FL22 màu xanh đậm.",
+      "commonIssues": "Mô-tơ gập gương hay kẹt nếu xịt rửa áp lực mạnh trực tiếp; ắc quy Q85 đắt hơn bình thường nhưng bắt buộc dùng đúng loại cho i-Stop.",
+      "beginnerTips": "Không xịt nước áp lực cao trực tiếp vào khe gương gập điện. Tắt i-Stop nếu đi đường tắc ngắn."
+    },
+    {
+      "id": "honda_crv",
+      "name": "Honda CR-V 1.5L Turbo",
+      "brand": "Honda",
+      "aliases": [
+        "crv",
+        "cr-v",
+        "honda crv",
+        "honda cr-v"
+      ],
+      "fuelType": "Xăng RON 95",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "57 lít",
+      "tirePressureBar": "2,2–2,4 kg/cm² (32–35 PSI)",
+      "engineOilSpec": "0W-20 tổng hợp toàn phần (3,7L–4,0L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "CVT Earth Dreams",
+      "transmissionNote": "Thay dầu CVT Honda HCF-2 đúng định kỳ mỗi 40.000 km.",
+      "batterySpec": "12V – 45–60Ah (tùy đời)",
+      "coolantNote": "Honda All Season Antifreeze Type 2 màu xanh dương.",
+      "commonIssues": "Xe Turbo chạy phố rất nóng máy nếu không thay dầu đúng chuẩn; khi dừng sau chạy cao tốc nên chờ nổ không tải 30 giây rồi mới tắt máy.",
+      "beginnerTips": "Dùng lẫy chuyển số hoặc số S/L khi đổ đèo để tránh nóng phanh."
+    },
+    {
+      "id": "honda_city",
+      "name": "Honda City 1.5L",
+      "brand": "Honda",
+      "aliases": [
+        "city",
+        "honda city",
+        "xi ti"
+      ],
+      "fuelType": "Xăng RON 95 (hoặc RON 92)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "40 lít",
+      "tirePressureBar": "2,2–2,3 kg/cm² (32–33 PSI)",
+      "engineOilSpec": "0W-20 (3,3L–3,6L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "CVT Earth Dreams",
+      "transmissionNote": "Thay dầu CVT Honda HCF-2 mỗi 40.000 km.",
+      "batterySpec": "12V – 38–45Ah",
+      "coolantNote": "Honda Type 2 màu xanh dương.",
+      "commonIssues": "Điều hòa mạnh nhưng cách âm hốc bánh hơi ồn ở đường nhám; bình zin dung lượng hơi nhỏ.",
+      "beginnerTips": "Nhớ kiểm tra ắc quy sau 2 năm, đặc biệt trước mùa lạnh."
+    },
+    {
+      "id": "toyota_fortuner",
+      "name": "Toyota Fortuner (Xăng / Dầu)",
+      "brand": "Toyota",
+      "aliases": [
+        "fortuner",
+        "toyota fortuner",
+        "pho tu nơ"
+      ],
+      "fuelType": "Dầu DO 0.001S (bản Diesel) / Xăng RON 95 (bản xăng)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "80 lít",
+      "tirePressureBar": "2,2–2,4 kg/cm² (32–35 PSI)",
+      "engineOilSpec": "5W-30 hoặc 5W-40 chuẩn Diesel (bản dầu ~7–7,5L; bản xăng ~5,6L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 6 cấp / MT 6 cấp",
+      "transmissionNote": "Thay dầu cầu và dầu hộp số theo mốc 40.000–60.000 km nếu hay đi đèo núi.",
+      "batterySpec": "12V – 70–85Ah",
+      "coolantNote": "Toyota Super Long Life Coolant màu hồng.",
+      "commonIssues": "Trọng tâm cao nên hạn chế đánh lái gấp ở tốc độ cao; xe dầu nhớ xả nước lọc nhiên liệu định kỳ.",
+      "beginnerTips": "Bơm đúng cân lốp giúp giảm chòng chành khi vào cua đường đèo."
+    },
+    {
+      "id": "toyota_innova",
+      "name": "Toyota Innova / Innova Cross",
+      "brand": "Toyota",
+      "aliases": [
+        "innova",
+        "toyota innova",
+        "in nô va"
+      ],
+      "fuelType": "Xăng RON 95 / RON 92 (Cross Hybrid chạy xăng + điện)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "55 lít (Cross 52L)",
+      "tirePressureBar": "2,3–2,5 kg/cm²",
+      "engineOilSpec": "5W-30 hoặc 0W-20 (5,3L bản cũ; ~4,2L bản Cross)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 6 cấp / CVT",
+      "transmissionNote": "Bản Cross đổ đèo dài dùng chế độ S/M hãm máy.",
+      "batterySpec": "12V – 45–65Ah",
+      "coolantNote": "Toyota SLLC màu hồng.",
+      "commonIssues": "Bền bỉ, ít hỏng vặt; để ý vệ sinh két gió làm mát pin trên bản Hybrid.",
+      "beginnerTips": "Kiểm tra áp suất 4 lốp trước khi chở đủ 7–8 người đi xa."
+    },
+    {
+      "id": "ford_ranger",
+      "name": "Ford Ranger (2.0L / 2.2L)",
+      "brand": "Ford",
+      "aliases": [
+        "ranger",
+        "ford ranger",
+        "bán tải ranger",
+        "rên gơ"
+      ],
+      "fuelType": "Dầu DO 0.001S (bắt buộc với đời Euro 4/5)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "80 lít",
+      "tirePressureBar": "2,4–2,6 kg/cm² (35–38 PSI) tùy tải thùng",
+      "engineOilSpec": "5W-30 chuẩn Ford WSS-M2C913-D / 948-B (~6,5–8,5L tùy máy)",
+      "oilIntervalKm": 10000,
+      "transmissionType": "AT 6 cấp / AT 10 cấp / MT",
+      "transmissionNote": "Không đề/tắt liên tục khi bộ lọc DPF đang tự làm sạch; dùng M/S khi đổ đèo chở nặng.",
+      "batterySpec": "DIN75–DIN80 (12V – 75–80Ah)",
+      "coolantNote": "Ford Motorcraft màu cam/vàng.",
+      "commonIssues": "Ống mềm Turbo/intercooler có thể nứt sau nhiều năm; hệ thống AdBlue (một số đời) cần châm đúng định kỳ.",
+      "beginnerTips": "Bắt buộc đổ đúng dầu DO 0.001S ở cây xăng uy tín để bảo vệ kim phun và bầu lọc khí thải."
+    },
+    {
+      "id": "ford_everest",
+      "name": "Ford Everest 2.0L Diesel",
+      "brand": "Ford",
+      "aliases": [
+        "everest",
+        "ford everest",
+        "e vơ rét"
+      ],
+      "fuelType": "Dầu DO 0.001S",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "80 lít",
+      "tirePressureBar": "2,4–2,5 kg/cm² (35–36 PSI)",
+      "engineOilSpec": "5W-30 tổng hợp chuẩn Ford (~6,5–7,5L)",
+      "oilIntervalKm": 10000,
+      "transmissionType": "AT 6 / 10 cấp",
+      "transmissionNote": "Chuyển số tay M khi xuống dốc dài.",
+      "batterySpec": "DIN80 (12V – 80Ah)",
+      "coolantNote": "Motorcraft màu vàng/cam.",
+      "commonIssues": "Theo dõi cảnh báo dầu và DPF; xe gầm cao vẫn cần chú ý tầm nhìn điểm mù quanh đầu xe.",
+      "beginnerTips": "Dùng camera 360 khi quay đầu ngõ hẹp và nhớ đổ dầu DO chuẩn."
+    },
+    {
+      "id": "mazda_3",
+      "name": "Mazda 3 1.5L / 2.0L",
+      "brand": "Mazda",
+      "aliases": [
+        "mazda 3",
+        "mazda3",
+        "mát đa 3"
+      ],
+      "fuelType": "Xăng RON 95",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "51 lít",
+      "tirePressureBar": "2,3–2,4 kg/cm² (33–35 PSI)",
+      "engineOilSpec": "0W-20 hoặc 5W-30 (4,0L–4,2L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 6 cấp",
+      "transmissionNote": "Đổ đèo chuyển chế độ M về số 2–3.",
+      "batterySpec": "Q85 (EFB hỗ trợ i-Stop)",
+      "coolantNote": "Mazda FL22 xanh đậm.",
+      "commonIssues": "Gầm hơi thấp so với SUV nên đi chậm qua gờ giảm tốc cao; cẩn thận cấn lốp hông mỏng.",
+      "beginnerTips": "Nên đi chéo qua gờ dốc cao ở tốc độ chậm để tránh cạ gầm."
+    },
+    {
+      "id": "kia_seltos",
+      "name": "Kia Seltos / Sonet",
+      "brand": "Kia",
+      "aliases": [
+        "seltos",
+        "kia seltos",
+        "sonet",
+        "kia sonet"
+      ],
+      "fuelType": "Xăng RON 95 (khuyến nghị cho bản 1.4 Turbo)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "45–50 lít",
+      "tirePressureBar": "2,2–2,3 kg/cm² (32–33 PSI)",
+      "engineOilSpec": "5W-30 hoặc 0W-20 (~3,6–4,0L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "DCT 7 cấp khô / CVT",
+      "transmissionNote": "Bản DCT khô khi tắc đường dốc kéo dài hạn chế rà phanh nhích ga liên tục để đỡ nóng ly hợp.",
+      "batterySpec": "DIN55–DIN60",
+      "coolantNote": "Nước làm mát xanh lá Kia.",
+      "commonIssues": "Bản DCT dễ báo nóng ly hợp nếu bò dốc kẹt xe lâu.",
+      "beginnerTips": "Kẹt xe trên dốc: dừng hẳn về N/P kéo phanh tay chờ thoáng rồi mới nhích lên."
+    },
+    {
+      "id": "vinfast_vf_ev",
+      "name": "VinFast Ô tô điện (VF3 / VF5 / VF6 / VF7 / VF8 / VF9)",
+      "brand": "VinFast",
+      "aliases": [
+        "vf3",
+        "vf5",
+        "vf6",
+        "vf7",
+        "vf8",
+        "vf9",
+        "vinfast điện",
+        "xe điện vinfast"
+      ],
+      "fuelType": "Điện (Sạc AC tại nhà / DC nhanh trạm VinFast)",
+      "fuelCapSide": "Cổng sạc nằm bên TRÁI hoặc PHẢI tùy dòng (VF5/VF6/VF7/VF8 bên trái phía trước)",
+      "tankLiters": "Pin LFP / NMC (nên giữ sạc hằng ngày 20%–80%, đi xa sạc 100%)",
+      "tirePressureBar": "2,3–2,6 kg/cm² tùy mẫu xe (xem tem bệ cửa tài)",
+      "engineOilSpec": "Không cần thay dầu động cơ (chỉ thay dầu hộp giảm tốc theo lịch hãng)",
+      "oilIntervalKm": 12000,
+      "transmissionType": "1 cấp điện (tự động phanh tái sinh)",
+      "transmissionNote": "Không có hộp số nhiều cấp; dùng phanh tái sinh mức Cao/Trung bình khi đổ đèo để sạc lại pin và giữ mát phanh.",
+      "batterySpec": "Có thêm bình ắc quy phụ 12V — nếu để xe lâu không đi vẫn có thể tụt bình 12V.",
+      "coolantNote": "Dùng dung dịch làm mát chuyên dụng cho pin điện áp cao (tuyệt đối không tự đổ nước máy).",
+      "commonIssues": "Bình phụ 12V hết nếu đỗ lâu hoặc cắm thiết bị ngốn điện; luôn theo dõi phần mềm cập nhật.",
+      "beginnerTips": "Đi đường dài nhớ canh trạm sạc khi pin còn khoảng 20–25%. Rất ít bảo dưỡng cơ khí."
+    },
+    {
+      "id": "suzuki_xl7",
+      "name": "Suzuki XL7 / Ertiga",
+      "brand": "Suzuki",
+      "aliases": [
+        "xl7",
+        "suzuki xl7",
+        "ertiga",
+        "suzuki ertiga"
+      ],
+      "fuelType": "Xăng RON 95 (hoặc RON 92)",
+      "fuelCapSide": "Bên TRÁI (phía ghế lái)",
+      "tankLiters": "45 lít",
+      "tirePressureBar": "2,2 kg/cm² trước / 2,4–2,5 kg/cm² sau khi đủ tải",
+      "engineOilSpec": "0W-20 hoặc 5W-30 (3,1L)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "AT 4 cấp",
+      "transmissionNote": "Đổ đèo dài nhấn nút O/D Off trên cần số hoặc gạt về số 2/L.",
+      "batterySpec": "12V – 45–55Ah (bản Hybrid có thêm pin phụ Lithium)",
+      "coolantNote": "Suzuki Super Coolant xanh dương.",
+      "commonIssues": "Rất lành và tiết kiệm xăng; để ý vệ sinh lọc gió điều hòa sau 10.000 km.",
+      "beginnerTips": "Chở đủ 7 người leo đèo nên chủ động tắt O/D sớm để xe khỏe hơn."
+    },
+    {
+      "id": "mercedes_c_e_glc",
+      "name": "Mercedes-Benz (C-Class / E-Class / GLC)",
+      "brand": "Mercedes-Benz",
+      "aliases": [
+        "mercedes",
+        "mẹc",
+        "merc",
+        "glc",
+        "c200",
+        "c300",
+        "e200",
+        "e300"
+      ],
+      "fuelType": "Xăng RON 95 trở lên (bắt buộc không pha lẫn chất lượng kém)",
+      "fuelCapSide": "Bên PHẢI (phía ghế phụ)",
+      "tankLiters": "66 lít",
+      "tirePressureBar": "2,3–2,5 kg/cm² (xem bảng dán trong nắp bình xăng)",
+      "engineOilSpec": "5W-30 / 0W-40 đạt chuẩn MB 229.5 / 229.51 (~6–6,5L)",
+      "oilIntervalKm": 8000,
+      "transmissionType": "AT 9 cấp (9G-Tronic)",
+      "transmissionNote": "Cần số điện tử nằm sau vô-lăng bên phải; dùng lẫy '-' bên trái để hãm máy khi đổ đèo.",
+      "batterySpec": "AGM 12V – 70–80Ah (có thêm ắc quy phụ / 48V EQ Boost tùy đời)",
+      "coolantNote": "MB 325.0/325.6 màu xanh hoặc hồng tùy đời.",
+      "commonIssues": "Bình AGM, gioăng làm mát và các cảm biến điện tử nhạy với nguồn điện yếu.",
+      "beginnerTips": "Luôn dùng xăng RON 95 chuẩn và thay dầu đúng tiêu chuẩn hãng ghi trên sách hướng dẫn."
+    },
+    {
+      "id": "universal_car",
+      "name": "Ô tô phổ thông (Hướng dẫn chung chuẩn xác)",
+      "brand": "Đa hãng",
+      "aliases": [
+        "ô tô chung",
+        "xe hơi",
+        "xe khác"
+      ],
+      "fuelType": "Xem tem bên trong nắp bình xăng (RON 95 cho đa số xe Turbo/nén cao; DO 0.001S cho xe dầu đời mới)",
+      "fuelCapSide": "Mẹo 1 giây: nhìn biểu tượng CÂY XĂNG trên bảng đồng hồ — mũi tên tam giác nhỏ chỉ bên nào thì nắp bình xăng ở bên đó!",
+      "tankLiters": "32–80 lít tùy phân khúc",
+      "tirePressureBar": "Phổ biến 2,2–2,5 kg/cm² (32–36 PSI); thông số chính xác dán ở khung cửa ghế lái.",
+      "engineOilSpec": "5W-30 hoặc 0W-20 (xem nắp đổ dầu hoặc sổ bảo dưỡng hãng)",
+      "oilIntervalKm": 5000,
+      "transmissionType": "CVT / AT / DCT / MT",
+      "transmissionNote": "Đổ đèo dài luôn chuyển về số thấp (L, 2, 3, S hoặc M) để hãm máy, không rà phanh liên tục.",
+      "batterySpec": "12V (40–85Ah tùy kích thước động cơ)",
+      "coolantNote": "Chỉ châm khi máy nguội hẳn, dùng đúng màu nước làm mát đang có trong bình.",
+      "commonIssues": "Tụt bình ắc quy do quên tắt đèn/để ACC lâu; non lốp gây mòn mép & hao xăng; nóng máy do thiếu nước làm mát.",
+      "beginnerTips": "Kiểm tra mũi tên cây xăng trên taplo trước khi vào trạm; kiểm tra áp suất lốp mỗi 2 tuần."
+    }
+  ],
+  "detailedGuides": [
+    {
+      "id": "cau_binh",
+      "title": "Cách câu bình ắc quy khi xe hết điện",
+      "keywords": [
+        "câu bình",
+        "kích bình",
+        "hết ắc quy",
+        "đề không nổ"
+      ],
+      "steps": "1. Tắt hẳn máy và tắt toàn bộ đèn/điều hòa trên cả 2 xe. 2. Kẹp dây ĐỎ vào cực (+) bình hết điện trước, đầu ĐỎ còn lại vào cực (+) bình khỏe. 3. Kẹp dây ĐEN vào cực (−) bình khỏe, đầu ĐEN còn lại kẹp vào phần kim loại trần (mát sườn xe) cách xa bình hết điện. 4. Nổ máy xe cứu hộ chạy 3 phút rồi mới đề xe hết điện. 5. Tháo dây theo thứ tự ngược lại (ĐEN trước, ĐỎ sau) và chạy sạc tối thiểu 20 phút."
+    },
+    {
+      "id": "thay_lop",
+      "title": "Cách thay lốp dự phòng an toàn giữa đường",
+      "keywords": [
+        "thay lốp",
+        "xịt lốp",
+        "nổ lốp",
+        "đổi bánh",
+        "cán đinh"
+      ],
+      "steps": "1. Bật đèn tam giác khẩn cấp, tấp vào lề bằng phẳng, về P, kéo chặt phanh tay và đặt vật cảnh báo phía sau xe. 2. Lấy lốp dự phòng, con đội và cờ-lê dưới lót cốp sau. 3. Nới lỏng ốc bánh xe nửa vòng KHI BÁNH CÒN CHẠM ĐẤT (vặn ngược chiều kim đồng hồ). 4. Đặt kích đúng gờ thép gần bánh cần thay và kích bánh nhấc khỏi mặt đất ~3 cm. 5. Tháo hết ốc, lắp bánh dự phòng vào, vặn ốc đối xứng hình ngôi sao, hạ kích rồi mới siết thật chặt lần cuối."
+    },
+    {
+      "id": "ngap_nuoc",
+      "title": "Xử lý đường ngập nước & tránh thủy kích",
+      "keywords": [
+        "ngập nước",
+        "lội nước",
+        "thủy kích",
+        "mưa ngập"
+      ],
+      "steps": "1. Không đi qua nếu nước ngập quá nửa bánh xe hoặc chảy xiết. 2. Nếu buộc đi qua nước nông: tắt điều hòa, về số L/1, giữ đều ga vừa phải, đi chậm không tạo sóng lớn và không dừng giữa vũng nước. 3. Nếu xe chết máy giữa nước: TUYỆT ĐỐI KHÔNG đề lại máy (cong tay biên, hỏng nặng động cơ), bật đèn cảnh báo và gọi cứu hộ kéo lên chỗ khô."
+    },
+    {
+      "id": "qua_nhiet",
+      "title": "Xử lý khi máy quá nóng / sôi nước làm mát",
+      "keywords": [
+        "quá nóng",
+        "sôi nước",
+        "bốc khói",
+        "nhiệt độ cao",
+        "kim nhiệt đỏ"
+      ],
+      "steps": "1. Tắt điều hòa ngay, bật sưởi ấm ở mức nóng nhất để tản nhiệt bớt cho động cơ. 2. Tìm chỗ thoáng an toàn tấp lề, về P kéo phanh tay và tắt máy. 3. TUYỆT ĐỐI KHÔNG mở nắp két nước khi máy còn nóng (nước sôi bắn gây bỏng nặng). 4. Chờ ít nhất 20–30 phút cho máy nguội hẳn mới kiểm tra bình phụ hoặc gọi cứu hộ."
+    },
+    {
+      "id": "do_deo",
+      "title": "Kỹ thuật đổ đèo an toàn (số tự động & CVT)",
+      "keywords": [
+        "đổ đèo",
+        "xuống dốc",
+        "mất phanh",
+        "phanh cháy",
+        "hộp số khi đổ đèo"
+      ],
+      "steps": "1. Chuyển cần số từ D sang số thấp (L, 2, 3, S hoặc M) TRƯỚC KHI xuống dốc dài để động cơ tự hãm xe. 2. Tuyệt đối KHÔNG về N thả trôi (rất nguy hiểm, mất hãm máy). 3. Không rà phanh liên tục mà phanh ngắt quãng dứt khoát rồi nhả để đĩa phanh kịp nguội. 4. Nếu thấy mùi khét phanh: tấp lề chỗ rộng an toàn, nghỉ 15 phút cho phanh nguội."
+    },
+    {
+      "id": "do_doc",
+      "title": "Cách đỗ xe số tự động trên dốc đúng chuẩn",
+      "keywords": [
+        "đỗ dốc",
+        "đậu dốc",
+        "về p trên dốc",
+        "kẹt cần số"
+      ],
+      "steps": "1. Đạp giữ phanh chân cho xe dừng hẳn. 2. Đẩy cần số về N. 3. Kéo thật chặt phanh tay. 4. Nhả nhẹ phanh chân để trọng lượng xe dồn hết lên phanh tay. 5. Đạp lại phanh chân rồi mới đẩy cần số về P (bảo vệ chốt khóa hộp số không bị kẹt khựng sáng hôm sau)."
+    },
+    {
+      "id": "kiem_tra_nuoc_dau",
+      "title": "Kiểm tra nhanh dầu máy, nước mát, nước rửa kính",
+      "keywords": [
+        "kiểm tra dầu",
+        "mở capo",
+        "nước làm mát",
+        "nước rửa kính",
+        "que thăm dầu"
+      ],
+      "steps": "1. Chỉ kiểm tra khi xe đỗ phẳng và máy ĐÃ NGUỘI. 2. Que thăm dầu máy (nắp vòng vàng/đỏ): rút ra lau sạch, cắm lại rồi rút kiểm tra mức dầu nằm giữa 2 vạch Min–Max là đạt. 3. Bình nước làm mát: nhìn vạch chữ L–F từ bên ngoài, không mở nắp khi nóng. 4. Bình nước rửa kính: nắp màu xanh dương có hình vòi phun nước — châm nước rửa kính hoặc nước sạch."
+    },
+    {
+      "id": "mua_suong_mu",
+      "title": "Lái xe trời mưa to & sương mù đường đèo",
+      "keywords": [
+        "trời mưa",
+        "sương mù",
+        "đường trơn",
+        "kính mờ",
+        "mưa to"
+      ],
+      "steps": "1. Bật đèn cos và đèn sương mù (không bật pha chiếu xa khi sương mù dày vì sẽ chói lóa ngược lại). 2. Bật sấy kính trước/sau hoặc chỉnh gió thổi thẳng lên kính lái kèm điều hòa A/C để hết mờ tức thì. 3. Tăng gấp đôi khoảng cách với xe trước, giảm tốc độ và tránh phanh/đánh lái gấp."
+    },
+    {
+      "id": "mui_ten_binh_xang",
+      "title": "Mẹo 1 giây biết nắp bình xăng bên trái hay phải (mọi loại xe)",
+      "keywords": [
+        "mũi tên bình xăng",
+        "bình xăng bên nào",
+        "xe lạ đổ xăng",
+        "nắp xăng"
+      ],
+      "steps": "Nhìn biểu tượng CÂY XĂNG nhỏ trên bảng đồng hồ trước vô-lăng: cạnh biểu tượng có một mũi tên tam giác nhỏ. Mũi tên chỉ sang TRÁI thì nắp xăng ở bên lái; chỉ sang PHẢI thì nắp xăng ở bên phụ. Đúng cho mọi dòng ô tô trên thị trường."
+    },
+    {
+      "id": "chay_xe_tiet_kiem",
+      "title": "Mẹo chạy xe êm và tiết kiệm xăng cho người mới",
+      "keywords": [
+        "tiết kiệm xăng",
+        "hao xăng",
+        "tốn xăng",
+        "chạy êm"
+      ],
+      "steps": "1. Tăng tốc từ từ đều ga, hạn chế thốc ga rồi phanh gấp. 2. Giữ áp suất lốp đúng chuẩn (non lốp rất hao xăng). 3. Nhìn xa để chủ động nhả ga sớm thay vì lao sát rồi mới đạp phanh. 4. Dọn bớt đồ nặng không cần thiết trong cốp và tắt điều hòa khi đỗ lâu mở cửa."
+    },
+    {
+      "id": "khoi_dong_sang_lanh",
+      "title": "Khởi động xe buổi sáng / trời lạnh đúng cách",
+      "keywords": [
+        "sáng sớm",
+        "máy nguội",
+        "đề buổi sáng",
+        "chờ nóng máy",
+        "nổ không tải"
+      ],
+      "steps": "1. Bật điện 2–3 giây để bơm xăng lên áp rồi mới đề máy. 2. Nổ máy đứng yên 30–60 giây cho dầu bôi trơn đều khắp động cơ (không cần đứng chờ 5–10 phút tốn xăng). 3. Trong 2–3 km đầu chạy nhẹ nhàng, tránh đạp thốc ga để bảo vệ động cơ và hộp số CVT/AT."
+    },
+    {
+      "id": "dieu_hoa_mui_hoi",
+      "title": "Sử dụng điều hòa bền, mát nhanh & hết mùi hôi",
+      "keywords": [
+        "điều hòa",
+        "mùi hôi",
+        "mát chậm",
+        "lấy gió trong",
+        "lấy gió ngoài"
+      ],
+      "steps": "1. Lên xe trời nóng: hạ 2 kính chạy 1–2 phút cho hơi nóng thoát ra trước rồi mới đóng kính bật lạnh. 2. Trước khi về đến nhà 2 phút, tắt nút A/C nhưng vẫn để quạt gió chạy để làm khô dàn lạnh (giảm hẳn mùi ẩm mốc). 3. Đi đường bụi/kẹt xe bật lấy gió trong; đi cao tốc/đường dài thỉnh thoảng mở lấy gió ngoài cho đỡ buồn ngủ."
+    },
+    {
+      "id": "do_xe_troi_nang",
+      "title": "Mẹo đỗ xe ngoài trời nắng gắt bảo vệ nội thất & ắc quy",
+      "keywords": [
+        "đỗ nắng",
+        "trời nắng",
+        "nóng cabin",
+        "tấm che nắng"
+      ],
+      "steps": "1. Dùng tấm chắn nắng bạc dán kính lái (giảm 10–15°C cho taplo). 2. Tuyệt đối KHÔNG để bật lửa, bình xịt ga, sạc dự phòng, lon nước có gas trên xe khi đỗ nắng. 3. Dán phim cách nhiệt tốt và hạn chế để kính hé quá to phòng mưa bất chợt."
+    },
+    {
+      "id": "kiem_tra_lop_phanh",
+      "title": "Dấu hiệu nhận biết lốp mòn & má phanh sắp hết",
+      "keywords": [
+        "lốp mòn",
+        "má phanh",
+        "phanh kêu",
+        "thay lốp khi nào",
+        "đảo lốp"
+      ],
+      "steps": "1. Lốp: soi rãnh gai lốp, nếu mòn gần sát vạch gờ báo mòn (1,6 mm) hoặc lốp quá 5 năm có vết rạn chân chim thì cần thay; đảo lốp mỗi 10.000 km cho mòn đều. 2. Má phanh: nghe tiếng ken két kim loại khi đạp phanh, hoặc cảm giác đạp phanh sâu hơn/lệch lái thì đi kiểm tra ngay."
+    },
+    {
+      "id": "vuot_xe_cao_toc",
+      "title": "Nguyên tắc vượt xe & giữ làn an toàn cho người mới",
+      "keywords": [
+        "vượt xe",
+        "cao tốc",
+        "giữ làn",
+        "điểm mù",
+        "chuyển làn"
+      ],
+      "steps": "1. Luôn bật xi-nhan trước tối thiểu 3 giây, kiểm tra gương hậu trong + ngoài và liếc qua vai kiểm tra điểm mù. 2. Chỉ vượt khi tầm nhìn thoáng, đủ khoảng cách an toàn; không vượt trên cầu hẹp, khúc cua khuất hay đường trơn. 3. Giữ khoảng cách an toàn tối thiểu 2–3 giây sau xe trước."
+    },
+    {
+      "id": "rua_xe_bao_ve_son",
+      "title": "Mẹo rửa xe đúng cách không xước sơn & không hỏng cảm biến",
+      "keywords": [
+        "rửa xe",
+        "chăm sóc sơn",
+        "xịt gầm",
+        "phân chim",
+        "nhựa cây"
+      ],
+      "steps": "1. Không rửa xe ngay khi vỏ xe còn nóng rát dưới nắng (dễ ố vệt nước). 2. Lau ngay phân chim/nhựa cây càng sớm càng tốt vì dễ ăn mòn lớp bóng sơn. 3. Nhắc thợ rửa KHÔNG xịt tia áp lực cao sát vào khe gương gập điện, camera 360 và khoang máy."
+    },
+    {
+      "id": "hieu_ve_obd2_vin",
+      "title": "Cổng OBD2 & mã VIN là gì? Dùng sao cho hiệu quả",
+      "keywords": [
+        "obd2 là gì",
+        "cổng obd",
+        "đọc lỗi",
+        "elm327"
+      ],
+      "steps": "1. Cổng OBD2 nằm dưới khu vực vô-lăng bên ghế lái, cho phép đọc nhiệt độ nước làm mát, điện áp bình, vòng tua và mã lỗi động cơ. 2. Nếu cục OBD2 bị lỏng giữa đường, app vẫn chạy GPS/nhắc chống quên bình thường. 3. Bạn luôn có thể tự chọn đúng dòng xe trong Cài đặt kể cả khi chưa cắm OBD2."
+    }
+  ]
+}

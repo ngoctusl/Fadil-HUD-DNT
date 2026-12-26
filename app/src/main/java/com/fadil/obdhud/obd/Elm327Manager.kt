@@ -4,6 +4,7 @@ import android.content.Context
 import com.fadil.obdhud.data.ConnectionMode
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.CustomPidConfig
+import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.dtc.DtcParser
@@ -137,6 +138,17 @@ class Elm327Manager(
 
             // Gửi 1 lệnh nhẹ để kích hoạt dò giao thức ECU
             runCatching { newTransport.sendCommand("0100", 4000L) }
+            runCatching {
+                val vinRaw = newTransport.sendCommand("0902", 2200L)
+                val parsedVin = CarKnowledgeRepository.parseVinFromObdHex(vinRaw)
+                if (!parsedVin.isNullOrBlank()) {
+                    prefs.detectedVin = parsedVin
+                    val lowBrand = CarKnowledgeRepository.decodeVinSummary(context, parsedVin).lowercase()
+                    if (lowBrand.contains("vinfast") && prefs.selectedCarId.isBlank()) {
+                        prefs.selectedCarId = "vinfast_fadil"
+                    }
+                }
+            }
         }
 
         controlModuleVoltUnsupported = false

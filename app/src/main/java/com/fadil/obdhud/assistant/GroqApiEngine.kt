@@ -1,6 +1,7 @@
 package com.fadil.obdhud.assistant
 
 import android.content.Context
+import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats

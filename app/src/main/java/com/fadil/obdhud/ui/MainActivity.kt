@@ -32,6 +32,7 @@ import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
 import com.fadil.obdhud.assistant.LocalVoiceCommandRouter
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.DriveMood
+import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.DtcItem
 import com.fadil.obdhud.dtc.DtcOfflineRepository
@@ -1275,6 +1276,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("🎙️ Câu lệnh giọng nói hay dùng")
             .setMessage(msg)
             .setPositiveButton("Đã rõ", null)
+            .setNeutralButton("📚 Thư viện xe") { _, _ -> showCarLibraryDialog() }
             .show()
     }
 
@@ -1330,6 +1332,87 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.btnSimpleFixVolume.visibility = View.GONE
         }
+    }
+
+    private fun showCarLibraryDialog() {
+        val cars = CarKnowledgeRepository.getAllCars(this)
+        val guides = CarKnowledgeRepository.getAllGuides(this)
+        val activeCar = CarKnowledgeRepository.getActiveCar(this)
+        val vinLine = if (prefs.detectedVin.isNotBlank()) {
+            CarKnowledgeRepository.decodeVinSummary(this, prefs.detectedVin)
+        } else {
+            "Chưa đọc được VIN từ OBD2"
+        }
+        val items = mutableListOf<String>()
+        items.add("🚘 Chọn hồ sơ xe đang dùng (Hiện tại: ${activeCar.name})")
+        items.add("🔍 VIN OBD2: $vinLine")
+        items.add("──────── Hướng dẫn chi tiết offline ────────")
+        guides.forEach { items.add("📘 ${it.title}") }
+
+        AlertDialog.Builder(this)
+            .setTitle("📚 Thư viện ô tô offline (${cars.size} dòng xe • ${guides.size} cẩm nang)")
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> showPickActiveCarDialog()
+                    1 -> Toast.makeText(this, vinLine, Toast.LENGTH_LONG).show()
+                    in 3 until items.size -> {
+                        val g = guides[which - 3]
+                        AlertDialog.Builder(this)
+                            .setTitle("📘 ${g.title}")
+                            .setMessage(g.steps)
+                            .setPositiveButton("Đóng", null)
+                            .show()
+                    }
+                }
+            }
+            .setNeutralButton("⚖️ So sánh xe") { _, _ ->
+                val myCar = CarKnowledgeRepository.getActiveCar(this)
+                val others = CarKnowledgeRepository.getAllCars(this).filter { it.id != myCar.id }
+                val labels = others.map { "${it.name} (${it.brand})" }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("⚖️ So sánh với ${myCar.name}")
+                    .setItems(labels) { _, idx ->
+                        AlertDialog.Builder(this)
+                            .setTitle("⚖️ ${myCar.brand} vs ${others[idx].brand}")
+                            .setMessage(CarKnowledgeRepository.compareCarsText(myCar, others[idx]))
+                            .setPositiveButton("Đóng", null)
+                            .show()
+                    }
+                    .setNegativeButton("Đóng", null)
+                    .show()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun showPickActiveCarDialog() {
+        val cars = CarKnowledgeRepository.getAllCars(this)
+        val names = cars.map { "${it.name} (${it.brand})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("🚘 Chọn dòng xe (xem thông số & áp dụng hỏi đáp)")
+            .setItems(names) { _, which ->
+                val car = cars[which]
+                prefs.selectedCarId = car.id
+                val detail = buildString {
+                    appendLine("⛽ Nhiên liệu: ${car.fuelType}")
+                    appendLine("🚪 Nắp bình xăng: ${car.fuelCapSide} • Bình ${car.tankLiters}")
+                    appendLine("🛞 Áp suất lốp: ${car.tirePressureBar}")
+                    appendLine("🛢️ Dầu máy: ${car.engineOilSpec} (mỗi ${car.oilIntervalKm} km)")
+                    appendLine("⚙️ Hộp số: ${car.transmissionType} — ${car.transmissionNote}")
+                    appendLine("🔋 Ắc quy: ${car.batterySpec}")
+                    appendLine("💧 Nước làm mát: ${car.coolantNote}")
+                    appendLine()
+                    appendLine("⚠️ Bệnh hay gặp: ${car.commonIssues}")
+                    appendLine("💡 Mẹo người mới: ${car.beginnerTips}")
+                }
+                AlertDialog.Builder(this)
+                    .setTitle(car.name)
+                    .setMessage(detail)
+                    .setPositiveButton("Dùng xe này", null)
+                    .show()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 
     companion object {
