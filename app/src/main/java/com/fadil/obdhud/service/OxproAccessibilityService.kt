@@ -1013,6 +1013,198 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Phóng to / thu nhỏ bằng cử chỉ 2 ngón (pinch-to-zoom) trên bản đồ (Vietmap, Google Maps), ảnh hoặc trình duyệt.
+     */
+    fun performPinchZoom(zoomIn: Boolean): Boolean {
+        val dm = resources.displayMetrics
+        val cx = dm.widthPixels.toFloat().coerceAtLeast(800f) * 0.5f
+        val cy = dm.heightPixels.toFloat().coerceAtLeast(480f) * 0.5f
+        val near = (dm.heightPixels * 0.08f).coerceIn(45f, 90f)
+        val far = (dm.heightPixels * 0.26f).coerceIn(150f, 260f)
+        val p1 = Path().apply {
+            if (zoomIn) { moveTo(cx - near, cy); lineTo(cx - far, cy) }
+            else { moveTo(cx - far, cy); lineTo(cx - near, cy) }
+        }
+        val p2 = Path().apply {
+            if (zoomIn) { moveTo(cx + near, cy); lineTo(cx + far, cy) }
+            else { moveTo(cx + far, cy); lineTo(cx + near, cy) }
+        }
+        val s1 = GestureDescription.StrokeDescription(p1, 0L, 280L)
+        val s2 = GestureDescription.StrokeDescription(p2, 0L, 280L)
+        val gesture = GestureDescription.Builder().addStroke(s1).addStroke(s2).build()
+        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+    }
+
+    /**
+     * Trả lời / từ chối / kết thúc cuộc gọi hoặc bật loa ngoài rảnh tay (Bluetooth đầu OXPRO, Zalo, Messenger).
+     */
+    fun handleCallAction(action: String): Boolean {
+        val (idKeys, textKeys) = when (action.uppercase(Locale.ROOT)) {
+            "ANSWER" -> listOf("answer", "accept", "pickup", "btn_ok", "call_in") to
+                listOf("trả lời", "nghe máy", "nhận cuộc gọi", "chấp nhận", "answer", "accept", "pick up")
+            "END" -> listOf("end", "decline", "reject", "hangup", "hang_up", "disconnect") to
+                listOf("từ chối", "kết thúc", "cúp máy", "ngắt cuộc gọi", "decline", "reject", "end call", "hang up")
+            "SPEAKER" -> listOf("speaker", "audio", "handsfree") to
+                listOf("loa ngoài", "loa", "speaker")
+            else -> return false
+        }
+        for (root in getAllWindowRoots()) {
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(root)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 220) {
+                val n = q.removeFirst()
+                visited++
+                if (n.isVisibleToUser && n.isEnabled) {
+                    val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                    if (idKeys.any { vid.contains(it) } && clickNodeOrTapBounds(n)) return true
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+            val byText = findNodeByTextKeywords(root, textKeys)
+            if (byText != null && clickNodeOrTapBounds(byText)) return true
+        }
+        return false
+    }
+
+    /**
+     * Chạm nhanh theo vùng màn hình (TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, CENTER) cho nút không có nhãn chữ.
+     */
+    fun clickByScreenRegion(region: String): Boolean {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+        val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+        val (tx, ty) = when (region.uppercase(Locale.ROOT)) {
+            "TOP_LEFT" -> w * 0.12f to h * 0.16f
+            "TOP_RIGHT" -> w * 0.88f to h * 0.16f
+            "BOTTOM_LEFT" -> w * 0.12f to h * 0.86f
+            "BOTTOM_RIGHT" -> w * 0.88f to h * 0.86f
+            "CENTER" -> w * 0.50f to h * 0.50f
+            else -> return false
+        }
+        return dispatchTapAt(tx, ty)
+    }
+
+    /**
+     * Nhấn giữ (long-press) vào nút / mục theo tên nói ("giữ nút ...", "nhấn giữ ...").
+     */
+    fun longClickNodeBySpokenText(spokenQuery: String): Boolean {
+        val norm = CarAppLauncher.foldVietnamese(spokenQuery)
+        if (norm.length < 2) return false
+        val root = getTopAppWindowRoot() ?: return false
+        val target = findNodeByTextKeywords(root, listOf(norm)) ?: return false
+        if (runCatching { target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }.getOrDefault(false)) {
+            return true
+        }
+        val rect = Rect()
+        target.getBoundsInScreen(rect)
+        if (rect.width() <= 4 || rect.height() <= 4) return false
+        val p = Path().apply { moveTo(rect.centerX().toFloat(), rect.centerY().toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(p, 0L, 650L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+    }
+
+    /**
+     * Xóa sạch nội dung ô nhập liệu (EditText) đang hiển thị.
+     */
+    fun clearFocusedTextField(): Boolean {
+        val root = getTopAppWindowRoot() ?: return false
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 260) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser && n.isEnabled && n.isEditable) {
+                val args = android.os.Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                }
+                if (runCatching { n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)) {
+                    return true
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return false
+    }
+
+    /**
+     * Quay lại nhiều bước liên tiếp (2..4 nhịp Back) để thoát sâu khỏi các trang con.
+     */
+    fun performMultiBack(steps: Int): Boolean {
+        val count = steps.coerceIn(1, 4)
+        var ok = performGlobalAction(GLOBAL_ACTION_BACK)
+        for (i in 1 until count) {
+            mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, i * 240L)
+        }
+        return ok
+    }
+
+    /**
+     * Đọc nhanh thông tin dẫn đường đang hiện trên bản đồ (ETA, quãng đường còn lại, hướng rẽ, giới hạn tốc độ).
+     */
+    fun readActiveNavigationStatus(): String {
+        val root = getTopAppWindowRoot() ?: return ""
+        val navCues = listOf("phút", "giờ", "km", "m ", "rẽ trái", "rẽ phải", "đi thẳng", "vòng xuyến", "lối ra", "tới nơi", "giới hạn", "camera", "min", "hr")
+        val found = LinkedHashSet<String>()
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 320 && found.size < 6) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser) {
+                val raw = listOfNotNull(
+                    n.text?.toString()?.trim()?.takeIf { it.length in 2..65 },
+                    n.contentDescription?.toString()?.trim()?.takeIf { it.length in 2..65 }
+                ).firstOrNull().orEmpty()
+                if (raw.isNotBlank()) {
+                    val low = raw.lowercase(Locale("vi", "VN"))
+                    if (navCues.any { low.contains(it) }) {
+                        found.add(raw)
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return found.joinToString(", ")
+    }
+
+    /**
+     * Gạt công tắc (Switch / CheckBox) theo tên mục đang hiện trên màn hình Cài đặt hoặc ứng dụng.
+     * Trả về trạng thái mới ("đã bật" / "đã tắt") hoặc null nếu không tìm thấy.
+     */
+    fun toggleSwitchBySpokenText(spokenQuery: String): String? {
+        val norm = CarAppLauncher.foldVietnamese(spokenQuery)
+        if (norm.length < 2) return null
+        val root = getTopAppWindowRoot() ?: return null
+        val labelNode = findNodeByTextKeywords(root, listOf(norm)) ?: return null
+        // Tìm Switch/CheckBox trong cùng dòng (parent hoặc grandparent)
+        var ancestor: AccessibilityNodeInfo? = labelNode.parent
+        var hops = 0
+        while (ancestor != null && hops < 3) {
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(ancestor)
+            var v = 0
+            while (q.isNotEmpty() && v < 40) {
+                val cur = q.removeFirst()
+                v++
+                if (cur.isCheckable && cur.isVisibleToUser && cur.isEnabled) {
+                    val wasChecked = cur.isChecked
+                    if (clickNodeOrTapBounds(cur)) {
+                        return if (!wasChecked) "đã bật" else "đã tắt"
+                    }
+                }
+                for (i in 0 until cur.childCount) cur.getChild(i)?.let { q.add(it) }
+            }
+            ancestor = ancestor.parent
+            hops++
+        }
+        return if (clickNodeOrTapBounds(labelNode)) "đã chuyển trạng thái" else null
+    }
+
+    /**
      * Đọc nhanh tối đa [maxItems] dòng chữ / nhãn Trợ năng chính đang hiển thị trên ứng dụng tiền cảnh (tương tự TalkBack).
      */
     fun readVisibleScreenSummary(maxItems: Int = 8): String {

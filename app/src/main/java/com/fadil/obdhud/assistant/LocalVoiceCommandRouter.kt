@@ -1530,6 +1530,93 @@ object LocalVoiceCommandRouter {
             }
         }
 
+        // 6F2-B7. Phóng to / thu nhỏ 2 ngón (bản đồ, ảnh, web)
+        if (listOf("phóng to bản đồ", "zoom to lên", "zoom bản đồ to", "phóng to màn hình").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.performPinchZoom(zoomIn = true) == true
+            return CommandResult(true, if (ok) "Đã phóng to màn hình ạ." else "Cần bật Trợ năng Fadil-HUD để phóng to màn hình ạ.", shouldAutoMinimize = ok)
+        }
+        if (listOf("thu nhỏ bản đồ", "zoom nhỏ lại", "zoom bản đồ nhỏ").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.performPinchZoom(zoomIn = false) == true
+            return CommandResult(true, if (ok) "Đã thu nhỏ màn hình ạ." else "Cần bật Trợ năng Fadil-HUD để thu nhỏ màn hình ạ.", shouldAutoMinimize = ok)
+        }
+
+        // 6F2-B8. Nghe máy / cúp máy / bật loa ngoài cuộc gọi rảnh tay
+        when {
+            listOf("nghe máy", "bắt máy", "trả lời cuộc gọi", "nhận cuộc gọi").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.handleCallAction("ANSWER") == true
+                return CommandResult(true, if (ok) "Dạ em đã bấm nghe máy rồi ạ!" else "Em chưa thấy nút nghe máy đang hiện trên màn hình ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("cúp máy", "từ chối cuộc gọi", "kết thúc cuộc gọi", "gác máy").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.handleCallAction("END") == true
+                return CommandResult(true, if (ok) "Dạ em đã kết thúc cuộc gọi rồi ạ." else "Em chưa thấy nút kết thúc cuộc gọi trên màn hình ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("bật loa ngoài", "tắt loa ngoài", "chuyển loa ngoài").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.handleCallAction("SPEAKER") == true
+                return CommandResult(true, if (ok) "Đã chuyển loa ngoài cuộc gọi ạ." else "Em chưa thấy nút loa ngoài trên màn hình ạ.", shouldAutoMinimize = ok)
+            }
+        }
+
+        // 6F2-B9. Chạm nhanh theo góc màn hình, nhấn giữ nút, xóa ô nhập, quay lại nhiều bước
+        when {
+            lower.contains("bấm góc trên trái") || lower.contains("chạm góc trên trái") -> {
+                val ok = OxproAccessibilityService.instance?.clickByScreenRegion("TOP_LEFT") == true
+                return CommandResult(true, if (ok) "Đã bấm góc trên trái ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+            }
+            lower.contains("bấm góc trên phải") || lower.contains("chạm góc trên phải") -> {
+                val ok = OxproAccessibilityService.instance?.clickByScreenRegion("TOP_RIGHT") == true
+                return CommandResult(true, if (ok) "Đã bấm góc trên phải ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+            }
+            lower.contains("bấm góc dưới trái") || lower.contains("chạm góc dưới trái") -> {
+                val ok = OxproAccessibilityService.instance?.clickByScreenRegion("BOTTOM_LEFT") == true
+                return CommandResult(true, if (ok) "Đã bấm góc dưới trái ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+            }
+            lower.contains("bấm góc dưới phải") || lower.contains("chạm góc dưới phải") -> {
+                val ok = OxproAccessibilityService.instance?.clickByScreenRegion("BOTTOM_RIGHT") == true
+                return CommandResult(true, if (ok) "Đã bấm góc dưới phải ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+            }
+            lower.contains("bấm giữa màn hình") || lower.contains("chạm giữa màn hình") -> {
+                val ok = OxproAccessibilityService.instance?.clickByScreenRegion("CENTER") == true
+                return CommandResult(true, if (ok) "Đã chạm giữa màn hình ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+            }
+        }
+        if (lower.startsWith("nhấn giữ ") || lower.startsWith("bấm giữ ") || lower.startsWith("giữ nút ")) {
+            val holdTarget = extractQuery(text, listOf("nhấn giữ", "bấm giữ", "giữ nút"))
+            if (holdTarget.length >= 2) {
+                val ok = OxproAccessibilityService.instance?.longClickNodeBySpokenText(holdTarget) == true
+                return CommandResult(true, if (ok) "Dạ em đã nhấn giữ $holdTarget rồi ạ!" else "Em chưa thấy mục $holdTarget để nhấn giữ ạ.", shouldAutoMinimize = ok)
+            }
+        }
+        if (listOf("xóa ô nhập", "xóa chữ đang gõ", "xóa ô tìm kiếm", "xóa trắng ô").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.clearFocusedTextField() == true
+            return CommandResult(true, if (ok) "Đã xóa sạch ô nhập liệu ạ." else "Em chưa thấy ô nhập liệu nào đang mở ạ.", shouldAutoMinimize = ok)
+        }
+        if (lower.contains("quay lại 2 bước") || lower.contains("lùi 2 bước") || lower.contains("quay lại hai bước")) {
+            val ok = OxproAccessibilityService.instance?.performMultiBack(2) == true
+            return CommandResult(true, if (ok) "Đã quay lại 2 bước ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+        }
+        if (lower.contains("quay lại 3 bước") || lower.contains("lùi 3 bước") || lower.contains("quay lại ba bước")) {
+            val ok = OxproAccessibilityService.instance?.performMultiBack(3) == true
+            return CommandResult(true, if (ok) "Đã quay lại 3 bước ạ." else "Cần bật Trợ năng Fadil-HUD ạ.", shouldAutoMinimize = ok)
+        }
+
+        // 6F2-B10. Đọc chỉ đường / ETA từ bản đồ đang mở & Gạt công tắc theo tên trong Cài đặt
+        if (listOf("đọc chỉ đường", "bản đồ báo gì", "còn mấy phút nữa tới", "còn bao lâu nữa tới").any { lower.contains(it) }) {
+            val info = OxproAccessibilityService.instance?.readActiveNavigationStatus().orEmpty()
+            val reply = if (info.isNotBlank()) "Trên bản đồ hiện báo: $info." else "Em chưa thấy thông tin dẫn đường đang hiện trên màn hình bản đồ ạ."
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (lower.startsWith("gạt công tắc ") || lower.startsWith("bật công tắc ") || lower.startsWith("tắt công tắc ")) {
+            val swTarget = extractQuery(text, listOf("gạt công tắc", "bật công tắc", "tắt công tắc"))
+            if (swTarget.length >= 2) {
+                val stateStr = OxproAccessibilityService.instance?.toggleSwitchBySpokenText(swTarget)
+                return CommandResult(
+                    true,
+                    if (stateStr != null) "Dạ em $stateStr mục $swTarget rồi ạ!" else "Em chưa thấy công tắc $swTarget trên màn hình hiện tại ạ.",
+                    shouldAutoMinimize = stateStr != null
+                )
+            }
+        }
+
         // 6F2-C. Chọn kết quả / mục theo số thứ tự ("chọn kết quả đầu tiên", "chọn mục thứ 2", "chọn bài số 3")
         val isOrdinalSelect = listOf(
             "chọn kết quả", "bấm kết quả", "mở kết quả",
