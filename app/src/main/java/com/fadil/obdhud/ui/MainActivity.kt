@@ -885,6 +885,22 @@ class MainActivity : AppCompatActivity() {
             }
             renderQuickSetupCard()
         }
+        binding.btnSimpleVoiceGuide.setOnClickListener {
+            showVoiceCheatSheetDialog()
+        }
+        binding.btnSimpleQuiet.setOnClickListener {
+            if (prefs.isQuietModeActive()) {
+                prefs.quietUntilMs = 0L
+                Toast.makeText(this, "Đã tắt chế độ yên tĩnh, nhắc bình thường trở lại!", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.quietUntilMs = System.currentTimeMillis() + 60 * 60_000L
+                Toast.makeText(this, "Đã bật Yên tĩnh 60 phút (chở bé ngủ). Vẫn giữ cảnh báo đỏ nguy hiểm!", Toast.LENGTH_LONG).show()
+            }
+            updateQuietButtonLabel()
+        }
+        binding.btnSimpleMaintLog.setOnClickListener {
+            showQuickMaintenanceSummaryDialog()
+        }
         binding.btnQuickDismiss.setOnClickListener {
             prefs.quickSetupDismissed = true
             binding.cardQuickSetup.visibility = View.GONE
@@ -987,6 +1003,10 @@ class MainActivity : AppCompatActivity() {
                 else -> "🟢 Đã kiểm tra lốp cách đây $tireAgeDays ngày"
             }
         )
+        val monthFuelVnd = FuelLedgerRepository(this).getCurrentMonthTotalVnd()
+        if (monthFuelVnd > 0L) {
+            bullets.add("⛽ Tiền xăng tháng này: ${FuelLedgerRepository(this).formatVnd(monthFuelVnd)}")
+        }
         binding.tvSimpleRemindersList.text = bullets.joinToString("\n")
     }
 
@@ -1020,7 +1040,7 @@ class MainActivity : AppCompatActivity() {
         val builder = AlertDialog.Builder(this)
             .setTitle("🆘 Sổ cứu hộ nhanh 1 chạm")
             .setMessage(guide)
-            .setNeutralButton("✏️ Lưu số ĐT") { _, _ -> showEditEmergencyPhonesDialog() }
+            .setNeutralButton("📩 Gửi SMS vị trí") { _, _ -> sendRescueSms(coords) }
 
         if (prefs.emergencyContactPhone.isNotBlank()) {
             builder.setPositiveButton("📞 Gọi người thân") { _, _ ->
@@ -1153,6 +1173,92 @@ class MainActivity : AppCompatActivity() {
                 renderSimpleDashboard(lastTelemetry)
             }
             .setNegativeButton("Để sau", null)
+            .show()
+    }
+
+    private fun updateQuietButtonLabel() {
+        if (prefs.isQuietModeActive()) {
+            val minsLeft = ((prefs.quietUntilMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+            binding.btnSimpleQuiet.text = "🔔 Im ($minsLeft p)"
+            binding.btnSimpleQuiet.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF7C3AED.toInt())
+        } else {
+            binding.btnSimpleQuiet.text = "🤫 Yên tĩnh 60p"
+            binding.btnSimpleQuiet.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF334155.toInt())
+        }
+    }
+
+    private fun sendRescueSms(coords: Pair<Double, Double>?) {
+        val phone = prefs.emergencyContactPhone
+        val body = if (coords != null) {
+            val latStr = String.format(Locale.US, "%.5f", coords.first)
+            val lonStr = String.format(Locale.US, "%.5f", coords.second)
+            "Xe Fadil đang cần hỗ trợ tại: https://maps.google.com/?q=$latStr,$lonStr — nhờ kiểm tra giúp nhé!"
+        } else {
+            "Xe Fadil đang gặp sự cố nhưng GPS chưa bắt được tọa độ, nhờ gọi lại hỗ trợ giúp nhé!"
+        }
+        runCatching {
+            val smsUri = if (phone.isNotBlank()) Uri.parse("smsto:$phone") else Uri.parse("smsto:")
+            val smsIntent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+                putExtra("sms_body", body)
+            }
+            startActivity(smsIntent)
+        }.onFailure {
+            Toast.makeText(this, "Không mở được ứng dụng tin nhắn SMS.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showVoiceCheatSheetDialog() {
+        val msg = buildString {
+            appendLine("1️⃣ Đi đường & Hỏi về xe Fadil (0ms offline):")
+            appendLine("• "Nắp bình xăng bên nào?"")
+            appendLine("• "Bơm lốp bao nhiêu cân?"")
+            appendLine("• "Đỗ xe trên dốc thế nào?"")
+            appendLine("• "Đèn hình ấm trà / con cá / cục pin là gì?"")
+            appendLine("• "Kiểm tra xe trước khi đi xa"")
+            appendLine()
+            appendLine("2️⃣ Chống quên & Chi phí:")
+            appendLine("• "Lát dừng xe nhắc anh lấy đồ trong cốp"")
+            appendLine("• "Bấm giờ gửi xe" • "Xe gửi mấy tiếng rồi?"")
+            appendLine("• "Xe đỗ ở đâu?" • "Tháng này đổ bao nhiêu tiền xăng?"")
+            appendLine()
+            appendLine("3️⃣ Sự cố & Gia đình:")
+            appendLine("• "Gọi người thân" • "Gọi gara quen"")
+            appendLine("• "Gửi vị trí cho người thân"")
+            appendLine("• "Bé đang ngủ" (yên tĩnh 60 phút, vẫn giữ báo đỏ)")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🎙️ Câu lệnh giọng nói hay dùng")
+            .setMessage(msg)
+            .setPositiveButton("Đã rõ", null)
+            .show()
+    }
+
+    private fun showQuickMaintenanceSummaryDialog() {
+        val odo = prefs.totalOdoKm.toInt()
+        val oilLast = prefs.lastOilChangeKm.toInt()
+        val cvtLast = prefs.lastCvtChangeKm.toInt()
+        val tireAge = if (prefs.lastTireCheckMs > 0L) "${((System.currentTimeMillis() - prefs.lastTireCheckMs) / 86_400_000L).toInt()} ngày trước" else "Chưa ghi nhận"
+        val lastFuel = FuelLedgerRepository(this).loadAll().firstOrNull()
+        val fuelLine = if (lastFuel != null) {
+            val d = ((System.currentTimeMillis() - lastFuel.timestampMs) / 86_400_000L).toInt().coerceAtLeast(0)
+            "Cách đây $d ngày (${String.format(Locale.US, "%.1f", lastFuel.liters)}L • ${FuelLedgerRepository(this).formatVnd(lastFuel.totalVnd)})"
+        } else "Chưa ghi lần nào"
+
+        val msg = buildString {
+            appendLine("🚗 ODO hiện tại: ${if (odo > 0) "$odo km" else "Chưa nhập"}")
+            appendLine("🛢️ Dầu máy (mỗi ${prefs.oilIntervalKm} km): thay gần nhất ở ${if (oilLast > 0) "$oilLast km" else "Chưa ghi"}")
+            appendLine("⚙️ Dầu hộp số CVT (mỗi ${prefs.cvtIntervalKm} km): thay gần nhất ở ${if (cvtLast > 0) "$cvtLast km" else "Chưa ghi"}")
+            appendLine("🛞 Kiểm tra/bơm 4 lốp: $tireAge")
+            appendLine("⛽ Đổ xăng gần nhất: $fuelLine")
+            appendLine()
+            appendLine("📄 Đăng kiểm: ${prefs.inspectionDueDate.ifBlank { "Chưa điền" }}")
+            appendLine("🛡️ Bảo hiểm TNDS: ${prefs.insuranceDueDate.ifBlank { "Chưa điền" }}")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("📋 Nhật ký bảo dưỡng nhanh")
+            .setMessage(msg)
+            .setPositiveButton("Đóng", null)
+            .setNeutralButton("✏️ Sửa số ĐT cứu hộ") { _, _ -> showEditEmergencyPhonesDialog() }
             .show()
     }
 

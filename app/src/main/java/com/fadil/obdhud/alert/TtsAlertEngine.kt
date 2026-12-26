@@ -1366,6 +1366,8 @@ class TtsAlertEngine(
 
     fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false) {
         if (!force && !prefs.ttsEnabled) return
+        // Chế độ Yên tĩnh tạm thời (bé đang ngủ / im lặng 60 phút): chặn nhắc vặt nhưng VẪN giữ cảnh báo khẩn cấp (urgent = true)
+        if (!force && !urgent && prefs.isQuietModeActive()) return
         val audioMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
         val btScoActive = runCatching { audioManager.isBluetoothScoOn }.getOrDefault(false)
         if (!force && !urgent && (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_RINGTONE || (audioMode == AudioManager.MODE_IN_COMMUNICATION && btScoActive))) return

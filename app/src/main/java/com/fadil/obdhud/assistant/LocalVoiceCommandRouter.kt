@@ -450,6 +450,78 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "Bây giờ là $timeStr, $dateStr.", shouldAutoMinimize = false)
         }
 
+        // 6C-00A. Hỏi app có những câu lệnh gì (giúp người hay quên dễ dùng ngay)
+        if (listOf("em làm được gì", "hỏi được gì", "hỏi những gì", "lệnh giọng nói", "hướng dẫn giọng nói", "nói được câu gì").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Anh có thể nói nhanh 4 nhóm câu sau: Một, hỏi xe như nắp xăng bên nào, bơm lốp mấy cân, đèn hình ấm trà là gì, kiểm tra xe trước khi đi xa. Hai, chống quên như lát dừng xe nhắc anh lấy đồ, bấm giờ gửi xe, xe gửi mấy tiếng rồi. Ba, tiện ích như tìm cây xăng, tìm gara, gọi người thân, gửi vị trí cho người thân. Bốn, yên tĩnh khi chở bé ngủ bằng câu bé đang ngủ nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+
+        // 6C-00B. Chế độ Yên tĩnh 60 phút (chở bé ngủ, vẫn giữ cảnh báo nguy hiểm đỏ)
+        if (listOf("bé đang ngủ", "trẻ đang ngủ", "con đang ngủ", "im lặng một tiếng", "im lặng 1 tiếng", "im lặng 60 phút", "yên tĩnh 1 tiếng", "yên tĩnh một tiếng", "chế độ yên tĩnh").any { lower.contains(it) }) {
+            PrefsManager(context).quietUntilMs = System.currentTimeMillis() + 60 * 60_000L
+            return CommandResult(
+                true,
+                "Đã bật chế độ yên tĩnh trong 60 phút. Em sẽ tạm im các lời nhắc vặt nhưng vẫn giữ cảnh báo đỏ nguy hiểm, và tự bật lại sau 1 tiếng nhé!",
+                shouldAutoMinimize = true
+            )
+        }
+        if (listOf("tắt yên tĩnh", "bật lại nhắc", "bỏ im lặng", "hết ngủ rồi", "dậy rồi").any { lower.contains(it) }) {
+            PrefsManager(context).quietUntilMs = 0L
+            return CommandResult(
+                true,
+                "Đã tắt chế độ yên tĩnh, em sẵn sàng nhắc bình thường trở lại!",
+                shouldAutoMinimize = true
+            )
+        }
+
+        // 6C-00C. Gửi tin nhắn SMS kèm link vị trí Google Maps cho người thân khi gặp sự cố
+        if (listOf("gửi vị trí cho người thân", "nhắn vị trí cho người thân", "gửi tọa độ cho người thân", "gửi vị trí cứu hộ", "báo vị trí sự cố").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            val phone = prefs.emergencyContactPhone
+            val coords = OnlineQuickLookupEngine.getBestAvailableCoords(context)
+            val body = if (coords != null) {
+                val latStr = String.format(Locale.US, "%.5f", coords.first)
+                val lonStr = String.format(Locale.US, "%.5f", coords.second)
+                "Xe Fadil đang cần hỗ trợ tại: https://maps.google.com/?q=$latStr,$lonStr — nhờ kiểm tra giúp nhé!"
+            } else {
+                "Xe Fadil đang gặp sự cố nhưng GPS chưa bắt được tọa độ, nhờ gọi lại hỗ trợ giúp nhé!"
+            }
+            val smsUri = if (phone.isNotBlank()) Uri.parse("smsto:$phone") else Uri.parse("smsto:")
+            val smsIntent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+                putExtra("sms_body", body)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val ok = tryStartActivity(context, smsIntent)
+            return CommandResult(
+                true,
+                if (ok) "Đã mở sẵn tin nhắn kèm tọa độ Google Maps, anh bấm nút gửi là xong nhé!" else "Không mở được ứng dụng tin nhắn trên thiết bị.",
+                shouldAutoMinimize = ok
+            )
+        }
+
+        // 6C-00D. Hỏi nhanh tiền xăng tháng này & lần đổ xăng gần nhất (offline)
+        if (listOf("tháng này đổ bao nhiêu", "đổ bao nhiêu tiền xăng", "lần trước đổ xăng", "lần cuối đổ xăng", "đổ xăng khi nào", "hết bao nhiêu tiền xăng").any { lower.contains(it) }) {
+            val repo = FuelLedgerRepository(context)
+            val monthVnd = repo.getCurrentMonthTotalVnd()
+            val last = repo.loadAll().firstOrNull()
+            val monthStr = if (monthVnd > 0L) "${repo.formatVnd(monthVnd)}" else "chưa có bản ghi nào"
+            val lastStr = if (last != null) {
+                val days = ((System.currentTimeMillis() - last.timestampMs) / 86_400_000L).toInt().coerceAtLeast(0)
+                val whenStr = if (days == 0) "hôm nay" else "$days ngày trước"
+                "Lần đổ gần nhất cách đây $whenStr (${String.format(Locale.US, "%.1f", last.liters)} lít, ${repo.formatVnd(last.totalVnd)})."
+            } else {
+                "Anh chưa ghi lần đổ xăng nào vào sổ."
+            }
+            return CommandResult(
+                true,
+                "Tổng tiền xăng tháng này là $monthStr. $lastStr",
+                shouldAutoMinimize = false
+            )
+        }
+
         // 6C-0A. Sổ tay Fadil 0ms OFFLINE (bên bình xăng, áp suất lốp, đỗ xe trên dốc)
         if (listOf("bình xăng bên nào", "nắp xăng bên nào", "nắp bình xăng bên nào", "đổ xăng bên nào", "mở nắp xăng").any { lower.contains(it) }) {
             return CommandResult(

@@ -122,6 +122,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_CHILD_BACKSEAT_REMINDER, true)
         set(value) = prefs.edit().putBoolean(KEY_CHILD_BACKSEAT_REMINDER, value).apply()
 
+    /** Mốc thời gian hết hạn chế độ Yên tĩnh tạm thời (vd: chở bé ngủ 60 phút; vẫn giữ cảnh báo khẩn cấp DANGER). */
+    var quietUntilMs: Long
+        get() = prefs.getLong(KEY_QUIET_UNTIL_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_QUIET_UNTIL_MS, value).apply()
+
+    fun isQuietModeActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        quietUntilMs > nowMs
+
     // --- Viền LED 4 cạnh màn hình (Cảnh báo + Nháy theo nhạc) v2.6.0 ---
     var edgeLedEnabled: Boolean
         get() = prefs.getBoolean(KEY_EDGE_LED_ENABLED, true)
@@ -938,6 +946,7 @@ class PrefsManager(context: Context) {
         private const val KEY_QUICK_SETUP_DISMISSED = "quick_setup_dismissed"
         private const val KEY_PARKED_TIMER_START_MS = "parked_timer_start_ms"
         private const val KEY_CHILD_BACKSEAT_REMINDER = "child_backseat_reminder"
+        private const val KEY_QUIET_UNTIL_MS = "quiet_until_ms"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"
