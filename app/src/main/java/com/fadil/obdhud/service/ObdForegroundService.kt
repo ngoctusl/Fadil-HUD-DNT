@@ -145,6 +145,9 @@ class ObdForegroundService : Service() {
                     (action == Intent.ACTION_POWER_DISCONNECTED || action == Intent.ACTION_SCREEN_OFF)
                 if (!isTransientCrankBlink) {
                     ttsEngine.onAccSleep()
+                    if (::speedAutoVol.isInitialized) {
+                        runCatching { speedAutoVol.restoreBaseline() }
+                    }
                     if (edgeLedController.isShowing) {
                         mainHandler.post { edgeLedController.hide() }
                     }

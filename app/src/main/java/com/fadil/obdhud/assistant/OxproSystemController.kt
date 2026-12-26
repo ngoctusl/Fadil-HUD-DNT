@@ -527,7 +527,7 @@ object OxproSystemController {
             amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
             amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
         }
-        OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context)
+        CarAppLauncher.goHome(context)
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         var closedCount = 0
         runCatching {
@@ -555,11 +555,16 @@ object OxproSystemController {
      * Tắt Camera 360 chuẩn đầu OXPRO/FYT (gửi broadcast đóng AVM + Back + đóng tiến trình nếu có).
      */
     fun closeCamera360(context: Context): ActionOutcome {
-        for (action in listOf("com.syu.avm.close", "com.fyt.avm.close", "com.android.avm.close", "com.xyauto.avm.close")) {
+        com.fadil.obdhud.obd.FytSyuCanbusBridge.exitCamera360Ipc()
+        for (action in listOf(
+            "com.syu.avm.close", "com.syu.avm.exit", "com.syu.camera360.close",
+            "com.syu.camera360.exit", "com.fyt.avm.close", "com.android.avm.close", "com.xyauto.avm.close"
+        )) {
             runCatching { context.sendBroadcast(Intent(action)) }
         }
         val acc = OxproAccessibilityService.instance
         if (acc != null) {
+            acc.clickCamera360ExitButton()
             acc.performBackAction()
         } else {
             CarAppLauncher.goHome(context)
@@ -604,7 +609,7 @@ object OxproSystemController {
         am.getMemoryInfo(afterInfo)
         val afterAvailMb = afterInfo.availMem / (1024L * 1024L)
         val totalMb = (afterInfo.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
-        val freePct = ((afterAvailMb * 100L) / totalMb).toInt().coerceIn(0, 100)
+        val freePct = kotlin.math.round((afterAvailMb * 100.0) / totalMb.toDouble()).toInt().coerceIn(0, 100)
         val gained = (afterAvailMb - beforeAvailMb).coerceAtLeast(0L)
         val extra = if (gained >= 15L) ", giải phóng thêm khoảng $gained mê-ga-bai" else ""
 
