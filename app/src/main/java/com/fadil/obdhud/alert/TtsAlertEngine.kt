@@ -166,6 +166,7 @@ class TtsAlertEngine(
     @Volatile var isMusicDuckedNow: Boolean = false
         private set
     private var activeFocusRequest: AudioFocusRequest? = null
+    private var lastAppliedAudioAttrs: AudioAttributes? = null
     private var savedPreDuckMusicVol: Int = -1
     private var duckedTargetMusicVol: Int = -1
 
@@ -239,7 +240,7 @@ class TtsAlertEngine(
         val langResult = engine.setLanguage(Locale("vi", "VN"))
         isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
             langResult != TextToSpeech.LANG_NOT_SUPPORTED
-        engine.setAudioAttributes(selectAudioAttributesForDuckMode())
+        applyAudioAttributesIfNeeded(engine, selectAudioAttributesForDuckMode())
         applyVoiceSettings()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -1476,7 +1477,7 @@ class TtsAlertEngine(
     fun applyVoiceSettings() {
         val engine = tts ?: return
         if (!isTtsReady) return
-        runCatching { engine.setAudioAttributes(selectAudioAttributesForDuckMode()) }
+        applyAudioAttributesIfNeeded(engine, selectAudioAttributesForDuckMode())
         selectVietnameseVoiceForPreset(engine, prefs.ttsVoicePreset)
         engine.setSpeechRate(prefs.ttsSpeechRate)
         engine.setPitch(prefs.ttsPitch)
@@ -1540,6 +1541,7 @@ class TtsAlertEngine(
 
     private fun reinitTtsEngine() {
         isTtsReady = false
+        lastAppliedAudioAttrs = null
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = createTtsEngine()
     }
@@ -1579,6 +1581,14 @@ class TtsAlertEngine(
         lastFreshAirWarnMs = 0L
     }
 
+    private fun applyAudioAttributesIfNeeded(engine: TextToSpeech?, desired: AudioAttributes) {
+        if (engine == null) return
+        if (lastAppliedAudioAttrs === desired) return
+        if (runCatching { engine.setAudioAttributes(desired) }.isSuccess) {
+            lastAppliedAudioAttrs = desired
+        }
+    }
+
     private fun selectAudioAttributesForDuckMode(): AudioAttributes {
         if (!prefs.ttsDuckMusicEnabled) return audioAttrsMediaNoDuck
         val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
@@ -1591,10 +1601,10 @@ class TtsAlertEngine(
             val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
             if (!duckOn || pct >= 100) {
                 releaseFocusAndRestoreLocked()
-                runCatching { tts?.setAudioAttributes(audioAttrsMediaNoDuck) }
+                applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
                 return
             }
-            runCatching { tts?.setAudioAttributes(audioAttrsNavGuide) }
+            applyAudioAttributesIfNeeded(tts, audioAttrsNavGuide)
             if (pct == 0) {
                 restoreVolumesLocked()
                 if (activeFocusRequest == null) {

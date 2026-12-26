@@ -206,7 +206,8 @@ class AmbientCompanionEngine(
                         if (it.state == AudioRecord.STATE_INITIALIZED) it.startRecording()
                     }
                 }.getOrNull()
-                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                val initRec = recorder
+                if (initRec == null || initRec.state != AudioRecord.STATE_INITIALIZED) {
                     runCatching { recorder?.release() }
                     recorder = null
                     try {
@@ -218,7 +219,8 @@ class AmbientCompanionEngine(
                 }
             }
 
-            val count = runCatching { recorder.read(readBuf, 0, readBuf.size) }.getOrDefault(-1)
+            val activeRec = recorder ?: continue
+            val count = runCatching { activeRec.read(readBuf, 0, readBuf.size) }.getOrDefault(-1)
             if (count > 0) {
                 consecutiveReadErrors = 0
                 var sumSq = 0.0

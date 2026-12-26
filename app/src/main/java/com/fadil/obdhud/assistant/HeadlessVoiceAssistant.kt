@@ -19,6 +19,7 @@ import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats
 import com.fadil.obdhud.ui.MainActivity
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -61,8 +62,12 @@ class HeadlessVoiceAssistant(
     private val requestSeq = AtomicLong(0L)
     private val speakerQueue = ArrayDeque<QueuedSpeakerTurn>()
     private var isBusyHandlingTurn = false
+    private var awaitingAsyncNetworkReply = false
     private var activeTurnSpeaker: String? = null
     private var busyReleaseRunnable: Runnable? = null
+    private val aiNetworkExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "Fadil-VoiceNet").apply { isDaemon = true }
+    }
 
     fun toggleListen() {
         mainHandler.post {
@@ -124,8 +129,10 @@ class HeadlessVoiceAssistant(
             busyReleaseRunnable = null
             partialCommitRunnable = null
             isBusyHandlingTurn = false
+            awaitingAsyncNetworkReply = false
             activeTurnSpeaker = null
             speakerQueue.clear()
+            runCatching { aiNetworkExecutor.shutdownNow() }
             isListening = false
             runCatching { speechRecognizer?.cancel() }
             runCatching { speechRecognizer?.destroy() }
@@ -355,6 +362,7 @@ class HeadlessVoiceAssistant(
             busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
             busyReleaseRunnable = null
             isBusyHandlingTurn = false
+            awaitingAsyncNetworkReply = false
             activeTurnSpeaker = null
         }
     }
@@ -365,7 +373,8 @@ class HeadlessVoiceAssistant(
      */
     fun onTtsSpeechFinished() {
         mainHandler.post {
-            if (!isBusyHandlingTurn) return@post
+            // Không mở khóa lượt sớm khi câu hỏi hiện tại vẫn đang chờ kết quả mạng/AI
+            if (!isBusyHandlingTurn || awaitingAsyncNetworkReply) return@post
             busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
                 isBusyHandlingTurn = false
@@ -460,9 +469,10 @@ class HeadlessVoiceAssistant(
             val spkSnap = currentSpeakerName
             val telSnap = telemetry
             val tripSnap = trip
+            awaitingAsyncNetworkReply = true
             onVoiceUiUpdate("✨ Fadil AI", "Đang suy nghĩ câu trả lời tự nhiên...", false, 4_500L)
             scheduleBusyReleaseAndDrain(180)
-            Thread {
+            aiNetworkExecutor.execute {
                 val aiReply = runCatching {
                     HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
                 }.getOrNull()
@@ -472,6 +482,7 @@ class HeadlessVoiceAssistant(
                 } else null
                 mainHandler.post {
                     if (reqId != requestSeq.get()) return@post
+                    awaitingAsyncNetworkReply = false
                     if (!aiReply.isNullOrBlank()) {
                         val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply, resolvedSpeaker)
                         val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
@@ -497,6 +508,11 @@ class HeadlessVoiceAssistant(
                             onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $finalFallback", false, dur)
                             onSpeak(finalFallback, isQueuedFollowUp)
                             scheduleBusyReleaseAndDrain(finalFallback.length)
+                        } else if (!isAutoTriggeredTurn) {
+                            val gentle = "${queuePrefix}Dạ mạng hơi chập chờn nên $selfPronoun chưa tra kịp câu này, $resolvedSpeaker thử hỏi lại sau mấy giây nhé!"
+                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $gentle", false, 5_500L)
+                            onSpeak(gentle, isQueuedFollowUp)
+                            scheduleBusyReleaseAndDrain(gentle.length)
                         } else {
                             onVoiceUiClear()
                             isBusyHandlingTurn = false
@@ -505,7 +521,7 @@ class HeadlessVoiceAssistant(
                         }
                     }
                 }
-            }.start()
+            }
             return
         }
 
@@ -602,8 +618,9 @@ class HeadlessVoiceAssistant(
         val telSnap = telemetry
         val tripSnap = trip
         val explicitOpenGeminiUi = listOf("mở gemini", "mở màn hình gemini", "mở tab gemini").any { spoken.lowercase(Locale("vi", "VN")).contains(it) }
+        awaitingAsyncNetworkReply = true
         scheduleBusyReleaseAndDrain(180)
-        Thread {
+        aiNetworkExecutor.execute {
             // Tra cứu 100% ẨN hoàn toàn ở nền: Web công khai (0 đồng) -> Headless Gemini AI ngầm (nếu có key) -> Bộ não offline; TUYỆT ĐỐI không bật tab đè màn hình!
             val quickAns = if (explicitOpenGeminiUi) null else runCatching {
                 OnlineQuickLookupEngine.quickSearchAnswer(appCtx, spoken)
@@ -616,6 +633,7 @@ class HeadlessVoiceAssistant(
 
             mainHandler.post {
                 if (reqId != requestSeq.get()) return@post
+                awaitingAsyncNetworkReply = false
                 if (!quickAns.isNullOrBlank()) {
                     val finalAns = "$queuePrefix$quickAns"
                     OfflineVietnameseBrain.recordExternalTurn(spoken, quickAns, resolvedSpeaker, appCtx)
@@ -657,7 +675,7 @@ class HeadlessVoiceAssistant(
                     scheduleBusyReleaseAndDrain(finalAns.length)
                 }
             }
-        }.start()
+        }
     }
 
     private fun isOnline(): Boolean {

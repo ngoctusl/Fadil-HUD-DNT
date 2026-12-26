@@ -174,6 +174,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        binding.swReplyWhileMusicPlaying.isChecked = prefs.replyWhileMusicPlayingEnabled
         binding.swTtsDuckMusic.isChecked = prefs.ttsDuckMusicEnabled
         val duckStep = (prefs.ttsDuckMusicPercent / 5).coerceIn(0, 20)
         binding.sbTtsDuckMusic.progress = duckStep
@@ -1343,6 +1344,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSpeechRate = (70 + binding.sbTtsRate.progress) / 100f
         prefs.ttsPitch = (75 + binding.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.swTtsSoftPauses.isChecked
+        prefs.replyWhileMusicPlayingEnabled = binding.swReplyWhileMusicPlaying.isChecked
         prefs.ttsDuckMusicEnabled = binding.swTtsDuckMusic.isChecked
         prefs.ttsDuckMusicPercent = (binding.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
     }

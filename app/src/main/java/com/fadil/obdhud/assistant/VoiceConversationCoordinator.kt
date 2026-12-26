@@ -117,6 +117,8 @@ class VoiceConversationCoordinator(
         if (spoken.length < 2) return false
         // Chặn tuyệt đối giọng vang lại từ chính loa TTS của Fadil
         if (isSelfEchoCheck(spoken)) return false
+        // Tùy chọn người dùng: tắt trả lời khi xe đang bật nhạc
+        if (isMusicPlaying && !prefs.replyWhileMusicPlayingEnabled) return false
         val now = System.currentTimeMillis()
 
         // Tự hủy phiên hỏi tên nếu quá 50 giây không ai phản hồi

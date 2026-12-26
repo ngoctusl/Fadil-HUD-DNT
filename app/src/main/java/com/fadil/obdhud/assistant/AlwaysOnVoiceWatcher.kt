@@ -467,6 +467,8 @@ class AlwaysOnVoiceWatcher(
                             inSpeech = true
                             speechFrames = 4
                             silenceFrames = 0
+                            maxSileroProbInUtterance = maxOf(0.80f, bargeProb ?: 0.80f)
+                            musicSeenInUtterance = musicActive
                             utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
                             lastVoicedUtterancePos = utterancePos
                             preRingFilled = 0
@@ -489,6 +491,17 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
 
+                // Tùy chọn người dùng: tắt trả lời khi xe đang bật nhạc -> tạm nghỉ VAD/ASR hoàn toàn lúc loa đang phát nhạc (chống nghe nhầm lời ca sĩ & tiết kiệm CPU)
+                if (musicActive && !prefs.replyWhileMusicPlayingEnabled) {
+                    if (inSpeech || preRingFilled > 0 || speechFrames > 0) {
+                        resetCapture()
+                        sileroVad.resetState()
+                        reportMicState(MicVisualState.STANDBY)
+                    }
+                    emitMicLevel(0f)
+                    continue
+                }
+
                 // Phát mức âm thanh giọng nói trực tiếp (0..1) ra HUD nhạy cả với giọng nhỏ để chủ xe thấy ngay mic đang bắt tiếng
                 val levelRef = (noiseFloor * 1.25f).coerceAtLeast(30f)
                 val levelSpan = if (farField) 850f else 1500f
@@ -504,13 +517,15 @@ class AlwaysOnVoiceWatcher(
                 if (musicActive && !inSpeech) {
                     musicNoiseFloor = (musicNoiseFloor * 0.94f + rms * 0.06f).coerceIn(45f, 1800f)
                 }
-                // Khuếch đại mềm mượt (Soft-Voice Far-Field AGC + soft-limiter) riêng cho speechBuf:
-                // Bắt nhạy cả giọng nói nhỏ/xa mic (từ 10 RMS, tăng lợi tới 7.5x, attack nhanh 0.28f để không hụt âm tiết đầu)
+                // Khuếch đại mềm mượt (Smart Soft-Voice AGC + soft-limiter) riêng cho speechBuf:
+                // Chỉ tăng gain vừa phải (tối đa 3.2x) khi có tín hiệu vượt nhẹ nền ồn hoặc đang nói -> tránh thổi phồng tiếng quạt gió/nền ồn làm méo Silero & Zipformer!
+                val signalAboveFloor = inSpeech || rms >= (if (musicActive) musicNoiseFloor * 1.04f else noiseFloor * 1.04f)
                 val targetGain = when {
-                    farField && !musicActive && rms >= 10f -> (1800f / rms).coerceIn(1.0f, 7.5f)
-                    farField && musicActive && rms in 20f..1200f -> (1750f / rms).coerceIn(1.0f, 4.5f)
-                    !musicActive && rms in 18f..800f -> (1450f / rms).coerceIn(1.0f, 4.5f)
-                    musicActive && rms in 35f..1000f -> (1450f / rms).coerceIn(1.0f, 3.0f)
+                    !signalAboveFloor -> 1.0f
+                    farField && !musicActive && rms >= 10f -> (1400f / rms).coerceIn(1.0f, 3.2f)
+                    farField && musicActive && rms in 20f..1200f -> (1400f / rms).coerceIn(1.0f, 2.4f)
+                    !musicActive && rms in 16f..900f -> (1250f / rms).coerceIn(1.0f, 2.4f)
+                    musicActive && rms in 30f..1000f -> (1250f / rms).coerceIn(1.0f, 2.0f)
                     else -> 1.0f
                 }
                 val agcCoeff = if (targetGain < smoothAgcGain) 0.38f else 0.28f
@@ -564,13 +579,22 @@ class AlwaysOnVoiceWatcher(
                     }
                     val detected = sileroProb >= vadThresh && passesEnergy
                     if (!detected && !inSpeech && !musicActive) {
-                        noiseFloor = (noiseFloor * 0.96f + rms * 0.04f).coerceIn(18f, 1600f)
+                        // Theo dõi nền ồn bất đối xứng: tụt xuống nhanh (<0.5s) sau ổ gà/đóng cửa, tăng lên chậm để không bị xung ồn làm mù giọng nhỏ
+                        noiseFloor = if (rms < noiseFloor) {
+                            (noiseFloor * 0.88f + rms * 0.12f).coerceIn(14f, 1400f)
+                        } else {
+                            (noiseFloor * 0.985f + rms * 0.015f).coerceIn(14f, 1400f)
+                        }
                     }
                     detected
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
-                        noiseFloor = (noiseFloor * 0.96f + fa.rms * 0.04f).coerceIn(18f, 1600f)
+                        noiseFloor = if (fa.rms < noiseFloor) {
+                            (noiseFloor * 0.88f + fa.rms * 0.12f).coerceIn(14f, 1400f)
+                        } else {
+                            (noiseFloor * 0.985f + fa.rms * 0.015f).coerceIn(14f, 1400f)
+                        }
                     }
                     fa.isHumanVoice
                 }

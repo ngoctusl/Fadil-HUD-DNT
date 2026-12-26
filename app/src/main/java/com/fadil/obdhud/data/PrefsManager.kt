@@ -482,6 +482,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt("tts_duck_music_percent", 30).coerceIn(0, 100)
         set(value) = prefs.edit().putInt("tts_duck_music_percent", value.coerceIn(0, 100)).apply()
 
+    /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
+    var replyWhileMusicPlayingEnabled: Boolean
+        get() = prefs.getBoolean("reply_while_music_playing", true)
+        set(value) = prefs.edit().putBoolean("reply_while_music_playing", value).apply()
+
     var warmupAlertEnabled: Boolean
         get() = prefs.getBoolean(KEY_WARMUP_ALERT, true)
         set(value) = prefs.edit().putBoolean(KEY_WARMUP_ALERT, value).apply()
