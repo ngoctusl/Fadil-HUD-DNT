@@ -13,6 +13,7 @@ import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.obd.FytSyuCanbusBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -384,7 +385,15 @@ class AlwaysOnVoiceWatcher(
                 // 1) Giữ nguyên luồng mic thô tự nhiên (KHÔNG lọc, KHÔNG cắt ngưỡng) cho hiệu ứng LED/HUD khi không bật nhạc
                 val rawRms = computeRms(frameBuf, read)
                 onCabinRmsSample(rawRms.toDouble())
-                val musicActive = (audioManager?.isMusicActive == true) || FadilMelodyHumEngine.isHumming
+                val streamMutedOrZero = runCatching {
+                    audioManager != null && (
+                        audioManager.isStreamMute(AudioManager.STREAM_MUSIC) ||
+                            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0
+                        )
+                }.getOrDefault(false)
+                val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuVolume == 0
+                val musicActive = ((audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero) ||
+                    FadilMelodyHumEngine.isHumming
                 // Luôn đẩy khung PCM sang EdgeLedOverlayController: nếu Visualizer(0) có nhạc số thật thì nó tự ưu tiên nhạc số 100%;
                 // còn trên đầu Android ô tô OXPRO/FYT (nơi Visualizer(0) trả về 0 do MCU trộn âm), LED sẽ tự động nháy mượt theo nhạc loa xe!
                 onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)

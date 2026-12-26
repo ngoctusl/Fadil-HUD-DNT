@@ -217,6 +217,61 @@ object OnlineQuickLookupEngine {
     }
 
     /**
+     * Dịch ngược tọa độ (lat, lon) sang địa chỉ tiếng Việt gọn gàng (đường, xã/phường, huyện/TP, tỉnh)
+     * ưu tiên OpenStreetMap Nominatim và dự phòng Android Geocoder.
+     */
+    fun reverseGeocodeVietnamese(context: Context, lat: Double, lon: Double): String? {
+        if (isOnline(context)) {
+            val url = String.format(
+                Locale.US,
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.6f&lon=%.6f&accept-language=vi&zoom=16",
+                lat,
+                lon
+            )
+            val body = httpGetText(url, timeoutMs = 3_200)
+            if (!body.isNullOrBlank()) {
+                val parsed = runCatching {
+                    val obj = JSONObject(body)
+                    val addr = obj.optJSONObject("address")
+                    if (addr != null) {
+                        val road = addr.optString("road").ifBlank { addr.optString("hamlet") }
+                        val ward = addr.optString("suburb")
+                            .ifBlank { addr.optString("village") }
+                            .ifBlank { addr.optString("quarter") }
+                            .ifBlank { addr.optString("town") }
+                        val district = addr.optString("county")
+                            .ifBlank { addr.optString("city_district") }
+                            .ifBlank { addr.optString("city") }
+                        val province = addr.optString("state")
+                            .ifBlank { addr.optString("province") }
+                            .ifBlank { addr.optString("region") }
+                        val parts = listOf(road, ward, district, province)
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        if (parts.isNotEmpty()) parts.joinToString(", ") else obj.optString("display_name").trim()
+                    } else {
+                        obj.optString("display_name").trim()
+                    }
+                }.getOrNull()
+                if (!parsed.isNullOrBlank()) return parsed
+            }
+        }
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val list = android.location.Geocoder(context, Locale("vi", "VN")).getFromLocation(lat, lon, 1)
+            val a = list?.firstOrNull() ?: return@runCatching null
+            val parts = listOfNotNull(
+                a.thoroughfare,
+                a.subLocality,
+                a.subAdminArea,
+                a.adminArea
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (parts.isNotEmpty()) parts.joinToString(", ") else a.getAddressLine(0)
+        }.getOrNull()
+    }
+
+    /**
      * Tìm địa chỉ / quán ăn / cây xăng / địa điểm gần vị trí xe nhất qua Nominatim (miễn phí, không cần API key).
      */
     fun findNearestPlace(context: Context, rawQuery: String, preferNearby: Boolean): PlaceResult? {

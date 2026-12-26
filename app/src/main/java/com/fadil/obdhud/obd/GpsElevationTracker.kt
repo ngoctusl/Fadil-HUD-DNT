@@ -121,22 +121,37 @@ class GpsElevationTracker(context: Context) {
         val lm = locationManager ?: return
         if (isListening || !hasLocationPermission()) return
         runCatching {
-            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { loc ->
-                if (!loc.hasAccuracy() || loc.accuracy <= 60f) {
-                    lastLat = loc.latitude
-                    lastLon = loc.longitude
-                    if (loc.hasAltitude()) currentAltitudeM = loc.altitude.toInt()
+            var bestInit: Location? = null
+            for (prov in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
+                val loc = runCatching { lm.getLastKnownLocation(prov) }.getOrNull() ?: continue
+                if (loc.latitude == 0.0 && loc.longitude == 0.0) continue
+                if (bestInit == null || loc.time > bestInit.time) {
+                    bestInit = loc
                 }
             }
-            if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    1000L,
-                    0f,
-                    listener,
-                    Looper.getMainLooper()
-                )
+            bestInit?.let { loc ->
+                lastLat = loc.latitude
+                lastLon = loc.longitude
+                if (loc.hasAltitude() && (!loc.hasAccuracy() || loc.accuracy <= 80f)) {
+                    currentAltitudeM = loc.altitude.toInt()
+                }
+            }
+            val providers = lm.allProviders
+            if (providers.contains(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
                 isListening = true
+            }
+            if (providers.contains(LocationManager.NETWORK_PROVIDER)) {
+                runCatching {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 8_000L, 15f, listener, Looper.getMainLooper())
+                    isListening = true
+                }
+            }
+            if (providers.contains(LocationManager.PASSIVE_PROVIDER)) {
+                runCatching {
+                    lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 5_000L, 10f, listener, Looper.getMainLooper())
+                    isListening = true
+                }
             }
         }
     }

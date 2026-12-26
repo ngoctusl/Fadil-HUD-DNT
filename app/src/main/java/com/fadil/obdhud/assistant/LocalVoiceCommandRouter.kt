@@ -1180,11 +1180,107 @@ object LocalVoiceCommandRouter {
             openVietmap(context)
             return CommandResult(true, "Đã bật chế độ Tập trung lái xe và mở sẵn bản đồ dẫn đường rồi ạ!", shouldAutoMinimize = true)
         }
+        // 6D-2. Hỏi vị trí hiện tại ("mình đang ở đâu", "đây là đường nào", "đang ở xã/huyện/tỉnh nào")
+        val asksWhereAmI = (
+            lower.contains("mình đang ở đâu") || lower.contains("xe đang ở đâu") ||
+            lower.contains("tôi đang ở đâu") || lower.contains("anh đang ở đâu") ||
+            lower.contains("đây là đâu") || lower.contains("đây là đường nào") ||
+            lower.contains("đang ở đường nào") || lower.contains("đang ở chỗ nào") ||
+            lower.contains("đang ở xã nào") || lower.contains("đang ở phường nào") ||
+            lower.contains("đang ở huyện nào") || lower.contains("đang ở tỉnh nào") ||
+            lower.contains("vị trí hiện tại") || lower == "đang ở đâu" || lower == "mình ở đâu"
+        ) && !lower.contains("tìm ") && !lower.contains("cách ") && !lower.contains("bao xa")
+        if (asksWhereAmI) {
+            val coords = OnlineQuickLookupEngine.getBestAvailableCoords(context)
+            if (coords == null) {
+                return CommandResult(
+                    true,
+                    "Hiện đầu xe chưa thu được tọa độ từ GPS hay mạng. Mình kiểm tra lại quyền Vị trí cho Fadil-HUD hoặc cho xe ra chỗ thoáng một chút nhé!",
+                    shouldAutoMinimize = false
+                )
+            }
+            val (lat, lon) = coords
+            val appCtx = context.applicationContext
+            Thread {
+                val address = OnlineQuickLookupEngine.reverseGeocodeVietnamese(appCtx, lat, lon)
+                val reply = if (!address.isNullOrBlank()) {
+                    "Xe mình đang ở khu vực $address ạ."
+                } else {
+                    val latStr = String.format(Locale.US, "%.4f", lat).replace(".", " phẩy ")
+                    val lonStr = String.format(Locale.US, "%.4f", lon).replace(".", " phẩy ")
+                    "Đã có tọa độ vĩ độ $latStr, kinh độ $lonStr nhưng hiện chưa tra được tên đường do mạng yếu ạ."
+                }
+                runCatching {
+                    val speakIntent = Intent(appCtx, ObdForegroundService::class.java).apply {
+                        action = ObdForegroundService.ACTION_SPEAK_TEXT
+                        putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, reply)
+                        putExtra(ObdForegroundService.EXTRA_SPEAK_QUEUE, true)
+                    }
+                    appCtx.startService(speakIntent)
+                }
+            }.apply {
+                isDaemon = true
+                name = "Fadil-ReverseGeo"
+                start()
+            }
+            return CommandResult(true, "Đợi em một giây, em đang xác định tên đường và khu vực xe mình đang đi ạ.", shouldAutoMinimize = false)
+        }
+
+        // 6D-3. Hỏi bài hát đang phát ("đang phát bài gì", "bài này tên gì", "ai hát bài này")
+        if (lower.contains("đang phát bài gì") || lower.contains("đang mở bài gì") ||
+            lower.contains("bài này tên gì") || lower.contains("bài hát này là gì") ||
+            lower.contains("bài hát đang phát") || lower.contains("ai hát bài này") ||
+            lower.contains("nhạc gì đang phát")
+        ) {
+            val summary = OxproNotificationListenerService.getActiveMediaSummary(context)
+            return if (!summary.isNullOrBlank()) {
+                CommandResult(true, "Đầu xe đang phát: $summary ạ.", shouldAutoMinimize = false)
+            } else {
+                val hint = if (OxproNotificationListenerService.isConnected) {
+                    "Hiện không thấy bài nhạc nào đang phát trên đầu xe ạ."
+                } else {
+                    "Em chưa đọc được tên bài đang phát. Mình cấp quyền Đọc thông báo cho Fadil-HUD trong Cài đặt nhé!"
+                }
+                CommandResult(true, hint, shouldAutoMinimize = false)
+            }
+        }
+
+        // 6D-4. Kiểm tra cửa xe, cốp xe và góc vô lăng Canbus
+        if (lower.contains("cửa xe có mở") || lower.contains("cửa nào đang mở") ||
+            lower.contains("kiểm tra cửa xe") || lower.contains("cốp xe có mở") ||
+            lower.contains("đã đóng kín cửa") || lower.contains("cửa đóng kín chưa")
+        ) {
+            val anyOpen = FytSyuCanbusBridge.anyDoorOpen
+            val reply = when (anyOpen) {
+                true -> "Cảnh báo! Hiện đang mở: ${FytSyuCanbusBridge.buildOpenDoorsSummary()} ạ."
+                false -> "Tất cả các cửa xe và cốp đều đã đóng kín rồi ạ."
+                null -> "Hiện chưa nhận được tín hiệu cửa từ hộp Canbus trên đầu xe ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("góc vô lăng") || lower.contains("góc đánh lái") ||
+            lower.contains("bánh xe thẳng chưa") || lower.contains("vô lăng thẳng chưa")
+        ) {
+            val angle = FytSyuCanbusBridge.getFreshSteeringAngleDeg()
+            val reply = when {
+                angle == null -> "Hiện chưa nhận được góc vô lăng từ Canbus, mình xoay nhẹ tay lái một chút để cảm biến cập nhật nhé."
+                kotlin.math.abs(angle) <= 5 -> "Vô lăng đang thẳng rồi ạ, lệch khoảng $angle độ."
+                angle > 0 -> "Vô lăng đang đánh sang phải khoảng $angle độ ạ."
+                else -> "Vô lăng đang đánh sang trái khoảng ${kotlin.math.abs(angle)} độ ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+
         if (lower.contains("đọc thông báo") || lower.contains("có tin nhắn gì") || lower.contains("đọc tin nhắn") || lower.contains("thông báo mới")) {
+            val notifList = OxproNotificationListenerService.getRecentNotifications(3)
+            if (notifList.isNotEmpty()) {
+                val spoken = notifList.joinToString(". ") { n -> "Từ ${n.appLabel} lúc ${n.timeStr}: ${n.content}" }
+                return CommandResult(true, "Thông báo gần nhất trên đầu xe gồm: $spoken.", shouldAutoMinimize = false)
+            }
             val list = OxproAccessibilityService.getRecentNotifications(3)
             return if (list.isEmpty()) {
                 val driver = PrefsManager(context).resolveActiveOwnerName(context)
-                val hint = if (OxproAccessibilityService.isConnected) "" else " $driver nhớ bật Trợ năng Fadil-HUD trong Cài đặt để em đọc được thông báo đến nhé!"
+                val hint = if (OxproNotificationListenerService.isConnected || OxproAccessibilityService.isConnected) "" else " $driver nhớ bật quyền Đọc thông báo hoặc Trợ năng cho Fadil-HUD trong Cài đặt để em đọc được tin nhắn đến nhé!"
                 CommandResult(true, "Hiện chưa có thông báo hay tin nhắn mới nào trên đầu OXPRO ạ.$hint", shouldAutoMinimize = false)
             } else {
                 val spoken = list.joinToString(". ") { n -> "Từ ${n.appLabel} lúc ${n.timeStr}: ${n.content}" }

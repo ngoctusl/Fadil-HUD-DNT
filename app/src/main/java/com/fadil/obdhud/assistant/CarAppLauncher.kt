@@ -159,7 +159,16 @@ object CarAppLauncher {
             "com.liskovsoft.smarttubetv.beta",
             "com.teamsmart.videomanager.tv"
         ),
-        listOf("ch play", "cua hang play", "play store") to listOf("com.android.vending")
+        listOf("ch play", "cua hang play", "play store") to listOf("com.android.vending"),
+        listOf("navitel", "na vi teo") to listOf("com.navitel"),
+        listOf("gofa", "go fa", "go pha") to listOf("vn.gofa.app", "com.gofa.app", "com.gofa.map"),
+        listOf("radio", "fm", "dai fm", "vov", "vov giao thong") to listOf("com.syu.radio", "com.ts.MainUI", "com.qf.radio", "com.android.fmradio"),
+        listOf("nhac bluetooth", "bluetooth music", "bt music") to listOf("com.syu.bt", "com.syu.btav", "com.android.bluetooth"),
+        listOf("cai dat", "setting", "settings", "thiet lap") to listOf("com.android.settings", "com.syu.settings"),
+        listOf("quan ly tep", "file manager", "quan ly file") to listOf("com.android.documentsui", "com.google.android.apps.nbu.files", "com.estrongs.android.pop"),
+        listOf("thu vien anh", "bo suu tap", "gallery", "xem anh") to listOf("com.google.android.apps.photos", "com.android.gallery3d"),
+        listOf("vneid", "dinh danh dien tu") to listOf("com.vnid"),
+        listOf("epass", "vetc", "thu phi khong dung") to listOf("com.viettel.etc.epass", "com.vetc.customer")
     )
 
     @Volatile
