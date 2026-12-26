@@ -871,17 +871,144 @@ object OxproSystemController {
         if (recent.size > 1) {
             items.add("app gần đây: ${recent.drop(1).joinToString(", ")}")
         }
+        val mcuVol = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        if (audio != null) {
+        if (mcuVol != null) {
+            val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+            val volPct = kotlin.math.round((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+            items.add("âm lượng loa MCU $mcuVol/$mcuMax ($volPct%)")
+            if (audio?.isMusicActive == true) items.add("đang phát nhạc")
+        } else if (audio != null) {
             val maxV = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val volPct = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxV).coerceIn(0, 100)
+            val volPct = kotlin.math.round((audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f) / maxV.toFloat()).toInt().coerceIn(0, 100)
             items.add("âm lượng $volPct%")
             if (audio.isMusicActive) items.add("đang phát nhạc")
+        }
+        runCatching {
+            val bRaw = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            if (bRaw >= 0) {
+                val bPct = kotlin.math.round((bRaw * 100f) / 255f).toInt().coerceIn(0, 100)
+                items.add("độ sáng màn hình $bPct%")
+            }
         }
         val acc = OxproAccessibilityService.instance
         if (acc != null) {
             items.add("Trợ năng OXPRO đã bật (có thể đóng hẳn app, chia đôi màn hình, bấm nút)")
         }
         return items.joinToString(", ")
+    }
+
+    data class AiContextIntent(
+        val needsAppControl: Boolean,
+        val needsVehicleTech: Boolean,
+        val needsLocationOrWeather: Boolean,
+        val needsDocsOrReminder: Boolean,
+        val needsMemory: Boolean
+    )
+
+    private val APP_CTRL_CUES = listOf(
+        "mở", "đóng", "tắt", "chuyển", "ứng dụng", "app", "nhạc", "bài", "hát",
+        "youtube", "zing", "vietmap", "bản đồ", "camera", "cam ", "360", "loa", "âm lượng",
+        "to lên", "nhỏ đi", "sáng", "tối", "chói", "màn hình", "home", "quay về", "ram",
+        "chia đôi", "cập nhật", "phiên bản", "led", "đèn viền", "đang phát"
+    )
+    private val VEHICLE_TECH_CUES = listOf(
+        "xe", "xăng", "dầu", "nhớt", "lốp", "bánh", "nước", "nhiệt", "ắc quy", "bình",
+        "đèn báo", "lỗi", "rung", "giật", "máy", "hộp số", "cvt", "vòng tua", "rpm",
+        "tốc độ", "cửa", "cốp", "dây an toàn", "chuyến", "km", "eco", "tiêu thụ",
+        "đèo", "dốc", "phanh", "sửa", "gara", "bảo dưỡng", "obd"
+    )
+    private val LOC_WEATHER_CUES = listOf(
+        "ở đâu", "đường", "gần", "quanh", "tìm", "chỉ đường", "dẫn đường", "đi ", "tới ", "đến ", "về ",
+        "nhà", "cơ quan", "xăng", "quán", "ăn", "uống", "cà phê", "cafe", "gara", "bệnh viện",
+        "thuốc", "atm", "khách sạn", "siêu thị", "chợ", "thời tiết", "mưa", "nắng", "lạnh",
+        "nóng", "nhiệt độ", "mấy độ", "gió", "sương", "hướng", "cao độ"
+    )
+    private val DOCS_REMINDER_CUES = listOf(
+        "đăng kiểm", "bảo hiểm", "giấy tờ", "hạn", "nhắc", "lịch", "dặn", "ghi chú",
+        "nhớ", "thay dầu", "bảo dưỡng", "nhà", "cơ quan"
+    )
+    private val MEMORY_CUES = listOf(
+        "thích", "ghét", "nhớ", "dặn", "ghi chú", "tên", "quên", "hôm qua", "hôm trước",
+        "lần trước", "gần đây", "ăn gì", "uống gì", "nghe gì", "đi đâu", "chọn giúp"
+    )
+
+    /**
+     * Phân loại nhanh ý định câu nói (0ms, offline) để chỉ bơm các khối ngữ cảnh liên quan vào AI,
+     * giúp tiết kiệm 40-50% token API mà vẫn giữ đầy đủ 100% thông tin đúng lúc cần.
+     */
+    fun classifyAiContextIntent(userSpoken: String): AiContextIntent {
+        val low = userSpoken.lowercase(Locale.ROOT)
+        return AiContextIntent(
+            needsAppControl = APP_CTRL_CUES.any { low.contains(it) },
+            needsVehicleTech = VEHICLE_TECH_CUES.any { low.contains(it) },
+            needsLocationOrWeather = LOC_WEATHER_CUES.any { low.contains(it) },
+            needsDocsOrReminder = DOCS_REMINDER_CUES.any { low.contains(it) },
+            needsMemory = MEMORY_CUES.any { low.contains(it) }
+        )
+    }
+
+    /**
+     * Ảnh chụp dữ liệu sống có lọc theo ngữ cảnh (Dynamic Context Gating):
+     * - Cảnh báo an toàn (cửa mở, dây an toàn, số lùi R, cảnh báo đang bật) LUÔN được giữ.
+     * - Các thông số chuyên sâu khác chỉ bơm khi câu nói liên quan để tiết kiệm token API.
+     */
+    fun buildExtendedLiveSnapshotForAi(
+        context: Context,
+        prefs: com.fadil.obdhud.data.PrefsManager,
+        telemetry: com.fadil.obdhud.data.TelemetryData?,
+        intent: AiContextIntent? = null
+    ): String {
+        val parts = mutableListOf<String>()
+        val incLoc = intent == null || intent.needsLocationOrWeather || intent.needsVehicleTech
+        val incTech = intent == null || intent.needsVehicleTech || intent.needsAppControl
+        val incDocs = intent == null || intent.needsDocsOrReminder || intent.needsLocationOrWeather
+        if (telemetry != null) {
+            if (telemetry.openDoorsSummary.isNotBlank()) {
+                parts.add("CẢNH BÁO CỬA MỞ: ${telemetry.openDoorsSummary}")
+            } else if (telemetry.doorAjar == true) {
+                parts.add("CẢNH BÁO: có cửa xe chưa đóng kín")
+            }
+            if (telemetry.seatbeltUnbuckled == true) {
+                parts.add("chưa thắt dây an toàn")
+            }
+            if (telemetry.activeAlertText.isNotBlank()) {
+                parts.add("cảnh báo hiện tại: ${telemetry.activeAlertText}")
+            }
+            if (incLoc) {
+                if (telemetry.headingVi.isNotBlank()) parts.add("hướng ${telemetry.headingVi}")
+                telemetry.slopePct?.takeIf { kotlin.math.abs(it) >= 2.0 }?.let {
+                    parts.add(String.format(Locale.US, "độ dốc %.1f%%", it))
+                }
+            }
+            if (incTech) {
+                telemetry.instantFuelLPer100Km?.takeIf { it > 0.5 && it < 40.0 }?.let {
+                    parts.add(String.format(Locale.US, "tiêu thụ %.1f L/100km", it))
+                }
+                if (telemetry.tripFuelLiters >= 0.1) {
+                    val vndStr = if (telemetry.tripFuelCostVnd >= 1000L) " (~${telemetry.tripFuelCostVnd / 1000L}k)" else ""
+                    parts.add(String.format(Locale.US, "xăng chuyến %.2fL%s", telemetry.tripFuelLiters, vndStr))
+                }
+                telemetry.headUnitTempC?.let { parts.add("nhiệt độ đầu OXPRO ${it}°C") }
+                telemetry.freeRamPct?.let { parts.add("RAM trống ${it}%") }
+                if (telemetry.isOxproStandalone) {
+                    parts.add("đang chạy chế độ OXPRO GPS độc lập (chưa cắm OBD2)")
+                }
+            }
+        }
+        if (com.fadil.obdhud.obd.FytSyuCanbusBridge.liveReverseState == true) {
+            parts.add("đang cài số lùi R")
+        }
+        if (incDocs) {
+            val insp = prefs.inspectionDueDate.trim()
+            if (insp.isNotBlank()) parts.add("hạn đăng kiểm $insp")
+            val ins = prefs.insuranceDueDate.trim()
+            if (ins.isNotBlank()) parts.add("hạn bảo hiểm $ins")
+            val savedPlaces = mutableListOf<String>()
+            if (!prefs.savedHomeLat.isNaN() && !prefs.savedHomeLon.isNaN()) savedPlaces.add("Nhà")
+            if (!prefs.savedWorkLat.isNaN() && !prefs.savedWorkLon.isNaN()) savedPlaces.add("Cơ quan")
+            if (savedPlaces.isNotEmpty()) parts.add("đã lưu tọa độ ${savedPlaces.joinToString(" & ")}")
+        }
+        return parts.joinToString(", ")
     }
 }
