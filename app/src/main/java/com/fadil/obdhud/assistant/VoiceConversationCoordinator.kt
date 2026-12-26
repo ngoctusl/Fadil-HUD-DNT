@@ -110,7 +110,8 @@ class VoiceConversationCoordinator(
     fun onUnifiedUtterance(
         spokenRaw: String,
         sample: SpeakerVoiceprintEngine.VoiceprintSample,
-        match: SpeakerVoiceprintStore.MatchResult
+        match: SpeakerVoiceprintStore.MatchResult,
+        isMusicPlaying: Boolean = false
     ): Boolean {
         val spoken = spokenRaw.trim()
         if (spoken.length < 2) return false
@@ -140,10 +141,16 @@ class VoiceConversationCoordinator(
         }
 
         // 2. Phát hiện giọng LẠ (chưa khớp ai hoặc chưa đặt tên)
-        // Chống bỏ lỡ giọng Chủ xe khi nói nhỏ, nói nhanh, hát hoặc chạy cao tốc ồn gió (vùng đệm ownerScore)
+        // Khi không bật nhạc: ngưỡng linh hoạt (0.24 neural / 0.42 DSP) để bắt nhạy giọng nhỏ lúc đang chạy xe;
+        // Khi đang bật nhạc loa: nâng ngưỡng khớp chủ xe (0.34 neural / 0.50 DSP) để phân biệt dứt khoát giọng chủ xe với giọng ca sĩ!
+        val ownerShiftThresh = if (isMusicPlaying) {
+            if (sample.isNeural) 0.34f else 0.50f
+        } else {
+            if (sample.isNeural) 0.24f else 0.42f
+        }
         val likelyOwnerVoiceShift = owner != null &&
             (profile == null || !profile.isNamed) &&
-            match.ownerScore >= (if (sample.isNeural) 0.35f else 0.54f)
+            match.ownerScore >= ownerShiftThresh
         val effectiveProfile = if (likelyOwnerVoiceShift) owner else profile
 
         // Cập nhật mẫu thoại chữ & clip nghe lại SAU khi đã loại tự vọng TTS
@@ -157,8 +164,18 @@ class VoiceConversationCoordinator(
 
         val isUnknownOrUnnamed = effectiveProfile == null || !effectiveProfile.isNamed
         if (isUnknownOrUnnamed) {
+            // Khi đang phát nhạc xe: KHÔNG lưu giọng ca sĩ làm "Giọng nói #N" và KHÔNG bật hỏi người lạ;
+            // CHỈ cho qua nếu gọi tên xe, đang trong mạch hội thoại 25s, hoặc là lệnh điều khiển xe/nhạc trực tiếp!
+            if (isMusicPlaying) {
+                val directMusicOverride = containsWakeWord(spoken) ||
+                    (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS ||
+                    isDirectCarOrMediaCommand(spoken)
+                if (!directMusicOverride) {
+                    return false
+                }
+            }
             // Lưu ngay giọng lạ kèm đoạn thoại chữ dài + ghi âm ngắn để Chủ xe luôn có thể vào Cài đặt nghe lại & xác nhận tên
-            val recordedUnnamed = if (effectiveProfile == null && !likelyOwnerVoiceShift && isMeaningfulSentence(spoken)) {
+            val recordedUnnamed = if (!isMusicPlaying && effectiveProfile == null && !likelyOwnerVoiceShift && isMeaningfulSentence(spoken)) {
                 voiceprintStore.recordPendingUnnamedVoice(
                     embedding = sample.embedding,
                     pitchHz = sample.pitchHz,
@@ -167,9 +184,12 @@ class VoiceConversationCoordinator(
                 )
             } else null
             val unnamedIdForPending = recordedUnnamed?.id ?: effectiveProfile?.takeIf { !it.isNamed }?.id
-            if (prefs.curiousStrangerNamingEnabled &&
+            // Chỉ hỏi người lạ khi thực sự khác hẳn giọng chủ xe (ownerScore < 0.20f); tránh cắt ngang chủ xe lúc đang di chuyển ồn đường!
+            val clearlyNotOwner = match.ownerScore < (if (sample.isNeural) 0.20f else 0.36f)
+            if (!isMusicPlaying && prefs.curiousStrangerNamingEnabled &&
                 owner != null &&
                 !likelyOwnerVoiceShift &&
+                clearlyNotOwner &&
                 now - lastStrangerAskMs >= STRANGER_ASK_COOLDOWN_MS &&
                 isMeaningfulSentence(spoken)
             ) {
@@ -252,18 +272,20 @@ class VoiceConversationCoordinator(
             askToRepeatNaturally(speakerName ?: ownerLabel, now)
             return true
         }
-        // Khi ở chế độ rảnh tay tự nhiên (không cần gọi tên xe): nếu là giọng Chủ xe nói câu trọn nghĩa (>= 2 từ) -> luôn trả lời trực tiếp theo ngữ cảnh!
-        val isDirectOwnerHandsFree = !prefs.wakeWordOnlyMode && isRecognizedOwnerOrSingleDriver && isMeaningfulSentence(cleanedText)
-        if (!hasWake && !inFollowUpWindow && !isDirectOwnerHandsFree && isGarbledFragment(cleanedText)) {
+        // Khi tắt "Chỉ trả lời khi gọi tên" (chế độ nói chuyện tự nhiên không cần gọi trước):
+        // Mọi câu nói trọn nghĩa (của chủ xe hoặc khi không bật lọc chỉ giọng đã đặt tên) đều được trả lời trực tiếp đúng ngữ cảnh, KHÔNG bị nuốt im lặng!
+        val allowOpenHandsFree = !prefs.wakeWordOnlyMode && isMeaningfulSentence(cleanedText) &&
+            (isRecognizedOwnerOrSingleDriver || !prefs.onlyReplyNamedVoices || effectiveProfile?.isNamed == true)
+        if (!hasWake && !inFollowUpWindow && !allowOpenHandsFree && isGarbledFragment(cleanedText)) {
             return false
         }
         lastAssistantReplyMs = now
         // Luôn hiện câu vừa nghe được trên cùng widget trả lời (chỉ sau khi đã lọc tự vọng TTS & quyền trả lời)
         val heardLabel = speakerName ?: ownerLabel
         onUiUpdate("🗣️ Đã nghe $heardLabel", "“$cleanedText”", 3_500L)
-        // Chủ xe nói rảnh tay trọn câu, hoặc gọi tên, hoặc đang trong mạch hội thoại 25s -> luôn trả lời trực tiếp đúng ngữ cảnh!
-        val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow && !isDirectOwnerHandsFree
-        onRouteToAssistant(cleanedText, speakerName ?: (if (isRecognizedOwnerOrSingleDriver) ownerLabel else null), treatAsAutoAmbient)
+        // Trả lời trực tiếp đúng ngữ cảnh khi nói rảnh tay trọn câu, gọi tên xe, hoặc đang trong mạch hội thoại 25s
+        val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow && !allowOpenHandsFree
+        onRouteToAssistant(cleanedText, speakerName ?: ownerLabel, treatAsAutoAmbient)
         return true
     }
 
@@ -380,6 +402,16 @@ class VoiceConversationCoordinator(
             candidateName = null
             stateUpdatedMs = 0L
         }
+    }
+
+    private fun isDirectCarOrMediaCommand(text: String): Boolean {
+        val f = foldVi(text)
+        return listOf(
+            "tat nhac", "dung nhac", "tam dung", "ngung nhac", "bai tiep", "chuyen bai", "qua bai", "bai truoc",
+            "nho tieng", "giam am luong", "to len", "tang am luong", "im lang", "tat tieng",
+            "mo nhac", "bat nhac", "zing", "youtube", "vietmap", "chi duong", "dan duong",
+            "cam 360", "camera 360", "tat cam", "mo cam", "toc do", "nhiet do", "nuoc mat", "ac quy", "xang", "may gio", "thoi tiet"
+        ).any { f.contains(it) }
     }
 
     private fun isMeaningfulSentence(text: String): Boolean {

@@ -325,8 +325,8 @@ class ObdForegroundService : Service() {
                     overlayController.showVoiceCard("🎤 Đang nghe $owner...", "Dạ $self dừng đọc rồi, $owner nói tiếp đi ạ!", true, 12_000L)
                 }
             },
-            onUnifiedUtterance = { spokenText, sample, match ->
-                val handled = voiceCoordinator.onUnifiedUtterance(spokenText, sample, match)
+            onUnifiedUtterance = { spokenText, sample, match, isMusicPlaying ->
+                val handled = voiceCoordinator.onUnifiedUtterance(spokenText, sample, match, isMusicPlaying)
                 if (handled) {
                     showingPassiveListenCard = false
                     ambientCompanion.notifyConversationActivity()

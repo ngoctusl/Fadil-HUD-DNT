@@ -1251,7 +1251,8 @@ class TtsAlertEngine(
     fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false) {
         if (!force && !prefs.ttsEnabled) return
         val audioMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
-        if (!force && !urgent && (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_IN_COMMUNICATION || audioMode == AudioManager.MODE_RINGTONE)) return
+        val btScoActive = runCatching { audioManager.isBluetoothScoOn }.getOrDefault(false)
+        if (!force && !urgent && (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_RINGTONE || (audioMode == AudioManager.MODE_IN_COMMUNICATION && btScoActive))) return
         // Nhường đường cho cảnh báo giao thông Vietmap Live / bản đồ dẫn đường: không nói đè, đợi xong + 1.8s mới nhắc (riêng cảnh báo khẩn cấp DANGER luôn ưu tiên đọc ngay!)
         val now = System.currentTimeMillis()
         if (!force && !urgent && isExternalNavBusy(now)) {

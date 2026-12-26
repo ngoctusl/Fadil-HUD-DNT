@@ -42,7 +42,8 @@ class AlwaysOnVoiceWatcher(
     private val onUnifiedUtterance: (
         spokenText: String,
         sample: SpeakerVoiceprintEngine.VoiceprintSample,
-        match: SpeakerVoiceprintStore.MatchResult
+        match: SpeakerVoiceprintStore.MatchResult,
+        isMusicPlaying: Boolean
     ) -> Unit,
     private val onLegacySpeakerDetected: (speakerName: String?, newlyEnrolledName: String?) -> Unit,
     private val onMicStateChanged: (MicVisualState) -> Unit = {},
@@ -192,6 +193,8 @@ class AlwaysOnVoiceWatcher(
         var ns: NoiseSuppressor? = null
         var hpPrevIn = 0f
         var hpPrevOut = 0f
+        var hp2PrevIn = 0f
+        var hp2PrevOut = 0f
         var smoothAgcGain = 1.0f
         var noiseFloor = 90f
 
@@ -205,7 +208,8 @@ class AlwaysOnVoiceWatcher(
         var zeroFramesStreak = 0
         var lastZeroRecoveryMs = 0L
         var musicNoiseFloor = 180f
-        var preferVoiceCommFallback = false
+        var musicSeenInUtterance = false
+        var audioSourceIdx = 0
 
         fun releaseRecorder() {
             runCatching { aec?.release() }
@@ -216,6 +220,8 @@ class AlwaysOnVoiceWatcher(
             ns = null
             hpPrevIn = 0f
             hpPrevOut = 0f
+            hp2PrevIn = 0f
+            hp2PrevOut = 0f
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
             recorder = null
@@ -229,6 +235,7 @@ class AlwaysOnVoiceWatcher(
             utterancePos = 0
             lastVoicedUtterancePos = 0
             preRingFilled = 0
+            musicSeenInUtterance = false
             if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
                 reportMicState(MicVisualState.STANDBY)
             }
@@ -237,9 +244,11 @@ class AlwaysOnVoiceWatcher(
         try {
             while (scope.isActive && prefs.alwaysOnVoiceEnabled) {
                 val audioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+                val btScoActive = runCatching { audioManager?.isBluetoothScoOn == true }.getOrDefault(false)
+                // Đầu OXPRO X360 / FYT khi bật Camera 360 hoặc AVM thường bật MODE_IN_COMMUNICATION dù không gọi điện -> chỉ tạm dừng mic khi có cuộc gọi thật hoặc BT SCO đang chạy!
                 val inPhoneOrVoipCall = audioMode == AudioManager.MODE_IN_CALL ||
-                    audioMode == AudioManager.MODE_IN_COMMUNICATION ||
-                    audioMode == AudioManager.MODE_RINGTONE
+                    audioMode == AudioManager.MODE_RINGTONE ||
+                    (audioMode == AudioManager.MODE_IN_COMMUNICATION && btScoActive)
                 val mustHardPause = pausedForActiveVoice ||
                     pausedForEnrollment ||
                     inPhoneOrVoipCall
@@ -261,42 +270,32 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 if (recorder == null) {
-                    // Ưu tiên VOICE_RECOGNITION trước; nếu FYT/OXPRO bị tụt tín hiệu khi đang bật nhạc thì tự đảo sang VOICE_COMMUNICATION (có DSP khử vọng loa)
-                    val primarySource = if (preferVoiceCommFallback) {
+                    // Xoay vòng 3 nguồn mic (VOICE_RECOGNITION -> MIC -> VOICE_COMMUNICATION) để nếu Camera 360 / AVM trên OXPRO khóa 1 luồng thì tự chuyển sang luồng còn sống ngay
+                    val sourceOrder = listOf(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        MediaRecorder.AudioSource.MIC,
                         MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                    } else {
-                        MediaRecorder.AudioSource.VOICE_RECOGNITION
+                    )
+                    var rec: AudioRecord? = null
+                    for (offset in 0 until sourceOrder.size) {
+                        val src = sourceOrder[(audioSourceIdx + offset) % sourceOrder.size]
+                        val candidate = runCatching {
+                            AudioRecord(
+                                src,
+                                SpeakerVoiceprintEngine.SAMPLE_RATE,
+                                AudioFormat.CHANNEL_IN_MONO,
+                                AudioFormat.ENCODING_PCM_16BIT,
+                                minBuf * 2
+                            )
+                        }.getOrNull()
+                        if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                            rec = candidate
+                            audioSourceIdx = (audioSourceIdx + offset) % sourceOrder.size
+                            break
+                        } else {
+                            runCatching { candidate?.release() }
+                        }
                     }
-                    val secondarySource = if (preferVoiceCommFallback) {
-                        MediaRecorder.AudioSource.VOICE_RECOGNITION
-                    } else {
-                        MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                    }
-                    val rec = runCatching {
-                        AudioRecord(
-                            primarySource,
-                            SpeakerVoiceprintEngine.SAMPLE_RATE,
-                            AudioFormat.CHANNEL_IN_MONO,
-                            AudioFormat.ENCODING_PCM_16BIT,
-                            minBuf * 2
-                        )
-                    }.getOrNull() ?: runCatching {
-                        AudioRecord(
-                            secondarySource,
-                            SpeakerVoiceprintEngine.SAMPLE_RATE,
-                            AudioFormat.CHANNEL_IN_MONO,
-                            AudioFormat.ENCODING_PCM_16BIT,
-                            minBuf * 2
-                        )
-                    }.getOrNull() ?: runCatching {
-                        AudioRecord(
-                            MediaRecorder.AudioSource.MIC,
-                            SpeakerVoiceprintEngine.SAMPLE_RATE,
-                            AudioFormat.CHANNEL_IN_MONO,
-                            AudioFormat.ENCODING_PCM_16BIT,
-                            minBuf * 2
-                        )
-                    }.getOrNull()
 
                     if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
                         runCatching { rec?.release() }
@@ -350,7 +349,8 @@ class AlwaysOnVoiceWatcher(
 
                 val read = activeRec.read(frameBuf, 0, frameBuf.size)
                 if (read < 0) {
-                    // Mic bị hệ thống thu hồi / rớt khi chạy nền -> giải phóng & tự kết nối lại ngay
+                    // Mic bị Camera 360 / hệ thống thu hồi -> xoay sang nguồn mic kế tiếp & tự kết nối lại ngay
+                    audioSourceIdx = (audioSourceIdx + 1) % 3
                     releaseRecorder()
                     resetCapture()
                     reportMicState(MicVisualState.DISCONNECTED)
@@ -366,7 +366,7 @@ class AlwaysOnVoiceWatcher(
                 // 1) Giữ nguyên luồng mic thô tự nhiên (KHÔNG lọc, KHÔNG cắt ngưỡng) cho hiệu ứng LED/HUD khi không bật nhạc
                 val rawRms = computeRms(frameBuf, read)
                 onCabinRmsSample(rawRms.toDouble())
-                val musicActive = audioManager?.isMusicActive == true
+                val musicActive = (audioManager?.isMusicActive == true) || FadilMelodyHumEngine.isHumming
                 // Luôn đẩy khung PCM sang EdgeLedOverlayController: nếu Visualizer(0) có nhạc số thật thì nó tự ưu tiên nhạc số 100%;
                 // còn trên đầu Android ô tô OXPRO/FYT (nơi Visualizer(0) trả về 0 do MCU trộn âm), LED sẽ tự động nháy mượt theo nhạc loa xe!
                 onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
@@ -375,12 +375,17 @@ class AlwaysOnVoiceWatcher(
                 //    và áp dụng trực tiếp hệ số Độ nhạy Mic người dùng chỉnh (50%..300%, có bộ giới hạn mềm chống vỡ tiếng)
                 val farField = prefs.farFieldCabinMicEnabled
                 val sensMult = (prefs.micSensitivityPercent / 100f).coerceIn(0.5f, 3.5f)
-                val alpha = if (farField) 0.955f else 0.967f
+                // Lọc thông cao 2 tầng (~140Hz khi thu xa / đang di chuyển) cắt sạch tiếng ù lốp, mặt đường & máy xe nhưng giữ trọn dải giọng người (150Hz–4kHz)
+                val alpha1 = if (farField) 0.945f else 0.960f
+                val alpha2 = if (farField) 0.945f else 0.965f
                 for (i in 0 until read) {
                     val x = frameBuf[i].toFloat()
-                    val y = alpha * (hpPrevOut + x - hpPrevIn)
+                    val y1 = alpha1 * (hpPrevOut + x - hpPrevIn)
                     hpPrevIn = x
-                    hpPrevOut = y
+                    hpPrevOut = y1
+                    val y = alpha2 * (hp2PrevOut + y1 - hp2PrevIn)
+                    hp2PrevIn = y1
+                    hp2PrevOut = y
                     val scaled = y * sensMult
                     val soft = if (kotlin.math.abs(scaled) > 22000f) {
                         val sign = if (scaled >= 0f) 1f else -1f
@@ -394,17 +399,17 @@ class AlwaysOnVoiceWatcher(
                 // Phát hiện Android/FYT tự tắt tiếng mic về 0 tuyệt đối khi chạy nền (~3.5s liên tục) -> tự khôi phục
                 if (rms < 0.5f) {
                     zeroFramesStreak++
-                    if (zeroFramesStreak >= 110) {
+                    if (zeroFramesStreak >= 45) {
                         zeroFramesStreak = 0
                         val nowMs = System.currentTimeMillis()
-                        if (nowMs - lastZeroRecoveryMs >= 6_000L) {
+                        if (nowMs - lastZeroRecoveryMs >= 2_500L) {
                             lastZeroRecoveryMs = nowMs
-                            preferVoiceCommFallback = !preferVoiceCommFallback
+                            audioSourceIdx = (audioSourceIdx + 1) % 3
                             releaseRecorder()
                             resetCapture()
                             reportMicState(MicVisualState.DISCONNECTED)
                             emitMicLevel(0f, force = true)
-                            delay(600L)
+                            delay(350L)
                             continue
                         } else {
                             reportMicState(MicVisualState.DISCONNECTED)
@@ -542,10 +547,15 @@ class AlwaysOnVoiceWatcher(
                         farField -> 12f
                         else -> 32f
                     }
-                    // Nếu Silero AI rất chắc chắn là giọng người (>= 0.52) -> cho qua ngay cả khi giọng cực nhỏ (rms >= 8f)
-                    val highConfSoftVoice = sileroProb >= 0.52f && rms >= 8f
+                    // Khi KHÔNG bật nhạc: ưu tiên tối đa giọng nhỏ (sileroProb >= 0.45 & rms >= 8f)
+                    // Khi ĐANG bật nhạc xe: yêu cầu giọng nói phải nổi lên trên nền nhạc loa (tránh mic bắt lời ca sĩ)
+                    val highConfSoftVoice = if (musicActive) {
+                        sileroProb >= 0.62f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
+                    } else {
+                        sileroProb >= 0.45f && rms >= 8f
+                    }
                     val passesEnergy = highConfSoftVoice || if (musicActive) {
-                        rms >= minRmsGate || rms >= musicNoiseFloor * 1.12f
+                        rms >= maxOf(minRmsGate, musicNoiseFloor * 1.22f)
                     } else {
                         rms >= minRmsGate
                     }
@@ -571,7 +581,7 @@ class AlwaysOnVoiceWatcher(
                     if (isHumanVoice) {
                         speechFrames++
                         val minStartFrames = when {
-                            musicActive -> 3
+                            musicActive -> 4
                             sileroProb != null && sileroProb >= 0.50f -> 2
                             else -> 3
                         }
@@ -589,13 +599,17 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 // Đang gom trọn câu nói
+                if (musicActive) musicSeenInUtterance = true
                 val copyLen = read.coerceAtMost(utteranceBuf.size - utterancePos)
                 if (copyLen > 0) {
                     System.arraycopy(speechBuf, 0, utteranceBuf, utterancePos, copyLen)
                     utterancePos += copyLen
                 }
 
-                if (isHumanVoice) {
+                // Khi đang lái xe ồn đường và câu đã kéo dài > 3.2s, nếu Silero không còn chắc chắn có tiếng người -> tính vào im lặng để không bị kẹt thu 10s!
+                val weakTailOnRoadNoise = utterancePos >= chunkSamples * 100 &&
+                    sileroProb != null && sileroProb < 0.36f && rms < noiseFloor * 1.45f
+                if (isHumanVoice && !weakTailOnRoadNoise) {
                     speechFrames++
                     silenceFrames = 0
                     lastVoicedUtterancePos = utterancePos
@@ -647,6 +661,7 @@ class AlwaysOnVoiceWatcher(
                     val rawCapturedLen = utterancePos
                     val voicedEndPos = lastVoicedUtterancePos
                     val voicedTotal = speechFrames
+                    val wasMusicPlaying = musicActive || musicSeenInUtterance
                     resetCapture()
                     sileroVad.resetState()
 
@@ -696,7 +711,8 @@ class AlwaysOnVoiceWatcher(
                     )
 
                     // Khớp giọng nói (nếu tách được vân giọng thực tế)
-                    val shouldAutoCreateUnnamed = prefs.autoLearnNewVoices &&
+                    val shouldAutoCreateUnnamed = !wasMusicPlaying &&
+                        prefs.autoLearnNewVoices &&
                         !(prefs.curiousStrangerNamingEnabled && voiceprintStore.hasOwner())
                     val match = if (extractedSample != null) {
                         voiceprintStore.matchOrAutoEnroll(
@@ -713,7 +729,7 @@ class AlwaysOnVoiceWatcher(
                         )
                     }
                     lastTriggerMs = now
-                    onUnifiedUtterance(spokenText, effectiveSample, match)
+                    onUnifiedUtterance(spokenText, effectiveSample, match, wasMusicPlaying)
                     if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
                         reportMicState(MicVisualState.STANDBY)
                     }
