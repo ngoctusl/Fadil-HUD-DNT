@@ -360,6 +360,9 @@ class ObdForegroundService : Service() {
         companionMemory = CompanionMemoryStore(this)
         ambientCompanion = AmbientCompanionEngine(this, prefs, companionMemory) { msg ->
             ttsEngine.speak(msg)
+            mainHandler.post {
+                overlayController.showVoiceCard("💬 Fadil đồng hành", msg, false, 6_500L)
+            }
         }
         voiceprintStore = SpeakerVoiceprintStore(this)
         voiceCoordinator = VoiceConversationCoordinator(
