@@ -1634,10 +1634,23 @@ object LocalVoiceCommandRouter {
                     if (openYouTube(context, arg)) executedExternalApp = true
                 }
                 "VIETMAP" -> {
-                    if (openVietmap(context)) executedExternalApp = true
+                    val ok = if (arg.isNotBlank()) {
+                        openNavigationSmart(context, arg, null, null, preferGoogleMaps = false) != null || openVietmap(context)
+                    } else {
+                        openVietmap(context)
+                    }
+                    if (ok) executedExternalApp = true
                 }
-                "MAP", "NAV" -> {
-                    if (openNavigation(context, arg)) executedExternalApp = true
+                "MAP" -> {
+                    val ok = if (arg.isNotBlank()) {
+                        openNavigationSmart(context, arg, null, null, preferGoogleMaps = true) != null
+                    } else {
+                        CarAppLauncher.openAppBySpokenName(context, "google maps").opened
+                    }
+                    if (ok) executedExternalApp = true
+                }
+                "NAV" -> {
+                    if (arg.isNotBlank() && openNavigation(context, arg)) executedExternalApp = true
                 }
                 "MEDIA" -> {
                     when (arg.uppercase(Locale.ROOT)) {
@@ -2340,6 +2353,9 @@ object LocalVoiceCommandRouter {
 
     private fun extractQuery(raw: String, prefixes: List<String>): String {
         var result = raw.trim()
+            .replace(Regex("(?i)^(?:nhưng mà|nhưng|vấn đề là|bây giờ|anh muốn em|em ơi|trợ lý ơi|cho anh|giúp anh|hãy|làm ơn)\\s+"), "")
+            .replace(Regex("(?i)\\s+(?:chứ không phải|không phải|thay vì|nhé|nha|đi|ạ|giúp anh|cho anh).*$"), "")
+            .trim()
         val sorted = prefixes.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
         for (p in sorted) {
             result = result.replace(

@@ -496,37 +496,7 @@ class HeadlessVoiceAssistant(
         // Tự động học phong cách nói & lưu ký ức văn bản riêng cho từng người nói
         runCatching { CompanionMemoryStore(context).observeSpeakerUtterance(resolvedSpeaker, spoken) }
 
-        // Tầng 1: Lệnh điều khiển cục bộ & dẫn đường thông minh tức thì (không mở tab)
-        val localRes = LocalVoiceCommandRouter.tryHandleLocalCommand(
-            context = context,
-            rawText = spoken,
-            telemetry = telemetry,
-            onAsyncStatus = { header, body, speakNow ->
-                mainHandler.post {
-                    if (reqId != requestSeq.get()) return@post
-                    val dur = (body.length * 65L).coerceIn(5_500L, 10_000L)
-                    onVoiceUiUpdate(header, body, false, dur)
-                    if (speakNow && body.isNotBlank()) onSpeak(body, false)
-                }
-            }
-        )
-        if (localRes.handled) {
-            val reply = localRes.spokenReply
-            if (reply.isNotBlank()) {
-                val finalReply = "$queuePrefix$reply"
-                OfflineVietnameseBrain.recordExternalTurn(spoken, reply, resolvedSpeaker, context)
-                onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken”\n→ $finalReply", false, 6_500L)
-                onSpeak(finalReply, isQueuedFollowUp)
-                scheduleBusyReleaseAndDrain(finalReply.length)
-            } else {
-                onVoiceUiUpdate("⚡ Lệnh nhanh", "Đã thực hiện: $spoken", false, 3_500L)
-                scheduleBusyReleaseAndDrain(25)
-            }
-            return
-        }
-
-        // Tầng 1.5: Nếu có Gemini API Key + có mạng 4G (cả bấm mic lẫn nói rảnh tay!) và không phải lệnh/thông số tức thì
-        // -> ưu tiên gọi Headless Gemini Flash chạy ngầm (< 1s, mang theo lịch sử hội thoại + thông số xe -> trả lời ĐÚNG Ý NHẤT!)
+        // Kiểm tra sẵn sàng AI online trước khi quyết định có để regex Tầng 1 chặn câu nói tự nhiên hay không
         val onlineNow = isOnline()
         val isDetLocal = OfflineVietnameseBrain.isDeterministicLocalQuery(spoken)
         val isLiveWeb = OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
@@ -545,6 +515,42 @@ class HeadlessVoiceAssistant(
             !isDetLocal &&
             !isLiveWeb
         )
+
+        // Khi đang có mạng + AI key và câu nói mang tính hội thoại tự nhiên / phủ định / chọn app / câu dài
+        // -> ưu tiên để Groq/Gemini hiểu ngữ cảnh + 8 lượt thoại trước rồi xuất [CMD:...] chuẩn,
+        //    tránh regex Tầng 1 cắt nhầm cả câu làm tên địa điểm hoặc tên bài hát!
+        val delegateNaturalToAi = canUseHeadlessAi && shouldDelegateToAiFirst(spoken)
+
+        // Tầng 1: Lệnh điều khiển cục bộ & dẫn đường thông minh tức thì (không mở tab)
+        if (!delegateNaturalToAi) {
+            val localRes = LocalVoiceCommandRouter.tryHandleLocalCommand(
+                context = context,
+                rawText = spoken,
+                telemetry = telemetry,
+                onAsyncStatus = { header, body, speakNow ->
+                    mainHandler.post {
+                        if (reqId != requestSeq.get()) return@post
+                        val dur = (body.length * 65L).coerceIn(5_500L, 10_000L)
+                        onVoiceUiUpdate(header, body, false, dur)
+                        if (speakNow && body.isNotBlank()) onSpeak(body, false)
+                    }
+                }
+            )
+            if (localRes.handled) {
+                val reply = localRes.spokenReply
+                if (reply.isNotBlank()) {
+                    val finalReply = "$queuePrefix$reply"
+                    OfflineVietnameseBrain.recordExternalTurn(spoken, reply, resolvedSpeaker, context)
+                    onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken”\n→ $finalReply", false, 6_500L)
+                    onSpeak(finalReply, isQueuedFollowUp)
+                    scheduleBusyReleaseAndDrain(finalReply.length)
+                } else {
+                    onVoiceUiUpdate("⚡ Lệnh nhanh", "Đã thực hiện: $spoken", false, 3_500L)
+                    scheduleBusyReleaseAndDrain(25)
+                }
+                return
+            }
+        }
 
         if (canUseHeadlessAi) {
             val appCtxAi = context.applicationContext
@@ -781,6 +787,42 @@ class HeadlessVoiceAssistant(
                 }
             }
         }
+    }
+
+    /**
+     * Quyết định câu nói nào nên nhường cho Groq/Gemini AI xử lý trước (LLM-First)
+     * thay vì để regex Tầng 1 bắt cứng:
+     * - Câu hội thoại dài (>= 9 từ) hoặc có phủ định / so sánh / giải thích / hỏi gợi ý ("nhưng mà",
+     *   "vấn đề là", "chứ không phải", "đừng", "thay vì", "phần mềm", "bài gì", "nhạc gì"...).
+     * - Không trì hoãn các lệnh điều khiển ngắn/khẩn cấp (dừng nhạc, qua bài, tăng giảm âm lượng, nhắc dừng xe,
+     *   sổ xăng, nhiệt độ nước, ắc quy, SOS...).
+     */
+    private fun shouldDelegateToAiFirst(spoken: String): Boolean {
+        val low = spoken.trim().lowercase(Locale("vi", "VN"))
+        if (low.isBlank()) return false
+
+        // Luôn giữ 0ms cho lệnh nhanh an toàn / điều khiển tức thì / sổ xăng / nhắc dừng xe
+        val urgentLocalKeywords = listOf(
+            "dừng nhạc", "tạm dừng", "tắt nhạc", "qua bài", "bài tiếp", "bài trước",
+            "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống",
+            "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ",
+            "nhắc dừng xe", "xóa nhắc", "xem nhắc", "chế độ yên lặng", "tắt yên lặng",
+            "đổ xăng", "ghi xăng", "nhiệt độ nước", "ắc quy", "áp suất lốp",
+            "cứu hộ", "gửi vị trí", "sos"
+        )
+        if (urgentLocalKeywords.any { low.contains(it) }) return false
+
+        val words = low.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size >= 9) return true
+
+        val conversationalCues = listOf(
+            "nhưng", "vấn đề", "chứ không", "không phải", "đừng", "thay vì",
+            "muốn em", "phần mềm", "tại sao", "vì sao", "giải thích",
+            "ý anh", "ý của", "hơn là", "kiểu như", "nghe gì", "bài gì",
+            "nhạc gì", "mở gì", "xem gì", "đi đâu", "gợi ý", "tư vấn",
+            "lúc nãy", "vừa nãy", "ban nãy", "như cũ"
+        )
+        return conversationalCues.any { low.contains(it) }
     }
 
     private fun isOnline(): Boolean {

@@ -278,8 +278,11 @@ object GroqApiEngine {
             "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG dùng markdown, KHÔNG dùng emoji, KHÔNG viết suy luận <think>. " +
             (if (prefs.simpleBeginnerModeEnabled) "Chủ xe không rành kỹ thuật ô tô: dùng tiếng Việt đời thường dễ hiểu, KHÔNG dùng thuật ngữ kỹ thuật như ECT, OBD2, STFT, LTFT, MAP, Mode 03 trừ khi được hỏi kỹ; nếu có sự cố luôn trả lời theo 3 bước ngắn: đi tiếp được không, 1 việc làm ngay, và gợi ý tìm gara hoặc cây xăng. " else "") +
             "Dữ liệu xe hiện tại: ${carParts.joinToString(", ")}. " +
-            "Nếu người lái muốn mở app hoặc điều khiển trên đầu OXPRO, hãy trả lời ngắn rồi gắn ĐÚNG 1 thẻ cuối câu: " +
-            "[CMD:MAP:địa điểm], [CMD:VIETMAP:], [CMD:ZING:tên bài], [CMD:YT:từ khóa], [CMD:OPEN_APP:tên app], " +
+            "Khi nhận dạng giọng nói có lỗi chính tả tiếng Việt, hãy tự suy luận đúng ý (ví dụ: 'à line', 'việt mép', 'biệt mép' là Vietmap Live; 'dinh em m p ba', 'rinh mp3' là Zing MP3; 'iu túp' là YouTube). " +
+            "Nếu người lái muốn mở app, dẫn đường, nghe nhạc hoặc đóng app trên đầu OXPRO, hãy trả lời tự nhiên ngắn gọn rồi gắn 1 đến 2 thẻ lệnh cuối câu (bên trong thẻ CHỈ ghi tên địa điểm hoặc tên bài/thể loại thật gọn 2-5 từ, TUYỆT ĐỐI KHÔNG chép cả câu nói của người lái vào thẻ!): " +
+            "[CMD:VIETMAP:địa điểm] (dẫn đường bằng Vietmap Live), [CMD:MAP:địa điểm] (dẫn đường bằng Google Maps), " +
+            "[CMD:ZING:từ khóa nhạc] (phát nhạc ẩn trên Zing MP3), [CMD:YT:từ khóa] (mở nhạc/video trên YouTube), " +
+            "[CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], " +
             "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], " +
             "[CMD:OXPRO:HOME|BACK|SPLIT|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM]."
     }
