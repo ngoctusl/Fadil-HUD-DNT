@@ -883,6 +883,9 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     3 -> {
                         store.setOwner(profile.id)
+                        if (profile.isNamed && profile.name.isNotBlank() && !profile.name.startsWith("Giọng nói #", ignoreCase = true)) {
+                            prefs.driverName = profile.name
+                        }
                         Toast.makeText(this, "Đã đặt ${profile.name} làm 👑 Chủ xe!", Toast.LENGTH_SHORT).show()
                         showVoiceProfileManagerDialog()
                     }
@@ -944,6 +947,9 @@ class SettingsActivity : AppCompatActivity() {
                 val newName = input.text.toString().trim()
                 if (newName.isNotBlank()) {
                     store.renameProfile(profile.id, newName)
+                    if (profile.isOwner || store.getOwnerProfile()?.name.equals(newName, ignoreCase = true)) {
+                        prefs.driverName = newName
+                    }
                     Toast.makeText(this, "✅ Đã xác nhận tên: $newName", Toast.LENGTH_SHORT).show()
                 }
                 showVoiceProfileManagerDialog()
@@ -985,16 +991,24 @@ class SettingsActivity : AppCompatActivity() {
             .show()
 
         lifecycleScope.launch {
-            val sample = withContext(Dispatchers.IO) {
-                SpeakerVoiceprintEngine.recordSampleBlocking(this@SettingsActivity, 3000L)
+            val sample = try {
+                withContext(Dispatchers.IO) {
+                    SpeakerVoiceprintEngine.recordSampleBlocking(this@SettingsActivity, 3000L)
+                }
+            } finally {
+                runCatching { progressDialog.dismiss() }
+                runCatching {
+                    startService(Intent(this@SettingsActivity, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_RESUME_VOICE_WATCH))
+                }
             }
-            runCatching { progressDialog.dismiss() }
-            startService(Intent(this@SettingsActivity, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_RESUME_VOICE_WATCH))
 
             if (sample == null) {
                 Toast.makeText(this@SettingsActivity, "Chưa thu được giọng nói rõ ràng, thử lại nhé.", Toast.LENGTH_LONG).show()
             } else {
                 store.addSampleToProfile(profile.id, sample.embedding, sample.pitchHz)
+                sample.dspEmbedding?.takeIf { it.size != sample.embedding.size }?.let { dspVec ->
+                    store.addSampleToProfile(profile.id, dspVec, sample.pitchHz)
+                }
                 store.updateProfileSampleMedia(profile.id, null, sample.previewPcm)
                 Toast.makeText(this@SettingsActivity, "✅ Đã bổ sung mẫu giọng cho ${profile.name}!", Toast.LENGTH_SHORT).show()
             }

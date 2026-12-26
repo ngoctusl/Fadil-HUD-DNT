@@ -51,9 +51,10 @@ class CamPlusSpeakerOnnx(private val modelFile: File) {
     fun extractEmbedding(pcm: ShortArray, totalSamples: Int): FloatArray? {
         val e = env ?: return null
         val s = session ?: return null
-        if (totalSamples < FRAME_SIZE * 4) return null
+        val safeSamples = totalSamples.coerceAtMost(pcm.size)
+        if (safeSamples < FRAME_SIZE * 4) return null
 
-        val fbank = computeKaldiFbank80(pcm, totalSamples) ?: return null
+        val fbank = computeKaldiFbank80(pcm, safeSamples) ?: return null
         val numFrames = fbank.size / NUM_MELS
         if (numFrames < 10) return null
 
@@ -72,7 +73,9 @@ class CamPlusSpeakerOnnx(private val modelFile: File) {
                         is FloatArray -> raw.copyOf()
                         else -> return null
                     }
+                    if (emb.isEmpty() || emb.any { !it.isFinite() } || emb.all { it == 0f }) return null
                     SpeakerVoiceprintStore.normalizeL2(emb)
+                    if (emb.any { !it.isFinite() }) return null
                     emb
                 }
             } finally {
@@ -91,8 +94,36 @@ class CamPlusSpeakerOnnx(private val modelFile: File) {
      * Tính 80-dim Log-Mel Filterbank chuẩn Kaldi (pre-emphasis 0.97, Povey window, 512-pt FFT, CMN).
      */
     private fun computeKaldiFbank80(pcm: ShortArray, totalSamples: Int): FloatArray? {
-        val numFrames = (totalSamples - FRAME_SIZE) / HOP_SIZE + 1
-        if (numFrames <= 0) return null
+        val rawFrames = (totalSamples - FRAME_SIZE) / HOP_SIZE + 1
+        if (rawFrames <= 0) return null
+
+        // Lọc bỏ các khung im lặng đầu/cuối (pre-roll/tail) & khoảng nghỉ ồn mặt đường trước khi tính CMN
+        // để tránh kéo lệch phổ giọng nhỏ của chủ xe và tăng độ chính xác nhận diện CAM++.
+        val frameRms = DoubleArray(rawFrames)
+        var peakRms = 0.0
+        for (f in 0 until rawFrames) {
+            val start = f * HOP_SIZE
+            var sq = 0.0
+            for (i in 0 until FRAME_SIZE) {
+                val v = pcm[start + i].toDouble()
+                sq += v * v
+            }
+            val r = kotlin.math.sqrt(sq / FRAME_SIZE)
+            frameRms[f] = r
+            if (r > peakRms) peakRms = r
+        }
+        val sortedRms = frameRms.copyOf().apply { sort() }
+        val noiseFloorEst = sortedRms[(rawFrames * 0.20).toInt().coerceIn(0, rawFrames - 1)]
+        val activeThresh = maxOf(peakRms * 0.10, noiseFloorEst * 1.45)
+        val activeIndices = IntArray(rawFrames)
+        var activeCount = 0
+        for (f in 0 until rawFrames) {
+            if (frameRms[f] >= activeThresh) {
+                activeIndices[activeCount++] = f
+            }
+        }
+        val useAllFrames = activeCount < 12
+        val numFrames = if (useAllFrames) rawFrames else activeCount
 
         val out = FloatArray(numFrames * NUM_MELS)
         val real = DoubleArray(FFT_SIZE)
@@ -101,7 +132,8 @@ class CamPlusSpeakerOnnx(private val modelFile: File) {
         val meanPerMel = DoubleArray(NUM_MELS)
 
         for (f in 0 until numFrames) {
-            val start = f * HOP_SIZE
+            val srcFrame = if (useAllFrames) f else activeIndices[f]
+            val start = srcFrame * HOP_SIZE
             // DC removal + pre-emphasis 0.97 + Povey window
             var mean = 0.0
             for (i in 0 until FRAME_SIZE) mean += pcm[start + i].toDouble()

@@ -377,8 +377,42 @@ class SpeakerVoiceprintStore(context: Context) {
     fun renameProfile(id: String, newName: String) {
         val clean = newName.trim()
         if (clean.isBlank()) return
-        val profiles = loadProfiles().map {
-            if (it.id == id) it.copy(name = clean, isNamed = true, allowReply = true) else it
+        val profiles = loadProfiles().toMutableList()
+        val srcIdx = profiles.indexOfFirst { it.id == id }
+        if (srcIdx < 0) return
+        val src = profiles[srcIdx]
+        val existingIdx = profiles.indexOfFirst { it.id != id && it.name.equals(clean, ignoreCase = true) }
+        if (existingIdx >= 0) {
+            // Nếu đặt trùng tên với hồ sơ đã có (VD: nhận ra "Giọng nói #2" chính là giọng Chủ xe) -> GỘP mẫu giọng thay vì tạo 2 hồ sơ trùng tên tranh chấp nhau!
+            val target = profiles[existingIdx]
+            val mergedIsOwner = target.isOwner || src.isOwner
+            val maxCap = if (mergedIsOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
+            val byDim = LinkedHashMap<Int, MutableList<FloatArray>>()
+            for (v in target.embeddings) byDim.getOrPut(v.size) { mutableListOf() }.add(v)
+            for (v in src.embeddings) byDim.getOrPut(v.size) { mutableListOf() }.add(v)
+            val mergedEmbeddings = byDim.values.flatMap { it.takeLast(maxCap) }
+            val mergedTranscript = listOf(target.sampleTranscript, src.sampleTranscript)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+                .takeLast(420)
+                .trimStart('•', ' ')
+            profiles[existingIdx] = target.copy(
+                name = clean,
+                isNamed = true,
+                isOwner = mergedIsOwner,
+                allowReply = true,
+                embeddings = mergedEmbeddings,
+                pitchHz = (target.pitchHz + src.pitchHz) * 0.5f,
+                sampleCount = target.sampleCount + src.sampleCount,
+                lastHeardMs = maxOf(target.lastHeardMs, src.lastHeardMs),
+                sampleTranscript = mergedTranscript
+            )
+            if (src.audioClipPath.isNotBlank() && src.audioClipPath != target.audioClipPath) {
+                runCatching { File(src.audioClipPath).delete() }
+            }
+            profiles.removeAt(srcIdx)
+        } else {
+            profiles[srcIdx] = src.copy(name = clean, isNamed = true, allowReply = true)
         }
         saveProfiles(profiles)
     }

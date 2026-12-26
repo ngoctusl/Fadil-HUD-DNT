@@ -34,6 +34,7 @@ class AmbientCompanionEngine(
 
     @Volatile private var running = false
     @Volatile private var pausedForVoice = false
+    @Volatile private var voiceTurnActive = false
     @Volatile private var currentCabinRms = 0.0
     @Volatile private var lastLoudVoiceMs = System.currentTimeMillis()
     @Volatile private var lastSuddenSpikeMs = 0L
@@ -64,6 +65,19 @@ class AmbientCompanionEngine(
 
     fun setPausedForVoice(paused: Boolean) {
         pausedForVoice = paused
+    }
+
+    fun setVoiceTurnActive(active: Boolean) {
+        voiceTurnActive = active
+        if (active) {
+            lastLoudVoiceMs = System.currentTimeMillis()
+            quietCruiseStartMs = 0L
+        }
+    }
+
+    fun notifyConversationActivity() {
+        lastLoudVoiceMs = System.currentTimeMillis()
+        quietCruiseStartMs = 0L
     }
 
     /**
@@ -119,14 +133,15 @@ class AmbientCompanionEngine(
         val recentHardBrake = data.hardBrakeEventMs > 0L && (now - data.hardBrakeEventMs) <= 4000L
         if (recentSpike && recentHardBrake && now - lastSpikeCheckInMs >= 300_000L) {
             lastSpikeCheckInMs = now
-            onSpeakCompanionMessage("Úi em vừa nghe thấy tiếng động mạnh kèm phanh gấp! Mình ổn cả chứ ạ? Cứ bình tĩnh chạy chậm lại kiểm tra một chút nhé!")
+            val who = prefs.resolveActiveOwnerName(appContext)
+            onSpeakCompanionMessage("Úi $who ơi, em vừa nghe thấy tiếng động mạnh kèm phanh gấp! $who có ổn không ạ? Cứ bình tĩnh chạy chậm lại kiểm tra một chút nhé!")
             return
         }
 
         // 2. Phát hiện không khí yên ắng / nhàm chán kéo dài khi đang chạy đều
         val hasLiveMicFeed = running || (lastExternalRmsMs > 0L && (now - lastExternalRmsMs) <= 10_000L)
         val cabinQuiet = !hasLiveMicFeed || (now - lastLoudVoiceMs >= 3 * 60_000L && currentCabinRms < 650.0)
-        val isCruisingQuietly = speed >= 22 && !musicActive && cabinQuiet && !pausedForVoice
+        val isCruisingQuietly = speed >= 22 && !musicActive && cabinQuiet && !voiceTurnActive
 
         if (isCruisingQuietly) {
             if (quietCruiseStartMs == 0L) quietCruiseStartMs = now

@@ -133,9 +133,10 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
         val enc = encoderSession ?: return null
         val dec = decoderSession ?: return null
         val join = joinerSession ?: return null
-        if (tokens.isEmpty() || totalSamples < FRAME_SIZE * 6) return null
+        val safeSamples = totalSamples.coerceAtMost(pcm.size)
+        if (tokens.isEmpty() || safeSamples < FRAME_SIZE * 6) return null
 
-        val fbank = computeKaldiFbank80NoCmn(pcm, totalSamples) ?: return null
+        val fbank = computeKaldiFbank80NoCmn(pcm, safeSamples) ?: return null
         val numFrames = fbank.size / NUM_MELS
         if (numFrames < 6) return null
 

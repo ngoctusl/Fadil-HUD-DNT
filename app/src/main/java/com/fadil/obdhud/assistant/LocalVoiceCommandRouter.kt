@@ -54,7 +54,7 @@ object LocalVoiceCommandRouter {
         onAsyncStatus: ((header: String, body: String, speakNow: Boolean) -> Unit)? = null
     ): CommandResult {
         val text = rawText.trim()
-        val lower = text.lowercase(Locale.ROOT)
+        val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
 
         // 1. Điều khiển âm lượng (tránh bắt nhầm câu đời thường như "mưa to lên", "đường nhỏ lại", "xe im lặng quá")
@@ -226,7 +226,9 @@ object LocalVoiceCommandRouter {
                 if (OnlineQuickLookupEngine.isOnline(appCtx)) {
                     // Đọc câu yêu cầu đợi ngay lập tức, sau đó tìm tọa độ chính xác trên mạng rồi ưu tiên mở Vietmap Live
                     Thread {
-                        val found = OnlineQuickLookupEngine.findNearestPlace(appCtx, dest, preferNearby = isNearbySearch)
+                        val found = runCatching {
+                            OnlineQuickLookupEngine.findNearestPlace(appCtx, dest, preferNearby = isNearbySearch)
+                        }.getOrNull()
                         mainHandler.post {
                             val openedApp = if (found != null) {
                                 openNavigationSmart(

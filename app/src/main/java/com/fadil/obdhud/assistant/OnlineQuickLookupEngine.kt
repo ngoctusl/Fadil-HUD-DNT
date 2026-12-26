@@ -226,7 +226,8 @@ object OnlineQuickLookupEngine {
                 "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&countrycodes=vn&accept-language=vi",
                 timeoutMs = 3_500
             ) ?: return null
-            return pickBestPlace(JSONArray(wideBody), coords)
+            val wideArr = runCatching { JSONArray(wideBody) }.getOrNull() ?: return null
+            return pickBestPlace(wideArr, coords)
         }
         return pickBestPlace(arr, coords)
     }
@@ -260,7 +261,7 @@ object OnlineQuickLookupEngine {
     fun quickSearchAnswer(context: Context, rawQuestion: String): String? {
         if (!isOnline(context)) return null
         val q = rawQuestion.trim()
-        val low = q.lowercase(Locale.ROOT)
+        val low = q.lowercase(Locale("vi", "VN"))
 
         // 1. Thời tiết trực tiếp (hỗ trợ hỏi theo tên tỉnh/huyện cụ thể qua Open-Meteo Geocoding hoặc theo GPS xe)
         if (low.contains("thời tiết") || low.contains("trời có mưa") || low.contains("nhiệt độ ngoài trời") || low.contains("hôm nay có mưa") || low.contains("nhiệt độ ở")) {

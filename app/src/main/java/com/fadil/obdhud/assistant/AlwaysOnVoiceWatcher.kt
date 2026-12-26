@@ -107,9 +107,9 @@ class AlwaysOnVoiceWatcher(
             ttsMuteUntilMs = Long.MAX_VALUE
         } else {
             pausedForTts = false
-            // Nếu vừa bị người dùng nói chen ngang thì mở thu ngay lập tức, không khóa đuôi 850ms
+            // Đồng bộ đuôi vang 350ms với TtsAlertEngine để chủ xe đáp nhanh ngay sau khi Fadil dứt lời không bị mất chữ đầu câu
             val justBargedIn = (System.currentTimeMillis() - lastBargeInMs) < 1_500L
-            ttsMuteUntilMs = if (justBargedIn) 0L else System.currentTimeMillis() + 850L
+            ttsMuteUntilMs = if (justBargedIn) 0L else System.currentTimeMillis() + 350L
         }
     }
 
@@ -193,7 +193,7 @@ class AlwaysOnVoiceWatcher(
         var hpPrevIn = 0f
         var hpPrevOut = 0f
         var smoothAgcGain = 1.0f
-        var noiseFloor = 260f
+        var noiseFloor = 90f
 
         var inSpeech = false
         var speechFrames = 0
@@ -482,10 +482,11 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
 
-                // Phát mức âm thanh giọng nói trực tiếp (0..1) ra HUD để nhận biết ngay khi mic đang bắt tiếng
-                val levelRef = (noiseFloor * 1.38f).coerceAtLeast(210f)
+                // Phát mức âm thanh giọng nói trực tiếp (0..1) ra HUD nhạy cả với giọng nhỏ để chủ xe thấy ngay mic đang bắt tiếng
+                val levelRef = (noiseFloor * 1.25f).coerceAtLeast(30f)
+                val levelSpan = if (farField) 850f else 1500f
                 val visualVoiceLvl = if (rms > levelRef) {
-                    ((rms - levelRef) / 1750f).coerceIn(0.08f, 1f)
+                    ((rms - levelRef) / levelSpan).coerceIn(0.10f, 1f)
                 } else {
                     0f
                 }
@@ -550,13 +551,13 @@ class AlwaysOnVoiceWatcher(
                     }
                     val detected = sileroProb >= vadThresh && passesEnergy
                     if (!detected && !inSpeech && !musicActive) {
-                        noiseFloor = (noiseFloor * 0.96f + rms * 0.04f).coerceIn(60f, 1600f)
+                        noiseFloor = (noiseFloor * 0.96f + rms * 0.04f).coerceIn(18f, 1600f)
                     }
                     detected
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
-                        noiseFloor = (noiseFloor * 0.96f + fa.rms * 0.04f).coerceIn(60f, 1600f)
+                        noiseFloor = (noiseFloor * 0.96f + fa.rms * 0.04f).coerceIn(18f, 1600f)
                     }
                     fa.isHumanVoice
                 }

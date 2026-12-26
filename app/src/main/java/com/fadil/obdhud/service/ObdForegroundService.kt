@@ -328,6 +328,7 @@ class ObdForegroundService : Service() {
                 val handled = voiceCoordinator.onUnifiedUtterance(spokenText, sample, match)
                 if (handled) {
                     showingPassiveListenCard = false
+                    ambientCompanion.notifyConversationActivity()
                 } else if (showingPassiveListenCard) {
                     showingPassiveListenCard = false
                     mainHandler.post { overlayController.clearVoiceCard() }
@@ -381,6 +382,7 @@ class ObdForegroundService : Service() {
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->
             ambientCompanion.setPausedForVoice(speaking || prefs.alwaysOnVoiceEnabled)
+            ambientCompanion.setVoiceTurnActive(speaking)
             alwaysOnVoiceWatcher.setPausedForTts(speaking || FadilMelodyHumEngine.isHumming)
             if (!speaking) {
                 voiceCoordinator.notifyAssistantSpeechEnded()
