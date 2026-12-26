@@ -393,30 +393,83 @@ object CarAppLauncher {
     @Volatile
     private var cachedHomePkgAtMs: Long = 0L
 
-    private fun resolveHomePackageCached(appCtx: Context): String? {
+    @Volatile
+    private var cachedHomeClassName: String? = null
+
+    private fun resolveHomeComponentCached(appCtx: Context): Pair<String, String?>? {
         val now = System.currentTimeMillis()
-        val cur = cachedHomePkgName
-        if (cur != null && now - cachedHomePkgAtMs < 300_000L) return cur
+        val curPkg = cachedHomePkgName
+        if (!curPkg.isNullOrBlank() && curPkg != "android" && now - cachedHomePkgAtMs < 300_000L) {
+            return curPkg to cachedHomeClassName
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolved = runCatching {
-            appCtx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+            appCtx.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
         }.getOrNull()
-        cachedHomePkgName = resolved
-        cachedHomePkgAtMs = now
-        return resolved
+        if (resolved != null && resolved.packageName != "android" && resolved.packageName != appCtx.packageName) {
+            cachedHomePkgName = resolved.packageName
+            cachedHomeClassName = resolved.name
+            cachedHomePkgAtMs = now
+            return resolved.packageName to resolved.name
+        }
+        // Nếu resolveActivity trả về "android" (ResolverActivity) -> quét danh sách Launcher thật trên đầu OXPRO
+        val allHomes = runCatching {
+            appCtx.packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrDefault(emptyList())
+        val picked = allHomes
+            .mapNotNull { it.activityInfo }
+            .filter { it.packageName != "android" && it.packageName != appCtx.packageName }
+            .sortedByDescending { info ->
+                val p = info.packageName.lowercase(Locale.ROOT)
+                when {
+                    p.contains("fyt") || p.contains("syu") || p.contains("oxpro") -> 100
+                    p.contains("launcher3") || p.contains("car.launcher") || p.contains("carlauncher") -> 80
+                    p.contains("launcher") || p == "com.ts.mainui" -> 60
+                    else -> 20
+                }
+            }
+            .firstOrNull()
+        if (picked != null) {
+            cachedHomePkgName = picked.packageName
+            cachedHomeClassName = picked.name
+            cachedHomePkgAtMs = now
+            return picked.packageName to picked.name
+        }
+        return null
     }
 
-    private fun launchHomeIntentExplicit(appCtx: Context): Boolean {
-        // Chỉ gửi 1 Intent CATEGORY_HOME mượt (không CLEAR_TOP để tránh nháy/tải lại widget trang chủ OXPRO)
-        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    private fun resolveHomePackageCached(appCtx: Context): String? {
+        return resolveHomeComponentCached(appCtx)?.first
+    }
+
+    private fun launchHomeIntentExplicit(appCtx: Context, homeComp: Pair<String, String?>? = resolveHomeComponentCached(appCtx)): Boolean {
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        val targetIntent = if (homeComp != null && !homeComp.second.isNullOrBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                component = android.content.ComponentName(homeComp.first, homeComp.second!!)
+                addFlags(flags)
+            }
+        } else {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(flags)
+            }
         }
-        if (startSafe(appCtx, homeIntent)) return true
-        val homePkg = resolveHomePackageCached(appCtx)
+        // Gửi qua PendingIntent (được miễn chặn BAL trên Android 10–13 khi app có cửa sổ nổi SYSTEM_ALERT_WINDOW)
+        val piSent = runCatching {
+            val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            android.app.PendingIntent.getActivity(appCtx, 9001, targetIntent, piFlags).send()
+            true
+        }.getOrDefault(false)
+        if (startSafe(appCtx, targetIntent) || piSent) return true
+        val homePkg = homeComp?.first
         if (!homePkg.isNullOrBlank() && homePkg != "android" && homePkg != appCtx.packageName) {
             val explicitLauncher = appCtx.packageManager.getLaunchIntentForPackage(homePkg)
             if (explicitLauncher != null) {
-                explicitLauncher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                explicitLauncher.addFlags(flags)
                 return startSafe(appCtx, explicitLauncher)
             }
         }
@@ -438,6 +491,7 @@ object CarAppLauncher {
 
     fun goHome(context: Context): Boolean {
         cancelPendingOpenVerify()
+        OxproSystemController.cancelPendingCloseApp()
         val seq = goHomeSeq.incrementAndGet()
         val appCtx = context.applicationContext
         val acc = OxproAccessibilityService.instance
@@ -449,7 +503,9 @@ object CarAppLauncher {
             beforeLow.contains("avm") || beforeLow.contains("cam360") || beforeLow.contains("camera360") ||
             beforeLow.contains("car360") || beforeLow.contains("backcar") || beforeLow.contains("360")
 
-        val homePkg = resolveHomePackageCached(appCtx)
+        val homeComp = resolveHomeComponentCached(appCtx)
+        val homePkg = homeComp?.first
+        val homeCls = homeComp?.second
 
         // Tầng 1: Nếu đang mở Camera 360 trên OXPRO/FYT -> thoát lớp phủ 360 bằng Back + Broadcast đóng AVM + IPC MCU trước khi về Home!
         if (cam360Active) {
@@ -466,9 +522,8 @@ object CarAppLauncher {
                 if (goHomeSeq.get() != seq) return@postDelayed
                 val curAcc = OxproAccessibilityService.instance
                 curAcc?.performHomeAction()
-                if (curAcc?.launchHomeFromAccessibility(homePkg) != true) {
-                    launchHomeIntentExplicit(appCtx)
-                }
+                curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
+                launchHomeIntentExplicit(appCtx, homeComp)
             }, 180L)
             mainHandler.postDelayed({
                 if (goHomeSeq.get() != seq) return@postDelayed
@@ -481,9 +536,8 @@ object CarAppLauncher {
                         if (goHomeSeq.get() != seq) return@postDelayed
                         val a2 = OxproAccessibilityService.instance
                         a2?.performHomeAction()
-                        if (a2?.launchHomeFromAccessibility(homePkg) != true) {
-                            launchHomeIntentExplicit(appCtx)
-                        }
+                        a2?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
+                        launchHomeIntentExplicit(appCtx, homeComp)
                     }, 180L)
                 }
                 lastCamera360OpenMs = 0L
@@ -491,44 +545,51 @@ object CarAppLauncher {
             return true
         }
 
-        // Luôn thực thi ĐỒNG THỜI GLOBAL_ACTION_HOME + khởi chạy CATEGORY_HOME trực tiếp từ AccessibilityService (không bị Android 10-14 chặn BAL) + broadcast FYT/OXPRO!
+        // Tầng 1 (0ms): Thực thi đồng bộ GLOBAL_ACTION_HOME + FYT MCU IPC + ComponentName Launcher trực tiếp + PendingIntent + Broadcast OXPRO!
         acc?.performHomeAction()
-        val accLaunched = acc?.launchHomeFromAccessibility(homePkg) == true
-        if (!accLaunched) {
-            launchHomeIntentExplicit(appCtx)
-        }
-        for (action in listOf("com.syu.avm.close", "com.fyt.avm.close", "com.syu.ms.home", "com.fyt.home", "com.ts.MainUI.HOME", "com.xyauto.home")) {
+        FytSyuCanbusBridge.pressHomeKeyIpc()
+        acc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
+        launchHomeIntentExplicit(appCtx, homeComp)
+        for (action in listOf(
+            "com.syu.avm.close", "com.fyt.avm.close",
+            "com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home",
+            "com.ts.MainUI.HOME", "com.xyauto.home"
+        )) {
             runCatching { appCtx.sendBroadcast(Intent(action)) }
         }
 
-        // Tầng 2 (420ms): Nếu vẫn đang kẹt trong YouTube / Cài đặt / app toàn màn hình -> bấm thẳng nút Home ảo trên thanh OXPRO + gọi lại Intent Home
+        // Tầng 2 (380ms): Kiểm tra cửa sổ ứng dụng thật đang nằm trên cùng; nếu vẫn chưa về Launcher -> bấm thẳng nút Home ảo góc trên-trái thanh OXPRO!
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
             val live1 = curAcc?.getLiveActiveWindowPackage().orEmpty()
             if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1)) {
-                curAcc?.clickSystemHomeButton()
+                curAcc?.clickSystemHomeButton(allowCornerFallback = true)
                 curAcc?.performHomeAction()
-                if (curAcc?.launchHomeFromAccessibility(homePkg) != true) {
-                    launchHomeIntentExplicit(appCtx)
-                }
+                curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
+                launchHomeIntentExplicit(appCtx, homeComp)
             }
-        }, 420L)
+        }, 380L)
 
-        // Tầng 3 (880ms): Dự phòng cuối nếu app vẫn bám màn -> Back 1 nhịp rồi Home
+        // Tầng 3 (820ms): Dự phòng mạnh cho app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> kéo hiện thanh trên + bấm Home + Back-Home
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance ?: return@postDelayed
             val live2 = curAcc.getLiveActiveWindowPackage()
-            if (live2.isNotBlank() && !isHomeOrLauncherPkg(appCtx, live2)) {
-                curAcc.performBackAction()
+            if (live2.isBlank() || !isHomeOrLauncherPkg(appCtx, live2)) {
+                curAcc.revealStatusBarAndPressHome()
                 mainHandler.postDelayed({
                     if (goHomeSeq.get() != seq) return@postDelayed
-                    curAcc.performHomeAction()
-                    curAcc.launchHomeFromAccessibility(homePkg)
-                }, 180L)
+                    val live3 = curAcc.getLiveActiveWindowPackage()
+                    if (live3.isBlank() || !isHomeOrLauncherPkg(appCtx, live3)) {
+                        curAcc.performBackAction()
+                        curAcc.performHomeAction()
+                        curAcc.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
+                        launchHomeIntentExplicit(appCtx, homeComp)
+                    }
+                }, 320L)
             }
-        }, 880L)
+        }, 820L)
 
         return true
     }
@@ -762,18 +823,17 @@ object CarAppLauncher {
                 setClassName(packageName, act.name)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             }
-            context.startActivity(intent)
-            true
+            startSafe(context, intent)
         }.getOrDefault(false)
     }
 
     private fun launchPackage(context: Context, pkg: String): Boolean {
-        val launched = runCatching {
-            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+        cancelPendingOpenVerify()
+        val intent = runCatching {
+            context.packageManager.getLaunchIntentForPackage(pkg)
+        }.getOrNull() ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val launched = startSafe(context, intent)
         if (launched) {
             scheduleOpenVerifyAndAdapt(context.applicationContext, pkg)
         }
@@ -791,10 +851,10 @@ object CarAppLauncher {
         val token = openVerifySeq.incrementAndGet()
         mainHandler.postDelayed({
             if (openVerifySeq.get() != token) return@postDelayed
-            val fg1 = OxproAccessibilityService.currentForegroundPackage
+            val fg1 = OxproAccessibilityService.instance?.getLiveActiveWindowPackage().orEmpty()
             if (fg1 == targetPkg) return@postDelayed
 
-            // Thích ứng bước 1: mở đích danh ComponentName launcher với REORDER_TO_FRONT + CLEAR_TOP
+            // Thích ứng bước 1: mở đích danh ComponentName launcher với REORDER_TO_FRONT + CLEAR_TOP (qua startSafe miễn chặn BAL)
             val retriedExplicit = runCatching {
                 val pm = appCtx.packageManager
                 val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(targetPkg)
@@ -808,28 +868,25 @@ object CarAppLauncher {
                         Intent.FLAG_ACTIVITY_CLEAR_TOP
                     )
                 }
-                appCtx.startActivity(explicit)
-                true
+                startSafe(appCtx, explicit)
             }.getOrDefault(false)
 
             if (!retriedExplicit) {
                 launchFirstExportedActivityDirect(appCtx, targetPkg)
             }
 
-            // Thích ứng bước 2: kiểm tra lại lần cuối sau 950ms; nếu vẫn bị kẹt màn hình -> về Home rồi mở lại
+            // Thích ứng bước 2: kiểm tra lại lần cuối sau 950ms; nếu vẫn bị kẹt màn hình -> về Home rồi mở lại qua startSafe
             mainHandler.postDelayed({
                 if (openVerifySeq.get() != token) return@postDelayed
-                val fg2 = OxproAccessibilityService.currentForegroundPackage
+                val fg2 = OxproAccessibilityService.instance?.getLiveActiveWindowPackage().orEmpty()
                 if (fg2 == targetPkg) return@postDelayed
                 OxproAccessibilityService.instance?.performHomeAction()
                 mainHandler.postDelayed({
                     if (openVerifySeq.get() != token) return@postDelayed
                     val retryIntent = appCtx.packageManager.getLaunchIntentForPackage(targetPkg)
                     if (retryIntent != null) {
-                        runCatching {
-                            retryIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                            appCtx.startActivity(retryIntent)
-                        }
+                        retryIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        startSafe(appCtx, retryIntent)
                     } else {
                         launchFirstExportedActivityDirect(appCtx, targetPkg)
                     }
@@ -847,15 +904,30 @@ object CarAppLauncher {
                 setClassName(packageName, act.name)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             }
-            context.startActivity(intent)
-            true
+            startSafe(context, intent)
         }.getOrDefault(false)
     }
 
-    private fun startSafe(context: Context, intent: Intent): Boolean {
+    fun startSafe(context: Context, intent: Intent): Boolean {
+        OxproSystemController.cancelPendingCloseApp()
+        val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 1. Ưu tiên khởi chạy từ AccessibilityService (được Android 10–14 miễn chặn BAL & vượt khóa STOP_APP_SWITCHES sau khi đóng app!)
+        val acc = OxproAccessibilityService.instance
+        if (acc != null && acc.startActivityFromAccessibility(prepared)) {
+            return true
+        }
+        // 2. Dự phòng qua PendingIntent (miễn chặn BAL khi app có cửa sổ nổi SYSTEM_ALERT_WINDOW)
+        val appCtx = context.applicationContext
+        val piSent = runCatching {
+            val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            val reqCode = ((System.currentTimeMillis() and 0x7FFF).toInt()) + 2000
+            android.app.PendingIntent.getActivity(appCtx, reqCode, prepared, piFlags).send()
+            true
+        }.getOrDefault(false)
+        if (piSent) return true
+        // 3. Fallback trực tiếp
         return runCatching {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            context.startActivity(prepared)
             true
         }.getOrDefault(false)
     }

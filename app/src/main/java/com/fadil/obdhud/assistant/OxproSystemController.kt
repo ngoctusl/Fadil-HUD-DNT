@@ -321,18 +321,22 @@ object OxproSystemController {
 
         // 3. Thực thi ĐÓNG HẲN ngay lập tức qua Force-Stop Trợ năng TRƯỚC khi bấm Home
         //    (tránh kích hoạt khóa STOP_APP_SWITCHES 5 giây của Android 10+ sau khi bấm Home làm kẹt mở Cài đặt!)
+        val closeToken = closeAppSeq.incrementAndGet()
         val appCtx = context.applicationContext
         val acc = OxproAccessibilityService.instance
         if (acc != null) {
             val triggered = acc.requestForceStopPackage(pkg, returnHomeAfter = true)
             if (triggered) {
                 mainHandler.postDelayed({
-                    val fgFinal = OxproAccessibilityService.currentForegroundPackage
+                    if (closeAppSeq.get() != closeToken) return@postDelayed
                     val curAcc = OxproAccessibilityService.instance
+                    val fgFinal = curAcc?.getLiveActiveWindowPackage().orEmpty()
                     if (fgFinal == pkg && curAcc != null) {
                         // Nếu Force-Stop qua Cài đặt bị ROM OEM chặn -> tự chuyển sang mở Đa nhiệm vuốt bay thẻ app rồi về Home!
                         curAcc.swipeAwayCurrentAppInRecentsAndGoHome()
-                        mainHandler.postDelayed({ CarAppLauncher.goHome(appCtx) }, 1_300L)
+                        mainHandler.postDelayed({
+                            if (closeAppSeq.get() == closeToken) CarAppLauncher.goHome(appCtx)
+                        }, 1_300L)
                     } else if (fgFinal == "com.android.settings" || fgFinal == pkg) {
                         CarAppLauncher.goHome(appCtx)
                     }
@@ -354,6 +358,15 @@ object OxproSystemController {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val closeAppSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * Hủy các bộ đếm hậu kỳ của lệnh đóng app cũ ngay khi người dùng ra lệnh mở app / phát nhạc / về Home mới.
+     */
+    fun cancelPendingCloseApp() {
+        closeAppSeq.incrementAndGet()
+        OxproAccessibilityService.instance?.cancelPendingForceStop()
+    }
 
     /**
      * Chia đôi màn hình mở song song 2 ứng dụng bằng 1 câu nói ("Chia đôi Vietmap và YouTube").

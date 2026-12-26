@@ -432,13 +432,19 @@ object LocalVoiceCommandRouter {
         // Không bắt nhầm lệnh ĐÓNG / TẮT ứng dụng nhạc (ví dụ "đóng youtube", "tắt zing mp3")!
         val isClosingMusicApp = listOf("đóng ", "tắt ", "thoát ", "tắt ứng dụng", "đóng ứng dụng", "thoát ứng dụng").any { lower.contains(it) } &&
             !listOf("mở ", "bật ", "phát ", "nghe ", "xem ").any { lower.contains(it) }
-        val isVideoRequest = listOf("mở video", "xem video", "bật video", "phát video", "mở clip", "xem clip", "mở phim", "xem phim").any { lower.contains(it) }
+        val isVideoRequest = listOf(
+            "mở video", "xem video", "bật video", "phát video", "cho xem video",
+            "mở clip", "xem clip", "cho xem clip",
+            "mở phim", "xem phim", "bật phim", "phát phim", "cho xem phim",
+            "xem hài", "mở hài", "xem bóng đá", "xem hoạt hình", "mở hoạt hình",
+            "xem tin tức", "xem thời sự", "xem mv", "mở mv", "video "
+        ).any { lower.contains(it) }
         val isYouTubeIntent = !isClosingMusicApp && (
             isVideoRequest ||
             listOf("youtube", "du túp", "iu túp", "diu túp", "yu túp", "revanced", "smarttube").any { lower.contains(it) }
         )
         val isSpotifyIntent = !isClosingMusicApp && lower.contains("spotify")
-        val isZingIntent = !isClosingMusicApp && listOf(
+        val isExplicitZingIntent = !isClosingMusicApp && listOf(
             "zing", "zinh", "mp3", "m p ba", "em m p ba", "em p ba", "mờ p ba", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba", "dinh em", "rinh em",
             "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
             "dinh mp3", "rinh mp3", "zin mp3", "gin mp3",
@@ -453,6 +459,8 @@ object LocalVoiceCommandRouter {
             "mở bài ", "bật bài ", "phát bài ", "nghe bài ", "cho nghe bài",
             "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc", "cho nghe nhạc", "mở ca khúc", "bật ca khúc"
         ).any { lower.contains(it) }
+        // Phân biệt rõ: mở nhạc / bài hát (không nêu YouTube/Spotify/video/phim) -> ưu tiên Zing MP3 chạy nền; mở phim / video / clip -> YouTube!
+        val isZingIntent = isExplicitZingIntent || (isGenericMusicPhrase && !isYouTubeIntent && !isSpotifyIntent && !isVideoRequest)
         val isSongOrMusicIntent = isZingIntent || isSpotifyIntent || isYouTubeIntent || isGenericMusicPhrase
 
         if (isSongOrMusicIntent) {
@@ -464,7 +472,7 @@ object LocalVoiceCommandRouter {
                     "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
                     "mở ca khúc", "bật ca khúc", "mở bài", "bật bài", "phát bài", "nghe bài",
                     "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc",
-                    "mở video", "xem video", "bật video", "phát video", "mở clip", "xem clip", "mở phim", "xem phim",
+                    "mở video", "xem video", "bật video", "phát video", "mở clip", "xem clip", "mở phim", "xem phim", "bật phim", "phát phim", "cho xem phim", "xem mv", "mở mv",
                     "bằng youtube", "qua youtube", "trên youtube", "mở youtube", "bật youtube", "youtube", "du túp", "iu túp", "diu túp", "yu túp", "revanced", "smarttube",
                     "bằng zing mp3", "bằng zingmp3", "bằng zing", "qua zing mp3", "qua zingmp3", "qua zing",
                     "trên zing mp3", "trên zingmp3", "trên zing", "mở zing mp3", "mở zingmp3", "mở zing",
@@ -480,9 +488,8 @@ object LocalVoiceCommandRouter {
                 )
             )
             var query = normalizeMusicSearchQuery(rawMusicQuery)
-            // Nếu chỉ nói chung "mở nhạc" / "nghe nhạc" (không nói tên bài, không phải chỉ mở app YouTube/Zing)
-            // -> tự tìm & phát nhạc nhẹ lái xe trên YouTube ngay để có tiếng thay vì đứng yên ở trang chủ!
-            if (query.isBlank() && isGenericMusicPhrase && !isZingIntent && !isSpotifyIntent && !isVideoRequest) {
+            // Nếu chỉ nói chung "mở nhạc" / "nghe nhạc" mà máy không có Zing MP3 -> tự tìm nhạc nhẹ lái xe trên YouTube
+            if (query.isBlank() && isGenericMusicPhrase && !isExplicitZingIntent && !isSpotifyIntent && !isVideoRequest && findInstalledZingPackage(context) == null) {
                 query = "nhạc nhẹ lái xe"
             }
             val appUsed = playMusicLikeKiki(
@@ -490,13 +497,14 @@ object LocalVoiceCommandRouter {
                 query = query,
                 preferYouTube = isYouTubeIntent,
                 preferZing = isZingIntent,
-                preferSpotify = isSpotifyIntent
+                preferSpotify = isSpotifyIntent,
+                strictZingOnly = isExplicitZingIntent
             )
             val reply = when {
-                appUsed == null && isZingIntent -> "Chưa tìm thấy ứng dụng Zing MP3 trên màn hình xe ạ."
+                appUsed == null && isExplicitZingIntent -> "Chưa tìm thấy ứng dụng Zing MP3 trên màn hình xe ạ."
                 appUsed == null -> "Chưa tìm thấy ứng dụng nghe nhạc hoặc YouTube trên màn hình xe."
-                appUsed == "Zing MP3" && query.isNotBlank() -> "Dạ em bật Zing MP3 chạy ẩn phát bài $query ngay ạ!"
-                appUsed == "Zing MP3" -> "Dạ em bật Zing MP3 chạy ẩn ngay đây ạ!"
+                appUsed == "Zing MP3" && query.isNotBlank() -> "Dạ em mở Zing MP3 chạy nền phát bài $query ngay ạ!"
+                appUsed == "Zing MP3" -> "Dạ em bật Zing MP3 chạy nền ngay đây ạ!"
                 isVideoRequest && query.isNotBlank() -> "Dạ em mở $appUsed phát video $query ngay ạ!"
                 query.isNotBlank() -> "Dạ em mở $appUsed bật bài $query ngay ạ!"
                 else -> "Dạ em mở $appUsed ngay đây ạ!"
@@ -1514,8 +1522,10 @@ object LocalVoiceCommandRouter {
         }
         if (listOf(
                 "về màn hình chính", "ra màn hình chính", "về màn chính", "ra màn chính",
-                "trở về màn hình chính", "quay lại màn hình chính", "quay về màn hình chính", "thoát ra màn hình chính",
-                "về trang chủ", "ra trang chủ", "trở về trang chủ", "quay về trang chủ", "quay lại trang chủ",
+                "trở về màn hình chính", "quay lại màn hình chính", "quay về màn hình chính",
+                "quay ra màn hình chính", "thoát ra màn hình chính", "về giao diện chính",
+                "về trang chủ", "ra trang chủ", "trở về trang chủ", "trở lại trang chủ",
+                "quay về trang chủ", "quay lại trang chủ", "thoát ra trang chủ",
                 "về home", "ra home", "nút home", "bấm home", "ấn home", "màn hình chính"
             ).any { lower.contains(it) }) {
             val ok = CarAppLauncher.goHome(context)
@@ -2258,13 +2268,14 @@ object LocalVoiceCommandRouter {
         query: String,
         preferYouTube: Boolean = false,
         preferZing: Boolean = false,
-        preferSpotify: Boolean = false
+        preferSpotify: Boolean = false,
+        strictZingOnly: Boolean = false
     ): String? {
         val zingPkg = findInstalledZingPackage(context)
         // Riêng Zing MP3: LUÔN phát CHẠY ẨN qua MediaBrowserService/MediaSession — KHÔNG BAO GIỜ mở giao diện đè màn hình!
         if (preferZing) {
-            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = false)) return "Zing MP3"
-            // Nếu máy chưa cài Zing MP3 nhưng người dùng yêu cầu phát nhạc ở chế độ nền -> thử các app nhạc nền khác!
+            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = !strictZingOnly)) return "Zing MP3"
+            // Nếu máy chưa cài Zing MP3 -> thử các app nhạc nền khác trước!
             for ((bgPkg, bgName) in listOf(
                 "com.google.android.apps.youtube.music" to "YouTube Music",
                 "com.spotify.music" to "Spotify",
@@ -2277,6 +2288,10 @@ object LocalVoiceCommandRouter {
             if (zingPkg != null) {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
                 return "Zing MP3"
+            }
+            // Nếu người dùng chỉ nói chung "mở nhạc / bài hát" mà máy chưa cài Zing MP3 -> fallback sang YouTube
+            if (!strictZingOnly && openYouTube(context, query.ifBlank { "nhạc nhẹ lái xe" })) {
+                return "YouTube"
             }
             return null
         }
@@ -2918,10 +2933,7 @@ object LocalVoiceCommandRouter {
     }
 
     private fun tryStartActivity(context: Context, intent: Intent): Boolean {
-        return runCatching {
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+        return CarAppLauncher.startSafe(context, intent)
     }
 
     private fun sendMediaKey(context: Context, keyCode: Int) {

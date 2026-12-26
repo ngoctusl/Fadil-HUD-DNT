@@ -334,6 +334,28 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Hủy ngay chu trình Force-Stop đang chờ khi người dùng ra lệnh mới (tránh timer cũ bắn Home/OK đè lên lệnh mới).
+     */
+    fun cancelPendingForceStop() {
+        if (pendingForceStopPkg != null || pendingForceStopStage != 0) {
+            clearForceStopState()
+        }
+    }
+
+    /**
+     * Khởi chạy Activity trực tiếp từ ngữ cảnh AccessibilityService:
+     * Được Android 10–14 miễn chặn Background Activity Launch (BAL) và vượt qua khóa STOP_APP_SWITCHES sau khi đóng app/về Home.
+     */
+    fun startActivityFromAccessibility(intent: Intent): Boolean {
+        cancelPendingForceStop()
+        return runCatching {
+            val copy = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(copy)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
      * Dự phòng đóng hẳn ứng dụng kiểu vuốt tay người thật: mở Đa nhiệm (Recents) -> vuốt mạnh thẻ ứng dụng lên trên -> về Home.
      */
     fun swipeAwayCurrentAppInRecentsAndGoHome(): Boolean {
@@ -351,6 +373,18 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     fun getLiveActiveWindowPackage(): String {
+        // Quét cửa sổ TYPE_APPLICATION đang hiển thị thật (tránh bị lớp phủ HUD/SystemUI che hoặc currentForegroundPackage bị cũ)
+        runCatching {
+            val appWin = windows
+                ?.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.sortedByDescending { it.layer }
+                ?.firstOrNull { w ->
+                    val p = w.root?.packageName?.toString()?.trim().orEmpty()
+                    p.isNotBlank() && !isIgnoredOverlayOrSystemPackage(p)
+                }
+            val topPkg = appWin?.root?.packageName?.toString()?.trim().orEmpty()
+            if (topPkg.isNotBlank()) return topPkg
+        }
         val live = runCatching { rootInActiveWindow?.packageName?.toString()?.trim().orEmpty() }.getOrDefault("")
         if (live.isNotBlank() && !isIgnoredOverlayOrSystemPackage(live)) return live
         return currentForegroundPackage
@@ -359,55 +393,127 @@ class OxproAccessibilityService : AccessibilityService() {
     fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
     /**
-     * Khởi chạy Intent CATEGORY_HOME trực tiếp từ ngữ cảnh AccessibilityService
-     * (được Android 10–14 miễn chặn Background Activity Launch, hoạt động ngay cả khi đang trong YouTube / Cài đặt).
+     * Khởi chạy màn hình chính trực tiếp từ AccessibilityService:
+     * Ưu tiên ComponentName đích của Launcher OXPRO (tránh bị Resolver/"android" hoặc đa cửa sổ nuốt lệnh),
+     * đồng thời hỗ trợ gọi cả CATEGORY_HOME chuẩn.
      */
-    fun launchHomeFromAccessibility(explicitHomePkg: String? = null): Boolean {
-        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        }
-        val ok1 = runCatching { startActivity(homeIntent); true }.getOrDefault(false)
-        if (ok1) return true
-        if (!explicitHomePkg.isNullOrBlank() && explicitHomePkg != "android" && explicitHomePkg != packageName) {
+    fun launchHomeFromAccessibility(
+        explicitHomePkg: String? = null,
+        explicitHomeClass: String? = null,
+        preferExplicitComponent: Boolean = false
+    ): Boolean {
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+
+        fun tryExplicitComponent(): Boolean {
+            if (explicitHomePkg.isNullOrBlank() || explicitHomePkg == "android" || explicitHomePkg == packageName) return false
+            if (!explicitHomeClass.isNullOrBlank()) {
+                val compIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    component = android.content.ComponentName(explicitHomePkg, explicitHomeClass)
+                    addFlags(flags)
+                }
+                if (runCatching { startActivity(compIntent); true }.getOrDefault(false)) return true
+            }
             val exp = packageManager.getLaunchIntentForPackage(explicitHomePkg)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                addFlags(flags)
             }
-            if (exp != null && runCatching { startActivity(exp); true }.getOrDefault(false)) {
-                return true
+            return exp != null && runCatching { startActivity(exp); true }.getOrDefault(false)
+        }
+
+        fun tryCategoryHome(): Boolean {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(flags)
             }
+            return runCatching { startActivity(homeIntent); true }.getOrDefault(false)
+        }
+
+        return if (preferExplicitComponent) {
+            tryExplicitComponent() || tryCategoryHome()
+        } else {
+            val okComp = tryExplicitComponent()
+            val okCat = tryCategoryHome()
+            okComp || okCat
+        }
+    }
+
+    /**
+     * Tìm và bấm trực tiếp nút Home ảo trên thanh điều hướng / thanh trạng thái của đầu OXPRO X360.
+     * - Tầng A: Khớp viewId / contentDescription / text (hỗ trợ cả bản ROM FYT/OXPRO tiếng Việt, Anh, Trung).
+     * - Tầng B (allowCornerFallback): Nếu nút Home trên SystemUI không có tên/id, chọn đúng icon ngoài cùng góc trên-trái thanh trạng thái.
+     */
+    fun clickSystemHomeButton(allowCornerFallback: Boolean = false): Boolean {
+        val dm = resources.displayMetrics
+        val maxBarY = (dm.heightPixels * 0.14f).toInt().coerceIn(72, 120)
+        val maxLeftX = (dm.widthPixels * 0.16f).toInt().coerceIn(110, 220)
+        var cornerCandidate: Pair<Int, AccessibilityNodeInfo>? = null
+
+        for (r in getAllWindowRoots()) {
+            val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val isSysBar = pkg.contains("systemui") || pkg.contains("syu") || pkg.contains("fyt") ||
+                pkg.contains("ts.") || pkg.contains("car") || pkg.contains("launcher")
+            if (!isSysBar) continue
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(r)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 220) {
+                val n = q.removeFirst()
+                visited++
+                val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val txt = n.text?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val isHomeBtn = (
+                    vid.endsWith(":id/home") || vid.contains("nav_home") || vid.contains("btn_home") ||
+                        vid.contains("ic_home") || vid.contains("home_btn") || vid.contains("key_home") ||
+                        vid.contains("status_home") || vid.contains("iv_home") || vid.contains("top_home") ||
+                        vid.contains("left_home") || vid.contains("home_button") || vid.contains("fyt_home") ||
+                        desc == "home" || desc == "trang chủ" || desc == "màn hình chính" ||
+                        desc.contains("màn hình chính") || desc.contains("trang chủ") ||
+                        desc.contains("主页") || desc.contains("首页") ||
+                        txt == "home" || txt == "trang chủ"
+                    ) && n.isVisibleToUser && n.isEnabled
+                if (isHomeBtn && clickNodeOrTapBounds(n)) {
+                    return true
+                }
+                if (allowCornerFallback && pkg.contains("systemui") && n.isVisibleToUser && n.isEnabled && n.isClickable) {
+                    val rect = Rect()
+                    n.getBoundsInScreen(rect)
+                    val w = rect.width()
+                    val h = rect.height()
+                    if (rect.top in 0..maxBarY && rect.bottom <= maxBarY + 24 &&
+                        rect.left in 0..maxLeftX && w in 24..180 && h in 24..110
+                    ) {
+                        val prev = cornerCandidate
+                        if (prev == null || rect.left < prev.first) {
+                            cornerCandidate = rect.left to n
+                        }
+                    }
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+        }
+        val fallbackNode = cornerCandidate?.second
+        if (allowCornerFallback && fallbackNode != null) {
+            return clickNodeOrTapBounds(fallbackNode)
         }
         return false
     }
 
     /**
-     * Tìm và bấm trực tiếp nút Home ảo trên thanh điều hướng / thanh bên của đầu OXPRO X360.
+     * Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang, game, trình phát video):
+     * vuốt nhẹ mép trên để hiện thanh OXPRO rồi bấm Home.
      */
-    fun clickSystemHomeButton(): Boolean {
-        for (r in getAllWindowRoots()) {
-            val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
-            if (!pkg.contains("systemui") && !pkg.contains("syu") && !pkg.contains("fyt") &&
-                !pkg.contains("ts.") && !pkg.contains("car") && !pkg.contains("launcher")) continue
-            val q = ArrayDeque<AccessibilityNodeInfo>()
-            q.add(r)
-            var visited = 0
-            while (q.isNotEmpty() && visited < 180) {
-                val n = q.removeFirst()
-                visited++
-                val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
-                val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
-                val isHomeBtn = (
-                    vid.endsWith(":id/home") || vid.contains("nav_home") || vid.contains("btn_home") ||
-                        vid.contains("ic_home") || vid.contains("home_btn") || vid.contains("key_home") ||
-                        desc == "home" || desc == "trang chủ" || desc == "màn hình chính" || desc.contains("màn hình chính")
-                    ) && n.isVisibleToUser && n.isEnabled
-                if (isHomeBtn && clickNodeOrTapBounds(n)) {
-                    return true
-                }
-                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
-            }
-        }
-        return false
+    fun revealStatusBarAndPressHome(): Boolean {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+        val okSwipe = dispatchDrag(w * 0.5f, 4f, w * 0.5f, 96f, 150L)
+        mainHandler.postDelayed({
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            clickSystemHomeButton(allowCornerFallback = true)
+        }, 200L)
+        return okSwipe
     }
     fun performBackAction(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun performRecentsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)

@@ -350,6 +350,15 @@ object FytSyuCanbusBridge {
         return ok1
     }
 
+    /**
+     * Gửi lệnh phím Home vật lý qua FYT/SYU Main MCU (Module 0) nếu dịch vụ com.syu.ms đang kết nối.
+     */
+    fun pressHomeKeyIpc(): Boolean {
+        val mod = mainModule ?: return false
+        // FinalMain: C_APP_ID(0, [0]) thoát về màn hình chính trên đầu FYT/OXPRO
+        return sendModuleCmd(mod, 0, intArrayOf(0))
+    }
+
     fun connect(context: Context): Boolean {
         if (isConnected) return true
         val appCtx = context.applicationContext
