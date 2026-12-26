@@ -72,6 +72,15 @@ object LocalVoiceCommandRouter {
     private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
     private val REGEX_COMPOUND_SPLIT = Regex("""(?i)\s+(?:và|rồi|sau đó|xong rồi|xong)\s+(?=(?:mở|bật|phát|đóng|tắt|dừng|tạm dừng|tìm|chỉ đường|dẫn đường|nhắc|gọi|tăng|giảm)\b)""")
+    private val REGEX_NON_LETTER_SPACE = Regex("""[^\p{L}\s]""")
+    private val REGEX_QUERY_LEAD_STRIP = Regex("(?i)^(?:nhưng mà|nhưng|vấn đề là|bây giờ|anh muốn em|em ơi|trợ lý ơi|cho anh|giúp anh|hãy|làm ơn)\\s+")
+    private val REGEX_QUERY_TAIL_STRIP = Regex("(?i)\\s+(?:chứ không phải|không phải|thay vì|nhé|nha|đi|ạ|giúp anh|cho anh).*$")
+    private val REGEX_YT_VIDEO_RENDERER = Regex("\"videoRenderer\"\\s*:\\s*\\{\\s*\"videoId\"\\s*:\\s*\"([a-zA-Z0-9_-]{11})\"")
+    private val REGEX_YT_HEX_VIDEO_ID = Regex("""\\x22videoId\\x22:\\x22([a-zA-Z0-9_-]{11})\\x22""")
+    private val prefixRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val routerIoExecutor = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "Fadil-RouterIO").apply { isDaemon = true }
+    }
     @Volatile
     private var activeMediaBrowser: MediaBrowser? = null
 
@@ -1209,7 +1218,7 @@ object LocalVoiceCommandRouter {
             }
             val (lat, lon) = coords
             val appCtx = context.applicationContext
-            Thread {
+            routerIoExecutor.execute {
                 val address = OnlineQuickLookupEngine.reverseGeocodeVietnamese(appCtx, lat, lon)
                 val reply = if (!address.isNullOrBlank()) {
                     "Xe mình đang ở khu vực $address ạ."
@@ -1226,10 +1235,6 @@ object LocalVoiceCommandRouter {
                     }
                     appCtx.startService(speakIntent)
                 }
-            }.apply {
-                isDaemon = true
-                name = "Fadil-ReverseGeo"
-                start()
             }
             return CommandResult(true, "Đợi em một giây, em đang xác định tên đường và khu vực xe mình đang đi ạ.", shouldAutoMinimize = false)
         }
@@ -2777,8 +2782,8 @@ object LocalVoiceCommandRouter {
     private fun fetchFirstYouTubeVideoId(query: String): String? {
         // Lớp 1 (nhanh & chuẩn nhất): YouTube InnerTube JSON API (/youtubei/v1/search) - không bị trang Consent hay JS rỗng
         val safeQuery = query.replace("\\", "\\\\").replace("\"", "\\\"").trim()
-        val videoRendererRegex = Regex("\"videoRenderer\"\\s*:\\s*\\{\\s*\"videoId\"\\s*:\\s*\"([a-zA-Z0-9_-]{11})\"")
-        val hexEscapedRegex = Regex("""\\x22videoId\\x22:\\x22([a-zA-Z0-9_-]{11})\\x22""")
+        val videoRendererRegex = REGEX_YT_VIDEO_RENDERER
+        val hexEscapedRegex = REGEX_YT_HEX_VIDEO_ID
 
         var apiConn: HttpURLConnection? = null
         try {
@@ -3140,7 +3145,7 @@ object LocalVoiceCommandRouter {
             "bốn" to 4, "tư" to 4, "năm" to 5, "lăm" to 5, "nhăm" to 5,
             "sáu" to 6, "bảy" to 7, "bẩy" to 7, "tám" to 8, "chín" to 9
         )
-        val tokens = lower.replace(Regex("""[^\p{L}\s]"""), " ").split(REGEX_WHITESPACE).filter { it.isNotBlank() }
+        val tokens = lower.replace(REGEX_NON_LETTER_SPACE, " ").split(REGEX_WHITESPACE).filter { it.isNotBlank() }
         for (i in tokens.indices) {
             val t = tokens[i]
             if (t == "mười") {
@@ -3163,15 +3168,15 @@ object LocalVoiceCommandRouter {
 
     private fun extractQuery(raw: String, prefixes: List<String>): String {
         var result = raw.trim()
-            .replace(Regex("(?i)^(?:nhưng mà|nhưng|vấn đề là|bây giờ|anh muốn em|em ơi|trợ lý ơi|cho anh|giúp anh|hãy|làm ơn)\\s+"), "")
-            .replace(Regex("(?i)\\s+(?:chứ không phải|không phải|thay vì|nhé|nha|đi|ạ|giúp anh|cho anh).*$"), "")
+            .replace(REGEX_QUERY_LEAD_STRIP, "")
+            .replace(REGEX_QUERY_TAIL_STRIP, "")
             .trim()
         val sorted = prefixes.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
         for (p in sorted) {
-            result = result.replace(
-                Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(p) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE),
-                " "
-            )
+            val rx = prefixRegexCache.getOrPut(p) {
+                Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(p) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+            }
+            result = result.replace(rx, " ")
         }
         return result.replace(REGEX_WHITESPACE, " ").trim()
     }

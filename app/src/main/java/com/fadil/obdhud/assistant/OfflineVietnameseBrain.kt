@@ -470,6 +470,9 @@ object OfflineVietnameseBrain {
     private val KMH_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km/h|kmh|cay mot gio|cay tren gio)""")
     private val C_TEMP_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*do\s*c""")
     private val F_TEMP_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*do\s*f""")
+    private val COMPOUND_SPLIT_REGEX = Regex("""\s+(?:voi lai|va con|voi|va|roi xem|roi kiem tra|con)\s+|,\s*""")
+    private val TRIEU_RUOI_REGEX = Regex("""(\d+)\s+trieu\s+ruoi""")
+    private val NGHIN_RUOI_REGEX = Regex("""(\d+)\s+nghin\s+ruoi""")
 
     private val STOP_WORDS = setOf(
         "la", "va", "cua", "cho", "voi", "thi", "ma", "nha", "nhe", "a", "oi", "em", "anh",
@@ -541,7 +544,7 @@ object OfflineVietnameseBrain {
             }
         }
 
-        return s.replace(Regex("""\s+"""), " ").replace(" ,", ",").replace(" .", ".").trim()
+        return s.replace(MULTI_SPACE_REGEX, " ").replace(" ,", ",").replace(" .", ".").trim()
     }
 
     private fun tryReplyCore(
@@ -2162,8 +2165,7 @@ object OfflineVietnameseBrain {
         prefs: PrefsManager
     ): String? {
         if (norm.length < 18 || containsAny(norm, " hay ", " hoac ", " cong ", " tru ", " nhan ", " chia ")) return null
-        val splitRegex = Regex("""\s+(?:voi lai|va con|voi|va|roi xem|roi kiem tra|con)\s+|,\s*""")
-        val parts = norm.split(splitRegex).map { it.trim() }.filter { it.length >= 6 }
+        val parts = norm.split(COMPOUND_SPLIT_REGEX).map { it.trim() }.filter { it.length >= 6 }
         if (parts.size != 2) return null
 
         fun resolveClause(clause: String): String? {
@@ -2374,8 +2376,8 @@ object OfflineVietnameseBrain {
             }
         }
         return out.joinToString(" ")
-            .replace(Regex("""(\d+)\s+trieu\s+ruoi""")) { "${it.groupValues[1]}.5 trieu" }
-            .replace(Regex("""(\d+)\s+nghin\s+ruoi""")) { "${it.groupValues[1]}.5 nghin" }
+            .replace(TRIEU_RUOI_REGEX) { "${it.groupValues[1]}.5 trieu" }
+            .replace(NGHIN_RUOI_REGEX) { "${it.groupValues[1]}.5 nghin" }
     }
 
     private fun parseViNumberPhrase(tokens: List<String>, digits: Map<String, Int>): Double? {

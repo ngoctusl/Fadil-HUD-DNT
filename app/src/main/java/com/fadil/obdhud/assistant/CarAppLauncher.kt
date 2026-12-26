@@ -934,12 +934,19 @@ object CarAppLauncher {
 
     fun foldVietnamese(input: String): String = foldVi(input)
 
+    private val appLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun getAppLabel(context: Context, packageName: String): String {
-        return runCatching {
+        if (packageName.isBlank()) return ""
+        appLabelCache[packageName]?.let { return it }
+        val resolved = runCatching {
             val pm = context.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
             pm.getApplicationLabel(appInfo)?.toString()?.trim().takeIf { !it.isNullOrBlank() } ?: packageName
         }.getOrElse { packageName }
+        if (appLabelCache.size > 180) appLabelCache.clear()
+        appLabelCache[packageName] = resolved
+        return resolved
     }
 
     /**

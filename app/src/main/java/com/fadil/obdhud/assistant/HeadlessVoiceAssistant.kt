@@ -731,7 +731,7 @@ class HeadlessVoiceAssistant(
 
         // Nhận diện câu hỏi, câu trò chuyện hoặc yêu cầu tự nhiên dành cho xe để không bị bỏ sót im lặng
         val lowSpoken = spoken.lowercase(Locale("vi", "VN"))
-        val wordCount = lowSpoken.split(Regex("""\s+""")).count { it.length >= 2 }
+        val wordCount = lowSpoken.split(REGEX_WHITESPACE).count { it.length >= 2 }
         val looksLikeRealQuestion = (lowSpoken.length >= 5 && wordCount >= 2) && listOf(
             "?", "là gì", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
             "ai là", "có nên", "thời tiết", "giá vàng", "tin tức", "gemini", "tra mạng", "kể", "hỏi",
@@ -869,7 +869,7 @@ class HeadlessVoiceAssistant(
         )
         if (urgentLocalKeywords.any { low.contains(it) }) return false
 
-        val words = low.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = low.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
         if (words.size >= 9) return true
 
         val conversationalCues = listOf(
@@ -890,6 +890,7 @@ class HeadlessVoiceAssistant(
     }
 
     companion object {
+        private val REGEX_WHITESPACE = Regex("""\s+""")
         private const val PARTIAL_FAST_COMMIT_MS = 2_450L
     }
 }

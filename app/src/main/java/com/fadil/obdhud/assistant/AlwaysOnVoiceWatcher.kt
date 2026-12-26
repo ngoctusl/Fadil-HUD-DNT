@@ -814,7 +814,7 @@ class AlwaysOnVoiceWatcher(
                     val extractedSample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
                     // Nếu Zipformer ĐÃ nhận diện ra câu tiếng Việt rõ ràng (>= 2 từ hoặc >= 5 ký tự) thì KHÔNG BAO GIỜ vứt bỏ dù nói nhỏ/ngắn khiến voiceprint null;
                     // Chỉ loại bỏ tiếng ồn ngắn không có sóng hài và ASR chỉ ra 1 âm rác ngắn.
-                    val spokenWordCount = spokenText.split(Regex("\\s+")).count { it.isNotBlank() }
+                    val spokenWordCount = spokenText.split(REGEX_WHITESPACE).count { it.isNotBlank() }
                     val hasClearSpokenWords = spokenWordCount >= 2 || spokenText.length >= 5
                     if (extractedSample == null && !hasClearSpokenWords && peakSileroProb < 0.52f) {
                         reportMicState(MicVisualState.STANDBY)
@@ -923,6 +923,7 @@ class AlwaysOnVoiceWatcher(
     }
 
     companion object {
+        private val REGEX_WHITESPACE = Regex("\\s+")
         private const val END_OF_SPEECH_SILENCE_FRAMES = 22 // ~0.70s im lặng cho câu ngắn/lệnh tự nhiên -> phản xạ gọn như Gemini Live
         private const val END_OF_SPEECH_SILENCE_LONG_FRAMES = 28 // ~0.90s im lặng cho câu kể/hỏi dài -> không cắt ngang khi lấy hơi
         private const val MIN_VOICED_FRAMES = 5             // ~160ms giọng nói tối thiểu -> bắt nhạy từ gọi ngắn ("Fadil", "Con vợ")
