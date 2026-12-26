@@ -78,13 +78,13 @@ object SpeakerVoiceprintEngine {
         val rms = sqrt(sumSq / length).toFloat()
         val zcr = zeroCross.toFloat() / length.toFloat()
 
-        val minMult = if (musicActive) 2.15f else 1.65f
-        val minAbsRms = if (musicActive) 360f else 160f
+        val minMult = if (musicActive) 1.95f else 1.35f
+        val minAbsRms = if (musicActive) 260f else 42f
         if (rms < minAbsRms || rms < noiseFloorRms * minMult) {
             return FrameAnalysis(rms, zcr, 0f, 0f, false)
         }
 
-        if (zcr < 0.018f || zcr > 0.25f) {
+        if (zcr < 0.015f || zcr > 0.28f) {
             return FrameAnalysis(rms, zcr, 0f, 0f, false)
         }
 
@@ -92,16 +92,11 @@ object SpeakerVoiceprintEngine {
         val maxLag = (SAMPLE_RATE / 80).coerceAtMost(length / 2) // 200
         var bestLag = 0
         var bestCorr = 0.0
-        var energy0 = 0.0
-        for (i in 0 until (length - maxLag)) {
-            val s = samples[offset + i].toDouble()
-            energy0 += s * s
-        }
-        if (energy0 < 1e-6) return FrameAnalysis(rms, zcr, 0f, 0f, false)
 
         var lag = minLag
         while (lag <= maxLag) {
             var corr = 0.0
+            var e0 = 0.0
             var eLag = 0.0
             val limit = length - lag
             var i = 0
@@ -109,10 +104,11 @@ object SpeakerVoiceprintEngine {
                 val a = samples[offset + i].toDouble()
                 val b = samples[offset + i + lag].toDouble()
                 corr += a * b
+                e0 += a * a
                 eLag += b * b
                 i += 2
             }
-            val denom = sqrt((energy0 * 0.5) * eLag)
+            val denom = sqrt(e0 * eLag)
             val normCorr = if (denom > 1e-6) corr / denom else 0.0
             if (normCorr > bestCorr) {
                 bestCorr = normCorr
@@ -164,7 +160,7 @@ object SpeakerVoiceprintEngine {
 
         var pos = 0
         while (pos + FRAME_SIZE <= totalSamples) {
-            val fa = analyzeFrame(pcm, pos, FRAME_SIZE, noiseFloorRms = 180f, musicActive = false)
+            val fa = analyzeFrame(pcm, pos, FRAME_SIZE, noiseFloorRms = 45f, musicActive = false)
             if (fa.isHumanVoice) {
                 voicedCount++
                 pitches.add(fa.pitchHz)
@@ -208,7 +204,7 @@ object SpeakerVoiceprintEngine {
             pos += HOP_SIZE
         }
 
-        if (voicedCount < 8 || pitches.isEmpty()) return null
+        if (voicedCount < 5 || pitches.isEmpty()) return null
 
         val emb = FloatArray(SpeakerVoiceprintStore.EMBEDDING_DIM) { i ->
             (accum[i] / voicedCount.toDouble()).toFloat()
@@ -224,7 +220,7 @@ object SpeakerVoiceprintEngine {
         val pitches = mutableListOf<Float>()
         var pos = 0
         while (pos + FRAME_SIZE <= totalSamples) {
-            val fa = analyzeFrame(pcm, pos, FRAME_SIZE, noiseFloorRms = 140f, musicActive = false)
+            val fa = analyzeFrame(pcm, pos, FRAME_SIZE, noiseFloorRms = 45f, musicActive = false)
             if (fa.pitchHz in 80f..350f) pitches.add(fa.pitchHz)
             pos += FRAME_SIZE
         }
@@ -246,43 +242,57 @@ object SpeakerVoiceprintEngine {
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(FRAME_SIZE * 4)
 
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
-        }.getOrNull() ?: runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
-        }.getOrNull() ?: return null
-
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { recorder.release() }
-            return null
+        val sources = listOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        )
+        var recorder: AudioRecord? = null
+        for (src in sources) {
+            val candidate = runCatching {
+                AudioRecord(
+                    src,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                )
+            }.getOrNull()
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = candidate
+                break
+            } else {
+                runCatching { candidate?.release() }
+            }
         }
+        val activeRec = recorder ?: return null
 
         val buffer = ShortArray(totalSamples)
         var offset = 0
         try {
-            recorder.startRecording()
+            activeRec.startRecording()
             while (offset < totalSamples) {
-                val read = recorder.read(buffer, offset, (totalSamples - offset).coerceAtMost(1024))
+                val read = activeRec.read(buffer, offset, (totalSamples - offset).coerceAtMost(1024))
                 if (read <= 0) break
                 offset += read
             }
         } catch (_: Throwable) {
             return null
         } finally {
-            runCatching { recorder.stop() }
-            runCatching { recorder.release() }
+            runCatching { activeRec.stop() }
+            runCatching { activeRec.release() }
+        }
+
+        // Lọc thông cao 2 tầng (~140Hz) đồng nhất với AlwaysOnVoiceWatcher để cắt ù điều hòa/máy nổ trước khi khuếch đại mẫu đăng ký
+        var hp1In = 0f; var hp1Out = 0f
+        var hp2In = 0f; var hp2Out = 0f
+        for (i in 0 until offset) {
+            val x = buffer[i].toFloat()
+            val y1 = 0.945f * (hp1Out + x - hp1In)
+            hp1In = x; hp1Out = y1
+            val y2 = 0.945f * (hp2Out + y1 - hp2In)
+            hp2In = y1; hp2Out = y2
+            buffer[i] = y2.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
 
         // Khuếch đại mềm đoạn thu mẫu (tối đa 10x) để chủ xe nói giọng nhỏ đăng ký mẫu 1 lần là chuẩn ngay
