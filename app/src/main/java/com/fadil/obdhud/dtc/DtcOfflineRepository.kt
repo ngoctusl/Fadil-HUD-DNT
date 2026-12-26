@@ -9,6 +9,10 @@ import org.json.JSONObject
  */
 class DtcOfflineRepository(context: Context) {
 
+    companion object {
+        private val REGEX_DTC_CODE = Regex("^[pcbu][0-9a-f]{4}$")
+    }
+
     private data class DtcRecord(
         val code: String,
         val title: String,

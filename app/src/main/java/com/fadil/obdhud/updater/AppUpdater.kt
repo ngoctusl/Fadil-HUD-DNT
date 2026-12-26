@@ -86,8 +86,8 @@ data class AppUpdateDownloadState(
  * 4. Đồng bộ StateFlow dùng chung + tránh xung đột Background/Foreground + thông báo tiến trình im lặng & thông báo cài đặt 1 chạm qua FileProvider.
  */
 object AppUpdater {
-    private val REGEX_SHA256_EXACT = REGEX_SHA256_EXACT
-    private val REGEX_SHA256_FIND = REGEX_SHA256_FIND
+    private val REGEX_SHA256_EXACT = Regex("^[a-fA-F0-9]{64}$")
+    private val REGEX_SHA256_FIND = Regex("([a-fA-F0-9]{64})")
 
     private const val GITHUB_REPO = "ngoctusl/Fadil-HUD-DNT"
     private const val API_LATEST_URL = "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
@@ -426,7 +426,7 @@ object AppUpdater {
             val size = a.optLong("size", -1L)
             val rawDigest = a.optString("digest", "").trim()
             val parsedDigest = if (rawDigest.startsWith("sha256:", ignoreCase = true)) {
-                rawDigest.substringAfter(":").trim().takeIf { it.matches(Regex("^[a-fA-F0-9]{64}$")) }
+                rawDigest.substringAfter(":").trim().takeIf { it.matches(REGEX_SHA256_EXACT) }
             } else null
 
             if (name.endsWith(".apk", ignoreCase = true)) {
@@ -736,7 +736,7 @@ object AppUpdater {
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
             val text = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-            Regex("([a-fA-F0-9]{64})").find(text)?.groupValues?.get(1)
+            REGEX_SHA256_FIND.find(text)?.groupValues?.get(1)
         } finally {
             runCatching { conn.disconnect() }
         }

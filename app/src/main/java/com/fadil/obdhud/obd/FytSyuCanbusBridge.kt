@@ -180,6 +180,7 @@ object FytSyuCanbusBridge {
             MODULE_SOUND -> {
                 if (updateCode == U_SOUND_VOL && v0 in 0..40) {
                     liveMcuVolume = v0
+                    com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuVolume = v0
                     logEvent("SND_VOL=$v0")
                 }
             }
@@ -304,7 +305,10 @@ object FytSyuCanbusBridge {
         val maxVol = com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuMax.coerceIn(30, 100)
         val clamped = level.coerceIn(0, maxVol)
         val ok = sendModuleCmd(mod, 0, intArrayOf(clamped))
-        if (ok) liveMcuVolume = clamped
+        if (ok) {
+            liveMcuVolume = clamped
+            com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuVolume = clamped
+        }
         return ok
     }
 
@@ -416,7 +420,8 @@ object FytSyuCanbusBridge {
             else -> "tất cả cửa đóng kín"
         }
         val steerTxt = getFreshSteeringAngleDeg()?.let { "${it}°" } ?: "--"
-        val volTxt = liveMcuVolume?.let { "$it/36" } ?: "--"
+        val mcuMax = com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+        val volTxt = liveMcuVolume?.let { "$it/$mcuMax" } ?: "--"
         return if (isConnected) {
             "✓ Canbus/MCU IPC: Đã kết nối (Cửa: $doorTxt • Vô lăng: $steerTxt • Loa MCU: $volTxt)"
         } else {
