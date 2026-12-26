@@ -330,10 +330,13 @@ class MainActivity : AppCompatActivity() {
                 needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }
-        if (prefs.edgeLedEnabled && prefs.usesAnyMusicAudio()) {
+        if (prefs.alwaysOnVoiceEnabled || (prefs.edgeLedEnabled && prefs.usesAnyMusicAudio())) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.RECORD_AUDIO)
             }
+        }
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_PHONE_STATE)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

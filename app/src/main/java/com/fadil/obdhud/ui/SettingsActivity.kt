@@ -275,6 +275,15 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnEnableOxproWriteSettings.setOnClickListener {
             OxproSystemController.openWriteSettingsPermission(this)
         }
+        binding.btnEnableOxproNotifListener.setOnClickListener {
+            OxproSystemController.openNotificationListenerSettings(this)
+        }
+        binding.btnEnableOxproDeviceAdmin.setOnClickListener {
+            OxproSystemController.requestDeviceAdmin(this)
+        }
+        binding.btnEnableOxproDndPolicy.setOnClickListener {
+            OxproSystemController.openNotificationPolicySettings(this)
+        }
         updateOxproPermissionCard()
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
@@ -1612,12 +1621,24 @@ class SettingsActivity : AppCompatActivity() {
         val accOk = OxproSystemController.isAccessibilityEnabled(this)
         val usageOk = OxproSystemController.hasUsageStatsPermission(this)
         val writeOk = OxproSystemController.hasWriteSettingsPermission(this)
+        val notifOk = OxproSystemController.isNotificationListenerEnabled(this)
+        val adminOk = OxproSystemController.isDeviceAdminEnabled(this)
+        val dndOk = OxproSystemController.hasNotificationPolicyAccess(this)
+        val battOk = OxproSystemController.isIgnoringBatteryOptimizations(this)
         val fg = OxproSystemController.getCurrentForegroundApp(this)?.second ?: "Chưa đọc được"
         binding.tvOxproPermStatus.text = buildString {
-            append(if (accOk) "✅ Trợ năng OXPRO: ĐÃ BẬT (đóng hẳn app, chia đôi, bấm nút)\n" else "⚠️ Trợ năng OXPRO: Chưa bật (bấm nút bên dưới -> Fadil HUD)\n")
-            append(if (usageOk) "✅ Đọc App đang mở: Đã cấp" else "○ Đọc App đang mở: Chưa cấp")
+            append(if (accOk) "✅ Trợ năng OXPRO: ĐÃ BẬT (đóng app, chia đôi, độ sáng/loa MCU)\n" else "⚠️ Trợ năng OXPRO: Chưa bật (bấm nút bên dưới -> Fadil HUD)\n")
+            append(if (notifOk) "✅ Thông báo & MediaSession: ĐÃ BẬT" else "○ Thông báo & Media: Chưa bật")
             append("  •  ")
+            append(if (usageOk) "✅ App đang mở: Đã cấp" else "○ App đang mở: Chưa cấp")
+            append("\n")
             append(if (writeOk) "✅ Độ sáng: Đã cấp" else "○ Độ sáng: Chưa cấp")
+            append("  •  ")
+            append(if (adminOk) "✅ Tắt màn: Đã cấp" else "○ Tắt màn: Chưa cấp")
+            append("  •  ")
+            append(if (dndOk) "✅ DND: Đã cấp" else "○ DND: Chưa cấp")
+            append("  •  ")
+            append(if (battOk) "✅ Chống tắt nền" else "○ Tối ưu pin")
             if (accOk || usageOk) append("\n📱 App gần nhất nhận được: $fg")
         }
     }

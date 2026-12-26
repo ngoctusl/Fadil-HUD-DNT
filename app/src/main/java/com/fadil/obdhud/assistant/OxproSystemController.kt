@@ -1,8 +1,17 @@
 package com.fadil.obdhud.assistant
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.AppOpsManager
+import android.app.NotificationManager
+import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageStatsManager
+import android.content.pm.PackageManager
+import android.os.PowerManager
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
+import com.fadil.obdhud.receiver.OxproDeviceAdminReceiver
+import com.fadil.obdhud.service.OxproNotificationListenerService
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -112,6 +121,71 @@ object OxproSystemController {
         }
     }
 
+    fun isNotificationListenerEnabled(context: Context): Boolean {
+        if (OxproNotificationListenerService.isConnected) return true
+        return runCatching {
+            val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+            flat.contains(context.packageName, ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
+    fun openNotificationListenerSettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun isDeviceAdminEnabled(context: Context): Boolean {
+        return runCatching {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return false
+            dpm.isAdminActive(OxproDeviceAdminReceiver.componentName(context))
+        }.getOrDefault(false)
+    }
+
+    fun requestDeviceAdmin(context: Context) {
+        runCatching {
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, OxproDeviceAdminReceiver.componentName(context))
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Cho phép Fadil HUD tắt màn hình OXPRO tức thì bằng giọng nói khi đi ban đêm."
+                )
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun hasNotificationPolicyAccess(context: Context): Boolean {
+        return runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            nm.isNotificationPolicyAccessGranted
+        }.getOrDefault(false)
+    }
+
+    fun openNotificationPolicySettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        return runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        }.getOrDefault(false)
+    }
+
+    fun hasReadPhoneStatePermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+    }
+
     /**
      * Lấy cặp (packageName, tên hiển thị) của ứng dụng đang mở trên màn hình OXPRO.
      * Ưu tiên OxproAccessibilityService (<50ms), fallback sang UsageStatsManager.
@@ -218,7 +292,8 @@ object OxproSystemController {
             return ActionOutcome(true, "Ứng dụng hệ thống này không nên tắt để tránh lỗi đầu xe ạ.")
         }
 
-        // 1. Nếu là app nghe nhạc/video hoặc đang có tiếng nhạc -> dừng phát media ngay lập tức
+        // 1. Dừng trực tiếp MediaSession của đúng app này (nếu đã cấp quyền Đọc thông báo) + gửi MediaKey dự phòng
+        OxproNotificationListenerService.stopMediaForPackage(context, pkg)
         val amAudio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (MEDIA_PACKAGES.contains(pkg) || amAudio?.isMusicActive == true) {
             runCatching {
@@ -485,6 +560,16 @@ object OxproSystemController {
         if (acc != null && acc.clickQuickSettingsTile(listOf("Tắt màn hình", "Screen off"), closeShadeAfter = false)) {
             return ActionOutcome(true, "Dạ em tắt màn hình OXPRO ngay để đỡ chói mắt ạ!")
         }
+        if (isDeviceAdminEnabled(context)) {
+            val locked = runCatching {
+                val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                dpm?.lockNow()
+                dpm != null
+            }.getOrDefault(false)
+            if (locked) {
+                return ActionOutcome(true, "Dạ em đã tắt màn hình OXPRO ngay lập tức rồi ạ!")
+            }
+        }
         for (action in listOf("com.syu.ms.screen_off", "com.fyt.screen.off", "com.xyauto.screen.off", "android.intent.action.SCREEN_OFF_CAR")) {
             runCatching { context.sendBroadcast(Intent(action)) }
         }
@@ -573,6 +658,9 @@ object OxproSystemController {
         if (fg != null) {
             parts.add("Màn hình đang mở ${fg.second}")
         }
+        OxproNotificationListenerService.getActiveMediaSummary(context)?.let { nowPlaying ->
+            parts.add("đang phát $nowPlaying")
+        }
 
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         if (am != null) {
@@ -623,7 +711,14 @@ object OxproSystemController {
 
         if (telemetry?.isOnline == true) {
             val bars = telemetry.wifiLevel.coerceIn(0, 4)
-            parts.add("mạng đang kết nối $bars trên 4 vạch")
+            val opName = if (hasReadPhoneStatePermission(context)) {
+                runCatching {
+                    (context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager)
+                        ?.networkOperatorName?.trim().orEmpty()
+                }.getOrDefault("")
+            } else ""
+            val opSuffix = if (opName.isNotBlank()) " ($opName)" else ""
+            parts.add("mạng đang kết nối $bars trên 4 vạch$opSuffix")
         } else {
             parts.add("chưa có kết nối mạng")
         }
@@ -637,6 +732,7 @@ object OxproSystemController {
     fun buildCompactContextForAi(context: Context): String {
         val items = mutableListOf<String>()
         getCurrentForegroundApp(context)?.let { items.add("đang mở app ${it.second}") }
+        OxproNotificationListenerService.getActiveMediaSummary(context)?.let { items.add("đang phát $it") }
         val recent = getRecentAppsLabels(context, 4)
         if (recent.size > 1) {
             items.add("app gần đây: ${recent.drop(1).joinToString(", ")}")
