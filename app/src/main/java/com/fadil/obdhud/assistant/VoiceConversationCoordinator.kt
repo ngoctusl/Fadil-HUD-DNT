@@ -132,10 +132,10 @@ class VoiceConversationCoordinator(
         }
 
         // 2. Phát hiện giọng LẠ (chưa khớp ai hoặc chưa đặt tên)
-        // Chống hỏi nhầm "ai đấy?" khi Chủ xe đang hát, nói to/nhỏ, cười hoặc đổi giọng nhẹ (vùng đệm ownerScore)
+        // Chống bỏ lỡ giọng Chủ xe khi nói nhỏ, nói nhanh, hát hoặc chạy cao tốc ồn gió (vùng đệm ownerScore)
         val likelyOwnerVoiceShift = owner != null &&
-            profile == null &&
-            match.ownerScore >= (if (sample.isNeural) 0.37f else 0.56f)
+            (profile == null || !profile.isNamed) &&
+            match.ownerScore >= (if (sample.isNeural) 0.35f else 0.54f)
         val effectiveProfile = if (likelyOwnerVoiceShift) owner else profile
         val isUnknownOrUnnamed = effectiveProfile == null || !effectiveProfile.isNamed
         if (isUnknownOrUnnamed) {
@@ -223,18 +223,24 @@ class VoiceConversationCoordinator(
         }
 
         val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
+        val isRecognizedOwnerOrSingleDriver = (effectiveProfile?.isOwner == true) || (owner == null)
         // Nếu người dùng vừa gọi tên xe hoặc đang trò chuyện 25s mà câu nghe bị cụt lủn / nhiễu -> hỏi lại tự nhiên
         if ((hasWake || inFollowUpWindow) && isGarbledFragment(cleanedText) && (now - lastUnclearAskMs) >= UNCLEAR_ASK_COOLDOWN_MS) {
             askToRepeatNaturally(speakerName ?: ownerLabel, now)
             return true
         }
+        // Khi ở chế độ rảnh tay tự nhiên (không cần gọi tên xe): nếu là giọng Chủ xe nói câu trọn nghĩa (>= 2 từ) -> luôn trả lời trực tiếp theo ngữ cảnh!
+        val isDirectOwnerHandsFree = !prefs.wakeWordOnlyMode && isRecognizedOwnerOrSingleDriver && isMeaningfulSentence(cleanedText)
+        if (!hasWake && !inFollowUpWindow && !isDirectOwnerHandsFree && isGarbledFragment(cleanedText)) {
+            return false
+        }
         lastAssistantReplyMs = now
         // Luôn hiện câu vừa nghe được trên cùng widget trả lời (chỉ sau khi đã lọc tự vọng TTS & quyền trả lời)
         val heardLabel = speakerName ?: ownerLabel
         onUiUpdate("🗣️ Đã nghe $heardLabel", "“$cleanedText”", 3_500L)
-        // Nếu đã gọi tên hoặc đang trong mạch trò chuyện 25s -> luôn trả lời trực tiếp, không bị lọc bỏ im lặng
-        val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow
-        onRouteToAssistant(cleanedText, speakerName, treatAsAutoAmbient)
+        // Chủ xe nói rảnh tay trọn câu, hoặc gọi tên, hoặc đang trong mạch hội thoại 25s -> luôn trả lời trực tiếp đúng ngữ cảnh!
+        val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow && !isDirectOwnerHandsFree
+        onRouteToAssistant(cleanedText, speakerName ?: (if (isRecognizedOwnerOrSingleDriver) ownerLabel else null), treatAsAutoAmbient)
         return true
     }
 

@@ -194,11 +194,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAlwaysOnVoice.isChecked = prefs.alwaysOnVoiceEnabled
         binding.swFarFieldCabinMic.isChecked = prefs.farFieldCabinMicEnabled
         val micSensPct = prefs.micSensitivityPercent
-        binding.sbMicSensitivity.progress = ((micSensPct - 50) / 10).coerceIn(0, 25)
+        binding.sbMicSensitivity.max = 30
+        binding.sbMicSensitivity.progress = ((micSensPct - 50) / 10).coerceIn(0, 30)
         binding.tvMicSensitivityLabel.text = formatMicSensitivityLabel(micSensPct)
         binding.sbMicSensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                val pct = (50 + p * 10).coerceIn(50, 300)
+                val pct = (50 + p * 10).coerceIn(50, 350)
                 binding.tvMicSensitivityLabel.text = formatMicSensitivityLabel(pct)
                 if (fromUser) {
                     prefs.micSensitivityPercent = pct
@@ -693,7 +694,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ambientMicWatchEnabled = binding.swAmbientMicWatch.isChecked
         prefs.alwaysOnVoiceEnabled = binding.swAlwaysOnVoice.isChecked
         prefs.farFieldCabinMicEnabled = binding.swFarFieldCabinMic.isChecked
-        prefs.micSensitivityPercent = (50 + binding.sbMicSensitivity.progress * 10).coerceIn(50, 300)
+        prefs.micSensitivityPercent = (50 + binding.sbMicSensitivity.progress * 10).coerceIn(50, 350)
         prefs.autoLearnNewVoices = binding.swAutoLearnVoices.isChecked
         prefs.onlyReplyNamedVoices = binding.swOnlyReplyNamedVoices.isChecked
         prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked

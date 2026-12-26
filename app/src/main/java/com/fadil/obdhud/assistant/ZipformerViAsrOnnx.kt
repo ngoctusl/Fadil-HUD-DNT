@@ -72,40 +72,52 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
 
             val e = OrtEnvironment.getEnvironment()
             val encThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-            val encOpts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(encThreads)
-                setInterOpNumThreads(1)
+            var enc: OrtSession? = null
+            var dec: OrtSession? = null
+            var join: OrtSession? = null
+            try {
+                OrtSession.SessionOptions().use { encOpts ->
+                    encOpts.setIntraOpNumThreads(encThreads)
+                    encOpts.setInterOpNumThreads(1)
+                    enc = e.createSession(encFile.absolutePath, encOpts)
+                }
+                OrtSession.SessionOptions().use { smallOpts ->
+                    smallOpts.setIntraOpNumThreads(1)
+                    smallOpts.setInterOpNumThreads(1)
+                    dec = e.createSession(decFile.absolutePath, smallOpts)
+                    join = e.createSession(joinFile.absolutePath, smallOpts)
+                }
+            } catch (t: Throwable) {
+                runCatching { enc?.close() }
+                runCatching { dec?.close() }
+                runCatching { join?.close() }
+                throw t
             }
-            val smallOpts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(1)
-                setInterOpNumThreads(1)
-            }
-
-            val enc = e.createSession(encFile.absolutePath, encOpts)
-            val dec = e.createSession(decFile.absolutePath, smallOpts)
-            val join = e.createSession(joinFile.absolutePath, smallOpts)
+            val encSession = enc!!
+            val decSession = dec!!
+            val joinSession = join!!
 
             // Tự động đọc tên và kiểu dữ liệu đầu vào từ metadata của ONNX
-            val encNames = enc.inputNames.toList()
+            val encNames = encSession.inputNames.toList()
             encXName = encNames.firstOrNull { it == "x" } ?: encNames.first()
             encLensName = encNames.firstOrNull { it.contains("len") } ?: encNames.getOrElse(1) { "x_lens" }
-            val lensInfo = enc.inputInfo[encLensName]?.info as? TensorInfo
+            val lensInfo = encSession.inputInfo[encLensName]?.info as? TensorInfo
             encLensIsInt32 = lensInfo?.type?.name?.contains("INT32") == true
 
-            decYName = dec.inputNames.firstOrNull() ?: "y"
-            val decInfo = dec.inputInfo[decYName]?.info as? TensorInfo
+            decYName = decSession.inputNames.firstOrNull() ?: "y"
+            val decInfo = decSession.inputInfo[decYName]?.info as? TensorInfo
             decIsInt32 = decInfo?.type?.name?.contains("INT32") == true
             val shape = decInfo?.shape
             decContextSize = if (shape != null && shape.size >= 2 && shape[1] in 1..4) shape[1].toInt() else 2
 
-            val joinNames = join.inputNames.toList()
+            val joinNames = joinSession.inputNames.toList()
             joinEncName = joinNames.firstOrNull { it.contains("enc") } ?: joinNames.first()
             joinDecName = joinNames.firstOrNull { it.contains("dec") } ?: joinNames.getOrElse(1) { "decoder_out" }
 
             env = e
-            encoderSession = enc
-            decoderSession = dec
-            joinerSession = join
+            encoderSession = encSession
+            decoderSession = decSession
+            joinerSession = joinSession
             tokens = loadedTokens
             loadedDirPath = modelDir.absolutePath
             true
@@ -160,28 +172,41 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
 
             if (encOutLen <= 0) return null
 
-            // Greedy RNN-T decoding
+            // Greedy RNN-T decoding (tái sử dụng decTensor qua các khung blank để giảm ~50% cấp phát JNI tensor)
             val blankId = 0
             val context = IntArray(decContextSize) { blankId }
             var decOut = runDecoder(e, dec, context) ?: return null
+            var decTensor = OnnxTensor.createTensor(e, FloatBuffer.wrap(decOut), longArrayOf(1L, decOut.size.toLong()))
             val emittedIds = mutableListOf<Int>()
 
-            for (t in 0 until encOutLen) {
-                val encVec = encOutFrames[t]
-                var symbolsThisFrame = 0
-                while (symbolsThisFrame < MAX_SYMBOLS_PER_FRAME) {
-                    val sym = runJoinerArgmax(e, join, encVec, decOut)
-                    if (sym <= blankId || sym >= tokens.size) {
-                        break
+            try {
+                for (t in 0 until encOutLen) {
+                    val encVec = encOutFrames[t]
+                    val encTensor = OnnxTensor.createTensor(e, FloatBuffer.wrap(encVec), longArrayOf(1L, encVec.size.toLong()))
+                    try {
+                        var symbolsThisFrame = 0
+                        while (symbolsThisFrame < MAX_SYMBOLS_PER_FRAME) {
+                            val sym = runJoinerArgmax(join, encTensor, decTensor)
+                            if (sym <= blankId || sym >= tokens.size) {
+                                break
+                            }
+                            emittedIds.add(sym)
+                            for (k in 0 until decContextSize - 1) {
+                                context[k] = context[k + 1]
+                            }
+                            context[decContextSize - 1] = sym
+                            val nextDecOut = runDecoder(e, dec, context) ?: break
+                            decOut = nextDecOut
+                            decTensor.close()
+                            decTensor = OnnxTensor.createTensor(e, FloatBuffer.wrap(decOut), longArrayOf(1L, decOut.size.toLong()))
+                            symbolsThisFrame++
+                        }
+                    } finally {
+                        encTensor.close()
                     }
-                    emittedIds.add(sym)
-                    for (k in 0 until decContextSize - 1) {
-                        context[k] = context[k + 1]
-                    }
-                    context[decContextSize - 1] = sym
-                    decOut = runDecoder(e, dec, context) ?: break
-                    symbolsThisFrame++
                 }
+            } finally {
+                runCatching { decTensor.close() }
             }
 
             decodeTokensToVietnamese(emittedIds)
@@ -210,34 +235,26 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
     }
 
     private fun runJoinerArgmax(
-        e: OrtEnvironment,
         join: OrtSession,
-        encVec: FloatArray,
-        decVec: FloatArray
+        encTensor: OnnxTensor,
+        decTensor: OnnxTensor
     ): Int {
-        val encTensor = OnnxTensor.createTensor(e, FloatBuffer.wrap(encVec), longArrayOf(1L, encVec.size.toLong()))
-        val decTensor = OnnxTensor.createTensor(e, FloatBuffer.wrap(decVec), longArrayOf(1L, decVec.size.toLong()))
-        return try {
-            join.run(mapOf(joinEncName to encTensor, joinDecName to decTensor)).use { res ->
-                val raw = res[0].value
-                val logits = when (raw) {
-                    is Array<*> -> raw[0] as FloatArray
-                    is FloatArray -> raw
-                    else -> return 0
-                }
-                var bestIdx = 0
-                var bestVal = Float.NEGATIVE_INFINITY
-                for (i in logits.indices) {
-                    if (logits[i] > bestVal) {
-                        bestVal = logits[i]
-                        bestIdx = i
-                    }
-                }
-                bestIdx
+        return join.run(mapOf(joinEncName to encTensor, joinDecName to decTensor)).use { res ->
+            val raw = res[0].value
+            val logits = when (raw) {
+                is Array<*> -> raw[0] as FloatArray
+                is FloatArray -> raw
+                else -> return 0
             }
-        } finally {
-            encTensor.close()
-            decTensor.close()
+            var bestIdx = 0
+            var bestVal = Float.NEGATIVE_INFINITY
+            for (i in logits.indices) {
+                if (logits[i] > bestVal) {
+                    bestVal = logits[i]
+                    bestIdx = i
+                }
+            }
+            bestIdx
         }
     }
 

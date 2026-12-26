@@ -496,7 +496,8 @@ class HeadlessVoiceAssistant(
         ).any { lowForRouting.contains(it) } && !listOf("em là gì", "em là ai", "em tên gì", "tôi là ai", "anh là ai").any { lowForRouting.contains(it) }
 
         // Tầng 1.5B: Bộ não Tiếng Việt 100% OFFLINE (< 5ms, KHÔNG MỞ TAB!)
-        // Khi đang có mạng và ông chủ hỏi câu kiến thức mở/tra cứu -> KHÔNG để kho offline khớp lỏng trả lời lạc đề, nhường xuống tầng tra mạng!
+        // - Khi hỏi câu kiến thức mở/tra cứu live lúc có mạng -> nhường xuống tầng tra mạng ẩn để lấy thông tin mới nhất.
+        // - Khi trò chuyện đời thường/cảm xúc/lái xe trực tiếp (không có Gemini API key) -> trả lời ngữ cảnh TỨC THÌ (<5ms), không chờ spinner tra mạng!
         val offlineReply = if (isOpenFactualOnlineQuestion || isLiveWeb) {
             null
         } else {
@@ -506,7 +507,7 @@ class HeadlessVoiceAssistant(
                 telemetry = telemetry,
                 tripStats = trip,
                 speakerOverride = currentSpeakerName,
-                requireHighConfidence = isAutoTriggeredTurn || onlineNow
+                requireHighConfidence = isAutoTriggeredTurn
             )
         }
         if (!offlineReply.isNullOrBlank()) {

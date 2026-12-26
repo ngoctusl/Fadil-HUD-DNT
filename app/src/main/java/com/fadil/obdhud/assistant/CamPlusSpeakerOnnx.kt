@@ -32,11 +32,11 @@ class CamPlusSpeakerOnnx(private val modelFile: File) {
         if (!modelFile.exists() || modelFile.length() < 20_000_000L) return false
         return runCatching {
             val e = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(2)
-                setInterOpNumThreads(1)
+            val s = OrtSession.SessionOptions().use { opts ->
+                opts.setIntraOpNumThreads(2)
+                opts.setInterOpNumThreads(1)
+                e.createSession(modelFile.absolutePath, opts)
             }
-            val s = e.createSession(modelFile.absolutePath, opts)
             inputName = s.inputNames.firstOrNull() ?: "fbank"
             env = e
             session = s

@@ -438,6 +438,11 @@ class FloatingOverlayController(
                                 } else if (voiceBodyText != null && !voiceIsListening) {
                                     clearVoiceCard()
                                     onStopSpeakingRequested?.invoke()
+                                } else if (goodbyeCardText != null) {
+                                    mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
+                                    goodbyeCardText = null
+                                    goodbyeUntilMs = 0L
+                                    applyStyleAndRender()
                                 } else {
                                     isCollapsed = !isCollapsed
                                     userManuallyExpanded = !isCollapsed

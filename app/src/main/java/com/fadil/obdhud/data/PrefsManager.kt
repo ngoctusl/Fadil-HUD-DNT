@@ -229,10 +229,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_FAR_FIELD_CABIN_MIC, true)
         set(value) = prefs.edit().putBoolean(KEY_FAR_FIELD_CABIN_MIC, value).apply()
 
-    /** Độ nhạy Mic rảnh tay (50%..300%, mặc định 120% để nói nhỏ tự nhiên vẫn bắt rõ). */
+    /** Độ nhạy Mic rảnh tay (50%..350%, mặc định 160% tối ưu bắt giọng nói nhỏ tự nhiên trên đầu OXPRO). */
     var micSensitivityPercent: Int
-        get() = prefs.getInt(KEY_MIC_SENSITIVITY_PCT, 120).coerceIn(50, 300)
-        set(value) = prefs.edit().putInt(KEY_MIC_SENSITIVITY_PCT, value.coerceIn(50, 300)).apply()
+        get() = prefs.getInt(KEY_MIC_SENSITIVITY_PCT, 160).coerceIn(50, 350)
+        set(value) = prefs.edit().putInt(KEY_MIC_SENSITIVITY_PCT, value.coerceIn(50, 350)).apply()
 
     /** Tự động bấm "Bỏ qua quảng cáo" YouTube trên đầu OXPRO qua Trợ năng. */
     var autoSkipYouTubeAdsEnabled: Boolean

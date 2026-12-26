@@ -77,8 +77,8 @@ object SpeakerVoiceprintEngine {
         val rms = sqrt(sumSq / length).toFloat()
         val zcr = zeroCross.toFloat() / length.toFloat()
 
-        val minMult = if (musicActive) 2.8f else 2.05f
-        val minAbsRms = if (musicActive) 950f else 520f
+        val minMult = if (musicActive) 2.15f else 1.65f
+        val minAbsRms = if (musicActive) 360f else 160f
         if (rms < minAbsRms || rms < noiseFloorRms * minMult) {
             return FrameAnalysis(rms, zcr, 0f, 0f, false)
         }
@@ -206,7 +206,7 @@ object SpeakerVoiceprintEngine {
             pos += HOP_SIZE
         }
 
-        if (voicedCount < 14 || pitches.isEmpty()) return null
+        if (voicedCount < 8 || pitches.isEmpty()) return null
 
         val emb = FloatArray(SpeakerVoiceprintStore.EMBEDDING_DIM) { i ->
             (accum[i] / voicedCount.toDouble()).toFloat()
@@ -252,6 +252,14 @@ object SpeakerVoiceprintEngine {
                 AudioFormat.ENCODING_PCM_16BIT,
                 minBuf * 2
             )
+        }.getOrNull() ?: runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2
+            )
         }.getOrNull() ?: return null
 
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
@@ -273,6 +281,25 @@ object SpeakerVoiceprintEngine {
         } finally {
             runCatching { recorder.stop() }
             runCatching { recorder.release() }
+        }
+
+        // Khuếch đại mềm đoạn thu mẫu (tối đa 10x) để chủ xe nói giọng nhỏ đăng ký mẫu 1 lần là chuẩn ngay
+        var peak = 0
+        for (i in 0 until offset) {
+            val a = kotlin.math.abs(buffer[i].toInt())
+            if (a > peak) peak = a
+        }
+        if (peak in 50..18000) {
+            val gain = (21000f / peak).coerceIn(1.1f, 10.0f)
+            for (i in 0 until offset) {
+                val boosted = buffer[i].toFloat() * gain
+                val limited = if (kotlin.math.abs(boosted) > 24000f) {
+                    val sign = if (boosted >= 0f) 1f else -1f
+                    val over = (kotlin.math.abs(boosted) - 24000f) / 8767f
+                    sign * (24000f + 8767f * kotlin.math.tanh(over.toDouble()).toFloat())
+                } else boosted
+                buffer[i] = limited.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
         }
 
         val camPlus = CamPlusSpeakerOnnx(VoiceModelDownloader.camPlusFile(context))

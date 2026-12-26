@@ -122,7 +122,9 @@ class SpeakerVoiceprintStore(context: Context) {
 
         var bestIdx = -1
         var bestScore = -1f
+        var secondBestIdx = -1
         var secondBestScore = -1f
+        var ownerIdx = -1
         var ownerBestScore = 0f
         var comparableCount = 0
 
@@ -138,19 +140,31 @@ class SpeakerVoiceprintStore(context: Context) {
             }
             if (p.isOwner && maxForProfile > ownerBestScore) {
                 ownerBestScore = maxForProfile
+                ownerIdx = i
             }
             if (maxForProfile > bestScore) {
                 secondBestScore = bestScore
+                secondBestIdx = bestIdx
                 bestScore = maxForProfile
                 bestIdx = i
             } else if (maxForProfile > secondBestScore) {
                 secondBestScore = maxForProfile
+                secondBestIdx = i
             }
         }
 
+        // Nếu hồ sơ đứng nhất là giọng chưa đặt tên nhưng Chủ xe vẫn đạt ngưỡng nhận diện -> ưu tiên nhận đúng Chủ xe (tránh hồ sơ ồn tự học tranh quyền Chủ xe)
+        if (bestIdx >= 0 && !profiles[bestIdx].isNamed && ownerIdx >= 0 && ownerBestScore >= ownerMatchThreshold && (bestScore - ownerBestScore) <= 0.08f) {
+            bestIdx = ownerIdx
+            bestScore = ownerBestScore
+        }
+
         val bestIsOwner = bestIdx >= 0 && profiles[bestIdx].isOwner
+        val secondIsUnnamed = secondBestIdx >= 0 && !profiles[secondBestIdx].isNamed
         val effectiveThreshold = if (bestIsOwner) ownerMatchThreshold else matchThreshold
-        val marginOk = comparableCount < 2 || (bestScore - secondBestScore) >= (if (bestIsOwner) minMargin * 0.65f else minMargin)
+        val marginOk = comparableCount < 2 ||
+            (bestIsOwner && secondIsUnnamed) ||
+            (bestScore - secondBestScore) >= (if (bestIsOwner) minMargin * 0.55f else minMargin)
 
         if (bestIdx >= 0 && bestScore >= effectiveThreshold && marginOk) {
             val matched = profiles[bestIdx]
@@ -193,7 +207,10 @@ class SpeakerVoiceprintStore(context: Context) {
             return MatchResult(updated, bestScore, newlyAutoEnrolled = false, ownerScore = ownerBestScore)
         }
 
-        if (autoLearnNewVoices && bestScore < autoEnrollMax && profiles.size < MAX_PROFILES) {
+        // Không tự tạo hồ sơ "Giọng nói #N" nếu điểm khớp với Chủ xe vẫn nằm trong vùng đệm ồn (tránh tách giọng Chủ xe thành người lạ)
+        val ownerGuardFloor = if (isNeural) 0.36f else 0.55f
+        val looksTooCloseToOwner = ownerIdx >= 0 && ownerBestScore >= ownerGuardFloor
+        if (autoLearnNewVoices && !looksTooCloseToOwner && bestScore < autoEnrollMax && profiles.size < MAX_PROFILES) {
             val nextNum = computeNextAutoNumber(profiles)
             val created = VoiceProfile(
                 id = UUID.randomUUID().toString(),
@@ -495,22 +512,22 @@ class SpeakerVoiceprintStore(context: Context) {
         const val NEURAL_DIM_MIN = 128
         private const val MAX_PROFILES = 12
         private const val MAX_CENTROIDS_PER_PROFILE = 8
-        private const val MAX_OWNER_CENTROIDS = 16
+        private const val MAX_OWNER_CENTROIDS = 20
 
-        // Ngưỡng chuẩn cho 3D-Speaker CAM++ 192 chiều (Cosine similarity)
-        private const val NEURAL_MATCH_THRESHOLD = 0.56f
-        private const val NEURAL_OWNER_MATCH_THRESHOLD = 0.49f
-        private const val NEURAL_ADAPT_THRESHOLD = 0.72f
-        private const val NEURAL_DIVERSITY_MIN = 0.54f
+        // Ngưỡng chuẩn cho 3D-Speaker CAM++ 192 chiều (Cosine similarity — tối ưu cho khoang xe có ồn gió/nhạc)
+        private const val NEURAL_MATCH_THRESHOLD = 0.55f
+        private const val NEURAL_OWNER_MATCH_THRESHOLD = 0.43f
+        private const val NEURAL_ADAPT_THRESHOLD = 0.68f
+        private const val NEURAL_DIVERSITY_MIN = 0.45f
         private const val NEURAL_DIVERSITY_MAX = 0.82f
-        private const val NEURAL_AUTO_ENROLL_MAX = 0.46f
+        private const val NEURAL_AUTO_ENROLL_MAX = 0.42f
         private const val NEURAL_MIN_MARGIN = 0.05f
 
         // Ngưỡng dự phòng cho DSP 24 chiều khi chưa có mạng tải ONNX
-        private const val DSP_MATCH_THRESHOLD = 0.76f
-        private const val DSP_OWNER_MATCH_THRESHOLD = 0.69f
-        private const val DSP_ADAPT_THRESHOLD = 0.85f
-        private const val DSP_DIVERSITY_MIN = 0.73f
+        private const val DSP_MATCH_THRESHOLD = 0.75f
+        private const val DSP_OWNER_MATCH_THRESHOLD = 0.64f
+        private const val DSP_ADAPT_THRESHOLD = 0.83f
+        private const val DSP_DIVERSITY_MIN = 0.66f
         private const val DSP_DIVERSITY_MAX = 0.89f
         private const val DSP_AUTO_ENROLL_MAX = 0.68f
         private const val DSP_MIN_MARGIN = 0.04f
