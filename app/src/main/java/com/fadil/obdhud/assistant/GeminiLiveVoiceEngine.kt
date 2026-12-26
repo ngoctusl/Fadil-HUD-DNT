@@ -1,0 +1,728 @@
+package com.fadil.obdhud.assistant
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.util.Base64
+import com.fadil.obdhud.data.FuelLedgerRepository
+import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripHistoryRepository
+import com.fadil.obdhud.data.TripStats
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.sqrt
+
+/**
+ * Động cơ Gemini Live WebSocket hai chiều (BidiGenerateContent) tích hợp trực tiếp cho Fadil-HUD-DNT:
+ * - Chỉ kích hoạt khi người dùng bật tùy chọn Gemini Live trong Cài đặt, đã có API Key và đầu OXPRO đang có mạng.
+ * - Tự động đẩy toàn bộ dữ liệu xe (OBD2 sống, chuyến đi, lịch sử đổ xăng, thời tiết GPS, trạng thái đầu OXPRO,
+ *   trí nhớ chủ xe) ngay khi khởi tạo phiên VÀ cập nhật ngầm trước mỗi lượt trả lời.
+ * - Tự động kết nối lại bằng `sessionResumption` khi máy chủ gửi `goAway`, hết hạn phiên hoặc rớt 4G.
+ * - Phát luồng âm thanh gốc 24kHz PCM qua AudioTrack chuẩn định tuyến loa đầu OXPRO X360 (không dùng USAGE_ALARM).
+ */
+class GeminiLiveVoiceEngine(
+    private val context: Context,
+    private val prefs: PrefsManager,
+    private val telemetryProvider: () -> TelemetryData?,
+    private val tripStatsProvider: () -> TripStats?,
+    private val onSpeakingChanged: (Boolean) -> Unit = {},
+    private val onTranscriptUpdate: (header: String, body: String, durationMs: Long) -> Unit = { _, _, _ -> },
+    private val onVisualizerPcm: (pcm: ShortArray, len: Int, rms: Float) -> Unit = { _, _, _ -> },
+    private val onTurnCompleted: (userText: String, assistantTranscript: String, speakerName: String) -> Unit = { _, _, _ -> }
+) {
+
+    companion object {
+        private const val WS_ENDPOINT_BASE =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        private const val OUTPUT_SAMPLE_RATE = 24_000
+        private val LIVE_MODELS = listOf(
+            "models/gemini-live-1",
+            "models/gemini-4-live",
+            "models/gemini-2.5-flash-native-audio-preview-12-2025"
+        )
+        private val POISON_PILL = ByteArray(0)
+        private const val MAX_PLAYBACK_QUEUE_CHUNKS = 240
+    }
+
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(25, TimeUnit.SECONDS)
+        .build()
+
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "GeminiLiveSched").apply { isDaemon = true }
+    }
+
+    private val stateLock = Any()
+    @Volatile private var webSocket: WebSocket? = null
+    @Volatile private var isStarted = false
+    @Volatile private var isSetupComplete = false
+    @Volatile private var isConnecting = false
+    @Volatile private var resumptionHandle: String? = null
+    @Volatile private var modelIndex = 0
+    @Volatile private var reconnectAttempt = 0
+    @Volatile private var reconnectFuture: ScheduledFuture<*>? = null
+    @Volatile private var setupLatch: CountDownLatch? = null
+    @Volatile private var lastContextPushMs = 0L
+
+    // Trạng thái lượt trả lời & phát âm thanh 24kHz
+    private val speakingFlag = AtomicBoolean(false)
+    private val audioTurnGen = AtomicInteger(0)
+    private val audioQueue = LinkedBlockingQueue<ByteArray>(MAX_PLAYBACK_QUEUE_CHUNKS)
+    @Volatile private var playbackThread: Thread? = null
+    @Volatile private var activeAudioTrack: AudioTrack? = null
+    @Volatile private var activeFocusReq: AudioFocusRequest? = null
+
+    @Volatile private var activeUserText = ""
+    @Volatile private var activeSpeakerName = ""
+    private val transcriptBuilder = StringBuilder()
+
+    val isSpeakingNow: Boolean
+        get() = speakingFlag.get()
+
+    fun isEnabledAndReadyToUse(): Boolean {
+        return prefs.geminiLiveEnabled &&
+            prefs.geminiApiKey.trim().length >= 20 &&
+            OnlineQuickLookupEngine.isOnline(appContext)
+    }
+
+    fun startIfEnabled() {
+        if (!prefs.geminiLiveEnabled || prefs.geminiApiKey.trim().length < 20) {
+            stop()
+            return
+        }
+        isStarted = true
+        ensurePlaybackThread()
+        if (OnlineQuickLookupEngine.isOnline(appContext) && !isSetupComplete && !isConnecting) {
+            connectInternal(forceFresh = false)
+        }
+    }
+
+    fun stop() {
+        isStarted = false
+        cancelPendingReconnect()
+        stopSpeaking()
+        synchronized(stateLock) {
+            isSetupComplete = false
+            isConnecting = false
+            setupLatch?.countDown()
+            setupLatch = null
+            runCatching { webSocket?.close(1000, "Stopped by user") }
+            webSocket = null
+        }
+    }
+
+    fun release() {
+        stop()
+        runCatching { playbackThread?.interrupt() }
+        playbackThread = null
+        runCatching { scheduler.shutdownNow() }
+        runCatching { httpClient.dispatcher.executorService.shutdown() }
+    }
+
+    /**
+     * Dừng phát âm thanh Gemini Live ngay lập tức (khi người lái ra lệnh dừng hoặc đổi ý quan trọng).
+     */
+    fun stopSpeaking() {
+        audioTurnGen.incrementAndGet()
+        audioQueue.clear()
+        val trk = activeAudioTrack
+        if (trk != null) {
+            runCatching { trk.pause() }
+            runCatching { trk.flush() }
+        }
+        if (speakingFlag.compareAndSet(true, false)) {
+            abandonAudioFocusSafely()
+            onSpeakingChanged(false)
+        }
+    }
+
+    /**
+     * Gửi lượt hỏi thoại tới Gemini Live:
+     * 1. Đảm bảo WebSocket đang mở (tự nối lại nếu vừa hết phiên / nghỉ lâu).
+     * 2. Đẩy toàn bộ thông số xe mới nhất (OBD2, chuyến đi, thời tiết, OXPRO) ngầm trước khi hỏi.
+     * 3. Gửi câu hỏi của người lái để Gemini Live trả lời trực tiếp bằng giọng nói 24kHz.
+     * @return true nếu đã gửi thành công lên Gemini Live; false để HeadlessVoiceAssistant tự lùi về REST/Offline.
+     */
+    fun sendTurnWithCarContext(
+        spokenText: String,
+        speakerName: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?
+    ): Boolean {
+        if (!isEnabledAndReadyToUse()) return false
+        isStarted = true
+        ensurePlaybackThread()
+
+        if (!ensureConnectedAndReady(waitMs = 3_800L)) {
+            return false
+        }
+        val ws = webSocket ?: return false
+
+        // Dọn hàng đợi âm thanh cũ nếu còn sót
+        stopSpeaking()
+        synchronized(transcriptBuilder) {
+            transcriptBuilder.clear()
+        }
+        activeUserText = spokenText.trim()
+        activeSpeakerName = speakerName.trim().ifBlank { prefs.resolveActiveOwnerName(appContext) }
+
+        // 1. Đẩy toàn bộ dữ liệu sống của xe lên Gemini Live ngay trước khi trả lời
+        val now = System.currentTimeMillis()
+        if (now - lastContextPushMs >= 5_000L) {
+            val liveSnapshot = buildLiveTelemetrySnapshot(
+                speaker = activeSpeakerName,
+                telemetry = telemetry ?: telemetryProvider(),
+                tripStats = tripStats ?: tripStatsProvider()
+            )
+            val ctxMsg = JSONObject().apply {
+                put("clientContent", JSONObject().apply {
+                    put("turns", JSONArray().put(JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().put("text", liveSnapshot)))
+                    }))
+                    put("turnComplete", false)
+                })
+            }.toString()
+            ws.send(ctxMsg)
+            lastContextPushMs = now
+        }
+
+        // 2. Gửi câu hỏi thực tế của người lái và yêu cầu Gemini Live trả lời ngay
+        val userMsg = JSONObject().apply {
+            put("clientContent", JSONObject().apply {
+                put("turns", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", "[$activeSpeakerName]: $activeUserText")))
+                }))
+                put("turnComplete", true)
+            })
+        }.toString()
+
+        val sent = ws.send(userMsg)
+        if (!sent) {
+            scheduleReconnect(delayMs = 1_000L, reason = "send_failed")
+            return false
+        }
+        return true
+    }
+
+    private fun ensureConnectedAndReady(waitMs: Long): Boolean {
+        if (isSetupComplete && webSocket != null) return true
+        val latch = synchronized(stateLock) {
+            if (isSetupComplete && webSocket != null) return true
+            if (!isConnecting) {
+                connectInternal(forceFresh = false)
+            }
+            setupLatch
+        }
+        if (latch == null) return isSetupComplete && webSocket != null
+        return runCatching {
+            latch.await(waitMs, TimeUnit.MILLISECONDS)
+            isSetupComplete && webSocket != null
+        }.getOrDefault(false)
+    }
+
+    private fun connectInternal(forceFresh: Boolean) {
+        val apiKey = prefs.geminiApiKey.trim()
+        if (!isStarted || !prefs.geminiLiveEnabled || apiKey.length < 20) return
+        if (!OnlineQuickLookupEngine.isOnline(appContext)) {
+            scheduleReconnect(delayMs = 8_000L, reason = "offline")
+            return
+        }
+
+        synchronized(stateLock) {
+            if (isConnecting) return
+            cancelPendingReconnect()
+            isConnecting = true
+            isSetupComplete = false
+            setupLatch = CountDownLatch(1)
+            runCatching { webSocket?.cancel() }
+            webSocket = null
+        }
+
+        val url = "$WS_ENDPOINT_BASE?key=$apiKey"
+        val req = Request.Builder().url(url).build()
+        val chosenModel = LIVE_MODELS[modelIndex.coerceIn(0, LIVE_MODELS.lastIndex)]
+        val handleToUse = if (forceFresh) null else resumptionHandle
+
+        webSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(ws: WebSocket, response: Response) {
+                val setupJson = buildSetupMessage(chosenModel, handleToUse)
+                ws.send(setupJson)
+            }
+
+            override fun onMessage(ws: WebSocket, text: String) {
+                handleServerMessage(text)
+            }
+
+            override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                handleServerMessage(bytes.utf8())
+            }
+
+            override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                ws.close(1000, null)
+            }
+
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                handleSocketClosed(code, reason)
+            }
+
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                handleSocketClosed(-1, t.message.orEmpty())
+            }
+        })
+    }
+
+    private fun handleSocketClosed(code: Int, reason: String) {
+        synchronized(stateLock) {
+            isConnecting = false
+            isSetupComplete = false
+            setupLatch?.countDown()
+            webSocket = null
+        }
+        // Nếu model hiện tại chưa hỗ trợ trên API Key này (code 1008) -> chuyển sang model dự phòng kế tiếp
+        if (code == 1008 && modelIndex < LIVE_MODELS.lastIndex) {
+            modelIndex++
+            resumptionHandle = null
+            scheduleReconnect(delayMs = 600L, reason = "model_fallback_$code")
+            return
+        }
+        // Nếu lỗi phiên resumption cũ không hợp lệ -> xóa handle để nối lại phiên mới sạch
+        if (code == 1007 || code == 1008) {
+            resumptionHandle = null
+        }
+        if (isStarted && prefs.geminiLiveEnabled) {
+            val backoffMs = when (reconnectAttempt) {
+                0 -> 1_200L
+                1 -> 2_500L
+                2 -> 5_000L
+                3 -> 10_000L
+                else -> 18_000L
+            }
+            reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(5)
+            scheduleReconnect(delayMs = backoffMs, reason = "closed_$code")
+        }
+    }
+
+    private fun scheduleReconnect(delayMs: Long, reason: String) {
+        if (!isStarted || !prefs.geminiLiveEnabled) return
+        synchronized(stateLock) {
+            reconnectFuture?.cancel(false)
+            reconnectFuture = runCatching {
+                scheduler.schedule({
+                    if (isStarted && prefs.geminiLiveEnabled && !isSetupComplete && !isConnecting) {
+                        connectInternal(forceFresh = false)
+                    }
+                }, delayMs, TimeUnit.MILLISECONDS)
+            }.getOrNull()
+        }
+    }
+
+    private fun cancelPendingReconnect() {
+        synchronized(stateLock) {
+            reconnectFuture?.cancel(false)
+            reconnectFuture = null
+        }
+    }
+
+    private fun handleServerMessage(rawJson: String) {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
+
+        // 1. Setup hoàn tất -> sẵn sàng nhận câu hỏi
+        if (root.has("setupComplete")) {
+            synchronized(stateLock) {
+                isConnecting = false
+                isSetupComplete = true
+                reconnectAttempt = 0
+                lastContextPushMs = System.currentTimeMillis()
+                setupLatch?.countDown()
+            }
+            return
+        }
+
+        // 2. Lưu token nối lại phiên (Session Resumption) để tự reconnect mượt khi hết thời gian
+        root.optJSONObject("sessionResumptionUpdate")?.let { upd ->
+            val newHandle = upd.optString("newHandle").trim()
+            if (newHandle.isNotBlank()) {
+                resumptionHandle = newHandle
+            }
+        }
+
+        // 3. Máy chủ báo sắp hết thời gian phiên (goAway) -> chủ động lên lịch tự kết nối lại ngay sau khi nói xong
+        if (root.has("goAway")) {
+            val delayMs = if (speakingFlag.get()) 3_500L else 800L
+            scheduleReconnect(delayMs = delayMs, reason = "goAway")
+        }
+
+        // 4. Nội dung phản hồi từ Gemini Live (âm thanh 24kHz PCM + phụ đề tiếng Việt)
+        val serverContent = root.optJSONObject("serverContent") ?: return
+
+        if (serverContent.optBoolean("interrupted", false)) {
+            stopSpeaking()
+            return
+        }
+
+        // Phụ đề tiếng Việt trực tiếp (outputTranscription)
+        serverContent.optJSONObject("outputTranscription")?.optString("text")?.let { delta ->
+            if (delta.isNotEmpty()) {
+                val fullNow = synchronized(transcriptBuilder) {
+                    transcriptBuilder.append(delta)
+                    transcriptBuilder.toString().trim()
+                }
+                if (fullNow.isNotBlank()) {
+                    val userPreview = activeUserText.take(65)
+                    val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
+                    onTranscriptUpdate("⚡ Gemini Live • $spk", "“$userPreview”\n→ $fullNow", 12_000L)
+                }
+            }
+        }
+
+        // Luồng âm thanh PCM 24kHz
+        val parts = serverContent.optJSONObject("modelTurn")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                val inlineData = part.optJSONObject("inlineData") ?: continue
+                val mime = inlineData.optString("mimeType").lowercase(Locale.ROOT)
+                val b64 = inlineData.optString("data")
+                if (mime.startsWith("audio/pcm") && b64.isNotBlank()) {
+                    val pcmBytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
+                    if (pcmBytes != null && pcmBytes.isNotEmpty()) {
+                        enqueueAudioChunk(pcmBytes)
+                    }
+                }
+            }
+        }
+
+        // Kết thúc lượt trả lời
+        if (serverContent.optBoolean("turnComplete", false)) {
+            audioQueue.offer(POISON_PILL)
+            val finalTranscript = synchronized(transcriptBuilder) { transcriptBuilder.toString().trim() }
+            if (finalTranscript.isNotBlank()) {
+                // Nếu Gemini Live có kèm thẻ lệnh [CMD:...] trong phụ đề -> thực thi lệnh trên xe
+                val (cleanText, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(
+                    appContext,
+                    finalTranscript,
+                    activeSpeakerName
+                )
+                val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
+                onTurnCompleted(activeUserText, cleanText.ifBlank { finalTranscript }, spk)
+            }
+        }
+    }
+
+    private fun enqueueAudioChunk(pcmBytes: ByteArray) {
+        ensurePlaybackThread()
+        if (audioQueue.remainingCapacity() == 0) {
+            audioQueue.poll()
+        }
+        audioQueue.offer(pcmBytes)
+    }
+
+    private fun ensurePlaybackThread() {
+        val existing = playbackThread
+        if (existing != null && existing.isAlive) return
+        playbackThread = Thread({
+            var currentTrack: AudioTrack? = null
+            var lastDuckMode: Boolean? = null
+            val vizShorts = ShortArray(512)
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    val chunk = audioQueue.take()
+                    if (chunk === POISON_PILL) {
+                        // Hết dữ liệu lượt này -> chờ AudioTrack xả nốt đuôi rồi trả AudioFocus & báo đã đọc xong
+                        runCatching { Thread.sleep(240L) }
+                        if (audioQueue.isEmpty() && speakingFlag.compareAndSet(true, false)) {
+                            runCatching { currentTrack?.pause() }
+                            abandonAudioFocusSafely()
+                            onSpeakingChanged(false)
+                        }
+                        continue
+                    }
+
+                    val turnGenAtStart = audioTurnGen.get()
+                    val wantDuck = prefs.ttsDuckMusicEnabled && prefs.ttsDuckMusicPercent < 100
+                    if (currentTrack == null || lastDuckMode != wantDuck) {
+                        runCatching { currentTrack?.stop() }
+                        runCatching { currentTrack?.release() }
+                        currentTrack = createOxproAudioTrack(wantDuck)
+                        activeAudioTrack = currentTrack
+                        lastDuckMode = wantDuck
+                    }
+                    val track = currentTrack ?: continue
+                    if (track.state != AudioTrack.STATE_INITIALIZED) continue
+
+                    if (speakingFlag.compareAndSet(false, true)) {
+                        requestAudioFocusForLive()
+                        onSpeakingChanged(true)
+                    }
+                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        runCatching { track.play() }
+                    }
+                    if (turnGenAtStart != audioTurnGen.get()) continue
+
+                    track.write(chunk, 0, chunk.size)
+
+                    // Đẩy PCM sang Visualizer 96 cột nốt nhạc
+                    val sampleCount = (chunk.size / 2).coerceAtMost(vizShorts.size)
+                    if (sampleCount > 0) {
+                        var sumSq = 0.0
+                        for (i in 0 until sampleCount) {
+                            val lo = chunk[i * 2].toInt() and 0xFF
+                            val hi = chunk[i * 2 + 1].toInt() shl 8
+                            val s = (hi or lo).toShort()
+                            vizShorts[i] = s
+                            val d = s.toDouble()
+                            sumSq += d * d
+                        }
+                        val rms = sqrt(sumSq / sampleCount).toFloat()
+                        onVisualizerPcm(vizShorts, sampleCount, rms)
+                    }
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { currentTrack?.stop() }
+                runCatching { currentTrack?.release() }
+                activeAudioTrack = null
+                if (speakingFlag.compareAndSet(true, false)) {
+                    abandonAudioFocusSafely()
+                    onSpeakingChanged(false)
+                }
+            }
+        }, "GeminiLiveAudioOut").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /**
+     * Khởi tạo AudioTrack 24kHz chuẩn định tuyến đầu Android ô tô OXPRO X360:
+     * - KHÔNG BAO GIỜ dùng USAGE_ALARM (bị MCU FYT khóa tiếng).
+     * - Khi bật hạ nhỏ nhạc (0-99%) dùng USAGE_ASSISTANCE_NAVIGATION_GUIDANCE (Navi Mix).
+     * - Khi tắt hạ nhạc hoặc 100% dùng USAGE_MEDIA.
+     */
+    private fun createOxproAudioTrack(duckMusic: Boolean): AudioTrack? {
+        return runCatching {
+            val usage = if (duckMusic) {
+                AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+            } else {
+                AudioAttributes.USAGE_MEDIA
+            }
+            val attrs = AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val minBuf = AudioTrack.getMinBufferSize(
+                OUTPUT_SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(OUTPUT_SAMPLE_RATE / 5) // >= 200ms buffer chống giật tiếng khi 4G chập chờn
+            AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(OUTPUT_SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.getOrNull()
+    }
+
+    private fun requestAudioFocusForLive() {
+        val am = audioManager ?: return
+        val wantDuck = prefs.ttsDuckMusicEnabled && prefs.ttsDuckMusicPercent < 100
+        if (!wantDuck) return
+        val gainType = if (prefs.ttsDuckMusicPercent <= 0) {
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+        } else {
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val req = AudioFocusRequest.Builder(gainType)
+            .setAudioAttributes(attrs)
+            .setAcceptsDelayedFocusGain(false)
+            .build()
+        activeFocusReq = req
+        runCatching { am.requestAudioFocus(req) }
+    }
+
+    private fun abandonAudioFocusSafely() {
+        val req = activeFocusReq ?: return
+        activeFocusReq = null
+        runCatching { audioManager?.abandonAudioFocusRequest(req) }
+    }
+
+    private fun buildSetupMessage(modelName: String, resumeHandle: String?): String {
+        val systemText = buildFullSystemInstruction(
+            telemetry = telemetryProvider(),
+            tripStats = tripStatsProvider()
+        )
+        val setup = JSONObject().apply {
+            put("model", modelName)
+            put("generationConfig", JSONObject().apply {
+                put("responseModalities", JSONArray().put("AUDIO"))
+                put("speechConfig", JSONObject().apply {
+                    put("voiceConfig", JSONObject().apply {
+                        put("prebuiltVoiceConfig", JSONObject().apply {
+                            put("voiceName", "Aoede")
+                        })
+                    })
+                })
+            })
+            put("systemInstruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", systemText)))
+            })
+            put("outputAudioTranscription", JSONObject())
+            if (!resumeHandle.isNullOrBlank()) {
+                put("sessionResumption", JSONObject().put("handle", resumeHandle))
+            } else {
+                put("sessionResumption", JSONObject())
+            }
+        }
+        return JSONObject().put("setup", setup).toString()
+    }
+
+    /**
+     * Xây dựng hồ sơ đầy đủ của xe + chủ xe + toàn bộ dữ liệu OBD2/chuyến đi/nhiên liệu/OXPRO/thời tiết/trí nhớ
+     * để Gemini Live nắm trọn bối cảnh ngay khi kết nối.
+     */
+    private fun buildFullSystemInstruction(
+        telemetry: TelemetryData?,
+        tripStats: TripStats?
+    ): String {
+        val owner = prefs.resolveActiveOwnerName(appContext)
+        val selfPronoun = PrefsManager.selfPronounFor(owner)
+        val mem = CompanionMemoryStore(appContext)
+        val likes = mem.getUserLikes().takeLast(6)
+        val notes = mem.getQuickNotes().takeLast(5)
+        val dest = mem.getRecentDestination()
+
+        val recentTrips = runCatching {
+            TripHistoryRepository(appContext).loadAll().take(3)
+        }.getOrDefault(emptyList())
+        val recentFuel = runCatching {
+            FuelLedgerRepository(appContext).loadAll().take(3)
+        }.getOrDefault(emptyList())
+
+        return buildString {
+            append("Bạn là Fadil — người bạn đồng hành bằng giọng nói tiếng Việt trên chiếc VinFast Fadil 2019 bản Nâng cao (Plus, màu đỏ, động cơ 1.4L LV7/B14XE, hộp số vô cấp Jatco CVT7 JF015E, màn hình Android OXPRO X360). ")
+            append("Bạn xưng '$selfPronoun', gọi chủ xe là '$owner' (hoặc đúng tên trong ngoặc [Tên]: của người đang hỏi). ")
+            append("Nói tiếng Việt tự nhiên, ấm áp, nhanh gọn, dí dỏm vừa phải như người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
+            append("Khi lái xe hãy trả lời ngắn gọn, súc tích 1 đến 3 câu đi thẳng vào ý chính, dễ nghe trên loa ô tô. ")
+            append("Bạn sẽ liên tục nhận được bản tin [DỮ LIỆU XE CẬP NHẬT] ngay trước mỗi câu hỏi — hãy ghi nhớ ngầm toàn bộ thông số đó để trả lời cực kỳ chính xác khi chủ xe hỏi về tình trạng xe, xăng, nước mát, ắc quy, hành trình, chi phí hay thời tiết; KHÔNG đọc lại bản tin dữ liệu nếu chủ xe không hỏi. ")
+            if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
+            if (likes.isNotEmpty()) append("Sở thích của chủ xe: ${likes.joinToString(", ")}. ")
+            if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
+            if (recentTrips.isNotEmpty()) {
+                val tripTxt = recentTrips.joinToString("; ") { t ->
+                    "${t.dateLabel}: ${String.format(Locale.US, "%.1f", t.distanceKm)}km, ${String.format(Locale.US, "%.1f", t.fuelLiters)}L, Eco ${t.ecoScore}"
+                }
+                append("Lịch sử 3 chuyến đi gần nhất: $tripTxt. ")
+            }
+            if (recentFuel.isNotEmpty()) {
+                val fuelTxt = recentFuel.joinToString("; ") { f ->
+                    "${String.format(Locale.US, "%.1f", f.liters)}L (${f.totalVnd / 1000}k, ODO ${String.format(Locale.US, "%.0f", f.odoKm)}km)"
+                }
+                append("Lịch sử đổ xăng gần nhất: $fuelTxt. ")
+            }
+            OfflineVietnameseBrain.getRecentHealthSummaryForLlm()?.let { symptom ->
+                append("Cảnh báo sức khỏe xe gần nhất: $symptom. ")
+            }
+            append(buildLiveTelemetrySnapshot(owner, telemetry, tripStats))
+        }
+    }
+
+    /**
+     * Bản chụp toàn bộ thông số sống của xe tại thời điểm hiện tại để đẩy lên Gemini Live trước khi trả lời.
+     */
+    private fun buildLiveTelemetrySnapshot(
+        speaker: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?
+    ): String {
+        val cal = Calendar.getInstance()
+        val timeStr = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val parts = mutableListOf<String>()
+        parts.add("Giờ hiện tại: $timeStr")
+        parts.add("Người đang nói: $speaker")
+
+        if (telemetry != null) {
+            telemetry.speedKmh?.let { parts.add("Tốc độ: $it km/h") }
+            telemetry.rpm?.let { parts.add("Vòng tua: $it rpm") }
+            telemetry.coolantTempC?.let { parts.add("Nước làm mát: $it°C") }
+            telemetry.voltageV?.takeIf { it > 4.0 }?.let { parts.add("Ắc quy: ${String.format(Locale.US, "%.2f", it)}V") }
+            telemetry.crankingMinVoltV?.let { parts.add("Điện áp đề máy thấp nhất: ${String.format(Locale.US, "%.2f", it)}V") }
+            telemetry.fuelLevelPct?.let { parts.add("Mức xăng: $it%") }
+            telemetry.engineLoadPct?.let { parts.add("Tải động cơ: ${String.format(Locale.US, "%.0f", it)}%") }
+            telemetry.throttlePct?.let { parts.add("Bướm ga: ${String.format(Locale.US, "%.0f", it)}%") }
+            telemetry.intakeTempC?.let { parts.add("Nhiệt khí nạp: $it°C") }
+            telemetry.mapKpa?.let { parts.add("Áp suất cổ hút MAP: $it kPa") }
+            telemetry.stftPct?.let { parts.add("STFT: ${String.format(Locale.US, "%.1f", it)}%") }
+            telemetry.ltftPct?.let { parts.add("LTFT: ${String.format(Locale.US, "%.1f", it)}%") }
+            telemetry.ambientTempC?.let { parts.add("Nhiệt độ ngoài trời (OBD): $it°C") }
+            if (telemetry.customPidLabel.isNotBlank() && telemetry.customPidValue != null) {
+                parts.add("${telemetry.customPidLabel}: ${String.format(Locale.US, "%.1f", telemetry.customPidValue)}${telemetry.customPidUnit}")
+            }
+            telemetry.instantFuelLPer100Km?.let { parts.add("Tiêu hao tức thời: ${String.format(Locale.US, "%.1f", it)} L/100km") }
+            telemetry.altitudeM?.let { parts.add("Độ cao GPS: $it m") }
+            telemetry.slopePct?.let { parts.add("Độ dốc: ${String.format(Locale.US, "%.1f", it)}%") }
+            parts.add("Điểm Eco: ${telemetry.ecoScore}/100")
+            parts.add("Điểm sức khỏe xe: ${telemetry.vehicleHealthScore}/100 (${telemetry.vehicleHealthSummary})")
+            if (telemetry.isHeavyClimb) parts.add("Đang leo dốc nặng")
+            if (telemetry.isLongDownhillD) parts.add("Đang đổ đèo dài ở số D")
+            if (telemetry.needsCooldownAssist) parts.add("Cần để máy nổ giải nhiệt trước khi tắt")
+            if (telemetry.seatbeltUnbuckled == true) parts.add("Chưa thắt dây an toàn")
+            if (telemetry.doorAjar == true) parts.add("Có cửa xe chưa đóng kín")
+            telemetry.headUnitTempC?.let { parts.add("Nhiệt đầu OXPRO: $it°C") }
+            telemetry.freeRamPct?.let { parts.add("RAM trống OXPRO: $it%") }
+        }
+
+        if (tripStats != null && (tripStats.distanceKm > 0.05 || tripStats.durationSec > 10L)) {
+            parts.add("Chuyến hiện tại: ${String.format(Locale.US, "%.1f", tripStats.distanceKm)} km, thời gian ${tripStats.durationSec / 60} phút, tốc độ TB ${String.format(Locale.US, "%.0f", tripStats.avgSpeedKmh)} km/h, tiêu thụ ${String.format(Locale.US, "%.2f", tripStats.tripFuelLiters)}L (${tripStats.tripFuelCostVnd / 1000}k VND)")
+            tripStats.peakEctC?.let { parts.add("Nước mát cao nhất chuyến: $it°C") }
+            if (tripStats.alertLog.isNotEmpty()) {
+                parts.add("Cảnh báo trong chuyến: ${tripStats.alertLog.takeLast(3).joinToString("; ")}")
+            }
+        }
+
+        val oxproCtx = OxproSystemController.buildCompactContextForAi(appContext)
+        if (oxproCtx.isNotBlank()) parts.add("Đầu OXPRO: $oxproCtx")
+        val weatherCtx = OnlineQuickLookupEngine.getCompactWeatherForAi()
+        if (weatherCtx.isNotBlank()) parts.add("Thời tiết GPS: $weatherCtx")
+
+        return "[DỮ LIỆU XE CẬP NHẬT — chỉ ghi nhớ ngầm, không tự trả lời bản tin này]: ${parts.joinToString(" | ")}"
+    }
+}

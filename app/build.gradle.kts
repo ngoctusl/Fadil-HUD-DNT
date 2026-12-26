@@ -11,8 +11,8 @@ android {
         applicationId = "com.fadil.obdhud"
         minSdk = 26
         targetSdk = 34
-        versionCode = 158
-        versionName = "3.53.37"
+        versionCode = 162
+        versionName = "3.53.41"
     }
 
     signingConfigs {
@@ -73,4 +73,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("org.apache.commons:commons-compress:1.21")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

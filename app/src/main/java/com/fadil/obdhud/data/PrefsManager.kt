@@ -295,6 +295,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_GEMINI_API_KEY, "") ?: ""
         set(value) = prefs.edit().putString(KEY_GEMINI_API_KEY, value.trim()).apply()
 
+    // Bật tích hợp Gemini Live (WebSocket hai chiều giọng nói trực tiếp khi có mạng, đẩy toàn bộ dữ liệu xe & tự nối lại)
+    var geminiLiveEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GEMINI_LIVE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_GEMINI_LIVE_ENABLED, value).apply()
+
     fun getActiveWakeWords(): List<String> {
         val rawList = customWakeWordsCsv.split(',', ';', '\n')
             .map { it.trim().lowercase() }
@@ -832,6 +837,7 @@ class PrefsManager(context: Context) {
         private const val KEY_WAKE_WORD_ONLY_MODE = "wake_word_only_mode"
         private const val KEY_CUSTOM_WAKE_WORDS = "custom_wake_words"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_GEMINI_LIVE_ENABLED = "gemini_live_enabled"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"

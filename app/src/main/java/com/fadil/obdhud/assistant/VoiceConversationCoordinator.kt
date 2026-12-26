@@ -20,7 +20,9 @@ class VoiceConversationCoordinator(
     private val onSpeak: (text: String, queueAdd: Boolean) -> Unit,
     private val onUiUpdate: (header: String, body: String, durationMs: Long) -> Unit,
     private val onRouteToAssistant: (spokenText: String, speakerName: String?, isAutoTriggered: Boolean) -> Unit,
-    private val isSelfEchoCheck: (String) -> Boolean = { false }
+    private val isSelfEchoCheck: (String) -> Boolean = { false },
+    private val isTtsSpeakingCheck: () -> Boolean = { false },
+    private val onInterruptTts: () -> Unit = {}
 ) {
 
     private enum class NamingState {
@@ -28,6 +30,12 @@ class VoiceConversationCoordinator(
         AWAITING_NAME_FROM_OWNER,
         AWAITING_NAME_CONFIRMATION
     }
+
+    private data class QueuedFollowUp(
+        val cleanedText: String,
+        val speakerLabel: String,
+        val queuedAtMs: Long
+    )
 
     private data class PendingStranger(
         val embedding: FloatArray,
@@ -47,6 +55,7 @@ class VoiceConversationCoordinator(
     private var lastNonOwnerReminderMs = 0L
     @Volatile private var lastAssistantReplyMs = 0L
     @Volatile private var lastBargeInMs = 0L
+    @Volatile private var queuedFollowUp: QueuedFollowUp? = null
     private var lastUnclearAskMs = 0L
 
     private fun resolveOwnerLabel(owner: SpeakerVoiceprintStore.VoiceProfile? = voiceprintStore.getOwnerProfile()): String {
@@ -77,16 +86,39 @@ class VoiceConversationCoordinator(
     }
 
     /**
+     * Lấy ra câu hỏi có nghĩa đã được nghe ngầm & xếp hàng trong lúc Fadil đang đọc dở câu trước,
+     * để nối tiếp trả lời mượt mà ngay sau khi câu trước kết thúc.
+     */
+    fun consumeQueuedFollowUp(): Pair<String, String>? {
+        synchronized(stateLock) {
+            val q = queuedFollowUp ?: return null
+            queuedFollowUp = null
+            val now = System.currentTimeMillis()
+            if (now - q.queuedAtMs > QUEUED_FOLLOW_UP_TTL_MS) return null
+            lastAssistantReplyMs = now
+            return q.cleanedText to q.speakerLabel
+        }
+    }
+
+    fun clearQueuedFollowUp() {
+        synchronized(stateLock) {
+            queuedFollowUp = null
+        }
+    }
+
+    /**
      * Chủ động hỏi lại một cách tự nhiên khi mic bắt được tiếng người nhưng bị lẫn ồn/nghe chưa rõ
      * (chỉ kích hoạt khi đang trong mạch trò chuyện 25s hoặc đang chờ đặt tên để không làm phiền khi im lặng).
      */
     fun onUnclearUtterance(rawFragment: String, voicedFrames: Int) {
         synchronized(stateLock) {
+            // Không bao giờ hỏi lại vớ vẩn khi TTS đang nói hoặc khi chỉ là tiếng ồn cabin bình thường
+            if (isTtsSpeakingCheck()) return
             val now = System.currentTimeMillis()
-            val inActiveDialog = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS || namingState != NamingState.IDLE
-            if (!inActiveDialog) return
+            val waitingOwnerNaming = namingState != NamingState.IDLE
+            if (!waitingOwnerNaming) return
             if (now - lastUnclearAskMs < UNCLEAR_ASK_COOLDOWN_MS) return
-            if (voicedFrames < 6 && rawFragment.isBlank()) return
+            if (voicedFrames < 10 && rawFragment.isBlank()) return
             askToRepeatNaturally(resolveOwnerLabel(), now)
         }
     }
@@ -121,7 +153,8 @@ class VoiceConversationCoordinator(
         spokenRaw: String,
         sample: SpeakerVoiceprintEngine.VoiceprintSample,
         match: SpeakerVoiceprintStore.MatchResult,
-        isMusicPlaying: Boolean = false
+        isMusicPlaying: Boolean = false,
+        capturedDuringTts: Boolean = false
     ): Boolean {
         val spoken = spokenRaw.trim()
         if (spoken.length < 2) return false
@@ -278,36 +311,66 @@ class VoiceConversationCoordinator(
             }
         }
 
-        val justBargedIn = (now - lastBargeInMs) <= 8_000L
-        if ((justBargedIn || inFollowUpWindow) && isStopAssistantPhrase(cleanedText)) {
-            // Người dùng vừa ngắt lời để bảo dừng ("Thôi", "Dừng lại", "Đủ rồi", "Im đi") -> giữ im lặng gọn gàng như Gemini Live!
+        val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
+        val heardLabel = speakerName ?: ownerLabel
+        val ttsActiveNow = capturedDuringTts || isTtsSpeakingCheck()
+
+        // === XỬ LÝ THÔNG MINH KHI FADIL ĐANG ĐỌC DỞ CÂU TRẢ LỜI ===
+        // 1. Lệnh dừng hẳn ("Thôi", "Dừng lại", "Đủ rồi", "Im đi") -> ngắt TTS ngay lập tức
+        if (isStopAssistantPhrase(cleanedText) && (ttsActiveNow || (now - lastBargeInMs) <= 8_000L || inFollowUpWindow)) {
+            if (ttsActiveNow) onInterruptTts()
+            clearQueuedFollowUp()
             lastAssistantReplyMs = 0L
             lastBargeInMs = 0L
             onUiUpdate("🤫 Đã dừng đọc", "Dạ em dừng rồi ạ.", 2_000L)
             return true
         }
 
-        val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
+        if (ttsActiveNow) {
+            // 2. Câu quan trọng / thay đổi ý trả lời / lệnh điều khiển xe trực tiếp -> ngắt TTS và xử lý ngay!
+            if (isUrgentOrIntentChangingCommand(spoken, cleanedText, hasWake)) {
+                onInterruptTts()
+                clearQueuedFollowUp()
+                lastAssistantReplyMs = now
+                onUiUpdate("🗣️ Đã nghe $heardLabel", "“$cleanedText”", 3_500L)
+                onRouteToAssistant(cleanedText, heardLabel, false)
+                return true
+            }
+            // 3. Câu hỏi có nghĩa bình thường -> KHÔNG cắt ngang câu đang đọc; xếp hàng để trả lời nối tiếp ngay sau khi đọc xong!
+            if (isMeaningfulFollowUpDuringTts(cleanedText)) {
+                synchronized(stateLock) {
+                    queuedFollowUp = QueuedFollowUp(
+                        cleanedText = cleanedText,
+                        speakerLabel = heardLabel,
+                        queuedAtMs = now
+                    )
+                    lastAssistantReplyMs = now
+                }
+                return true
+            }
+            // 4. Tiếng ồn / từ đệm ngắn / âm rác hiểu nhầm trong lúc đang đọc -> BỎ QUA HOÀN TOÀN!
+            return false
+        }
+
+        // === XỬ LÝ KHI KHÔNG ĐANG PHÁT TTS ===
+        // Lọc bỏ triệt để tiếng ồn/từ đệm vô nghĩa (chỉ hỏi lại nếu chủ xe chủ động gọi rõ tên xe mà phần sau bị nhiễu)
+        if (!hasWake && isNoiseOrMeaninglessFragment(cleanedText)) {
+            return false
+        }
         val isRecognizedOwnerOrSingleDriver = (effectiveProfile?.isOwner == true) || (owner == null)
-        // Nếu người dùng vừa gọi tên xe hoặc đang trò chuyện 25s mà câu nghe bị cụt lủn / nhiễu -> hỏi lại tự nhiên
-        if ((hasWake || inFollowUpWindow) && isGarbledFragment(cleanedText) && (now - lastUnclearAskMs) >= UNCLEAR_ASK_COOLDOWN_MS) {
-            askToRepeatNaturally(speakerName ?: ownerLabel, now)
+        if (hasWake && isGarbledFragment(cleanedText) && (now - lastUnclearAskMs) >= UNCLEAR_ASK_COOLDOWN_MS) {
+            askToRepeatNaturally(heardLabel, now)
             return true
         }
-        // Khi tắt "Chỉ trả lời khi gọi tên" (chế độ nói chuyện tự nhiên không cần gọi trước):
-        // Mọi câu nói trọn nghĩa (của chủ xe hoặc khi không bật lọc chỉ giọng đã đặt tên) đều được trả lời trực tiếp đúng ngữ cảnh, KHÔNG bị nuốt im lặng!
         val allowOpenHandsFree = !prefs.wakeWordOnlyMode && isMeaningfulSentence(cleanedText) &&
             (isRecognizedOwnerOrSingleDriver || !prefs.onlyReplyNamedVoices || effectiveProfile?.isNamed == true)
         if (!hasWake && !inFollowUpWindow && !allowOpenHandsFree && isGarbledFragment(cleanedText)) {
             return false
         }
         lastAssistantReplyMs = now
-        // Luôn hiện câu vừa nghe được trên cùng widget trả lời (chỉ sau khi đã lọc tự vọng TTS & quyền trả lời)
-        val heardLabel = speakerName ?: ownerLabel
         onUiUpdate("🗣️ Đã nghe $heardLabel", "“$cleanedText”", 3_500L)
-        // Trả lời trực tiếp đúng ngữ cảnh khi nói rảnh tay trọn câu, gọi tên xe, hoặc đang trong mạch hội thoại 25s
         val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow && !allowOpenHandsFree
-        onRouteToAssistant(cleanedText, speakerName ?: ownerLabel, treatAsAutoAmbient)
+        onRouteToAssistant(cleanedText, heardLabel, treatAsAutoAmbient)
         return true
     }
 
@@ -424,6 +487,53 @@ class VoiceConversationCoordinator(
             candidateName = null
             stateUpdatedMs = 0L
         }
+    }
+
+    /**
+     * Xác định câu nói trong lúc TTS đang trả lời có phải lệnh quan trọng / thay đổi ý trả lời
+     * cần ngắt giọng ngay lập tức hay không.
+     */
+    private fun isUrgentOrIntentChangingCommand(rawSpoken: String, cleaned: String, hasWake: Boolean): Boolean {
+        val f = foldVi(cleaned)
+        if (f.isBlank()) return false
+        if (isStopAssistantPhrase(cleaned)) return true
+        // Các cụm từ chuyển hướng / sửa ý / dừng gấp
+        if (INTENT_CHANGE_PHRASES.any { f.contains(it) }) return true
+        // Lệnh điều khiển xe, nhạc, dẫn đường, âm lượng, gọi điện trực tiếp
+        if (isDirectCarOrMediaCommand(rawSpoken) || isDirectCarOrMediaCommand(cleaned)) return true
+        // Chủ động gọi tên xe + kèm một câu yêu cầu mới có nghĩa (VD: "Fadil ơi, đổi sang...")
+        if (hasWake && isMeaningfulFollowUpDuringTts(cleaned)) return true
+        return false
+    }
+
+    /**
+     * Kiểm tra câu nói nghe ngầm trong lúc TTS đang nói có thực sự có nghĩa để xếp hàng trả lời nối tiếp hay không.
+     * Lọc gắt tiếng ồn cabin, âm vọng ngắn và từ đệm vớ vẩn.
+     */
+    private fun isMeaningfulFollowUpDuringTts(text: String): Boolean {
+        if (isNoiseOrMeaninglessFragment(text)) return false
+        val folded = foldVi(text)
+        val words = folded.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
+        if (words.size >= 3 && folded.length >= 9) {
+            val meaningfulWords = words.count { it !in NOISE_ONLY_FILLERS }
+            return meaningfulWords >= 2
+        }
+        if (words.size == 2 && folded.length >= 6) {
+            return FOLLOW_UP_QUESTION_HINTS.any { folded.contains(it) }
+        }
+        return false
+    }
+
+    private fun isNoiseOrMeaninglessFragment(text: String): Boolean {
+        val t = text.trim()
+        if (t.length < 2) return true
+        val folded = foldVi(t)
+        if (folded.isBlank()) return true
+        val words = folded.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
+        if (words.isEmpty()) return true
+        if (words.all { it in NOISE_ONLY_FILLERS }) return true
+        if (words.size == 1 && folded.length <= 3 && folded !in SHORT_VALID_SINGLE_WORDS) return true
+        return false
     }
 
     private fun isStopAssistantPhrase(text: String): Boolean {
@@ -585,7 +695,29 @@ class VoiceConversationCoordinator(
         private const val NAMING_TIMEOUT_MS = 22_000L
         private const val STRANGER_ASK_COOLDOWN_MS = 360_000L
         private const val FOLLOW_UP_WINDOW_MS = 25_000L
+        private const val QUEUED_FOLLOW_UP_TTL_MS = 45_000L
         private const val UNCLEAR_ASK_COOLDOWN_MS = 10_000L
+
+        private val INTENT_CHANGE_PHRASES = listOf(
+            "khoan da", "khoan", "doi da", "doi chut", "tu tu", "khong phai", "nham roi", "sai roi",
+            "doi cau hoi", "hoi cai khac", "noi cai khac", "bo qua", "dung doc nua", "thoi bo qua",
+            "nghe nay", "nghe day", "chuyen sang", "tra loi cai khac", "khong dung y", "y anh la", "y minh la", "y em la"
+        )
+
+        private val FOLLOW_UP_QUESTION_HINTS = listOf(
+            "may gio", "bao nhieu", "o dau", "the nao", "tai sao", "vi sao", "la gi", "la ai",
+            "con gi", "the con", "vay con", "ke tiep", "noi tiep", "noi ro", "giai thich", "vi du",
+            "thoi tiet", "nhiet do", "xang", "lop", "ac quy", "nuoc mat", "toc do", "bao xa"
+        )
+
+        private val NOISE_ONLY_FILLERS = setOf(
+            "a", "o", "e", "i", "u", "uh", "um", "ah", "oh", "ha", "ho", "hi", "he", "ua", "oi", "ay", "da", "vang",
+            "nhi", "nhe", "nha", "ne", "nay", "day", "roi", "the", "vay", "la", "cai", "mot", "thi", "ma", "va"
+        )
+
+        private val SHORT_VALID_SINGLE_WORDS = setOf(
+            "co", "khong", "ok", "thoi", "dung", "tiep", "hat", "tho", "bat", "tat"
+        )
 
         private val WAKE_WORDS = listOf(
             "fadil", "pha điu", "pha điêu", "pha đin", "pha diu", "xe ơi", "trợ lý"

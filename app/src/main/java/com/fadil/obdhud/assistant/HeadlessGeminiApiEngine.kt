@@ -249,25 +249,32 @@ object HeadlessGeminiApiEngine {
         }
     }
 
+    private val REGEX_MD_MARKERS = Regex("""[*_`#~]+""")
+    private val REGEX_BULLET_PREFIX = Regex("""(?m)^\s*[-•]\s+""")
+    private val REGEX_WHITESPACE = Regex("""\s+""")
+    private val REGEX_MULTI_NEWLINE = Regex("""\n{3,}""")
+    private val REGEX_ANY_NEWLINE = Regex("""\n+""")
+    private val REGEX_DUP_PUNCT_DOT = Regex("""([!?.,:;])\s*\.""")
+
     private fun sanitizeForSpokenTts(raw: String): String {
         val cleaned = raw
             .replace("\r\n", "\n")
-            .replace(Regex("""[*_`#~]+"""), "")
-            .replace(Regex("""(?m)^\s*[-•]\s+"""), "")
+            .replace(REGEX_MD_MARKERS, "")
+            .replace(REGEX_BULLET_PREFIX, "")
             .trim()
         val lines = cleaned.split("\n").map { it.trim() }
         val shortVerseLines = lines.count { l ->
-            val wc = l.split(Regex("""\s+""")).count { it.isNotBlank() }
+            val wc = l.split(REGEX_WHITESPACE).count { it.isNotBlank() }
             wc in 4..10 && !l.endsWith(":")
         }
         return if (shortVerseLines >= 2) {
             // Giữ nguyên ngắt dòng thơ để TtsAlertEngine tự nhận diện nhịp thơ & bật nhạc đệm êm
-            cleaned.replace(Regex("""\n{3,}"""), "\n\n").take(680)
+            cleaned.replace(REGEX_MULTI_NEWLINE, "\n\n").take(680)
         } else {
             cleaned
-                .replace(Regex("""\n+"""), ". ")
-                .replace(Regex("""([!?.,:;])\s*\."""), "$1")
-                .replace(Regex("""\s+"""), " ")
+                .replace(REGEX_ANY_NEWLINE, ". ")
+                .replace(REGEX_DUP_PUNCT_DOT, "$1")
+                .replace(REGEX_WHITESPACE, " ")
                 .trim()
                 .take(460)
         }

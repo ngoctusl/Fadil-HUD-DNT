@@ -40,7 +40,8 @@ class HeadlessVoiceAssistant(
     private val onPauseAmbientMic: (paused: Boolean) -> Unit,
     private val onActiveListeningChanged: (active: Boolean) -> Unit = {},
     private val onManualMicStateChanged: (AlwaysOnVoiceWatcher.MicVisualState?) -> Unit = {},
-    private val onMicLevelChanged: (Float) -> Unit = {}
+    private val onMicLevelChanged: (Float) -> Unit = {},
+    private val onTryGeminiLiveTurn: ((spokenText: String, speakerName: String, telemetry: TelemetryData?, tripStats: TripStats?) -> Boolean)? = null
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -459,11 +460,19 @@ class HeadlessVoiceAssistant(
         val onlineNow = isOnline()
         val isDetLocal = OfflineVietnameseBrain.isDeterministicLocalQuery(spoken)
         val isLiveWeb = OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
-        val canUseHeadlessAi = HeadlessGeminiApiEngine.hasApiKey(context) &&
+        val useGeminiLive = PrefsManager(context).geminiLiveEnabled &&
+            onTryGeminiLiveTurn != null &&
+            HeadlessGeminiApiEngine.hasApiKey(context) &&
+            onlineNow &&
+            spoken.trim().length >= 3 &&
+            !isLiveWeb
+        val canUseHeadlessAi = useGeminiLive || (
+            HeadlessGeminiApiEngine.hasApiKey(context) &&
             onlineNow &&
             spoken.trim().length >= 4 &&
             !isDetLocal &&
             !isLiveWeb
+        )
 
         if (canUseHeadlessAi) {
             val appCtxAi = context.applicationContext
@@ -471,9 +480,24 @@ class HeadlessVoiceAssistant(
             val telSnap = telemetry
             val tripSnap = trip
             awaitingAsyncNetworkReply = true
-            onVoiceUiUpdate("✨ Fadil AI", "Đang suy nghĩ câu trả lời tự nhiên...", false, 4_500L)
+            val loadingTitle = if (useGeminiLive) "⚡ Gemini Live • $resolvedSpeaker" else "✨ Fadil AI"
+            val loadingBody = if (useGeminiLive) "Đang đẩy dữ liệu xe & kết nối trực tiếp..." else "Đang suy nghĩ câu trả lời tự nhiên..."
+            onVoiceUiUpdate(loadingTitle, loadingBody, false, 4_500L)
             scheduleBusyReleaseAndDrain(180)
             aiNetworkExecutor.execute {
+                if (useGeminiLive) {
+                    val sentToLive = runCatching {
+                        onTryGeminiLiveTurn?.invoke(spoken, resolvedSpeaker, telSnap, tripSnap) == true
+                    }.getOrDefault(false)
+                    if (sentToLive) {
+                        mainHandler.post {
+                            if (reqId == requestSeq.get()) {
+                                awaitingAsyncNetworkReply = false
+                            }
+                        }
+                        return@execute
+                    }
+                }
                 val aiReply = runCatching {
                     HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
                 }.getOrNull()

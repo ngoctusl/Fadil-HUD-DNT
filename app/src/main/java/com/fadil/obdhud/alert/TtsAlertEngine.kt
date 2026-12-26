@@ -1718,7 +1718,7 @@ class TtsAlertEngine(
         private val REGEX_TECH_LINE = Regex("""\d+\s*(km/h|°c|rpm|%|vôn|v\b|mm|bar|lit|lít|nghìn|triệu|đồng)|https?://|p0\d{3}""")
         private val REGEX_NON_AZ = Regex("[^a-z]")
         private val REGEX_VOWEL_TAIL = Regex("""[aeiouy]+[a-z]*$""")
-        private val REGEX_SOFT_PAUSE = Regex("""(?i)\b(ơi|nha|nhé|nè)\s+(?![,\.!\?])""")
+        private val REGEX_SOFT_PAUSE = Regex("""(?i)(?<![\p{L}\p{N}])(ơi|nha|nhé|nè)(?![\p{L}\p{N}])\s+(?![,\.!\?])""")
         private val REGEX_MULTI_COMMA = Regex("""\s*,\s*,+""")
 
         private val TTS_NORMALIZE_RULES: List<Pair<Regex, String>> = listOf(
@@ -1729,7 +1729,7 @@ class TtsAlertEngine(
             Regex("""(?i)\b(jpy)\b""") to "yên Nhật",
             Regex("""(?i)\b(btc)\b""") to "bít coi",
             Regex("""(?i)\b(eth)\b""") to "ê thê ri um",
-            Regex("""(?i)\b(vn[dđ])\b""") to "đồng",
+            Regex("""(?i)(?<![\p{L}\p{N}])(vn[dđ])(?![\p{L}\p{N}])""") to "đồng",
             Regex("""(?i)°\s*c\b""") to " độ xê",
             Regex("""(?i)vin\s*fast\s+fadil""") to "Vin phát Pha điu",
             Regex("""(?i)\bfadil\b""") to "Pha điu",

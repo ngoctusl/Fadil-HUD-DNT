@@ -86,6 +86,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         updatePermissionStatusTexts()
         updateOxproPermissionCard()
+        renderVoiceAiModelStatus(VoiceModelDownloader.refreshStatus(this))
         OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, lifecycleScope)
     }
 
@@ -237,6 +238,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
         binding.etCustomWakeWords.setText(prefs.customWakeWordsCsv)
         binding.etGeminiApiKey.setText(prefs.geminiApiKey)
+        binding.swGeminiLiveEnabled.isChecked = prefs.geminiLiveEnabled
+        binding.swGeminiLiveEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked && binding.etGeminiApiKey.text?.toString().orEmpty().trim().length < 20) {
+                Toast.makeText(this, "💡 Hãy dán Gemini API Key (AIza...) ở ô trên để bật Gemini Live khi có mạng nhé!", Toast.LENGTH_LONG).show()
+            }
+        }
         binding.btnTestGeminiKey.setOnClickListener {
             val rawKey = binding.etGeminiApiKey.text?.toString().orEmpty().trim()
             binding.btnTestGeminiKey.isEnabled = false
@@ -311,13 +318,24 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnDownloadVoiceAi.setOnClickListener {
             val cur = VoiceModelDownloader.refreshStatus(this)
             if (cur.allReady) {
-                Toast.makeText(this, "✅ Đã tải đầy đủ bản AI 68M (70.000h) + VAD + CAM++ rồi!", Toast.LENGTH_SHORT).show()
+                renderVoiceAiModelStatus(cur)
+                Toast.makeText(this, "✅ Đang dùng bản AI mới nhất (Zipformer 68M • 70.000h) rồi!", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "Đang tải gói AI giọng nói Zipformer 68M (~60 MB)...", Toast.LENGTH_LONG).show()
+                val startMsg = if (cur.asr68mReady) {
+                    "Đang tải bổ sung mô-đun VAD / CAM++..."
+                } else {
+                    "Đang tải gói AI giọng nói Zipformer 68M (~60 MB)..."
+                }
+                Toast.makeText(this, startMsg, Toast.LENGTH_LONG).show()
                 VoiceModelDownloader.ensureModelsAsync(this, lifecycleScope) {
                     runOnUiThread {
-                        renderVoiceAiModelStatus(VoiceModelDownloader.refreshStatus(this))
-                        Toast.makeText(this, "✅ Đã tải xong gói AI giọng nói 68M!", Toast.LENGTH_LONG).show()
+                        val refreshed = VoiceModelDownloader.refreshStatus(this)
+                        renderVoiceAiModelStatus(refreshed)
+                        if (refreshed.allReady) {
+                            Toast.makeText(this, "✅ Đã nâng cấp lên bản AI mới nhất (Zipformer 68M • 70.000h)!", Toast.LENGTH_LONG).show()
+                        } else if (refreshed.lastError.isNotBlank()) {
+                            Toast.makeText(this, "⚠️ ${refreshed.lastError}", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
@@ -727,6 +745,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked
         prefs.customWakeWordsCsv = binding.etCustomWakeWords.text?.toString().orEmpty()
         prefs.geminiApiKey = binding.etGeminiApiKey.text?.toString().orEmpty()
+        prefs.geminiLiveEnabled = binding.swGeminiLiveEnabled.isChecked
         prefs.curiousStrangerNamingEnabled = binding.swCuriousStrangerNaming.isChecked
         prefs.bargeInPriorityListenEnabled = binding.swBargeInListen.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
@@ -783,18 +802,30 @@ class SettingsActivity : AppCompatActivity() {
         }
         val vadLabel = if (st.sileroReady) "✅ VAD" else "❌ VAD"
         val camLabel = if (st.camPlusReady) "✅ CAM++" else "❌ CAM++"
-        val detail = if (st.downloading && st.progressText.isNotBlank()) {
-            "⏳ ${st.progressText}"
-        } else {
-            "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel"
+        val detail = when {
+            st.downloading && st.progressText.isNotBlank() -> "⏳ ${st.progressText}"
+            st.allReady -> "✅ AI Giọng nói: Đang dùng bản mới nhất (Zipformer 68M • 70.000h • VAD • CAM++)"
+            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel
+⚠️ ${st.lastError}"
+            else -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel"
         }
         binding.tvVoiceAiModelStatus.text = detail
-        binding.btnDownloadVoiceAi.isEnabled = !st.downloading
-        binding.btnDownloadVoiceAi.text = when {
-            st.downloading -> "⏳ Đang tải..."
-            st.allReady -> "✅ Đã đủ 68M"
-            st.asrReady -> "⬆️ Nâng lên 68M"
-            else -> "⬇️ Tải AI 68M"
+        binding.tvVoiceAiModelStatus.setTextColor(
+            if (st.allReady && !st.downloading) android.graphics.Color.parseColor("#4ADE80")
+            else android.graphics.Color.parseColor("#E2E8F0")
+        )
+        if (st.allReady && !st.downloading) {
+            // Đã nâng cấp đầy đủ bản mới nhất -> ẩn hẳn nút nâng cấp để giao diện gọn gàng
+            binding.btnDownloadVoiceAi.visibility = android.view.View.GONE
+        } else {
+            binding.btnDownloadVoiceAi.visibility = android.view.View.VISIBLE
+            binding.btnDownloadVoiceAi.isEnabled = !st.downloading
+            binding.btnDownloadVoiceAi.text = when {
+                st.downloading -> "⏳ Đang tải..."
+                st.asr68mReady -> "⬇️ Tải VAD/CAM++"
+                st.asrReady -> "⬆️ Nâng lên 68M"
+                else -> "⬇️ Tải AI 68M"
+            }
         }
     }
 
@@ -833,7 +864,8 @@ class SettingsActivity : AppCompatActivity() {
         val ownerName = getConfiguredOwnerName()
         val aiStatus = VoiceModelDownloader.refreshStatus(this)
         val aiBadge = when {
-            aiStatus.allReady -> "🧠 AI 68M"
+            aiStatus.allReady -> "✅ AI 68M mới nhất"
+            aiStatus.asr68mReady -> "🧠 AI 68M"
             aiStatus.asrReady && aiStatus.voiceIdReady -> "🧠 AI 30M"
             aiStatus.voiceIdReady -> "🧠 CAM++"
             else -> "⚡ DSP"
@@ -876,11 +908,22 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton("Đóng", null)
 
         if (!aiStatus.allReady) {
-            builder.setNeutralButton(if (aiStatus.asrReady) "⬆️ Nâng cấp AI 68M" else "⬇️ Tải AI 68M") { _, _ ->
-                Toast.makeText(this, "Đang tải ngầm gói AI ONNX bản 68M (~60 MB) khi có mạng...", Toast.LENGTH_LONG).show()
+            val btnLabel = when {
+                aiStatus.asr68mReady -> "⬇️ Tải thêm VAD/CAM++"
+                aiStatus.asrReady -> "⬆️ Nâng cấp AI 68M"
+                else -> "⬇️ Tải AI 68M"
+            }
+            builder.setNeutralButton(btnLabel) { _, _ ->
+                Toast.makeText(this, "Đang tải ngầm gói AI ONNX mới nhất (~60 MB)...", Toast.LENGTH_LONG).show()
                 VoiceModelDownloader.ensureModelsAsync(this, lifecycleScope) {
                     runOnUiThread {
-                        Toast.makeText(this, "✅ Đã cập nhật gói AI giọng nói Offline!", Toast.LENGTH_LONG).show()
+                        val refreshed = VoiceModelDownloader.refreshStatus(this)
+                        renderVoiceAiModelStatus(refreshed)
+                        if (refreshed.allReady) {
+                            Toast.makeText(this, "✅ Đã cập nhật bản AI 68M mới nhất!", Toast.LENGTH_LONG).show()
+                        } else if (refreshed.lastError.isNotBlank()) {
+                            Toast.makeText(this, "⚠️ ${refreshed.lastError}", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }

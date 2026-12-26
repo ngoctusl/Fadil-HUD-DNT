@@ -55,6 +55,23 @@ object OnlineQuickLookupEngine {
 
     private const val WEATHER_CACHE_TTL_MS = 25L * 60L * 1000L
 
+    private val REGEX_NEWS_PREFIX = Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(biết|xem|hỏi|nghe)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)""")
+    private val REGEX_NEWS_FILLER = Regex("""(?<![\p{L}\p{N}])(nhé|nha|ạ|đi em|đi)(?![\p{L}\p{N}])""")
+    private val REGEX_PUNCT_SIMPLE = Regex("""[?!.,]+""")
+    private val REGEX_WHITESPACE = Regex("""\s+""")
+    private val REGEX_RSS_ITEM_TITLE = Regex("""<item>[\s\S]*?<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>""", RegexOption.IGNORE_CASE)
+    private val REGEX_WEATHER_CITY = Regex("""(?i)(?:thời tiết|nhiệt độ|trời)\s+(?:ở|tại|khu vực)\s+([\p{L}\s]{2,32}?)(?:\s+(?:hôm nay|ngày mai|bây giờ|hiện tại|có mưa|thế nào|sao|không|nhé|nha|ạ)|[?!.]|$)""")
+    private val REGEX_WIKI_PREFIX = Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(hỏi|biết)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+hiểu\s+về\s+|kể\s+về\s+|giải\s+thích\s+)""")
+    private val REGEX_WIKI_FILLER = Regex("""(?<![\p{L}\p{N}])(là gì|là ai|ở đâu|như thế nào|có nghĩa là gì|bao nhiêu|nhé|nha|ạ)(?![\p{L}\p{N}])""")
+    private val REGEX_SENTENCE_SPLIT = Regex("""(?<=[.!?])\s+""")
+    private val PLACE_QUERY_REPLACEMENTS = listOf(
+        Regex("""(?i)(?<![\p{L}\p{N}])(gần đây|gần nhất|quanh đây|xung quanh|cho anh|cho em|cho mình|giúp anh|giúp mình|với|nhé|nha|ạ)(?![\p{L}\p{N}])""") to " ",
+        Regex("""(?i)(?<![\p{L}\p{N}])cây xăng(?![\p{L}\p{N}])""") to "trạm xăng",
+        Regex("""(?i)(?<![\p{L}\p{N}])quán ăn(?![\p{L}\p{N}])""") to "nhà hàng quán ăn",
+        Regex("""(?i)(?<![\p{L}\p{N}])sửa xe(?![\p{L}\p{N}])""") to "gara ô tô"
+    )
+    private val REGEX_HTML_ENTITY_NUM = Regex("""&#(\d+);""")
+
     /**
      * Tải ngầm thời tiết thực tế theo GPS xe (chạy song song trong lúc chờ lời chào, không bao giờ làm trễ tiếng).
      */
@@ -403,10 +420,10 @@ object OnlineQuickLookupEngine {
 
     private fun fetchGoogleNewsRssAnswer(rawQuery: String, isGeneralHeadlines: Boolean): String? {
         val cleanQ = rawQuery.lowercase(Locale("vi", "VN"))
-            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(biết|xem|hỏi|nghe)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)"""), "")
-            .replace(Regex("""\b(nhé|nha|ạ|đi em|đi)\b"""), "")
-            .replace(Regex("""[?!.,]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(REGEX_NEWS_PREFIX, "")
+            .replace(REGEX_NEWS_FILLER, "")
+            .replace(REGEX_PUNCT_SIMPLE, " ")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
         val url = if (isGeneralHeadlines || cleanQ.length < 3) {
             "https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi"
@@ -414,8 +431,7 @@ object OnlineQuickLookupEngine {
             "https://news.google.com/rss/search?q=${Uri.encode(cleanQ)}&hl=vi&gl=VN&ceid=VN:vi"
         }
         val xml = httpGetText(url, timeoutMs = 3_500) ?: return null
-        val itemRegex = Regex("""<item>[\s\S]*?<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>""", RegexOption.IGNORE_CASE)
-        val titles = itemRegex.findAll(xml)
+        val titles = REGEX_RSS_ITEM_TITLE.findAll(xml)
             .map { m ->
                 val rawTitle = decodeHtmlEntities(m.groupValues[1]).trim()
                 // Bỏ đuôi " - Tên báo" để đọc giọng nói tự nhiên hơn
@@ -437,7 +453,7 @@ object OnlineQuickLookupEngine {
     }
 
     private fun extractWeatherCity(raw: String): String? {
-        val m = Regex("""(?i)(?:thời tiết|nhiệt độ|trời)\s+(?:ở|tại|khu vực)\s+([\p{L}\s]{2,32}?)(?:\s+(?:hôm nay|ngày mai|bây giờ|hiện tại|có mưa|thế nào|sao|không|nhé|nha|ạ)|[?!.]|$)""").find(raw)
+        val m = REGEX_WEATHER_CITY.find(raw)
         val city = m?.groupValues?.get(1)?.trim()
         return city?.takeIf { it.length >= 2 && !it.equals("ngoài trời", ignoreCase = true) && !it.equals("đây", ignoreCase = true) }
     }
@@ -500,10 +516,10 @@ object OnlineQuickLookupEngine {
 
     private fun fetchVietnameseWikiSummary(rawQuery: String): String? {
         val topic = rawQuery.lowercase(Locale("vi", "VN"))
-            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(hỏi|biết)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+hiểu\s+về\s+|kể\s+về\s+|giải\s+thích\s+)"""), "")
-            .replace(Regex("""\b(là gì|là ai|ở đâu|như thế nào|có nghĩa là gì|bao nhiêu|nhé|nha|ạ)\b"""), "")
-            .replace(Regex("""[?!.,]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(REGEX_WIKI_PREFIX, "")
+            .replace(REGEX_WIKI_FILLER, "")
+            .replace(REGEX_PUNCT_SIMPLE, " ")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
         if (topic.length < 2) return null
 
@@ -531,23 +547,17 @@ object OnlineQuickLookupEngine {
             val extract = obj.optString("extract").trim()
             if (extract.length < 20) return null
             // Rút gọn 2 câu đầu để đọc bằng giọng nói trên xe dễ nghe, không dài dòng
-            val sentences = extract.split(Regex("""(?<=[.!?])\s+""")).filter { it.isNotBlank() }
+            val sentences = extract.split(REGEX_SENTENCE_SPLIT).filter { it.isNotBlank() }
             sentences.take(2).joinToString(" ").take(320)
         }.getOrNull()
     }
 
     private fun normalizePlaceQuery(raw: String): String {
         var q = raw.trim()
-        val replacements = listOf(
-            Regex("""(?i)\b(gần đây|gần nhất|quanh đây|xung quanh|cho anh|cho em|cho mình|giúp anh|giúp mình|với|nhé|nha|ạ)\b""") to " ",
-            Regex("""(?i)\bcây xăng\b""") to "trạm xăng",
-            Regex("""(?i)\bquán ăn\b""") to "nhà hàng quán ăn",
-            Regex("""(?i)\bsửa xe\b""") to "gara ô tô"
-        )
-        for ((rx, rep) in replacements) {
+        for ((rx, rep) in PLACE_QUERY_REPLACEMENTS) {
             q = q.replace(rx, rep)
         }
-        return q.replace(Regex("""\s+"""), " ").trim()
+        return q.replace(REGEX_WHITESPACE, " ").trim()
     }
 
     private fun weatherCodeToVi(code: Int): String = when (code) {
@@ -587,10 +597,10 @@ object OnlineQuickLookupEngine {
             .replace("&rsquo;", "'")
             .replace("&ldquo;", "\"")
             .replace("&rdquo;", "\"")
-        return Regex("""&#(\d+);""").replace(named) { m ->
+        return REGEX_HTML_ENTITY_NUM.replace(named) { m ->
             val code = m.groupValues[1].toIntOrNull()
             if (code != null && code in 32..65535) code.toChar().toString() else " "
-        }.replace(Regex("""\s+"""), " ")
+        }.replace(REGEX_WHITESPACE, " ")
     }
 
     private fun httpGetText(urlStr: String, timeoutMs: Int): String? {

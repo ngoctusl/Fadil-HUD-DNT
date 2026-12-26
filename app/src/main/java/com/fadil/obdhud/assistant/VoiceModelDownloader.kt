@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,7 +54,8 @@ object VoiceModelDownloader {
         val asrReady: Boolean = false,
         val asr68mReady: Boolean = false,
         val downloading: Boolean = false,
-        val progressText: String = ""
+        val progressText: String = "",
+        val lastError: String = ""
     ) {
         val voiceIdReady: Boolean get() = sileroReady && camPlusReady
         val allReady: Boolean get() = sileroReady && camPlusReady && asr68mReady
@@ -62,6 +64,8 @@ object VoiceModelDownloader {
     private val _status = MutableStateFlow(ModelStatus())
     val status: StateFlow<ModelStatus> = _status.asStateFlow()
     private val isDownloading = AtomicBoolean(false)
+    // Scope chạy nền độc lập để không bao giờ bị hủy ngang khi người dùng đóng màn hình Cài đặt
+    private val downloaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun modelDir(context: Context): File = File(context.filesDir, "voice_models").apply { mkdirs() }
     fun sileroFile(context: Context): File = File(modelDir(context), "silero_vad.onnx")
@@ -103,15 +107,18 @@ object VoiceModelDownloader {
         val asr30Ok = !asr68Ok && isViAsrLegacy30mReady(context)
         val asrAnyOk = asr68Ok || asr30Ok
         val cur = _status.value
+        val allOk = sileroOk && camOk && asr68Ok
         val updated = cur.copy(
             sileroReady = sileroOk,
             camPlusReady = camOk,
             asrReady = asrAnyOk,
             asr68mReady = asr68Ok,
+            lastError = if (allOk) "" else cur.lastError,
             progressText = when {
                 cur.downloading -> cur.progressText
-                sileroOk && camOk && asr68Ok -> "Full AI ONNX sẵn sàng (Silero VAD + CAM++ + Zipformer Vi 68M • 70.000h)"
+                allOk -> "Đang dùng bản AI mới nhất (Zipformer Vi 68M • 70.000h + Silero VAD + CAM++)"
                 sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
+                asr68Ok -> "Đã lên Zipformer Vi 68M • Chờ tải bổ sung Silero VAD / CAM++"
                 sileroOk && camOk -> "Đã có Silero VAD + CAM++ • Chờ mạng tải Zipformer Vi 68M (~60 MB)"
                 sileroOk -> "Đã có Silero VAD • Chờ mạng tải CAM++ & Zipformer Vi 68M"
                 else -> "Đang dùng DSP nhẹ • Tự tải bộ 3 AI ONNX bản 68M (~90 MB) khi có mạng"
@@ -133,24 +140,31 @@ object VoiceModelDownloader {
             onModelsUpdated()
             return
         }
-        if (!isOnline(appCtx)) return
+        if (!isOnline(appCtx)) {
+            _status.value = _status.value.copy(lastError = "Chưa có kết nối mạng (Wi-Fi/4G)")
+            return
+        }
         if (!isDownloading.compareAndSet(false, true)) return
 
-        scope.launch(Dispatchers.IO) {
+        downloaderScope.launch {
+            var errMsg = ""
             try {
+                _status.value = _status.value.copy(downloading = true, lastError = "")
                 if (!isValidFile(sileroFile(appCtx), MIN_SILERO_BYTES)) {
                     _status.value = _status.value.copy(downloading = true, progressText = "Đang tải Silero VAD (2 MB)...")
-                    downloadAtomic(SILERO_URL, sileroFile(appCtx), MIN_SILERO_BYTES) { pct ->
+                    val ok = downloadAtomic(SILERO_URL, sileroFile(appCtx), MIN_SILERO_BYTES) { pct ->
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải Silero VAD: $pct%")
                     }
+                    if (!ok) errMsg = "Không tải được Silero VAD (mạng yếu hoặc đứt kết nối)"
                 }
                 if (!isValidFile(camPlusFile(appCtx), MIN_CAMPPLUS_BYTES)) {
                     _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI vân giọng CAM++ (28 MB)...")
-                    downloadAtomic(CAMPPLUS_URL, camPlusFile(appCtx), MIN_CAMPPLUS_BYTES) { pct ->
+                    val ok = downloadAtomic(CAMPPLUS_URL, camPlusFile(appCtx), MIN_CAMPPLUS_BYTES) { pct ->
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI CAM++: $pct%")
                     }
+                    if (!ok && errMsg.isBlank()) errMsg = "Không tải được CAM++ (mạng yếu hoặc đứt kết nối)"
                     // Kích hoạt nóng ngay Silero + CAM++ trước khi tải tiếp Zipformer 68M
-                    onModelsUpdated()
+                    if (ok) onModelsUpdated()
                 }
                 if (!isViAsr68mReady(appCtx)) {
                     val archiveFile = File(modelDir(appCtx), "zipformer_vi_68m.tar.bz2")
@@ -177,16 +191,19 @@ object VoiceModelDownloader {
                         runCatching { archiveFile.delete() }
                         if (extracted && isViAsr68mReady(appCtx)) {
                             cleanupLegacy30mIfUnused(appCtx)
+                        } else {
+                            errMsg = "Giải nén gói Zipformer 68M chưa hoàn tất (kiểm tra dung lượng trống >150 MB)"
                         }
                     } else {
                         runCatching { archiveFile.delete() }
+                        errMsg = "Tải gói Zipformer 68M bị gián đoạn — hãy thử lại khi mạng ổn định"
                     }
                 }
-            } catch (_: Throwable) {
-                // Giữ im lặng, lần có mạng sau tự tải tiếp; app vẫn chạy bình thường (giữ nguyên bản 30M cũ nếu có)
+            } catch (t: Throwable) {
+                errMsg = "Lỗi tải gói AI: ${t.message ?: t.javaClass.simpleName}"
             } finally {
                 isDownloading.set(false)
-                _status.value = _status.value.copy(downloading = false)
+                _status.value = _status.value.copy(downloading = false, lastError = errMsg)
                 val finalSt = refreshStatus(appCtx)
                 if (finalSt.sileroReady || finalSt.camPlusReady || finalSt.asrReady) {
                     onModelsUpdated()
@@ -204,9 +221,11 @@ object VoiceModelDownloader {
         targetDir.mkdirs()
         return runCatching {
             val buf = ByteArray(32 * 1024)
+            // decompressConcatenated = true để hỗ trợ cả file .tar.bz2 nén đa luồng (pbzip2/lbzip2)
             TarArchiveInputStream(
                 BZip2CompressorInputStream(
-                    BufferedInputStream(FileInputStream(archiveFile), 64 * 1024)
+                    BufferedInputStream(FileInputStream(archiveFile), 64 * 1024),
+                    true
                 )
             ).use { tar ->
                 while (true) {

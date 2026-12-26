@@ -28,6 +28,7 @@ import com.fadil.obdhud.assistant.CompanionMemoryStore
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.HeadlessVoiceAssistant
 import com.fadil.obdhud.assistant.FadilMelodyHumEngine
+import com.fadil.obdhud.assistant.GeminiLiveVoiceEngine
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.assistant.SpeakerVoiceprintEngine
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
@@ -102,6 +103,7 @@ class ObdForegroundService : Service() {
     private lateinit var voiceprintStore: SpeakerVoiceprintStore
     private lateinit var voiceCoordinator: VoiceConversationCoordinator
     private lateinit var alwaysOnVoiceWatcher: AlwaysOnVoiceWatcher
+    private lateinit var geminiLiveEngine: GeminiLiveVoiceEngine
     @Volatile private var showingPassiveListenCard = false
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
@@ -254,6 +256,7 @@ class ObdForegroundService : Service() {
         overlayController = FloatingOverlayController(this, prefs).apply {
             onStopSpeakingRequested = {
                 ttsEngine.stopSpeaking()
+                if (::geminiLiveEngine.isInitialized) geminiLiveEngine.stopSpeaking()
                 if (::headlessVoice.isInitialized) headlessVoice.onExternalBargeIn()
             }
         }
@@ -286,6 +289,13 @@ class ObdForegroundService : Service() {
             },
             onMicLevelChanged = { lvl ->
                 mainHandler.post { overlayController.updateMicLevel(lvl) }
+            },
+            onTryGeminiLiveTurn = { spokenText, speakerName, telSnap, tripSnap ->
+                if (::geminiLiveEngine.isInitialized) {
+                    geminiLiveEngine.sendTurnWithCarContext(spokenText, speakerName, telSnap, tripSnap)
+                } else {
+                    false
+                }
             }
         )
         edgeLedController = EdgeLedOverlayController(this, prefs).apply {
@@ -362,7 +372,20 @@ class ObdForegroundService : Service() {
             onRouteToAssistant = { spokenText, speakerName, isAutoTriggered ->
                 headlessVoice.processUnifiedUtterance(spokenText, speakerName, isAutoTriggered)
             },
-            isSelfEchoCheck = { heard -> ttsEngine.isLikelySelfEcho(heard) }
+            isSelfEchoCheck = { heard -> ttsEngine.isLikelySelfEcho(heard) },
+            isTtsSpeakingCheck = {
+                ttsEngine.isSpeakingNow ||
+                    (::geminiLiveEngine.isInitialized && geminiLiveEngine.isSpeakingNow) ||
+                    FadilMelodyHumEngine.isHumming
+            },
+            onInterruptTts = {
+                FadilMelodyHumEngine.stop()
+                ttsEngine.stopSpeakingByBargeIn()
+                if (::geminiLiveEngine.isInitialized) geminiLiveEngine.stopSpeaking()
+                alwaysOnVoiceWatcher.notifyExternalInterruptAccepted()
+                voiceCoordinator.notifyBargeInTriggered()
+                mainHandler.post { headlessVoice.onExternalBargeIn() }
+            }
         )
         alwaysOnVoiceWatcher = AlwaysOnVoiceWatcher(
             context = this,
@@ -382,12 +405,18 @@ class ObdForegroundService : Service() {
                     overlayController.showVoiceCard("🎤 Đang nghe $owner...", "Dạ $self dừng đọc rồi, $owner nói tiếp đi ạ!", true, 12_000L)
                 }
             },
-            onUnifiedUtterance = { spokenText, sample, match, isMusicPlaying ->
-                val handled = voiceCoordinator.onUnifiedUtterance(spokenText, sample, match, isMusicPlaying)
+            onUnifiedUtterance = { spokenText, sample, match, isMusicPlaying, capturedDuringTts ->
+                val handled = voiceCoordinator.onUnifiedUtterance(
+                    spokenRaw = spokenText,
+                    sample = sample,
+                    match = match,
+                    isMusicPlaying = isMusicPlaying,
+                    capturedDuringTts = capturedDuringTts
+                )
                 if (handled) {
                     showingPassiveListenCard = false
                     ambientCompanion.notifyConversationActivity()
-                } else if (showingPassiveListenCard) {
+                } else if (showingPassiveListenCard && !capturedDuringTts) {
                     showingPassiveListenCard = false
                     mainHandler.post { overlayController.clearVoiceCard() }
                 }
@@ -445,6 +474,17 @@ class ObdForegroundService : Service() {
             if (!speaking) {
                 voiceCoordinator.notifyAssistantSpeechEnded()
                 headlessVoice.onTtsSpeechFinished()
+                // Nếu trong lúc đọc có câu hỏi có nghĩa được xếp hàng -> trả lời nối tiếp mượt sau 260ms nghỉ lấy hơi
+                val queued = voiceCoordinator.consumeQueuedFollowUp()
+                if (queued != null) {
+                    val (followUpText, followUpSpeaker) = queued
+                    mainHandler.postDelayed({
+                        if (!ttsEngine.isSpeakingNow) {
+                            overlayController.showVoiceCard("🗣️ Nối tiếp câu hỏi của $followUpSpeaker", "“$followUpText”", false, 3_500L)
+                            headlessVoice.processUnifiedUtterance(followUpText, followUpSpeaker, false)
+                        }
+                    }, 260L)
+                }
             }
         }
         FadilMelodyHumEngine.onHummingStateChanged = { humming ->
@@ -453,6 +493,41 @@ class ObdForegroundService : Service() {
         FadilMelodyHumEngine.onVisualizerPcm = { pcm, len, rms ->
             edgeLedController.feedVoicePcm(pcm, len, rms, 110f)
         }
+        geminiLiveEngine = GeminiLiveVoiceEngine(
+            context = this,
+            prefs = prefs,
+            telemetryProvider = { _telemetry.value },
+            tripStatsProvider = { _tripStats.value },
+            onSpeakingChanged = { speaking ->
+                ambientCompanion.setPausedForVoice(speaking || prefs.alwaysOnVoiceEnabled)
+                ambientCompanion.setVoiceTurnActive(speaking)
+                alwaysOnVoiceWatcher.setPausedForTts(speaking || ttsEngine.isSpeakingNow || FadilMelodyHumEngine.isHumming)
+                if (!speaking) {
+                    voiceCoordinator.notifyAssistantSpeechEnded()
+                    headlessVoice.onTtsSpeechFinished()
+                    val queued = voiceCoordinator.consumeQueuedFollowUp()
+                    if (queued != null) {
+                        val (followUpText, followUpSpeaker) = queued
+                        mainHandler.postDelayed({
+                            if (!ttsEngine.isSpeakingNow && !geminiLiveEngine.isSpeakingNow) {
+                                overlayController.showVoiceCard("🗣️ Nối tiếp câu hỏi của $followUpSpeaker", "“$followUpText”", false, 3_500L)
+                                headlessVoice.processUnifiedUtterance(followUpText, followUpSpeaker, false)
+                            }
+                        }, 260L)
+                    }
+                }
+            },
+            onTranscriptUpdate = { header, body, dur ->
+                mainHandler.post { overlayController.showVoiceCard(header, body, false, dur) }
+            },
+            onVisualizerPcm = { pcm, len, rms ->
+                edgeLedController.feedVoicePcm(pcm, len, rms, 120f)
+            },
+            onTurnCompleted = { userText, assistantText, speakerName ->
+                OfflineVietnameseBrain.recordExternalTurn(userText, assistantText, speakerName, applicationContext)
+            }
+        )
+        geminiLiveEngine.startIfEnabled()
         if (prefs.alwaysOnVoiceEnabled) {
             ambientCompanion.setPausedForVoice(true)
         } else {
@@ -672,6 +747,9 @@ class ObdForegroundService : Service() {
                 ttsEngine.applyVoiceSettings()
                 gpsTracker.start()
                 applyAutoNightMoodIfEnabled()
+                if (::geminiLiveEngine.isInitialized) {
+                    if (prefs.geminiLiveEnabled) geminiLiveEngine.startIfEnabled() else geminiLiveEngine.stop()
+                }
                 if (prefs.alwaysOnVoiceEnabled) {
                     ambientCompanion.stop()
                     promoteForegroundMicIfNeeded()
@@ -759,6 +837,7 @@ class ObdForegroundService : Service() {
         FadilMelodyHumEngine.stop()
         SpeakerVoiceprintEngine.stopPreviewPlayback()
         speedAutoVol.restoreBaseline()
+        if (::geminiLiveEngine.isInitialized) geminiLiveEngine.release()
         alwaysOnVoiceWatcher.stop()
         headlessVoice.shutdown()
         ambientCompanion.stop()

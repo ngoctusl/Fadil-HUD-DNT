@@ -43,6 +43,8 @@ object FadilMelodyHumEngine {
 
     private const val SAMPLE_RATE = 16_000
     private const val CHUNK_SAMPLES = 512
+    private val REGEX_LYRIC_PUNCT = Regex("""[,.!?;:()"\-]+""")
+    private val REGEX_WHITESPACE = Regex("""\s+""")
 
     @Volatile private var playThread: Thread? = null
     @Volatile private var stopRequested = false
@@ -69,12 +71,15 @@ object FadilMelodyHumEngine {
      * chạy phía sau khi TtsAlertEngine tự nhận diện đoạn vần thơ và chuyển sang giọng ngâm thơ.
      * KHÔNG chiếm AudioFocus của TTS để giọng đọc luôn trong trẻo, rõ nét trên loa xe.
      */
+    @Synchronized
     fun startSoftPoetryPad(context: Context) {
         if (isPoetryPadPlaying && !padStopRequested) return
-        stopSoftPoetryPad()
+        padStopRequested = true
+        padThread?.interrupt()
         padStopRequested = false
         val arpMidi = intArrayOf(48, 55, 60, 64, 67, 64, 60, 55, 45, 52, 57, 60, 64, 60, 57, 52, 41, 48, 53, 57, 60, 57, 53, 48, 43, 50, 55, 59, 62, 59, 55, 50)
         padThread = thread(start = true, isDaemon = true, name = "FadilPoetryPad") {
+            val myThread = Thread.currentThread()
             var track: AudioTrack? = null
             try {
                 isPoetryPadPlaying = true
@@ -99,6 +104,7 @@ object FadilMelodyHumEngine {
                     .setBufferSizeInBytes(minBuf)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
+                if (track.state != AudioTrack.STATE_INITIALIZED) return@thread
                 track.play()
 
                 val buf = ShortArray(CHUNK_SAMPLES)
@@ -165,7 +171,10 @@ object FadilMelodyHumEngine {
             } finally {
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
-                isPoetryPadPlaying = false
+                if (padThread === myThread) {
+                    isPoetryPadPlaying = false
+                    padThread = null
+                }
             }
         }
     }
@@ -199,6 +208,7 @@ object FadilMelodyHumEngine {
         onStatus?.invoke("🎵 Fadil ngân nga • ${style.labelVi}", summary)
 
         playThread = thread(start = true, isDaemon = true, name = "FadilMelodyHum") {
+            val myThread = Thread.currentThread()
             val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -250,6 +260,7 @@ object FadilMelodyHumEngine {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
+                if (track.state != AudioTrack.STATE_INITIALIZED) return@thread
                 runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
                 track.play()
                 renderAndStreamNotes(track, notes, bpm)
@@ -258,8 +269,11 @@ object FadilMelodyHumEngine {
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
                 runCatching { am?.abandonAudioFocusRequest(focusReq) }
-                isHumming = false
-                onHummingStateChanged?.invoke(false)
+                if (playThread === myThread) {
+                    isHumming = false
+                    playThread = null
+                    onHummingStateChanged?.invoke(false)
+                }
             }
         }
         return summary
@@ -278,8 +292,8 @@ object FadilMelodyHumEngine {
         val scale = intArrayOf(60, 62, 64, 67, 69, 72, 74, 76)
         val chordRoots = intArrayOf(48, 45, 41, 43) // C3, A2, F2, G2
         val syllables = lyric
-            .replace(Regex("""[,.!?;:()"\-]+"""), " | ")
-            .split(Regex("""\s+"""))
+            .replace(REGEX_LYRIC_PUNCT, " | ")
+            .split(REGEX_WHITESPACE)
             .filter { it.isNotBlank() }
             .take(28)
 

@@ -551,6 +551,7 @@
                     <Button android:id="@+id/btnTestGeminiKey" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginStart="8dp" android:backgroundTint="#0284C7" android:minWidth="0dp" android:paddingHorizontal="12dp" android:text="Kiểm tra" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="11sp" />
                 </LinearLayout>
                 <TextView android:id="@+id/tvGeminiKeyStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="4dp" android:textColor="#94A3B8" android:textSize="11sp" android:visibility="gone" />
+                <Switch android:id="@+id/swGeminiLiveEnabled" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:layout_marginBottom="6dp" android:text="⚡ Tích hợp Gemini Live khi có mạng (đẩy toàn bộ dữ liệu xe, trả lời giọng trực tiếp &amp; tự kết nối lại)" android:textColor="#38BDF8" android:textSize="12sp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động tăng âm lượng theo tốc độ" android:textColor="@color/text_primary" />

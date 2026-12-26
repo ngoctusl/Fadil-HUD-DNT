@@ -44,6 +44,18 @@ object LocalVoiceCommandRouter {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val CMD_REGEX = Regex("\\[CMD:([A-Z_]+):([^\\]]*)\\]")
+    private val REGEX_DUCK_PCT = Regex("""(?<!\d)(\d{1,3})\s*(%|phần trăm)?(?![\p{L}\p{N}])""")
+    private val REGEX_SPLIT_TWO = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""")
+    private val REGEX_SPLIT_APP1_CLEAN = Regex("""(?i)(?<![\p{L}\p{N}])(?:màn hình|ứng dụng|app)(?![\p{L}\p{N}])""")
+    private val REGEX_SPLIT_APP2_CLEAN = Regex("""(?i)(?<![\p{L}\p{N}])(?:ứng dụng|app|nhé|nha|ạ|giúp anh|giúp em)(?![\p{L}\p{N}])""")
+    private val REGEX_NUM_2_3 = Regex("""\d{2,3}""")
+    private val REGEX_NUM_1_3 = Regex("""\d{1,3}""")
+    private val REGEX_TIME_DURATION = Regex("""(\d+)\s*(giờ|tiếng|phút|giây)""")
+    private val REGEX_MD_CHARS = Regex("[*#`_]")
+    private val REGEX_WHITESPACE = Regex("""\s+""")
+    private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
+    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)(?![\p{L}\p{N}])""")
+    private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
     @Volatile
     private var activeMediaBrowser: MediaBrowser? = null
 
@@ -67,7 +79,7 @@ object LocalVoiceCommandRouter {
             ).any { lower.contains(it) }
         if (isDuckMusicContext) {
             val prefs = PrefsManager(context)
-            val pctMatch = Regex("""\b(\d{1,3})\s*(%|phần trăm)?\b""").find(lower)
+            val pctMatch = REGEX_DUCK_PCT.find(lower)
             val turnOff = listOf("tắt", "không", "đừng", "giữ nguyên", "bỏ").any { lower.contains(it) } && pctMatch == null
             return when {
                 turnOff -> {
@@ -503,10 +515,10 @@ object LocalVoiceCommandRouter {
         }
 
         // 6F2. Can thiệp hệ thống OXPRO bằng giọng nói (chia đôi 2 app, đổi app trước, tắt hết app, vuốt/cuộn, quay lại, đa nhiệm, thông báo, chụp màn hình, dọn RAM, tắt màn hình, chỉnh độ nhạy mic, bấm nút)
-        val splitTwoMatch = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""").find(text)
+        val splitTwoMatch = REGEX_SPLIT_TWO.find(text)
         if (splitTwoMatch != null) {
-            val a1 = splitTwoMatch.groupValues[1].replace(Regex("""(?i)\b(?:màn hình|ứng dụng|app)\b"""), "").trim()
-            val a2 = splitTwoMatch.groupValues[2].replace(Regex("""(?i)\b(?:ứng dụng|app|nhé|nha|ạ|giúp anh|giúp em)\b"""), "").trim()
+            val a1 = splitTwoMatch.groupValues[1].replace(REGEX_SPLIT_APP1_CLEAN, "").trim()
+            val a2 = splitTwoMatch.groupValues[2].replace(REGEX_SPLIT_APP2_CLEAN, "").trim()
             if (a1.length >= 2 && a2.length >= 2) {
                 val res = OxproSystemController.openSplitScreenTwoApps(context, a1, a2)
                 return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
@@ -549,7 +561,7 @@ object LocalVoiceCommandRouter {
         }
         if (lower.contains("độ nhạy mic") || lower.contains("độ nhạy míc")) {
             val prefs = PrefsManager(context)
-            val pctNum = Regex("""\d{2,3}""").find(lower)?.value?.toIntOrNull()
+            val pctNum = REGEX_NUM_2_3.find(lower)?.value?.toIntOrNull()
             val nextPct = when {
                 pctNum != null -> pctNum.coerceIn(50, 300)
                 lower.contains("tăng") || lower.contains("cao") || lower.contains("nhạy hơn") -> (prefs.micSensitivityPercent + 20).coerceIn(50, 300)
@@ -568,7 +580,7 @@ object LocalVoiceCommandRouter {
         }
         if (lower.contains("cảnh báo tốc độ") || lower.contains("báo quá tốc độ") || lower.contains("giới hạn tốc độ")) {
             val prefs = PrefsManager(context)
-            val limitNum = Regex("""\d{2,3}""").find(lower)?.value?.toIntOrNull()
+            val limitNum = REGEX_NUM_2_3.find(lower)?.value?.toIntOrNull()
             return when {
                 lower.contains("tắt") -> {
                     prefs.overspeedAlertEnabled = false
@@ -734,15 +746,15 @@ object LocalVoiceCommandRouter {
             val res = OxproSystemController.setScreenBrightnessPercent(context, 100)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
         }
-        if (lower.contains("độ sáng") && Regex("""\d{1,3}""").containsMatchIn(lower)) {
-            val pct = Regex("""\d{1,3}""").find(lower)?.value?.toIntOrNull()
+        if (lower.contains("độ sáng")) {
+            val pct = REGEX_NUM_1_3.find(lower)?.value?.toIntOrNull()
             if (pct != null && pct in 5..100) {
                 val res = OxproSystemController.setScreenBrightnessPercent(context, pct)
                 return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
             }
         }
-        if ((lower.contains("âm lượng") || lower.contains("volume")) && Regex("""\d{1,3}""").containsMatchIn(lower)) {
-            val pct = Regex("""\d{1,3}""").find(lower)?.value?.toIntOrNull()
+        if (lower.contains("âm lượng") || lower.contains("volume")) {
+            val pct = REGEX_NUM_1_3.find(lower)?.value?.toIntOrNull()
             if (pct != null && pct in 0..100) {
                 val res = OxproSystemController.setMediaVolumePercent(context, pct)
                 return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
@@ -904,7 +916,7 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, msg, shouldAutoMinimize = true)
         }
         if (listOf("hẹn giờ", "đếm ngược", "nhắc anh", "nhắc em", "nhắc tôi", "nhắc mình").any { lower.contains(it) }) {
-            val timeMatch = Regex("""(\d+)\s*(giờ|tiếng|phút|giây)""").find(lower)
+            val timeMatch = REGEX_TIME_DURATION.find(lower)
             if (timeMatch != null) {
                 val amount = timeMatch.groupValues[1].toLongOrNull() ?: 0L
                 val unit = timeMatch.groupValues[2]
@@ -1095,8 +1107,8 @@ object LocalVoiceCommandRouter {
         }
         val cleanText = rawReply
             .replace(CMD_REGEX, "")
-            .replace(Regex("[*#`_]"), "")
-            .replace(Regex("\\s+"), " ")
+            .replace(REGEX_MD_CHARS, "")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
         return cleanText to executedExternalApp
     }
@@ -1275,9 +1287,9 @@ object LocalVoiceCommandRouter {
 
     private fun normalizeMusicSearchQuery(raw: String): String {
         var q = raw.trim()
-            .replace(Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])"""), " ")
-            .replace(Regex("""(?i)(?<![\p{L}\p{N}])(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)(?![\p{L}\p{N}])"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(REGEX_MUSIC_VERB_STRIP, " ")
+            .replace(REGEX_MUSIC_APP_STRIP, " ")
+            .replace(REGEX_WHITESPACE, " ")
             .trim(' ', ',', '.', '!', '?', '“', '”', '"')
         if (q.isBlank()) return ""
         val low = q.lowercase(Locale("vi", "VN"))
@@ -1592,7 +1604,7 @@ object LocalVoiceCommandRouter {
                 val n = reader.read(buf)
                 if (n > 0) String(buf, 0, n) else ""
             }
-            val match = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"").find(html)
+            val match = REGEX_YT_VIDEO_ID.find(html)
             match?.groupValues?.getOrNull(1)
         } catch (_: Throwable) {
             null
@@ -1715,6 +1727,6 @@ object LocalVoiceCommandRouter {
                 " "
             )
         }
-        return result.replace(Regex("\\s+"), " ").trim()
+        return result.replace(REGEX_WHITESPACE, " ").trim()
     }
 }
