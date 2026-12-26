@@ -53,6 +53,9 @@ class TtsAlertEngine(
     @Volatile private var lastSpokenNorm: String = ""
     @Volatile private var lastSpokenEndMs: Long = 0L
     @Volatile private var lastSpokenStartMs: Long = 0L
+    private val recentSpeechLock = Any()
+    private val recentExactSpokenAtMs = LinkedHashMap<String, Long>(24, 0.75f, true)
+    private val recentTemplateSpokenAtMs = LinkedHashMap<String, Long>(24, 0.75f, true)
     @Volatile private var wasInterruptedByBargeIn: Boolean = false
     @Volatile private var finalUtteranceId: String = ""
 
@@ -1417,17 +1420,72 @@ class TtsAlertEngine(
         if (FadilMelodyHumEngine.isHumming) FadilMelodyHumEngine.stop()
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
+
+        // Chống nói lặp trùng:
+        // - Nhắc vặt / thông báo không khẩn cấp (!urgent && !force): chặn lặp cùng câu hoặc cùng mẫu câu trong 3 phút,
+        //   và gom chung các câu cảnh báo đổ dốc/số L trùng chủ đề trong 2.5 phút.
+        // - Phản hồi lệnh trực tiếp (force && !urgent): chặn nói đúp cùng 1 câu trong 3.5 giây (khi callback/ASR bắn 2 nhịp).
+        // - Cảnh báo khẩn cấp (urgent = true): chỉ chặn lặp tức thời trong 2.5 giây.
+        val exactKey = foldSimple(message)
+        val templateKey = exactKey.replace(REGEX_DIGITS_RUN, "#")
+        val topicKey = when {
+            !urgent && !force && (exactKey.contains("do doc") || exactKey.contains("so l ghim may")) -> "topic:steep_downhill"
+            !urgent && !force && (exactKey.contains("day an toan") && exactKey.contains("phanh tay")) -> "topic:takeoff_safety"
+            !urgent && !force && (exactKey.contains("duong hoi xoc") || exactKey.contains("giam nhe ga")) -> "topic:road_bump"
+            !urgent && !force && (exactKey.contains("phanh hoi gap") || exactKey.contains("khuc cua vua roi")) -> "topic:driving_style"
+            else -> null
+        }
+        if (exactKey.length >= 6) {
+            synchronized(recentSpeechLock) {
+                val exactWindowMs = when {
+                    urgent -> 2_500L
+                    force -> 3_500L
+                    else -> 180_000L
+                }
+                val lastExact = recentExactSpokenAtMs[exactKey]
+                if (lastExact != null && now - lastExact < exactWindowMs) {
+                    return
+                }
+                if (!urgent && !force) {
+                    val lastTpl = recentTemplateSpokenAtMs[templateKey]
+                    if (lastTpl != null && now - lastTpl < 150_000L) {
+                        return
+                    }
+                    if (topicKey != null) {
+                        val lastTopic = recentTemplateSpokenAtMs[topicKey]
+                        if (lastTopic != null && now - lastTopic < 150_000L) {
+                            return
+                        }
+                    }
+                }
+                recentExactSpokenAtMs[exactKey] = now
+                if (recentExactSpokenAtMs.size > 28) {
+                    recentExactSpokenAtMs.entries.iterator().let { it.next(); it.remove() }
+                }
+                if (!urgent && !force) {
+                    recentTemplateSpokenAtMs[templateKey] = now
+                    if (topicKey != null) recentTemplateSpokenAtMs[topicKey] = now
+                    while (recentTemplateSpokenAtMs.size > 28) {
+                        recentTemplateSpokenAtMs.entries.iterator().let { it.next(); it.remove() }
+                    }
+                }
+            }
+        }
+
         if (!isTtsReady || tts == null) {
             pendingRetrySpeech = spoken
             reinitTtsEngine()
             return
         }
         val segments = splitProseAndPoetrySegments(message)
-        // Nếu đang đọc dở và yêu cầu nối tiếp (queueAdd) -> chỉ đưa vào hàng đợi để onDone tự đọc nối, không cắt ngang prosody/nhạc đệm đang phát!
+        // Nếu đang đọc dở và yêu cầu nối tiếp (queueAdd) -> chỉ đưa vào hàng đợi để onDone tự đọc nối, tránh xếp trùng đoạn giống hệt!
         if (queueAdd && isSpeakingNow) {
             synchronized(pendingSegments) {
+                val existingTexts = pendingSegments.map { foldSimple(it.text) }.toSet()
+                val uniqueNew = segments.filter { foldSimple(it.text) !in existingTexts }
+                if (uniqueNew.isEmpty()) return
                 while (pendingSegments.size >= 6) pendingSegments.removeFirst()
-                pendingSegments.addAll(segments)
+                pendingSegments.addAll(uniqueNew)
             }
             val appendedNorm = (lastSpokenNorm + " " + foldSimple(message) + " " + foldSimple(spoken)).trim()
             lastSpokenNorm = if (appendedNorm.length > 900) appendedNorm.takeLast(900) else appendedNorm
@@ -1841,6 +1899,7 @@ class TtsAlertEngine(
         private val REGEX_VOWEL_TAIL = Regex("""[aeiouy]+[a-z]*$""")
         private val REGEX_SOFT_PAUSE = Regex("""(?i)(?<![\p{L}\p{N}])(ơi|nha|nhé|nè)(?![\p{L}\p{N}])\s+(?![,\.!\?])""")
         private val REGEX_MULTI_COMMA = Regex("""\s*,\s*,+""")
+        private val REGEX_DIGITS_RUN = Regex("""\d+(?:[.,]\d+)?""")
 
         private val TTS_NORMALIZE_RULES: List<Pair<Regex, String>> = listOf(
             Regex("""[*`#_~]+""") to " ",
