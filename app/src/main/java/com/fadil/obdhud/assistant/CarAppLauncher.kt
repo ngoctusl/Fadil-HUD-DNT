@@ -588,24 +588,14 @@ object CarAppLauncher {
      * Điều chỉnh độ sáng màn hình (trả về thông báo phản hồi tự nhiên).
      */
     fun adjustScreenBrightness(context: Context, increase: Boolean): String {
-        return runCatching {
-            if (!Settings.System.canWrite(context)) {
-                return "Để em chỉnh độ sáng màn hình bằng giọng nói được, cấp giúp em quyền Thay đổi cài đặt hệ thống trong Cài đặt Android nhé!"
-            }
-            Settings.System.putInt(
-                context.contentResolver,
-                Settings.System.SCREEN_BRIGHTNESS_MODE,
-                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-            )
-            val current = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
-            val next = (if (increase) current + 55 else current - 55).coerceIn(25, 255)
-            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
-            val pct = (next * 100 / 255).coerceIn(10, 100)
-            if (increase) "Đã tăng độ sáng màn hình lên khoảng $pct phần trăm."
-            else "Đã giảm độ sáng màn hình xuống khoảng $pct phần trăm."
-        }.getOrElse {
-            "Đầu màn hình chưa cho phép ứng dụng chỉnh độ sáng tự động ạ."
-        }
+        val rawSys = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+        }.getOrDefault(-1)
+        val curPct = OxproAccessibilityService.lastAppliedBrightnessPct
+            ?: FytSyuCanbusBridge.liveMcuBrightness?.coerceIn(5, 100)
+            ?: if (rawSys >= 0) kotlin.math.round((rawSys * 100f) / 255f).toInt().coerceIn(5, 100) else 55
+        val nextPct = (if (increase) curPct + 20 else curPct - 20).coerceIn(10, 100)
+        return OxproSystemController.setScreenBrightnessPercent(context, nextPct).spokenReply
     }
 
     /**

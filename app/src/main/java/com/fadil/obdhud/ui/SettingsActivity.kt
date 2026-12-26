@@ -1649,16 +1649,24 @@ class SettingsActivity : AppCompatActivity() {
         val writeOk = OxproSystemController.hasWriteSettingsPermission(this)
         val notifOk = OxproSystemController.isNotificationListenerEnabled(this)
         val adminOk = OxproSystemController.isDeviceAdminEnabled(this)
+        val lockViaAccOk = accOk && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+        val screenOffReady = adminOk || lockViaAccOk
         val dndOk = OxproSystemController.hasNotificationPolicyAccess(this)
         val battOk = OxproSystemController.isIgnoringBatteryOptimizations(this)
-        val grantedCount = listOf(accOk, usageOk, writeOk, notifOk, adminOk, dndOk, battOk).count { it }
+        val grantedCount = listOf(accOk, usageOk, writeOk, notifOk, screenOffReady, dndOk, battOk).count { it }
         val fg = OxproSystemController.getCurrentForegroundApp(this)?.second ?: "Chưa đọc được"
 
         stylePermButton(binding.btnEnableOxproAccessibility, accOk, "✓ Trợ năng OXPRO", "Bật Trợ năng OXPRO", "#0EA5E9")
         stylePermButton(binding.btnEnableOxproUsageStats, usageOk, "✓ App đang mở", "Đọc App đang mở", "#334155")
         stylePermButton(binding.btnEnableOxproWriteSettings, writeOk, "✓ Chỉnh độ sáng", "Chỉnh độ sáng", "#334155")
         stylePermButton(binding.btnEnableOxproNotifListener, notifOk, "✓ Thông báo & Nhạc", "Đọc Thông báo & Nhạc", "#1E3A8A")
-        stylePermButton(binding.btnEnableOxproDeviceAdmin, adminOk, "✓ Quản trị Tắt màn", "Quản trị Tắt màn", "#334155")
+        stylePermButton(
+            binding.btnEnableOxproDeviceAdmin,
+            screenOffReady,
+            if (adminOk) "✓ Quản trị Tắt màn" else "✓ Tắt màn (Trợ năng)",
+            "Quản trị Tắt màn",
+            "#334155"
+        )
         stylePermButton(binding.btnEnableOxproDndPolicy, dndOk, "✓ Âm lượng / DND", "Âm lượng / DND", "#334155")
 
         binding.tvOxproPermStatus.text = buildString {
@@ -1671,7 +1679,13 @@ class SettingsActivity : AppCompatActivity() {
             append("  •  ")
             append(if (writeOk) "✅ Độ sáng: ĐÃ CẤP" else "○ Độ sáng: Chưa cấp")
             append("  •  ")
-            append(if (adminOk) "✅ Tắt màn: ĐÃ CẤP" else "○ Tắt màn: Chưa cấp")
+            append(
+                when {
+                    adminOk -> "✅ Tắt màn: ĐÃ CẤP"
+                    lockViaAccOk -> "✅ Tắt màn: Sẵn sàng (Trợ năng)"
+                    else -> "○ Tắt màn: Chưa cấp"
+                }
+            )
             append("\n")
             append(if (dndOk) "✅ DND: ĐÃ CẤP" else "○ DND: Chưa cấp")
             append("  •  ")

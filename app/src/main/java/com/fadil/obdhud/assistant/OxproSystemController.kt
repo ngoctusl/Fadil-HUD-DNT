@@ -218,7 +218,7 @@ object OxproSystemController {
             context.startActivity(listIntent)
             android.widget.Toast.makeText(
                 context,
-                "Anh chọn bật "Fadil HUD — Tắt màn hình tức thì" trong danh sách nhé!",
+                "Anh chọn bật 'Fadil HUD — Tắt màn hình tức thì' trong danh sách nhé!",
                 android.widget.Toast.LENGTH_LONG
             ).show()
             true
@@ -634,15 +634,19 @@ object OxproSystemController {
                     Settings.System.SCREEN_BRIGHTNESS_MODE,
                     Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
                 )
-                val val255 = (clamped * 255 / 100).coerceIn(10, 255)
+                val val255 = kotlin.math.round((clamped * 255f) / 100f).toInt().coerceIn(10, 255)
                 Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, val255)
             }
         }
-        // Gửi thêm broadcast độ sáng của đầu Topway/FYT + kéo trực tiếp thanh trượt độ sáng OXPRO qua Trợ năng
+        // Gửi thêm broadcast độ sáng của đầu Topway/FYT + ưu tiên IPC MCU + kéo trực tiếp thanh trượt độ sáng OXPRO qua Trợ năng
         for (action in listOf("com.ts.MainUI.BACKLIGHT", "com.syu.ms.brightness", "com.fyt.brightness")) {
             runCatching { context.sendBroadcast(Intent(action).putExtra("brightness", clamped)) }
         }
+        if (!FytSyuCanbusBridge.isConnected) {
+            runCatching { FytSyuCanbusBridge.connect(context) }
+        }
         if (FytSyuCanbusBridge.setMcuBrightnessIpc(clamped)) {
+            OxproAccessibilityService.recordAppliedBrightnessPct(clamped)
             return ActionOutcome(true, "Dạ em đã chỉnh thẳng độ sáng MCU màn hình OXPRO về mức $clamped phần trăm ạ!")
         }
         if (acc != null) {

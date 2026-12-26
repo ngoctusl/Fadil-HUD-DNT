@@ -368,7 +368,7 @@ object LocalVoiceCommandRouter {
                                         nowSt.statusMessage.ifBlank { "Chưa kiểm tra được bản cập nhật lúc này ạ." }
                                 }
                                 onAsyncStatus?.invoke("🔄 Cập nhật ứng dụng", msg, true)
-                                return@Thread
+                                return@execute
                             }
                         }
                     }
@@ -1376,14 +1376,33 @@ object LocalVoiceCommandRouter {
             val res = OxproSystemController.turnOffScreen(context)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = true)
         }
-        if (lower.contains("sáng tối đa") || lower.contains("độ sáng tối đa")) {
+        if (lower.contains("sáng tối đa") || lower.contains("độ sáng tối đa") || lower.contains("sáng hết cỡ")) {
             val res = OxproSystemController.setScreenBrightnessPercent(context, 100)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+        }
+        if (lower.contains("độ sáng tối thiểu") || lower.contains("sáng tối thiểu") || lower.contains("tối nhất có thể")) {
+            val res = OxproSystemController.setScreenBrightnessPercent(context, 10)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
         }
         if (lower.contains("độ sáng")) {
             val pct = parseSpokenInt(lower)
-            if (pct != null && pct in 5..100) {
-                val res = OxproSystemController.setScreenBrightnessPercent(context, pct)
+            if (pct != null && pct in 1..100) {
+                val isRaiseBr = listOf("tăng", "lên", "sáng hơn", "thêm").any { lower.contains(it) } &&
+                    !listOf("giảm", "xuống", "hạ", "bớt").any { lower.contains(it) }
+                val isLowerBr = listOf("giảm", "hạ", "bớt").any { lower.contains(it) }
+                val isRelBr = listOf("thêm", "bớt", "nữa").any { lower.contains(it) }
+                val targetPct = if (isRelBr && (isRaiseBr || isLowerBr)) {
+                    val rawSys = runCatching {
+                        android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
+                    }.getOrDefault(-1)
+                    val curPct = OxproAccessibilityService.lastAppliedBrightnessPct
+                        ?: FytSyuCanbusBridge.liveMcuBrightness?.coerceIn(5, 100)
+                        ?: if (rawSys >= 0) kotlin.math.round((rawSys * 100f) / 255f).toInt().coerceIn(5, 100) else 55
+                    if (isRaiseBr) (curPct + pct).coerceIn(5, 100) else (curPct - pct).coerceIn(5, 100)
+                } else {
+                    pct.coerceIn(5, 100)
+                }
+                val res = OxproSystemController.setScreenBrightnessPercent(context, targetPct)
                 return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
             }
         }
@@ -3454,7 +3473,7 @@ object LocalVoiceCommandRouter {
             android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
         }.getOrDefault(-1)
         if (raw < 0) return "Em chưa đọc được độ sáng màn hình hiện tại ạ."
-        val pct = ((raw * 100f) / 255f).toInt().coerceIn(0, 100)
+        val pct = kotlin.math.round((raw * 100f) / 255f).toInt().coerceIn(0, 100)
         return "Dạ độ sáng màn hình Android đang báo khoảng $pct phần trăm ạ."
     }
 

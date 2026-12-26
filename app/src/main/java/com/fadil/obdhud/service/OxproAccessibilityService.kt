@@ -2160,6 +2160,10 @@ class OxproAccessibilityService : AccessibilityService() {
         var lastAppliedBrightnessPct: Int? = null
             private set
 
+        fun recordAppliedBrightnessPct(pct: Int) {
+            lastAppliedBrightnessPct = pct.coerceIn(5, 100)
+        }
+
         @Volatile
         var lastCanbusDoorPopupMs: Long = 0L
             private set
