@@ -1896,14 +1896,14 @@ class OxproAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun dispatchTapAt(x: Float, y: Float) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
-        runCatching {
+    private fun dispatchTapAt(x: Float, y: Float): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return runCatching {
             val path = Path().apply { moveTo(x, y) }
             val stroke = GestureDescription.StrokeDescription(path, 0L, 65L)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
             dispatchGesture(gesture, null, null)
-        }
+        }.getOrDefault(false)
     }
 
     private fun dispatchDrag(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
