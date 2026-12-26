@@ -115,6 +115,7 @@
 
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Giao diện Cửa sổ nổi đè lên Vietmap Live / Google Maps" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
                 <Spinner android:id="@+id/spHudStyle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@color/card_dark" android:padding="8dp" />
+                <Switch android:id="@+id/swSimpleBeginnerMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="🌿 Chế độ Lái Nhàn — Đèn Giao Thông (ẩn số kỹ thuật, dễ hiểu cho người mới)" android:textColor="#4ADE80" />
                 <Switch android:id="@+id/swSmartAutoHud" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Smart Auto-HUD (tự thu gọn khi ổn định, tự bung khi có cảnh báo)" android:textColor="@color/text_primary" />
                 <Switch android:id="@+id/swNightDim" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự giảm độ chói HUD vào ban đêm (18:00 - 06:00)" android:textColor="@color/text_primary" />
 
@@ -344,6 +345,8 @@
                     android:textColorHint="#94A3B8"
                     android:textSize="13sp" />
 
+                <Button android:id="@+id/btnToggleTechAlerts" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginTop="6dp" android:backgroundTint="#334155" android:text="⚙️ Tùy chọn cảnh báo kỹ thuật nâng cao ▸" android:textAllCaps="false" android:textColor="#E2E8F0" android:textSize="11.5sp" />
+                <LinearLayout android:id="@+id/llTechAlertsGroup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <Switch android:id="@+id/swRolloffReminder" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Nhắc dây an toàn khi lăn bánh" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swBodySensorProbe" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Đọc cảm biến dây an toàn &amp; cửa (BCM)" android:textColor="@color/text_primary" />
@@ -369,6 +372,7 @@
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <Switch android:id="@+id/swAcCutoffWarn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Cảnh báo tải nhiệt đèo cao" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swFuelTrimWatch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Phân tích lệch Fuel Trim" android:textColor="@color/text_primary" />
+                </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">

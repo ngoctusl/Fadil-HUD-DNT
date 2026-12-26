@@ -54,6 +54,9 @@ object LocalVoiceCommandRouter {
     private val REGEX_TIME_DURATION = Regex("""(\d+)\s*(giờ|tiếng|phút|giây)""")
     private val REGEX_MD_CHARS = Regex("[*#`_]")
     private val REGEX_WHITESPACE = Regex("""\s+""")
+    private val REGEX_VOICE_FUEL_VND = Regex("""(\d+(?:[.,]\d+)?)\s*(nghìn|ngàn|k|trăm|triệu)""")
+    private val REGEX_VOICE_FUEL_LITER = Regex("""(\d+(?:[.,]\d+)?)\s*(lít|lit)""")
+    private val REGEX_VOICE_DATE = Regex("""(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})""")
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
     private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
@@ -959,6 +962,110 @@ object LocalVoiceCommandRouter {
                 CarAppLauncher.addVoiceNote(context, noteBody)
                 return CommandResult(true, "Dạ em đã lưu ghi chú: $noteBody. Khi nào cần xem lại cứ bảo đọc ghi chú nhé!", shouldAutoMinimize = true)
             }
+        }
+
+        // 12B. Ghi sổ bảo dưỡng, đổ xăng, bơm lốp, giấy tờ & hỏi chỗ đỗ xe 100% bằng giọng nói (cho người hay quên)
+        if (listOf("xe đỗ ở đâu", "đỗ xe ở đâu", "vị trí đỗ xe", "tìm xe đỗ", "chỗ đỗ xe").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            val pLat = prefs.lastParkedLat
+            val pLon = prefs.lastParkedLon
+            val pTime = prefs.lastParkedTimeMs
+            if (pLat != 0.0 && pLon != 0.0 && pTime > 0L) {
+                val timeFmt = SimpleDateFormat("HH:mm 'ngày' dd/MM", Locale("vi", "VN")).format(Date(pTime))
+                openNavigationSmart(context, "Vị trí đỗ xe Fadil", pLat, pLon, preferGoogleMaps = true)
+                return CommandResult(true, "Dạ em đã ghim chỗ đỗ xe lúc $timeFmt rồi, đang mở bản đồ dẫn đường tới xe cho mình đây ạ!", shouldAutoMinimize = true)
+            }
+            return CommandResult(true, "Chưa có vị trí đỗ xe nào được ghim gần đây ạ. Khi nào tắt máy cuối chuyến em sẽ tự động ghim giúp mình nhé!", shouldAutoMinimize = false)
+        }
+
+        if (listOf("vừa thay dầu máy", "mới thay dầu máy", "đã thay dầu máy", "vừa thay nhớt", "mới thay nhớt", "đã thay nhớt").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            prefs.lastOilChangeKm = prefs.totalOdoKm
+            val nextKm = (prefs.totalOdoKm + prefs.oilIntervalKm).toInt()
+            return CommandResult(true, "Dạ em đã ghi nhận vừa thay dầu máy ở mốc ${prefs.totalOdoKm.toInt()} cây số. Tới khoảng $nextKm cây em sẽ tự nhắc thay dầu tiếp nhé!", shouldAutoMinimize = true)
+        }
+
+        if (listOf("vừa thay dầu hộp số", "mới thay dầu hộp số", "đã thay dầu hộp số", "vừa thay dầu cvt", "mới thay dầu cvt").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            prefs.lastCvtChangeKm = prefs.totalOdoKm
+            val nextKm = (prefs.totalOdoKm + prefs.cvtIntervalKm).toInt()
+            return CommandResult(true, "Dạ em đã lưu mốc thay dầu hộp số mới rồi ạ. Tới khoảng $nextKm cây số em sẽ tự nhắc nhé!", shouldAutoMinimize = true)
+        }
+
+        if (listOf("vừa bơm lốp", "mới bơm lốp", "đã bơm lốp", "vừa kiểm tra lốp", "mới kiểm tra lốp", "đã bơm bánh").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            prefs.lastTireCheckMs = System.currentTimeMillis()
+            return CommandResult(true, "Dạ em đã ghi nhận vừa kiểm tra áp suất lốp hôm nay. Sau 2 tuần nữa em sẽ tự nhắc mình kiểm tra lại nhé!", shouldAutoMinimize = true)
+        }
+
+        if ((lower.contains("vừa đổ") || lower.contains("mới đổ") || lower.contains("đã đổ")) && lower.contains("xăng")) {
+            val prefs = PrefsManager(context)
+            val vndMatch = REGEX_VOICE_FUEL_VND.find(lower)
+            val litMatch = REGEX_VOICE_FUEL_LITER.find(lower)
+            var totalVnd = 0L
+            var liters = 0.0
+            if (vndMatch != null) {
+                val num = vndMatch.groupValues[1].replace(',', '.').toDoubleOrNull() ?: 0.0
+                val unit = vndMatch.groupValues[2]
+                totalVnd = when (unit) {
+                    "triệu" -> (num * 1_000_000.0).toLong()
+                    "trăm" -> (num * 100_000.0).toLong()
+                    else -> (num * 1_000.0).toLong()
+                }
+            }
+            if (litMatch != null) {
+                liters = litMatch.groupValues[1].replace(',', '.').toDoubleOrNull() ?: 0.0
+            }
+            val pricePerL = prefs.fuelPriceVndPerLiter.toDouble().coerceAtLeast(15_000.0)
+            if (totalVnd > 0L && liters <= 0.0) liters = totalVnd / pricePerL
+            if (liters > 0.0 && totalVnd <= 0L) totalVnd = (liters * pricePerL).toLong()
+            if (totalVnd >= 20_000L && liters >= 1.0) {
+                FuelLedgerRepository(context).addFillUp(prefs, liters, totalVnd, prefs.totalOdoKm.toDouble(), "Ghi bằng giọng nói")
+                val litStr = String.format(Locale.US, "%.1f", liters)
+                return CommandResult(true, "Dạ em đã ghi sổ đổ ${totalVnd / 1000} nghìn (khoảng $litStr lít xăng) rồi ạ!", shouldAutoMinimize = true)
+            }
+        }
+
+        if ((lower.contains("đăng kiểm") || lower.contains("bảo hiểm")) && (lower.contains("đến") || lower.contains("hạn") || lower.contains("ngày"))) {
+            val dMatch = REGEX_VOICE_DATE.find(text)
+            if (dMatch != null) {
+                val dd = dMatch.groupValues[1].padStart(2, '0')
+                val mm = dMatch.groupValues[2].padStart(2, '0')
+                val rawYy = dMatch.groupValues[3]
+                val yyyy = if (rawYy.length == 2) "20$rawYy" else rawYy
+                val formatted = "$dd/$mm/$yyyy"
+                val prefs = PrefsManager(context)
+                return if (lower.contains("đăng kiểm")) {
+                    prefs.inspectionDueDate = formatted
+                    CommandResult(true, "Dạ em đã lưu hạn đăng kiểm mới là ngày $formatted, gần tới hạn em sẽ tự nhắc trước 15 ngày nhé!", shouldAutoMinimize = true)
+                } else {
+                    prefs.insuranceDueDate = formatted
+                    CommandResult(true, "Dạ em đã lưu hạn bảo hiểm xe là ngày $formatted, gần tới hạn em sẽ tự nhắc trước nhé!", shouldAutoMinimize = true)
+                }
+            }
+        }
+
+        // 12C. Kịch bản Cứu hộ cầm tay 3 bước siêu dễ hiểu (0ms Offline cho người không rành ô tô)
+        if (listOf("xịt lốp", "thủng lốp", "nổ lốp", "bể bánh", "lủng lốp").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Bình tĩnh nhé! Bước 1: giữ chặt vô lăng, tuyệt đối không phanh gấp, bật đèn tam giác đỏ rồi tấp từ từ vào lề bằng phẳng. Bước 2: về số P, kéo phanh tay. Bước 3: nếu cần em tìm tiệm vá lốp gần nhất thì cứ nói tìm tiệm vá lốp nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("không đề được", "không nổ máy được", "đề không nổ", "hết bình", "chết bình").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Mình kiểm tra 3 bước nhanh nhé! Bước 1: xem cần số đã ở đúng chữ P chưa và đạp chặt chân phanh khi đề. Bước 2: tắt hết đèn pha và điều hòa rồi đề lại. Bước 3: nếu chỉ nghe tiếng tạch tạch là bình điện yếu rồi, mình cần gọi thợ câu bình hoặc cứu hộ ạ!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("đèn vàng hình cái máy", "đèn hình cái máy", "nổi đèn vàng", "nổi đèn đỏ", "đèn cảnh báo đang sáng").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Quy tắc cực dễ nhớ: Đèn màu vàng (như hình cái máy) thì xe vẫn chạy chậm về nhà hoặc ra gara kiểm tra được. Còn nếu nổi đèn màu đỏ (hình nhiệt kế, bình dầu hoặc chấm than phanh) thì phải bật đèn tam giác, tấp lề tắt máy ngay kẻo hỏng động cơ nhé!",
+                shouldAutoMinimize = false
+            )
         }
 
         // 13. Mở bất kỳ ứng dụng nào đã cài trên màn hình Android ("mở Zalo", "mở Cài đặt", "mở VTVgo", "mở Facebook"...)

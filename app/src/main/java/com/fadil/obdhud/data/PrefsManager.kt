@@ -63,6 +63,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_NIGHT_DIM, true)
         set(value) = prefs.edit().putBoolean(KEY_NIGHT_DIM, value).apply()
 
+    /** Chế độ Lái Nhàn (Đèn Giao Thông): ẩn số kỹ thuật, nói tiếng Việt đời thường cho người không rành xe & hay quên. */
+    var simpleBeginnerModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SIMPLE_BEGINNER_MODE, true)
+        set(value) = prefs.edit().putBoolean(KEY_SIMPLE_BEGINNER_MODE, value).apply()
+
+    /** Mốc thời gian lần gần nhất kiểm tra/bơm áp suất lốp (nhắc lại sau mỗi 14 ngày). */
+    var lastTireCheckMs: Long
+        get() = prefs.getLong(KEY_LAST_TIRE_CHECK_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_TIRE_CHECK_MS, value).apply()
+
     // --- Viền LED 4 cạnh màn hình (Cảnh báo + Nháy theo nhạc) v2.6.0 ---
     var edgeLedEnabled: Boolean
         get() = prefs.getBoolean(KEY_EDGE_LED_ENABLED, true)
@@ -868,6 +878,11 @@ class PrefsManager(context: Context) {
         private const val KEY_CUSTOM_WAKE_WORDS = "custom_wake_words"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         private const val KEY_GEMINI_LIVE_ENABLED = "gemini_live_enabled"
+        private const val KEY_GROQ_API_KEYS = "groq_api_keys"
+        private const val KEY_GROQ_ENABLED = "groq_enabled"
+        private const val KEY_GROQ_PRIMARY_MODEL = "groq_primary_model"
+        private const val KEY_SIMPLE_BEGINNER_MODE = "simple_beginner_mode"
+        private const val KEY_LAST_TIRE_CHECK_MS = "last_tire_check_ms"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"

@@ -30,6 +30,8 @@ import android.widget.TextView
 import com.fadil.obdhud.R
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.data.AlertLevel
+import com.fadil.obdhud.assistant.LocalVoiceCommandRouter
+import org.json.JSONObject
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.HudStyle
@@ -153,6 +155,20 @@ class FloatingOverlayController(
         tvHeaderStatus = view.findViewById(R.id.tvOverlayStatus)
         tvMetricsBody = view.findViewById(R.id.tvOverlayMetrics)
         tvAlertBanner = view.findViewById(R.id.tvOverlayAlert)
+        tvAlertBanner?.setOnClickListener {
+            val txt = lastData.activeAlertText.lowercase(Locale("vi", "VN"))
+            if (txt.isBlank()) return@setOnClickListener
+            val targetDest = when {
+                txt.contains("xăng") -> "cây xăng gần nhất"
+                txt.contains("nhiệt") || txt.contains("quá nhiệt") || txt.contains("ắc quy") ||
+                    txt.contains("bình") || txt.contains("lỗi") || txt.contains("quạt") -> "gara sửa ô tô gần nhất"
+                else -> ""
+            }
+            if (targetDest.isNotBlank()) {
+                val args = JSONObject().put("destination", targetDest).put("app", "vietmap")
+                LocalVoiceCommandRouter.executeLiveToolCall(context, "navigate_to", args, null)
+            }
+        }
         val btnMic = view.findViewById<View>(R.id.btnOverlayMic)
         btnMicContainer = btnMic
         btnMicIcon = view.findViewById(R.id.ivOverlayMicIcon)
@@ -559,7 +575,13 @@ class FloatingOverlayController(
             // Cảnh báo NGUY HIỂM (quá nhiệt, mở cửa, lỗi quạt...) luôn phải nổi bật kể cả khi đang hiện thẻ hội thoại
             if (lastData.alertLevel == AlertLevel.DANGER && lastData.activeAlertText.isNotBlank()) {
                 tvAlertBanner?.visibility = View.VISIBLE
-                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}"
+                val lowAlert = lastData.activeAlertText.lowercase(Locale("vi", "VN"))
+                val tapHint = when {
+                    lowAlert.contains("xăng") -> " • Chạm tìm cây xăng"
+                    lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") -> " • Chạm tìm gara"
+                    else -> ""
+                }
+                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}$tapHint"
             } else {
                 tvAlertBanner?.visibility = View.GONE
             }
@@ -625,7 +647,13 @@ class FloatingOverlayController(
 
             if (lastData.activeAlertText.isNotBlank()) {
                 tvAlertBanner?.visibility = View.VISIBLE
-                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}"
+                val lowAlert = lastData.activeAlertText.lowercase(Locale("vi", "VN"))
+                val tapHint = when {
+                    lowAlert.contains("xăng") -> " • Chạm tìm cây xăng"
+                    lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") -> " • Chạm tìm gara"
+                    else -> ""
+                }
+                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}$tapHint"
             } else {
                 tvAlertBanner?.visibility = View.GONE
             }
@@ -675,6 +703,22 @@ class FloatingOverlayController(
     private fun buildCollapsedBubbleText(): CharSequence {
         val sb = SpannableStringBuilder()
         val subColor = 0xFF94A3B8.toInt()
+        if (prefs.simpleBeginnerModeEnabled) {
+            val (badge, label, col) = when (lastData.alertLevel) {
+                AlertLevel.DANGER -> Triple("🔴", "DỪNG", 0xFFFB7185.toInt())
+                AlertLevel.WARNING -> Triple("🟡", "CHÚ Ý", 0xFFFBBF24.toInt())
+                else -> Triple("🟢", "KHỎE", 0xFF4ADE80.toInt())
+            }
+            val spd = lastData.speedKmh
+            if (spd != null && spd > 0 && lastData.alertLevel == AlertLevel.NORMAL) {
+                sb.appendStyled("$spd", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.10f)
+                sb.appendStyled("\n$badge KM/H", col, bold = true, relSize = 0.54f)
+            } else {
+                sb.appendStyled(badge, col, bold = true, relSize = 1.05f)
+                sb.appendStyled("\n$label", col, bold = true, relSize = 0.54f)
+            }
+            return sb
+        }
         val ect = lastData.coolantTempC
         if (ect != null) {
             sb.appendStyled("${ect}°", ectColor(ect), bold = true, relSize = 1.08f)
@@ -703,7 +747,46 @@ class FloatingOverlayController(
         return sb
     }
 
+    /**
+     * Chế độ Lái Nhàn (Đèn Giao Thông): chỉ hiển thị 3 thông tin đời thường dễ hiểu nhất
+     * (Tốc độ • Quãng đường xăng còn đi được • Trạng thái xe Xanh/Vàng/Đỏ).
+     */
+    private fun buildSimpleBeginnerMetricsText(isHorizontal: Boolean): CharSequence {
+        val sb = SpannableStringBuilder()
+        val colMuted = 0xFF94A3B8.toInt()
+        val colSep = 0xFF475569.toInt()
+
+        val spdStr = lastData.speedKmh?.toString() ?: "--"
+        if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.80f)
+        sb.appendStyled(spdStr, 0xFFE0F2FE.toInt(), bold = true, relSize = 1.08f)
+        sb.appendStyled(" km/h", colMuted, relSize = 0.76f)
+
+        val fuelPct = lastData.fuelLevelPct
+        if (fuelPct != null && fuelPct in 0..100) {
+            val estKm = ((fuelPct / 100.0) * 32.0 / 0.072).toInt().coerceAtLeast(0)
+            val fuelCol = when {
+                estKm <= 35 -> 0xFFFB7185.toInt()
+                estKm <= 65 -> 0xFFFBBF24.toInt()
+                else -> 0xFF86EFAC.toInt()
+            }
+            sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = true)
+            sb.appendStyled("⛽ ~${estKm} km", fuelCol, bold = true, relSize = 0.92f)
+        }
+
+        val (statusText, statusCol) = when (lastData.alertLevel) {
+            AlertLevel.DANGER -> "🔴 Dừng ngay!" to 0xFFFB7185.toInt()
+            AlertLevel.WARNING -> "🟡 Cần để ý" to 0xFFFBBF24.toInt()
+            else -> "🟢 Xe khỏe" to 0xFF4ADE80.toInt()
+        }
+        sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = true)
+        sb.appendStyled(statusText, statusCol, bold = true, relSize = 0.94f)
+        return sb
+    }
+
     private fun buildModernMetricsText(isHorizontal: Boolean): CharSequence {
+        if (prefs.simpleBeginnerModeEnabled) {
+            return buildSimpleBeginnerMetricsText(isHorizontal)
+        }
         val sb = SpannableStringBuilder()
         val colValue = 0xFFF8FAFC.toInt()
         val colMuted = 0xFF94A3B8.toInt()

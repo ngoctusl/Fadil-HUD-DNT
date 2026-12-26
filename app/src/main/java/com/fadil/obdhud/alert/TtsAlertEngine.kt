@@ -561,7 +561,15 @@ class TtsAlertEngine(
                     title = "Tụt huyết áp lúc đề nổ (Ắc quy yếu)",
                     technicalDetail = "Điện áp ắc quy lúc đề nổ vừa tụt xuống $cStr vôn (mức khỏe chuẩn từ 10 phẩy 2 vôn trở lên). ${activeOwnerName()} nên kiểm tra bình DIN45 12V-45Ah, siết lại cọc bình và đo dòng sạc máy phát sớm kẻo khó đề giữa đường ạ."
                 )
-                speak("${activeOwnerName()} ơi, lúc vừa đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh ${activeOwnerName()} cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
+                if (prefs.simpleBeginnerModeEnabled) {
+                        speak("${activeOwnerName()} ơi, bình điện lúc đề máy hơi yếu một chút. Hôm nay xe vẫn đi bình thường, nhưng rảnh nhớ mang ra tiệm kiểm tra bình kẻo hôm sau khó đề nhé!")
+                    } else {
+                        if (prefs.simpleBeginnerModeEnabled) {
+                        speak("${activeOwnerName()} ơi, bình điện lúc đề máy hơi yếu một chút. Hôm nay xe vẫn đi bình thường, nhưng rảnh nhớ mang ra tiệm kiểm tra bình kẻo hôm sau khó đề nhé!")
+                    } else {
+                        speak("${activeOwnerName()} ơi, lúc vừa đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh ${activeOwnerName()} cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
+                    }
+                    }
             }
         }
 
@@ -628,7 +636,15 @@ class TtsAlertEngine(
                     )
                     if (now - lastLowFuelWarnMs >= 600_000L) {
                         lastLowFuelWarnMs = now
-                        speak("${activeOwnerName()} ơi em hơi đói bụng rồi, xăng chỉ còn $fuelPct phần trăm thôi, ước chừng chạy được tầm $estKm cây nữa. Tiện đường cho em ghé uống chút xăng 95 nhé!")
+                        if (prefs.simpleBeginnerModeEnabled) {
+                            speak("${activeOwnerName()} ơi, xăng còn đi được khoảng $estKm cây nữa thôi. Xe vẫn chạy bình thường nhưng tiện đường ghé đổ xăng 95 nhé, chạm vào thẻ cảnh báo để em dẫn tới cây xăng gần nhất!")
+                        } else {
+                            if (prefs.simpleBeginnerModeEnabled) {
+                            speak("${activeOwnerName()} ơi, xăng còn đi được khoảng $estKm cây nữa thôi. Xe vẫn chạy bình thường nhưng tiện đường ghé đổ xăng 95 nhé, chạm vào thẻ cảnh báo để em dẫn tới cây xăng gần nhất!")
+                        } else {
+                            speak("${activeOwnerName()} ơi em hơi đói bụng rồi, xăng chỉ còn $fuelPct phần trăm thôi, ước chừng chạy được tầm $estKm cây nữa. Tiện đường cho em ghé uống chút xăng 95 nhé!")
+                        }
+                        }
                     }
                 }
                 fuelPct >= 22 -> {
@@ -971,7 +987,7 @@ class TtsAlertEngine(
                     prefs.lastParkedLon = lon
                     prefs.lastParkedTimeMs = now
                 }
-                speak("Tới nơi rồi ${activeOwnerName()} ơi! Em đã tự ghim vị trí đỗ xe giúp ${activeOwnerName()}, nhớ kéo phanh tay, tắt đèn và kiểm tra điện thoại, đồ đạc ghế sau trước khi xuống xe nhé!")
+                speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính và nhìn lại hàng ghế sau nhé — em đã ghim sẵn chỗ đỗ xe rồi!")
             }
         }
 

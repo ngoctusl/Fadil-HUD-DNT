@@ -130,6 +130,14 @@ class SettingsActivity : AppCompatActivity() {
 
         // Overlay
         binding.spHudStyle.setSelection(HudStyle.entries.indexOf(prefs.hudStyle).coerceAtLeast(0))
+        binding.swSimpleBeginnerMode.isChecked = prefs.simpleBeginnerModeEnabled
+        binding.llTechAlertsGroup.visibility = if (prefs.simpleBeginnerModeEnabled) View.GONE else View.VISIBLE
+        binding.btnToggleTechAlerts.text = if (binding.llTechAlertsGroup.visibility == View.VISIBLE) "⚙️ Ẩn cảnh báo kỹ thuật nâng cao ▴" else "⚙️ Tùy chọn cảnh báo kỹ thuật nâng cao ▸"
+        binding.btnToggleTechAlerts.setOnClickListener {
+            val show = binding.llTechAlertsGroup.visibility != View.VISIBLE
+            binding.llTechAlertsGroup.visibility = if (show) View.VISIBLE else View.GONE
+            binding.btnToggleTechAlerts.text = if (show) "⚙️ Ẩn cảnh báo kỹ thuật nâng cao ▴" else "⚙️ Tùy chọn cảnh báo kỹ thuật nâng cao ▸"
+        }
         binding.swSmartAutoHud.isChecked = prefs.smartAutoHudEnabled
         binding.swNightDim.isChecked = prefs.nightDimmingEnabled
         binding.sbAlpha.progress = prefs.overlayAlphaPercent - 30
@@ -726,6 +734,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.silentAutoStartHideUi = binding.swSilentAutoStartHideUi.isChecked
 
         prefs.hudStyle = HudStyle.entries[binding.spHudStyle.selectedItemPosition]
+        prefs.simpleBeginnerModeEnabled = binding.swSimpleBeginnerMode.isChecked
         prefs.smartAutoHudEnabled = binding.swSmartAutoHud.isChecked
         prefs.nightDimmingEnabled = binding.swNightDim.isChecked
         prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
