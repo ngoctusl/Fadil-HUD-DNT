@@ -796,6 +796,223 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Xác nhận / đồng ý hộp thoại hệ thống hoặc xin quyền ("Đồng ý", "Cho phép", "OK", "Trong khi dùng ứng dụng").
+     */
+    fun confirmActiveDialog(): Boolean {
+        for (root in getAllWindowRoots()) {
+            val btn1 = root.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
+            if (btn1 != null && btn1.isVisibleToUser && btn1.isEnabled && clickNodeOrTapBounds(btn1)) return true
+        }
+        val confirmKeywords = listOf(
+            "trong khi dùng ứng dụng", "chỉ lần này", "cho phép", "đồng ý", "xác nhận",
+            "chấp nhận", "tiếp tục", "ok", "while using the app", "allow", "accept", "continue", "agree"
+        )
+        for (root in getAllWindowRoots()) {
+            val target = findNodeByTextKeywords(root, confirmKeywords)
+            if (target != null && clickNodeOrTapBounds(target)) return true
+        }
+        return false
+    }
+
+    /**
+     * Cuộn thông minh bằng ACTION_SCROLL_FORWARD / BACKWARD trực tiếp trên container cuộn lớn nhất
+     * (tránh bấm nhầm vào nội dung khi đang chạy xe); tự lùi về cử chỉ vuốt nếu app không xuất isScrollable.
+     */
+    fun performSmartScroll(direction: String, repeatCount: Int = 1): Boolean {
+        val dir = direction.uppercase(Locale.ROOT)
+        val root = getTopAppWindowRoot()
+        if (root != null && (dir == "DOWN" || dir == "UP")) {
+            var bestScrollable: AccessibilityNodeInfo? = null
+            var bestArea = 0
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(root)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 260) {
+                val n = q.removeFirst()
+                visited++
+                if (n.isVisibleToUser && n.isScrollable) {
+                    val r = Rect()
+                    n.getBoundsInScreen(r)
+                    val area = r.width().coerceAtLeast(0) * r.height().coerceAtLeast(0)
+                    if (area > bestArea) {
+                        bestArea = area
+                        bestScrollable = n
+                    }
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+            if (bestScrollable != null) {
+                val act = if (dir == "DOWN") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                var anyOk = false
+                repeat(repeatCount.coerceIn(1, 5)) { idx ->
+                    if (idx == 0) {
+                        if (runCatching { bestScrollable.performAction(act) }.getOrDefault(false)) anyOk = true
+                    } else {
+                        mainHandler.postDelayed({
+                            runCatching { bestScrollable.performAction(act) }
+                        }, idx * 240L)
+                    }
+                }
+                if (anyOk) return true
+            }
+        }
+        return performSwipeGesture(dir)
+    }
+
+    /**
+     * Điều khiển sâu trình phát video (YouTube / ReVanced / SmartTube / FPT Play / Netflix):
+     * FULLSCREEN, EXIT_FULLSCREEN, SEEK_FORWARD, SEEK_BACKWARD, CAPTIONS, LIKE.
+     */
+    fun performVideoPlayerAction(action: String): Boolean {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+        val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+        when (action.uppercase(Locale.ROOT)) {
+            "SEEK_FORWARD" -> {
+                val x = w * 0.78f
+                val y = h * 0.42f
+                dispatchTapAt(x, y)
+                mainHandler.postDelayed({ dispatchTapAt(x, y) }, 110L)
+                return true
+            }
+            "SEEK_BACKWARD" -> {
+                val x = w * 0.22f
+                val y = h * 0.42f
+                dispatchTapAt(x, y)
+                mainHandler.postDelayed({ dispatchTapAt(x, y) }, 110L)
+                return true
+            }
+            "FULLSCREEN", "EXIT_FULLSCREEN", "CAPTIONS", "LIKE" -> {
+                val keywords = when (action.uppercase(Locale.ROOT)) {
+                    "FULLSCREEN" -> listOf("toàn màn hình", "phóng to", "enter fullscreen", "full screen", "fullscreen")
+                    "EXIT_FULLSCREEN" -> listOf("thoát chế độ toàn màn hình", "thu nhỏ", "exit fullscreen", "minimize", "collapse")
+                    "CAPTIONS" -> listOf("phụ đề", "captions", "subtitles", "cc")
+                    else -> listOf("thích video này", "thích", "like this video", "like")
+                }
+                val r1 = getTopAppWindowRoot()
+                val direct = r1?.let { findNodeByTextKeywords(it, keywords) }
+                if (direct != null && clickNodeOrTapBounds(direct)) return true
+                // Chạm nhẹ giữa video để hiện thanh điều khiển rồi bấm sau 280ms
+                dispatchTapAt(w * 0.5f, h * 0.42f)
+                mainHandler.postDelayed({
+                    val r2 = getTopAppWindowRoot() ?: return@postDelayed
+                    val btn = findNodeByTextKeywords(r2, keywords)
+                    if (btn != null) clickNodeOrTapBounds(btn)
+                }, 280L)
+                return true
+            }
+            else -> return false
+        }
+    }
+
+    /**
+     * Điều khiển sâu bản đồ dẫn đường (Vietmap Live / Google Maps / Navitel / GoFa):
+     * START_NAV, STOP_NAV, RECENTER, TOGGLE_MUTE.
+     */
+    fun performNavUiAction(action: String): Boolean {
+        val keywords = when (action.uppercase(Locale.ROOT)) {
+            "START_NAV" -> listOf("bắt đầu", "đi ngay", "dẫn đường", "khởi hành", "start", "navigate", "go")
+            "STOP_NAV" -> listOf("thoát", "hủy dẫn đường", "dừng dẫn đường", "kết thúc", "hủy", "exit", "stop", "cancel")
+            "RECENTER" -> listOf("căn giữa", "vị trí của tôi", "tâm bản đồ", "re-center", "recenter", "my location")
+            "TOGGLE_MUTE" -> listOf("tắt tiếng", "bật tiếng", "âm thanh", "mute", "unmute", "sound", "alerts only")
+            else -> return false
+        }
+        val root = getTopAppWindowRoot() ?: return false
+        val btn = findNodeByTextKeywords(root, keywords)
+        return btn != null && clickNodeOrTapBounds(btn)
+    }
+
+    /**
+     * Trả lời nhanh tin nhắn trong khung chat đang mở (Zalo / Messenger / Telegram / SMS):
+     * điền nội dung qua ACTION_SET_TEXT rồi tự bấm nút Gửi.
+     */
+    fun replyInActiveChat(messageText: String): Boolean {
+        val clean = messageText.trim()
+        if (clean.isBlank()) return false
+        val root = getTopAppWindowRoot() ?: return false
+
+        var editNode: AccessibilityNodeInfo? = null
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 280) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser && n.isEnabled && n.isEditable) {
+                editNode = n
+                if (n.isFocused) break
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        val targetEdit = editNode ?: return false
+        runCatching { targetEdit.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+        runCatching { targetEdit.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        val args = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, clean)
+        }
+        val okSet = runCatching { targetEdit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
+        if (!okSet) return false
+
+        mainHandler.postDelayed({
+            val r2 = getTopAppWindowRoot() ?: return@postDelayed
+            // Tìm nút Gửi theo viewId hoặc text/contentDescription
+            var sendNode: AccessibilityNodeInfo? = null
+            val q2 = ArrayDeque<AccessibilityNodeInfo>()
+            q2.add(r2)
+            var v2 = 0
+            while (q2.isNotEmpty() && v2 < 280) {
+                val n = q2.removeFirst()
+                v2++
+                if (n.isVisibleToUser && n.isEnabled && !n.isEditable) {
+                    val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                    val lbl = listOfNotNull(
+                        n.text?.toString()?.trim(),
+                        n.contentDescription?.toString()?.trim()
+                    ).joinToString(" ").lowercase(Locale("vi", "VN"))
+                    if (vid.contains("send") || lbl == "gửi" || lbl == "send" || lbl.contains("gửi tin")) {
+                        sendNode = n
+                        break
+                    }
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q2.add(it) }
+            }
+            if (sendNode != null) {
+                clickNodeOrTapBounds(sendNode)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { targetEdit.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }
+            }
+        }, 260L)
+        return true
+    }
+
+    /**
+     * Liệt kê tối đa [maxItems] nút/mục có thể bấm trên màn hình hiện tại để người lái biết cần nói gì.
+     */
+    fun listClickableActionsOnScreen(maxItems: Int = 8): List<String> {
+        val root = getTopAppWindowRoot() ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 320 && out.size < maxItems) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser && n.isEnabled && (n.isClickable || n.parent?.isClickable == true)) {
+                val txt = n.text?.toString()?.trim().orEmpty()
+                val desc = n.contentDescription?.toString()?.trim().orEmpty()
+                val pick = when {
+                    txt.length in 2..40 && !txt.all { it.isDigit() || it == ':' || it == '/' } -> txt
+                    desc.length in 2..40 && !desc.all { it.isDigit() || it == ':' || it == '/' } -> desc
+                    else -> ""
+                }
+                if (pick.isNotBlank()) out.add(pick)
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return out.toList()
+    }
+
+    /**
      * Đọc nhanh tối đa [maxItems] dòng chữ / nhãn Trợ năng chính đang hiển thị trên ứng dụng tiền cảnh (tương tự TalkBack).
      */
     fun readVisibleScreenSummary(maxItems: Int = 8): String {

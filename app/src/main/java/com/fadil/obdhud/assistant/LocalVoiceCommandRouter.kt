@@ -1077,13 +1077,17 @@ object LocalVoiceCommandRouter {
             val res = OxproSystemController.closeCamera360(context)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
         }
+        if (lower.contains("lên đầu trang") || lower.contains("cuộn lên đầu") || lower.contains("về đầu trang")) {
+            val ok = OxproAccessibilityService.instance?.performSmartScroll("UP", repeatCount = 4) == true
+            return CommandResult(true, if (ok) "Dạ em đã cuộn lên đầu trang ạ." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình ạ.", shouldAutoMinimize = ok)
+        }
         if (lower == "kéo xuống" || lower == "cuộn xuống" || lower == "lướt xuống" || lower.endsWith(" kéo xuống") || lower.endsWith(" cuộn xuống")) {
-            val ok = OxproAccessibilityService.instance?.performSwipeGesture("DOWN") == true
-            return CommandResult(true, if (ok) "Đã kéo xuống." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
+            val ok = OxproAccessibilityService.instance?.performSmartScroll("DOWN") == true
+            return CommandResult(true, if (ok) "Đã cuộn xuống." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
         }
         if (lower == "kéo lên" || lower == "cuộn lên" || lower == "lướt lên" || lower.endsWith(" kéo lên") || lower.endsWith(" cuộn lên")) {
-            val ok = OxproAccessibilityService.instance?.performSwipeGesture("UP") == true
-            return CommandResult(true, if (ok) "Đã kéo lên." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
+            val ok = OxproAccessibilityService.instance?.performSmartScroll("UP") == true
+            return CommandResult(true, if (ok) "Đã cuộn lên." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để cuộn màn hình bằng giọng nói ạ.", shouldAutoMinimize = ok)
         }
         if (lower == "vuốt trái" || lower == "lướt trái" || lower.endsWith(" vuốt trái")) {
             val ok = OxproAccessibilityService.instance?.performSwipeGesture("LEFT") == true
@@ -1416,7 +1420,7 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 
-        // 6F2-B. Đóng hộp thoại / popup / quảng cáo cản màn hình
+        // 6F2-B. Đóng hộp thoại / popup / quảng cáo cản màn hình & Xác nhận hộp thoại hệ thống
         if (listOf("đóng hộp thoại", "bỏ qua hộp thoại", "tắt thông báo nổi", "đóng quảng cáo", "tắt quảng cáo").any { lower.contains(it) }) {
             val ok = OxproAccessibilityService.instance?.dismissBlockingPopup() == true
             return CommandResult(
@@ -1424,6 +1428,106 @@ object LocalVoiceCommandRouter {
                 if (ok) "Dạ em đã đóng hộp thoại trên màn hình rồi ạ!" else "Em chưa thấy nút đóng hoặc bỏ qua nào đang hiện trên màn hình ạ.",
                 shouldAutoMinimize = ok
             )
+        }
+        if (listOf("bấm đồng ý", "bấm xác nhận", "bấm cho phép", "bấm ok", "chấp nhận quyền", "cho phép quyền").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.confirmActiveDialog() == true
+            return CommandResult(
+                true,
+                if (ok) "Dạ em đã bấm xác nhận rồi ạ!" else "Hiện không thấy hộp thoại xác nhận nào trên màn hình ạ.",
+                shouldAutoMinimize = ok
+            )
+        }
+
+        // 6F2-B2. Liệt kê các nút bấm được trên màn hình
+        if (listOf("trên màn hình bấm được gì", "có nút nào trên màn hình", "các nút trên màn hình", "đọc các nút").any { lower.contains(it) }) {
+            val acc = OxproAccessibilityService.instance
+                ?: return CommandResult(true, "Anh bật Trợ năng Fadil-HUD trong Cài đặt để em quét các nút trên màn hình nhé!", shouldAutoMinimize = false)
+            val buttons = acc.listClickableActionsOnScreen(8)
+            val reply = if (buttons.isNotEmpty()) {
+                "Các nút đang bấm được trên màn hình gồm: ${buttons.joinToString(", ")}."
+            } else {
+                "Em chưa thấy nút bấm có nhãn chữ nào trên màn hình này ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+
+        // 6F2-B3. Điều khiển sâu YouTube / trình phát video (phóng to, thu nhỏ, tua tới/lại, phụ đề, thích)
+        when {
+            listOf("phóng to toàn màn hình", "mở toàn màn hình", "full màn hình", "xem toàn màn hình").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performVideoPlayerAction("FULLSCREEN") == true
+                return CommandResult(true, if (ok) "Dạ em phóng to toàn màn hình ngay ạ!" else "Cần bật Trợ năng Fadil-HUD để phóng to video ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("thu nhỏ màn hình", "thoát toàn màn hình", "tắt toàn màn hình").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performVideoPlayerAction("EXIT_FULLSCREEN") == true
+                return CommandResult(true, if (ok) "Dạ em thu nhỏ màn hình lại rồi ạ!" else "Cần bật Trợ năng Fadil-HUD để thu nhỏ video ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("tua tới", "tua nhanh", "tua qua", "tua tiếp").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performVideoPlayerAction("SEEK_FORWARD") == true
+                return CommandResult(true, if (ok) "Đã tua tới một đoạn ạ." else "Cần bật Trợ năng Fadil-HUD để tua video ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("tua lại", "lùi lại một đoạn", "tua ngược").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performVideoPlayerAction("SEEK_BACKWARD") == true
+                return CommandResult(true, if (ok) "Đã tua lùi lại một đoạn ạ." else "Cần bật Trợ năng Fadil-HUD để tua video ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("bật phụ đề", "tắt phụ đề", "phụ đề video").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performVideoPlayerAction("CAPTIONS") == true
+                return CommandResult(true, if (ok) "Dạ em đã bật tắt phụ đề rồi ạ." else "Cần bật Trợ năng Fadil-HUD để chỉnh phụ đề ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("thích video này", "bấm thích", "like video").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performVideoPlayerAction("LIKE") == true
+                return CommandResult(true, if (ok) "Dạ em đã bấm thích video này rồi ạ!" else "Cần bật Trợ năng Fadil-HUD để bấm thích ạ.", shouldAutoMinimize = ok)
+            }
+        }
+
+        // 6F2-B4. Điều khiển sâu bản đồ dẫn đường (Vietmap Live / Google Maps / GoFa / Navitel)
+        when {
+            listOf("bắt đầu dẫn đường", "bấm bắt đầu", "khởi hành ngay").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performNavUiAction("START_NAV") == true
+                return CommandResult(true, if (ok) "Dạ em đã bấm Bắt đầu dẫn đường rồi ạ!" else "Em chưa thấy nút Bắt đầu trên bản đồ lúc này ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("hủy dẫn đường", "dừng dẫn đường", "tắt dẫn đường", "ngừng chỉ đường", "thoát dẫn đường").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performNavUiAction("STOP_NAV") == true
+                return CommandResult(true, if (ok) "Dạ em đã dừng dẫn đường trên bản đồ rồi ạ!" else "Em chưa thấy nút dừng dẫn đường đang hiện trên màn hình ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("căn giữa bản đồ", "về vị trí của tôi", "tâm bản đồ").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performNavUiAction("RECENTER") == true
+                return CommandResult(true, if (ok) "Đã đưa bản đồ về đúng vị trí xe ạ." else "Em chưa thấy nút căn giữa trên bản đồ lúc này ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("tắt tiếng bản đồ", "bật tiếng bản đồ", "im lặng bản đồ").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.performNavUiAction("TOGGLE_MUTE") == true
+                return CommandResult(true, if (ok) "Đã chuyển trạng thái giọng chỉ đường trên bản đồ ạ." else "Em chưa thấy nút âm thanh trên bản đồ lúc này ạ.", shouldAutoMinimize = ok)
+            }
+        }
+
+        // 6F2-B5. Trả lời nhanh tin nhắn trong khung chat đang mở (Zalo / Messenger / Telegram / SMS)
+        if (lower.startsWith("trả lời tin nhắn ") || lower.startsWith("nhắn lại ") || lower.startsWith("trả lời nhanh ")) {
+            val replyBody = extractQuery(text, listOf("trả lời tin nhắn", "trả lời nhanh", "nhắn lại"))
+            if (replyBody.isNotBlank()) {
+                val acc = OxproAccessibilityService.instance
+                    ?: return CommandResult(true, "Anh bật Trợ năng Fadil-HUD trong Cài đặt để em trả lời tin nhắn rảnh tay nhé!", shouldAutoMinimize = false)
+                val ok = acc.replyInActiveChat(replyBody)
+                return CommandResult(
+                    true,
+                    if (ok) "Dạ em đã gửi tin nhắn \"$replyBody\" rồi ạ!" else "Em chưa thấy khung chat đang mở để gửi tin nhắn ạ.",
+                    shouldAutoMinimize = ok
+                )
+            }
+        }
+
+        // 6F2-B6. Bật / tắt nhanh các ô Cài đặt nhanh trên đầu OXPRO (Hotspot, GPS, Chế độ tối)
+        when {
+            listOf("bật phát wifi", "tắt phát wifi", "điểm phát sóng", "bật hotspot", "tắt hotspot").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.clickQuickSettingsTile(listOf("điểm phát sóng", "phát wifi", "hotspot", "chia sẻ mạng")) == true
+                return CommandResult(true, if (ok) "Dạ em đã chuyển trạng thái điểm phát Wi-Fi rồi ạ!" else "Em chưa thấy nút Điểm phát sóng trên thanh cài đặt nhanh ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("bật gps", "tắt gps", "bật định vị", "tắt định vị").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.clickQuickSettingsTile(listOf("vị trí", "định vị", "location", "gps")) == true
+                return CommandResult(true, if (ok) "Dạ em đã chuyển trạng thái định vị GPS rồi ạ!" else "Em chưa thấy nút Định vị trên thanh cài đặt nhanh ạ.", shouldAutoMinimize = ok)
+            }
+            listOf("bật chế độ tối", "tắt chế độ tối", "giao diện tối", "chế độ ban đêm").any { lower.contains(it) } -> {
+                val ok = OxproAccessibilityService.instance?.clickQuickSettingsTile(listOf("giao diện tối", "chế độ tối", "dark theme", "dark mode", "ban đêm")) == true
+                return CommandResult(true, if (ok) "Dạ em đã chuyển chế độ giao diện tối rồi ạ!" else "Em chưa thấy nút Giao diện tối trên thanh cài đặt nhanh ạ.", shouldAutoMinimize = ok)
+            }
         }
 
         // 6F2-C. Chọn kết quả / mục theo số thứ tự ("chọn kết quả đầu tiên", "chọn mục thứ 2", "chọn bài số 3")
