@@ -266,13 +266,39 @@ object LocalVoiceCommandRouter {
         // 1C. Kiểm tra, tải & cài đặt bản cập nhật ứng dụng trực tiếp từ AppUpdater (tránh bị nhầm sang kiểm tra xe hoặc AI đoán mò)
         val isAppUpdateIntent = listOf(
             "phiên bản cập nhật", "bản cập nhật", "cập nhật ứng dụng", "cập nhật app", "cập nhật phần mềm",
-            "phiên bản mới", "bản mới nhất", "kiểm tra cập nhật", "tải bản mới", "cài bản mới", "cài cập nhật",
+            "cập nhật ngay", "nâng cấp ứng dụng", "nâng cấp app", "nâng cấp bản mới",
+            "phiên bản mới", "bản mới nhất", "kiểm tra cập nhật", "tải bản mới",
+            "cài bản mới", "cài đặt bản mới", "cài cập nhật", "cài đặt cập nhật", "tiến hành cài đặt",
             "đang dùng phiên bản", "phiên bản hiện tại", "bản hiện tại là"
         ).any { lower.contains(it) }
         if (isAppUpdateIntent) {
             val st = AppUpdater.state.value
             val curVer = BuildConfig.VERSION_NAME
-            val wantsInstall = listOf("cài đặt", "cài ngay", "cài bản", "cài luôn").any { lower.contains(it) }
+            val wantsInstall = listOf(
+                "cài đặt", "cài ngay", "cài bản", "cài luôn", "cài cập nhật", "cập nhật ngay", "nâng cấp"
+            ).any { lower.contains(it) }
+
+            // Kiểm tra ngay cả file APK đã tải sẵn trong máy (kể cả khi vừa khởi động lại app)
+            val readyApk = AppUpdater.findNewestReadyApk(context)
+            if (readyApk != null && wantsInstall) {
+                val (apkFile, verRaw) = readyApk
+                val ver = if (verRaw.startsWith("v", ignoreCase = true)) verRaw else "v$verRaw"
+                val launched = AppUpdater.launchInstaller(context, apkFile)
+                if (launched) {
+                    OxproAccessibilityService.instance?.scheduleAutoConfirmAppUpdateInstall()
+                    return CommandResult(
+                        true,
+                        "Dạ bản cập nhật $ver đã tải xong, em đang tiến hành cài đặt ngay cho anh ạ!",
+                        shouldAutoMinimize = true
+                    )
+                }
+                return CommandResult(
+                    true,
+                    "Dạ em vừa mở mục cấp quyền cài đặt nguồn ngoài cho bản $ver, anh bật cho phép một lần rồi nói cài đặt lại nhé!",
+                    shouldAutoMinimize = true
+                )
+            }
+
             return when (st.phase) {
                 UpdatePhase.DOWNLOADING -> {
                     val ver = st.release?.versionName?.let { "v$it" } ?: "mới"
@@ -286,12 +312,17 @@ object LocalVoiceCommandRouter {
                     val ver = st.release?.versionName?.let { "v$it" } ?: "mới"
                     val apkPath = st.apkFilePath
                     if (wantsInstall && !apkPath.isNullOrBlank()) {
-                        AppUpdater.launchInstaller(context, File(apkPath))
-                        CommandResult(true, "Dạ bản $ver đã tải xong, em mở màn hình cài đặt ngay cho anh ạ!", shouldAutoMinimize = true)
+                        val launched = AppUpdater.launchInstaller(context, File(apkPath))
+                        if (launched) {
+                            OxproAccessibilityService.instance?.scheduleAutoConfirmAppUpdateInstall()
+                            CommandResult(true, "Dạ bản $ver đã tải xong, em đang tiến hành cài đặt ngay cho anh ạ!", shouldAutoMinimize = true)
+                        } else {
+                            CommandResult(true, "Dạ em vừa mở mục cấp quyền cài đặt cho bản $ver, anh bật cho phép một lần giúp em nhé!", shouldAutoMinimize = true)
+                        }
                     } else {
                         CommandResult(
                             true,
-                            "Dạ bản cập nhật $ver đã tải sẵn 100 phần trăm rồi ạ! Anh có thể nói 'cài đặt bản cập nhật' hoặc bấm Cài đặt ngay trong Cài đặt nhé.",
+                            "Dạ bản cập nhật $ver đã tải sẵn 100 phần trăm rồi ạ! Anh chỉ cần nói 'cài đặt bản cập nhật' để em tự cài ngay nhé.",
                             shouldAutoMinimize = false
                         )
                     }
@@ -1572,6 +1603,15 @@ object LocalVoiceCommandRouter {
             )
             val blockedPhrases = listOf("đèn", "nhạc", "bài", "video", "điều hòa", "cửa", "cốp", "kính", "máy")
             if (appQuery.length >= 2 && blockedPhrases.none { appQuery.lowercase(Locale("vi", "VN")).startsWith(it) }) {
+                val qLow = appQuery.lowercase(Locale("vi", "VN"))
+                if (qLow.contains("zing") || qLow.contains("mp3")) {
+                    val ok = openZingMp3(context, "")
+                    return CommandResult(
+                        true,
+                        if (ok) "Dạ em bật Zing MP3 chạy nền ngay đây ạ!" else "Chưa tìm thấy ứng dụng Zing MP3 trên màn hình xe ạ.",
+                        shouldAutoMinimize = ok
+                    )
+                }
                 val res = CarAppLauncher.openAppBySpokenName(context, appQuery)
                 if (res.opened) {
                     return CommandResult(true, "Dạ em mở ${res.appLabel} ngay ạ!", shouldAutoMinimize = true)
@@ -1782,8 +1822,13 @@ object LocalVoiceCommandRouter {
 
                 "open_app" -> {
                     val appName = safeArgs.optString("app_name", "").trim()
+                    val appLow = appName.lowercase(Locale("vi", "VN"))
                     if (appName.length < 2) {
                         LiveToolExecutionResult(false, "Thiếu tên ứng dụng cần mở.")
+                    } else if (appLow.contains("zing") || appLow.contains("mp3")) {
+                        val ok = openZingMp3(context, "")
+                        if (ok) LiveToolExecutionResult(true, "Đã bật Zing MP3 phát chạy nền.")
+                        else LiveToolExecutionResult(false, "Chưa tìm thấy Zing MP3 trên màn hình đầu OXPRO.")
                     } else {
                         val res = CarAppLauncher.openAppBySpokenName(context, appName)
                         if (res.opened) {
@@ -1934,6 +1979,8 @@ object LocalVoiceCommandRouter {
                     val argLow = arg.lowercase(Locale("vi", "VN"))
                     val opened = if (argLow.contains("360") || argLow.contains("avm") || argLow.contains("toàn cảnh")) {
                         CarAppLauncher.openCamera360(context).opened
+                    } else if (argLow.contains("zing") || argLow.contains("mp3")) {
+                        openZingMp3(context, "")
                     } else if (arg.length >= 2) {
                         CarAppLauncher.openAppBySpokenName(context, arg).opened
                     } else false
@@ -1942,7 +1989,7 @@ object LocalVoiceCommandRouter {
                 "OXPRO" -> {
                     val up = arg.uppercase(Locale.ROOT)
                     when {
-                        up == "HOME" -> { OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context); executedExternalApp = true }
+                        up == "HOME" -> { CarAppLauncher.goHome(context); executedExternalApp = true }
                         up == "BACK" -> { OxproAccessibilityService.instance?.performBackAction(); executedExternalApp = true }
                         up == "RECENTS" -> { OxproAccessibilityService.instance?.performRecentsAction(); executedExternalApp = true }
                         up == "SPLIT" -> { OxproAccessibilityService.instance?.performSplitScreenAction(); executedExternalApp = true }
@@ -2619,14 +2666,14 @@ object LocalVoiceCommandRouter {
 
     private fun fetchFirstYouTubeVideoId(query: String): String? {
         // Lớp 1 (nhanh & chuẩn nhất): YouTube InnerTube JSON API (/youtubei/v1/search) - không bị trang Consent hay JS rỗng
-        val safeQuery = query.replace("\", "\\").replace(""", "\"").trim()
-        val videoRendererRegex = Regex(""videoRenderer"\s*:\s*\{\s*"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"")
-        val hexEscapedRegex = Regex("\\x22videoId\\x22:\\x22([a-zA-Z0-9_-]{11})\\x22")
+        val safeQuery = query.replace("\\", "\\\\").replace("\"", "\\\"").trim()
+        val videoRendererRegex = Regex("\"videoRenderer\"\\s*:\\s*\\{\\s*\"videoId\"\\s*:\\s*\"([a-zA-Z0-9_-]{11})\"")
+        val hexEscapedRegex = Regex("""\\x22videoId\\x22:\\x22([a-zA-Z0-9_-]{11})\\x22""")
 
         var apiConn: HttpURLConnection? = null
         try {
             val apiUrl = URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
-            val body = "{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250101.00.00","hl":"vi","gl":"VN"}},"query":"$safeQuery"}"
+            val body = """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250101.00.00","hl":"vi","gl":"VN"}},"query":"$safeQuery"}"""
             apiConn = (apiUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true

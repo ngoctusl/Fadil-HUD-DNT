@@ -237,6 +237,37 @@ object AppUpdater {
         }
     }
 
+    /**
+     * Tìm file APK bản cập nhật mới hơn phiên bản hiện tại đã tải sẵn trên máy (kể cả khi vừa khởi động lại app).
+     */
+    fun findNewestReadyApk(context: Context): Pair<File, String>? {
+        val st = _state.value
+        if (st.phase == UpdatePhase.READY_TO_INSTALL && !st.apkFilePath.isNullOrBlank()) {
+            val f = File(st.apkFilePath)
+            if (f.exists() && f.length() > 1_000_000L) {
+                return f to (st.release?.versionName?.ifBlank { "mới" } ?: "mới")
+            }
+        }
+        val appCtx = context.applicationContext
+        val dir = File(appCtx.filesDir, "updates")
+        if (!dir.exists() || !dir.isDirectory) return null
+        val curVer = BuildConfig.VERSION_NAME
+        val candidates = dir.listFiles { f ->
+            f.isFile && f.name.endsWith(".apk", ignoreCase = true) && !f.name.endsWith(".part", ignoreCase = true) && f.length() > 1_000_000L
+        }?.sortedByDescending { it.lastModified() }.orEmpty()
+        for (apk in candidates) {
+            val info = runCatching {
+                appCtx.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            }.getOrNull() ?: continue
+            val pkg = info.packageName.orEmpty()
+            val verName = info.versionName.orEmpty()
+            if (pkg == appCtx.packageName && verName.isNotBlank() && isNewerVersion(verName, curVer)) {
+                return apk to verName
+            }
+        }
+        return null
+    }
+
     fun launchInstaller(context: Context, apkFile: File): Boolean {
         if (!apkFile.exists()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&

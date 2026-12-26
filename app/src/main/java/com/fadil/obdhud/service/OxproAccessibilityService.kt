@@ -999,6 +999,35 @@ class OxproAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /**
+     * Tự động bấm nút "Cập nhật" / "Cài đặt" trên hộp thoại PackageInstaller của Android
+     * khi người dùng chủ động ra lệnh bằng giọng nói "cài đặt bản cập nhật".
+     */
+    fun scheduleAutoConfirmAppUpdateInstall() {
+        val deadline = System.currentTimeMillis() + 12_000L
+        val poll = object : Runnable {
+            override fun run() {
+                if (System.currentTimeMillis() > deadline) return
+                val roots = getAllWindowRoots()
+                val installerRoot = roots.firstOrNull { r ->
+                    val p = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                    p.contains("packageinstaller") || p.contains("installer")
+                }
+                if (installerRoot != null) {
+                    val btn = findNodeByTextKeywords(
+                        installerRoot,
+                        listOf("cập nhật", "cài đặt", "update", "install")
+                    )
+                    if (btn != null && btn.isEnabled && btn.isVisibleToUser && clickNodeOrTapBounds(btn)) {
+                        return
+                    }
+                }
+                mainHandler.postDelayed(this, 550L)
+            }
+        }
+        mainHandler.postDelayed(poll, 750L)
+    }
+
     private fun findSeekBarNode(): AccessibilityNodeInfo? {
         val roots = mutableListOf<AccessibilityNodeInfo>()
         rootInActiveWindow?.let { roots.add(it) }

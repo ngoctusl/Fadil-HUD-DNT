@@ -46,11 +46,10 @@ class TtsAlertEngine(
 
     // Bộ chống tự nghe nhầm giọng chính mình (Self-Echo Guard)
     @Volatile var isSpeakingNow: Boolean = false
-        set(value) {
+        private set(value) {
             field = value
             isAnyTtsSpeaking = value
         }
-        private set
     @Volatile private var lastSpokenNorm: String = ""
     @Volatile private var lastSpokenEndMs: Long = 0L
     @Volatile private var lastSpokenStartMs: Long = 0L
