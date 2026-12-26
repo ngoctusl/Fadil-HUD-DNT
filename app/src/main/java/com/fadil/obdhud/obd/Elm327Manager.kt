@@ -63,6 +63,11 @@ class Elm327Manager(
         pollingJob = scope.launch {
             var reconnectDelayMs = 2000L
             while (isActive) {
+                if (prefs.connectionMode == ConnectionMode.BLUETOOTH_SPP && prefs.btDeviceAddress.isBlank()) {
+                    _connectionState.value = ConnectionState.DISCONNECTED
+                    _statusDetail.value = "Chế độ OXPRO GPS (chưa chọn dongle OBD2)"
+                    break
+                }
                 try {
                     connectAndInit()
                     reconnectDelayMs = 2000L

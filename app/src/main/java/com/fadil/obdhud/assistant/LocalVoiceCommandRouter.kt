@@ -2231,39 +2231,78 @@ object LocalVoiceCommandRouter {
                     val browser = browserRef ?: return
                     runCatching {
                         val controller = MediaController(appCtx, browser.sessionToken)
+                        val isZingPkg = pkg.contains("zing", ignoreCase = true)
+
+                        fun isPlaybackActiveNow(): Boolean {
+                            val st = runCatching { controller.playbackState?.state }.getOrNull()
+                            return st == PlaybackState.STATE_PLAYING ||
+                                st == PlaybackState.STATE_BUFFERING ||
+                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                        }
+
+                        // Duyệt cây MediaBrowser chuẩn Android Auto (tối đa 2 tầng) -> gọi playFromMediaId chạy ẩn 100% không bật UI
+                        fun browseAndPlayFirstPlayable(parentId: String, depth: Int) {
+                            if (depth > 2 || parentId.isBlank() || !browser.isConnected) return
+                            runCatching {
+                                browser.subscribe(parentId, object : MediaBrowser.SubscriptionCallback() {
+                                    override fun onChildrenLoaded(pid: String, children: MutableList<MediaBrowser.MediaItem>) {
+                                        runCatching { browser.unsubscribe(pid) }
+                                        if (isPlaybackActiveNow()) return
+                                        val playable = children.firstOrNull { it.isPlayable && !it.mediaId.isNullOrBlank() }
+                                        if (playable != null) {
+                                            runCatching {
+                                                controller.transportControls.playFromMediaId(playable.mediaId!!, null)
+                                            }
+                                            return
+                                        }
+                                        val nextFolder = children.firstOrNull { it.isBrowsable && !it.mediaId.isNullOrBlank() }
+                                        if (nextFolder != null) {
+                                            browseAndPlayFirstPlayable(nextFolder.mediaId!!, depth + 1)
+                                        }
+                                    }
+                                })
+                            }
+                        }
+
                         if (cleanQuery.isBlank()) {
                             controller.transportControls.play()
-                            // Nếu hàng đợi Zing MP3 đang trống sau khi khởi động nguội -> tự kích phát playlist nền sau 1.5s mà KHÔNG bật giao diện đè bản đồ
+                            // Nếu hàng đợi Zing MP3 đang trống sau khi khởi động nguội -> duyệt cây MediaBrowser phát bài có sẵn, rồi dự phòng playFromSearch
                             mainHandler.postDelayed({
-                                val stNow = runCatching { controller.playbackState?.state }.getOrNull()
-                                val activeNow = stNow == PlaybackState.STATE_PLAYING ||
-                                    stNow == PlaybackState.STATE_BUFFERING ||
-                                    runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                                if (!activeNow) {
-                                    runCatching {
-                                        val seedQuery = "nhạc trẻ hay nhất"
-                                        val extras = Bundle().apply {
-                                            putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                                            putString(SearchManager.QUERY, seedQuery)
-                                        }
-                                        controller.transportControls.playFromSearch(seedQuery, extras)
+                                if (!isPlaybackActiveNow()) {
+                                    val rootId = runCatching { browser.root }.getOrNull().orEmpty()
+                                    if (rootId.isNotBlank()) {
+                                        browseAndPlayFirstPlayable(rootId, 0)
                                     }
+                                    mainHandler.postDelayed({
+                                        if (!isPlaybackActiveNow()) {
+                                            runCatching {
+                                                val seedQuery = "nhạc trẻ hay nhất"
+                                                val extras = Bundle().apply {
+                                                    putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                                                    putString(SearchManager.QUERY, seedQuery)
+                                                    putString(MediaStore.EXTRA_MEDIA_TITLE, seedQuery)
+                                                }
+                                                controller.transportControls.playFromSearch(seedQuery, extras)
+                                            }
+                                        }
+                                    }, 1_100L)
                                 }
-                            }, 1_500L)
+                            }, 1_100L)
                         } else {
+                            val isGenre = isGenreOrPlaylistQuery(cleanQuery)
                             val extras = Bundle().apply {
-                                putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                                putString(
+                                    MediaStore.EXTRA_MEDIA_FOCUS,
+                                    if (isGenre) "vnd.android.cursor.item/*" else MediaStore.Audio.Media.ENTRY_CONTENT_TYPE
+                                )
                                 putString(SearchManager.QUERY, cleanQuery)
+                                putString(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                             }
                             controller.transportControls.playFromSearch(cleanQuery, extras)
                             // Nhịp đệm 1.6s: nếu Zing MP3 chưa chịu phát ngay -> gọi thêm prepareFromSearch + play()
-                            if (pkg.contains("zing", ignoreCase = true)) {
+                            if (isZingPkg) {
                                 mainHandler.postDelayed({
-                                    val stMid = runCatching { controller.playbackState?.state }.getOrNull()
-                                    val midPlaying = stMid == PlaybackState.STATE_PLAYING ||
-                                        stMid == PlaybackState.STATE_BUFFERING ||
-                                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                                    if (!midPlaying) {
+                                    if (!isPlaybackActiveNow()) {
                                         runCatching {
                                             controller.transportControls.prepareFromSearch(cleanQuery, extras)
                                             controller.transportControls.play()
@@ -2272,18 +2311,15 @@ object LocalVoiceCommandRouter {
                                 }, 1_600L)
                             }
                         }
-                        // Kiểm tra sau 4.2s: nếu Zing MP3 khởi động nguội chưa phát được qua MediaBrowser -> đánh thức nhanh rồi tự thu nhỏ về nền!
+                        // Kiểm tra sau 4.6s: nếu đang phát -> GIỮ nguyên activeMediaBrowser để tránh Android unbind tắt ngang dịch vụ nền Zing MP3!
                         mainHandler.postDelayed({
-                            val state = runCatching { controller.playbackState?.state }.getOrNull()
-                            val playing = state == PlaybackState.STATE_PLAYING ||
-                                state == PlaybackState.STATE_BUFFERING ||
-                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                            runCatching { browser.disconnect() }
-                            if (activeMediaBrowser === browser) activeMediaBrowser = null
+                            val playing = isPlaybackActiveNow()
                             if (!playing) {
+                                runCatching { browser.disconnect() }
+                                if (activeMediaBrowser === browser) activeMediaBrowser = null
                                 fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
                             }
-                        }, 4_200L)
+                        }, 4_600L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
@@ -2339,10 +2375,11 @@ object LocalVoiceCommandRouter {
             launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
         }
         if (woke) {
-            mainHandler.postDelayed({
-                sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-            }, 650L)
-            mainHandler.postDelayed({
+            val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            var returned = false
+            fun returnToBackgroundNow() {
+                if (returned) return
+                returned = true
                 val returnedToPrev = if (!prevFgPkg.isNullOrBlank()) {
                     val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
                     if (prevIntent != null) {
@@ -2353,7 +2390,29 @@ object LocalVoiceCommandRouter {
                 if (!returnedToPrev) {
                     CarAppLauncher.goHome(appCtx)
                 }
-            }, 1_550L)
+            }
+            // Chờ Zing MP3 khởi động nguội qua màn hình chờ tím & vừa có tiếng nhạc là lập tức thu nhỏ về nền (tối đa 4.6s)
+            val startAt = System.currentTimeMillis()
+            val pollRunnable = object : Runnable {
+                override fun run() {
+                    if (returned) return
+                    val elapsed = System.currentTimeMillis() - startAt
+                    val musicOn = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                    if (musicOn && elapsed >= 900L) {
+                        returnToBackgroundNow()
+                        return
+                    }
+                    if (elapsed in 1_000L..1_450L || elapsed in 2_100L..2_550L) {
+                        sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                    }
+                    if (elapsed >= 4_600L) {
+                        returnToBackgroundNow()
+                        return
+                    }
+                    mainHandler.postDelayed(this, 400L)
+                }
+            }
+            mainHandler.postDelayed(pollRunnable, 700L)
         } else {
             sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
         }
@@ -2707,9 +2766,17 @@ object LocalVoiceCommandRouter {
             val delta = if (isRaise) 2 else -2
             val (newCur, maxVol) = setExactMusicVolumeLevel(context, cur + delta)
             if (newCur == cur) {
-                dispatchMcuVolumeSteps(context, isRaise, steps = 2)
-                return if (isRaise) "Dạ em đã gửi lệnh tăng âm lượng thêm 2 nấc trên đầu xe ạ."
-                else "Dạ em đã gửi lệnh giảm âm lượng bớt 2 nấc trên đầu xe ạ."
+                val acc = OxproAccessibilityService.instance
+                val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = null, isRaise = isRaise, steps = 3) == true
+                dispatchMcuVolumeSteps(context, isRaise, steps = 3)
+                return if (touched) {
+                    if (isRaise) "Dạ em đang kéo tăng âm lượng loa đầu OXPRO thêm 3 nấc ạ."
+                    else "Dạ em đang kéo giảm âm lượng loa đầu OXPRO bớt 3 nấc ạ."
+                } else if (isRaise) {
+                    "Dạ em đã gửi lệnh tăng âm lượng thêm 3 nấc trên đầu xe ạ."
+                } else {
+                    "Dạ em đã gửi lệnh giảm âm lượng bớt 3 nấc trên đầu xe ạ."
+                }
             }
             return if (isRaise) {
                 "Dạ em đã tăng âm lượng lên mức $newCur trên $maxVol ạ."
@@ -2723,8 +2790,15 @@ object LocalVoiceCommandRouter {
             val targetLevel = (max * targetPct / 100).coerceIn(0, max)
             val (newCur, _) = setExactMusicVolumeLevel(context, targetLevel)
             if (newCur == cur && targetLevel != cur) {
+                val mcuTarget = (targetPct * 36 / 100).coerceIn(0, 36)
+                val acc = OxproAccessibilityService.instance
+                val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = targetLevel > cur, steps = 3) == true
                 dispatchMcuVolumeSteps(context, targetLevel > cur, steps = 3)
-                return "Dạ đầu xe khóa mức loa Android riêng nên em đã gửi lệnh chỉnh âm lượng MCU về gần mức $targetPct phần trăm ạ."
+                return if (touched) {
+                    "Dạ em đang kéo thanh âm lượng loa đầu OXPRO về khoảng mức $mcuTarget trên 36 ($targetPct phần trăm) ạ."
+                } else {
+                    "Dạ đầu xe khóa mức loa Android riêng nên em đã gửi lệnh chỉnh âm lượng MCU về gần mức $targetPct phần trăm ạ."
+                }
             }
             return "Dạ em đã chỉnh âm lượng về $targetPct phần trăm ạ."
         }

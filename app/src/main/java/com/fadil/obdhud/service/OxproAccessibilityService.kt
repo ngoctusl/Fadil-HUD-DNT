@@ -54,17 +54,24 @@ class OxproAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString()?.trim().orEmpty()
         if (pkg.isBlank()) return
 
+        val evType = event.eventType
+        val activeForceStop = pendingForceStopPkg
+        // Fast-path: bỏ qua ngay các sự kiện thay đổi nội dung UI dày đặc khi không cần Force-Stop và không phải YouTube
+        if (activeForceStop == null && evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && !YOUTUBE_PACKAGES.contains(pkg)) {
+            return
+        }
+
         // 1. Luồng tự động bấm "Buộc dừng" -> "OK" khi người dùng ra lệnh tắt hẳn 1 app
         val now = System.currentTimeMillis()
-        if (pendingForceStopPkg != null) {
+        if (activeForceStop != null) {
             if (now > pendingForceStopExpireMs) {
                 clearForceStopState()
             } else if (
                 pkg == "com.android.settings" ||
                 pkg.contains("settings") ||
-                (pendingForceStopStage == 2 && (pkg == "android" || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED))
+                (pendingForceStopStage == 2 && (pkg == "android" || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED))
             ) {
-                handlePendingForceStopWindow()
+                handlePendingForceStopWindow(fromTimer = false)
                 return
             }
         }
@@ -159,6 +166,8 @@ class OxproAccessibilityService : AccessibilityService() {
         pendingForceStopStage = 1
         pendingForceStopReturnHome = returnHomeAfter
         pendingForceStopExpireMs = System.currentTimeMillis() + 6_500L
+        lastForceStopScanMs = 0L
+        pendingForceStopScrolledStage1 = false
 
         return runCatching {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -166,9 +175,9 @@ class OxproAccessibilityService : AccessibilityService() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             }
             startActivity(intent)
-            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 380L)
-            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 850L)
-            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 1_400L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 380L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 850L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 1_400L)
             true
         }.getOrElse {
             clearForceStopState()
@@ -200,14 +209,20 @@ class OxproAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun handlePendingForceStopWindow() {
+    private fun handlePendingForceStopWindow(fromTimer: Boolean = false) {
         val target = pendingForceStopPkg ?: return
-        if (System.currentTimeMillis() > pendingForceStopExpireMs) {
+        val now = System.currentTimeMillis()
+        if (now > pendingForceStopExpireMs) {
             val goHome = pendingForceStopReturnHome
             clearForceStopState()
             if (goHome) performGlobalAction(GLOBAL_ACTION_HOME)
             return
         }
+        // Chống spam quét/chạm chồng chéo khi Settings bắn TYPE_WINDOW_CONTENT_CHANGED liên tục
+        val minInterval = if (fromTimer) 180L else 260L
+        if (now - lastForceStopScanMs < minInterval) return
+        lastForceStopScanMs = now
+
         val roots = getAllWindowRoots()
         if (roots.isEmpty()) return
 
@@ -240,10 +255,19 @@ class OxproAccessibilityService : AccessibilityService() {
                 if (clickNodeOrTapBounds(stopNode)) {
                     lastForceStopStage1Bounds = s1Rect
                     pendingForceStopStage = 2
-                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 320L)
-                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 700L)
-                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 1_150L)
+                    lastForceStopScanMs = 0L
+                    mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 320L)
+                    mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 700L)
+                    mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 1_150L)
                 }
+            } else if (!pendingForceStopScrolledStage1) {
+                // Trên màn hình ngang 1280x720, đôi khi nút Buộc dừng nằm hơi khuất -> cuộn nhẹ 1 lần rồi quét lại
+                pendingForceStopScrolledStage1 = true
+                val dm = resources.displayMetrics
+                val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+                val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+                dispatchDrag(w * 0.5f, h * 0.72f, w * 0.5f, h * 0.28f, 220L)
+                mainHandler.postDelayed({ handlePendingForceStopWindow(fromTimer = true) }, 360L)
             }
         } else if (pendingForceStopStage == 2) {
             // Quét TẤT CẢ cửa sổ: ưu tiên tuyệt đối android:id/button1 trước để tránh bấm nhầm nút "Buộc dừng" ở nền sau
@@ -296,6 +320,8 @@ class OxproAccessibilityService : AccessibilityService() {
         pendingForceStopStage = 0
         pendingForceStopExpireMs = 0L
         lastForceStopStage1Bounds = null
+        lastForceStopScanMs = 0L
+        pendingForceStopScrolledStage1 = false
     }
 
     /**
@@ -313,6 +339,12 @@ class OxproAccessibilityService : AccessibilityService() {
             }, 420L)
         }, 480L)
         return true
+    }
+
+    fun getLiveActiveWindowPackage(): String {
+        val live = runCatching { rootInActiveWindow?.packageName?.toString()?.trim().orEmpty() }.getOrDefault("")
+        if (live.isNotBlank() && !isIgnoredOverlayOrSystemPackage(live)) return live
+        return currentForegroundPackage
     }
 
     fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
@@ -474,18 +506,21 @@ class OxproAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun openQuickSettingsPanel(): Boolean {
-        if (performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) return true
-        if (performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)) return true
-        // Dự phòng: vuốt từ mép trên xuống để kéo bảng điều khiển nhanh OXPRO
+    private fun swipeDownQuickSettingsShade(): Boolean {
         val dm = resources.displayMetrics
         val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
         val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
-        return dispatchDrag(w * 0.5f, 4f, w * 0.5f, h * 0.48f, 240L)
+        return dispatchDrag(w * 0.5f, 4f, w * 0.5f, h * 0.55f, 260L)
+    }
+
+    private fun openQuickSettingsPanel(): Boolean {
+        if (performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) return true
+        if (performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)) return true
+        return swipeDownQuickSettingsShade()
     }
 
     private fun setSeekNodeProgressAndTap(seekNode: AccessibilityNodeInfo, ratio01: Float): Boolean {
-        val clampedRatio = ratio01.coerceIn(0.02f, 0.99f)
+        val clampedRatio = ratio01.coerceIn(0.01f, 0.99f)
         // 1. Thử ACTION_SET_PROGRESS chuẩn Android nếu SeekBar hỗ trợ RangeInfo
         runCatching {
             val ri = seekNode.rangeInfo
@@ -497,9 +532,20 @@ class OxproAccessibilityService : AccessibilityService() {
                 seekNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
             }
         }
-        // 2. Chạm + kéo nhẹ trên thanh trượt để ROM OEM Topway/FYT cập nhật MCU ngay lập tức
+        // 2. Chạm + kéo nhẹ trên thanh trượt (hỗ trợ CẢ thanh ngang lẫn thanh dọc) để ROM OEM Topway/FYT cập nhật MCU ngay
         val rect = Rect()
         seekNode.getBoundsInScreen(rect)
+        val isVertical = rect.height() > rect.width()
+        if (isVertical) {
+            if (rect.height() <= 40 || rect.width() <= 6) return false
+            val pad = (rect.height() * 0.05f)
+            val usableH = (rect.height() - pad * 2f).coerceAtLeast(10f)
+            val targetY = (rect.bottom - pad - usableH * clampedRatio).coerceIn(rect.top + 6f, rect.bottom - 6f)
+            val targetX = rect.centerX().toFloat()
+            val startY = (targetY + 18f).coerceIn(rect.top + 4f, rect.bottom - 4f)
+            dispatchDrag(targetX, startY, targetX, targetY, 130L)
+            return true
+        }
         if (rect.width() <= 40 || rect.height() <= 6) return false
         val pad = (rect.width() * 0.04f)
         val usableW = (rect.width() - pad * 2f).coerceAtLeast(10f)
@@ -551,13 +597,14 @@ class OxproAccessibilityService : AccessibilityService() {
             if (tapBrightnessSeekBar(clamped)) {
                 mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 450L)
             } else {
-                // Thử lại 1 lần nếu bảng điều khiển nhanh mở hơi trễ trên đầu OXPRO
+                // ROM OXPRO đôi khi trả true ảo cho GLOBAL_ACTION_QUICK_SETTINGS -> vuốt tay trực tiếp từ mép trên xuống rồi kéo độ sáng!
+                swipeDownQuickSettingsShade()
                 mainHandler.postDelayed({
                     tapBrightnessSeekBar(clamped)
                     mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 450L)
-                }, 400L)
+                }, 480L)
             }
-        }, 560L)
+        }, 520L)
         return true
     }
 
@@ -632,17 +679,39 @@ class OxproAccessibilityService : AccessibilityService() {
      * rồi kéo thanh trượt âm lượng gốc (hoặc bấm nút +/-) khi Android khóa STREAM_MUSIC.
      */
     fun setMcuVolumeViaStatusBar(targetLevel: Int?, isRaise: Boolean, steps: Int): Boolean {
-        val volNode = findStatusBarVolumeNode() ?: return false
+        val volNode = findStatusBarVolumeNode()
         val currentMcu = readStatusBarVolume() ?: 12
         val maxMcu = 36
         val desired = (targetLevel ?: if (isRaise) currentMcu + steps else currentMcu - steps).coerceIn(0, maxMcu)
 
-        if (!clickNodeOrTapBounds(volNode)) return false
-        mainHandler.postDelayed({
-            val seek = findSeekBarNode()
-            if (seek != null) {
-                setSeekNodeProgressAndTap(seek, desired.toFloat() / maxMcu.toFloat())
+        val openedPopup = if (volNode != null) {
+            clickNodeOrTapBounds(volNode)
+        } else {
+            // Dự phòng khi app toàn màn hình ẩn thanh trạng thái: bật popup âm lượng hệ thống bằng FLAG_SHOW_UI
+            runCatching {
+                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+                am?.adjustStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_SAME,
+                    android.media.AudioManager.FLAG_SHOW_UI
+                )
+                am != null
+            }.getOrDefault(false)
+        }
+        if (!openedPopup) return false
+
+        fun applySeekOnce(): Boolean {
+            val seek = findSeekBarNode() ?: return false
+            if (setSeekNodeProgressAndTap(seek, desired.toFloat() / maxMcu.toFloat())) {
                 lastKnownMcuVolume = desired
+                return true
+            }
+            return false
+        }
+
+        mainHandler.postDelayed({
+            if (!applySeekOnce()) {
+                mainHandler.postDelayed({ applySeekOnce() }, 380L)
             }
         }, 380L)
         return true
@@ -653,23 +722,32 @@ class OxproAccessibilityService : AccessibilityService() {
      * ("Tắt màn hình", "Dọn bộ nhớ", "Bảo vệ mắt", "Chế độ ngủ", "Dữ liệu").
      */
     fun clickQuickSettingsTile(tileLabels: List<String>, closeShadeAfter: Boolean = true): Boolean {
-        val opened = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        val opened = openQuickSettingsPanel()
         if (!opened) return false
 
-        mainHandler.postDelayed({
-            var clicked = false
+        fun tryClickAnyTile(): Boolean {
             for (lbl in tileLabels) {
-                if (clickNodeBySpokenText(lbl)) {
-                    clicked = true
-                    break
+                if (clickNodeBySpokenText(lbl)) return true
+            }
+            return false
+        }
+
+        mainHandler.postDelayed({
+            if (tryClickAnyTile()) {
+                if (closeShadeAfter) {
+                    mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 420L)
                 }
-            }
-            if (closeShadeAfter || !clicked) {
+            } else {
+                // Dự phòng khi GLOBAL_ACTION_QUICK_SETTINGS không kéo được thanh thông báo OXPRO -> vuốt tay từ mép trên rồi bấm lại!
+                swipeDownQuickSettingsShade()
                 mainHandler.postDelayed({
-                    dismissNotificationShadeSafely()
-                }, 420L)
+                    val clicked = tryClickAnyTile()
+                    if (closeShadeAfter || !clicked) {
+                        mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 420L)
+                    }
+                }, 480L)
             }
-        }, 580L)
+        }, 520L)
         return true
     }
 
@@ -697,7 +775,9 @@ class OxproAccessibilityService : AccessibilityService() {
             ) {
                 val rCheck = Rect()
                 node.getBoundsInScreen(rCheck)
-                if (rCheck.width() > 60 && rCheck.height() > 6) return node
+                val validHoriz = rCheck.width() > 60 && rCheck.height() > 6
+                val validVert = rCheck.height() > 60 && rCheck.width() > 6
+                if (validHoriz || validVert) return node
             }
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { queue.add(it) }
@@ -770,6 +850,10 @@ class OxproAccessibilityService : AccessibilityService() {
         private var pendingForceStopExpireMs: Long = 0L
         @Volatile
         private var lastForceStopStage1Bounds: Rect? = null
+        @Volatile
+        private var lastForceStopScanMs: Long = 0L
+        @Volatile
+        private var pendingForceStopScrolledStage1: Boolean = false
 
         @Volatile
         var lastKnownMcuVolume: Int? = null

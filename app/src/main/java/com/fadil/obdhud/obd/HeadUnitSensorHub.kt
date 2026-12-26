@@ -71,6 +71,8 @@ class HeadUnitSensorHub(context: Context) {
     private var cachedFreeRamPct: Int? = null
     private var cachedWifiLevel: Int = -1
     private var cachedOnline: Boolean = false
+    private var cachedMusicPlaying: Boolean = false
+    private var cachedVolumePct: Int = 0
 
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
@@ -173,22 +175,22 @@ class HeadUnitSensorHub(context: Context) {
             val (online, wifiLvl) = readNetworkStatus()
             cachedOnline = online
             cachedWifiLevel = wifiLvl
+            val am = audioManager
+            cachedMusicPlaying = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+            cachedVolumePct = runCatching {
+                val cur = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                val max = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+                if (max > 0) ((cur * 100) / max).coerceIn(0, 100) else 0
+            }.getOrDefault(0)
         }
-        val am = audioManager
-        val isMusic = runCatching { am?.isMusicActive == true }.getOrDefault(false)
-        val volPct = runCatching {
-            val cur = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
-            val max = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
-            if (max > 0) ((cur * 100) / max).coerceIn(0, 100) else 0
-        }.getOrDefault(0)
 
         return Snapshot(
             headUnitTempC = cachedTempC,
             freeRamPct = cachedFreeRamPct,
             wifiLevel = cachedWifiLevel,
             isOnline = cachedOnline,
-            isMusicPlaying = isMusic,
-            volumePct = volPct,
+            isMusicPlaying = cachedMusicPlaying,
+            volumePct = cachedVolumePct,
             currentGForce = currentG,
             peakBrakeG = peakBrakeG,
             peakCornerG = peakCornerG,

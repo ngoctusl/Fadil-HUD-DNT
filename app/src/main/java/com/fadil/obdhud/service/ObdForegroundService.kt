@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.fadil.obdhud.R
 import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.assistant.AmbientCompanionEngine
+import com.fadil.obdhud.assistant.CarAppLauncher
 import com.fadil.obdhud.assistant.CompanionMemoryStore
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.HeadlessVoiceAssistant
@@ -143,6 +144,9 @@ class ObdForegroundService : Service() {
                     (action == Intent.ACTION_POWER_DISCONNECTED || action == Intent.ACTION_SCREEN_OFF)
                 if (!isTransientCrankBlink) {
                     ttsEngine.onAccSleep()
+                    if (edgeLedController.isShowing) {
+                        mainHandler.post { edgeLedController.hide() }
+                    }
                 }
                 val lat = gpsTracker.lastLat
                 val lon = gpsTracker.lastLon
@@ -222,6 +226,7 @@ class ObdForegroundService : Service() {
         VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {
             alwaysOnVoiceWatcher.reloadOnnxModels()
         }
+        CarAppLauncher.invalidateAppCache()
         OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, serviceScope)
         scheduleStartupOrAccGreeting(isAccWake = true, fromSuspendJump = fromSuspendJump, sleptMsBeforeWake = sleptSnapshotMs)
     }
@@ -650,7 +655,7 @@ class ObdForegroundService : Service() {
                         roughRoadEventMs = hu.roughRoadEventMs,
                         lastUpdatedMs = now
                     )
-                    processTelemetry(standaloneRaw)
+                    processTelemetry(standaloneRaw, preFetchedHu = hu)
                 }
             }
         }
@@ -669,12 +674,15 @@ class ObdForegroundService : Service() {
         }
     }
 
-    private fun processTelemetry(rawTelemetry: TelemetryData) {
+    private fun processTelemetry(
+        rawTelemetry: TelemetryData,
+        preFetchedHu: HeadUnitSensorHub.Snapshot? = null
+    ) {
         val gpsAlt = if (prefs.altitudeSlopeEnabled) gpsTracker.currentAltitudeM else null
         val gpsSlope = if (prefs.altitudeSlopeEnabled) gpsTracker.currentSlopePct else null
-        val huSnap = if (rawTelemetry.isOxproStandalone) null else sensorHub.getSnapshot()
+        val huSnap = if (rawTelemetry.isOxproStandalone) null else (preFetchedHu ?: sensorHub.getSnapshot())
         val canbusSteer = reverseDetector.getFreshSteeringAngleDeg()
-        val liveSnap = huSnap ?: sensorHub.getSnapshot()
+        val liveSnap = preFetchedHu ?: huSnap ?: sensorHub.getSnapshot()
         val spdNow = rawTelemetry.speedKmh ?: 0
         val resolvedSteerDeg: Int? = when {
             canbusSteer != null -> canbusSteer
@@ -734,8 +742,8 @@ class ObdForegroundService : Service() {
             lastPersistedTripKm = trip.distanceKm
             prefs.totalOdoKm = prefs.totalOdoKm + delta
         }
-        // Tự kết thúc & lưu chuyến đi (>= 1.0 km) khi xe dừng hẳn >= 20s sau khi chạy
-        if (!demoSimulator.isRunning && !tripSavedThisRun && trip.distanceKm >= 1.0 && enriched.idlingDurationSec >= 20L) {
+        // Tự kết thúc & lưu chuyến đi (>= 1.0 km) khi xe dừng hẳn >= 180s (3 phút, tránh kích hoạt nhầm khi dừng đèn đỏ 20-90s)
+        if (!demoSimulator.isRunning && !tripSavedThisRun && trip.distanceKm >= 1.0 && enriched.idlingDurationSec >= 180L) {
             finalizeAndShowGoodbyeCard(trip)
         }
         val curState = _effectiveConnState.value

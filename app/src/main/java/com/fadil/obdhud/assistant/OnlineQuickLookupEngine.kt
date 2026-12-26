@@ -52,8 +52,11 @@ object OnlineQuickLookupEngine {
 
     @Volatile
     private var cachedWeather: WeatherContext? = null
+    @Volatile
+    private var lastWeatherAttemptMs: Long = 0L
 
     private const val WEATHER_CACHE_TTL_MS = 25L * 60L * 1000L
+    private const val WEATHER_RETRY_COOLDOWN_MS = 90L * 1000L
 
     private val REGEX_NEWS_PREFIX = Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(biết|xem|hỏi|nghe)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)""")
     private val REGEX_NEWS_FILLER = Regex("""(?<![\p{L}\p{N}])(nhé|nha|ạ|đi em|đi)(?![\p{L}\p{N}])""")
@@ -76,9 +79,12 @@ object OnlineQuickLookupEngine {
      * Tải ngầm thời tiết thực tế theo GPS xe (chạy song song trong lúc chờ lời chào, không bao giờ làm trễ tiếng).
      */
     fun prefetchWeatherContextAsync(context: Context, scope: CoroutineScope) {
+        val now = System.currentTimeMillis()
         val cur = cachedWeather
-        if (cur != null && System.currentTimeMillis() - cur.fetchedAtMs < WEATHER_CACHE_TTL_MS) return
+        if (cur != null && now - cur.fetchedAtMs < WEATHER_CACHE_TTL_MS) return
+        if (now - lastWeatherAttemptMs < WEATHER_RETRY_COOLDOWN_MS) return
         if (!isOnline(context)) return
+        lastWeatherAttemptMs = now
         scope.launch(Dispatchers.IO) {
             fetchAndCacheWeatherContext(context)
         }

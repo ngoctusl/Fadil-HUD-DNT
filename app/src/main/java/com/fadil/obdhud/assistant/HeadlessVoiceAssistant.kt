@@ -188,6 +188,15 @@ class HeadlessVoiceAssistant(
         onVoiceUiUpdate("🎤 Fadil đang nghe$spkTag...", subHint, true, 15_000L)
 
         val recognizer = ensureWarmRecognizer()
+        if (recognizer == null) {
+            isListening = false
+            onPauseAmbientMic(false)
+            onActiveListeningChanged(false)
+            onMicLevelChanged(0f)
+            onManualMicStateChanged(null)
+            onVoiceUiClear()
+            return
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
@@ -200,13 +209,15 @@ class HeadlessVoiceAssistant(
             }
         }
 
+        scheduleListenWatchdog()
         runCatching {
-            recognizer?.cancel()
-            recognizer?.startListening(intent)
+            recognizer.cancel()
+            recognizer.startListening(intent)
         }.onFailure {
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
             runCatching { ensureWarmRecognizer()?.startListening(intent) }.onFailure {
+                clearListenWatchdog()
                 isListening = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
@@ -220,6 +231,7 @@ class HeadlessVoiceAssistant(
     private fun stopListening(showCancelUi: Boolean) {
         requestSeq.incrementAndGet()
         clearPartialCommitTimer()
+        clearListenWatchdog()
         isListening = false
         runCatching { speechRecognizer?.cancel() }
         onPauseAmbientMic(false)
@@ -264,6 +276,7 @@ class HeadlessVoiceAssistant(
 
             override fun onError(error: Int) {
                 clearPartialCommitTimer()
+                clearListenWatchdog()
                 isListening = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
@@ -299,6 +312,7 @@ class HeadlessVoiceAssistant(
 
             override fun onResults(results: Bundle?) {
                 clearPartialCommitTimer()
+                clearListenWatchdog()
                 isListening = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
@@ -343,6 +357,7 @@ class HeadlessVoiceAssistant(
         clearPartialCommitTimer()
         val r = Runnable {
             if (!hasCommittedTurn && isListening && partial.length >= 2) {
+                clearListenWatchdog()
                 hasCommittedTurn = true
                 isListening = false
                 runCatching { speechRecognizer?.stopListening() }
@@ -360,6 +375,38 @@ class HeadlessVoiceAssistant(
     private fun clearPartialCommitTimer() {
         partialCommitRunnable?.let { mainHandler.removeCallbacks(it) }
         partialCommitRunnable = null
+    }
+
+    private var listenWatchdogRunnable: Runnable? = null
+
+    private fun scheduleListenWatchdog() {
+        clearListenWatchdog()
+        val r = Runnable {
+            if (!isListening) return@Runnable
+            clearPartialCommitTimer()
+            isListening = false
+            runCatching { speechRecognizer?.cancel() }
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            onPauseAmbientMic(false)
+            onActiveListeningChanged(false)
+            onMicLevelChanged(0f)
+            onManualMicStateChanged(null)
+            if (!hasCommittedTurn && lastPartialText.length >= 2) {
+                val committed = lastPartialText
+                hasCommittedTurn = true
+                handleSpokenText(committed)
+            } else {
+                onVoiceUiClear()
+            }
+        }
+        listenWatchdogRunnable = r
+        mainHandler.postDelayed(r, 16_000L)
+    }
+
+    private fun clearListenWatchdog() {
+        listenWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        listenWatchdogRunnable = null
     }
 
     fun onExternalBargeIn() {

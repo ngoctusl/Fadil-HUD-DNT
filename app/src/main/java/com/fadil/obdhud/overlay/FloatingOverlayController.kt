@@ -246,6 +246,10 @@ class FloatingOverlayController(
     }
 
     fun hide() {
+        lastAppliedAlpha = -1f
+        lastAppliedFontSp = -1f
+        lastBubbleTextStr = null
+        lastAlertBannerStr = null
         stopHudFxLoop()
         mainHandler.removeCallbacks(voiceCardExpireRunnable)
         mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
@@ -519,6 +523,10 @@ class FloatingOverlayController(
 
     private var cachedNightHour: Boolean = false
     private var lastNightHourCheckMs: Long = 0L
+    private var lastAppliedAlpha: Float = -1f
+    private var lastAppliedFontSp: Float = -1f
+    private var lastBubbleTextStr: String? = null
+    private var lastAlertBannerStr: String? = null
 
     private fun isNightHour(): Boolean {
         val now = System.currentTimeMillis()
@@ -537,10 +545,16 @@ class FloatingOverlayController(
         }
         val fontSp = prefs.overlayFontSp.toFloat()
 
-        rootView?.alpha = alphaFloat
+        if (lastAppliedAlpha != alphaFloat) {
+            lastAppliedAlpha = alphaFloat
+            rootView?.alpha = alphaFloat
+        }
         renderMicIndicator()
-        tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
-        collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceAtLeast(11f))
+        if (lastAppliedFontSp != fontSp) {
+            lastAppliedFontSp = fontSp
+            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceAtLeast(11f))
+        }
 
         val normalVisualMode = when {
             lastData.alertLevel == AlertLevel.DANGER -> HudGlowBorderDrawable.VisualMode.DANGER
@@ -616,10 +630,14 @@ class FloatingOverlayController(
 
         syncBubbleWindowY(isCollapsed)
         if (isCollapsed) {
-            expandedContainer?.visibility = View.GONE
-            collapsedContainer?.visibility = View.VISIBLE
+            if (expandedContainer?.visibility != View.GONE) expandedContainer?.visibility = View.GONE
+            if (collapsedContainer?.visibility != View.VISIBLE) collapsedContainer?.visibility = View.VISIBLE
             val bubbleText = buildCollapsedBubbleText()
-            collapsedBubble?.text = bubbleText
+            val bubbleStr = bubbleText.toString()
+            if (lastBubbleTextStr != bubbleStr) {
+                lastBubbleTextStr = bubbleStr
+                collapsedBubble?.text = bubbleText
+            }
             bubbleBgDrawable?.setVisualMode(normalVisualMode)
         } else {
             collapsedContainer?.visibility = View.GONE
@@ -654,9 +672,14 @@ class FloatingOverlayController(
                     lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") -> " • Chạm tìm gara"
                     else -> ""
                 }
-                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}$tapHint"
+                val bannerStr = "⚠ ${lastData.activeAlertText}$tapHint"
+                if (lastAlertBannerStr != bannerStr) {
+                    lastAlertBannerStr = bannerStr
+                    tvAlertBanner?.text = bannerStr
+                }
             } else {
-                tvAlertBanner?.visibility = View.GONE
+                if (tvAlertBanner?.visibility != View.GONE) tvAlertBanner?.visibility = View.GONE
+                lastAlertBannerStr = null
             }
         }
     }

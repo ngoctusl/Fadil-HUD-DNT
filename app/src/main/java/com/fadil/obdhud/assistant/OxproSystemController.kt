@@ -557,6 +557,9 @@ object OxproSystemController {
         for (action in listOf("com.syu.ms.mute", "com.fyt.mute")) {
             runCatching { context.sendBroadcast(Intent(action).putExtra("mute", mute)) }
         }
+        if (mute) {
+            OxproAccessibilityService.instance?.setMcuVolumeViaStatusBar(targetLevel = 0, isRaise = false, steps = 0)
+        }
         return ActionOutcome(true, if (mute) "Đã tắt tiếng nhạc trên đầu xe ạ." else "Đã mở lại tiếng nhạc rồi ạ!")
     }
 
