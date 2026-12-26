@@ -79,6 +79,8 @@ object LocalVoiceCommandRouter {
         allowCompoundSplit: Boolean = true
     ): CommandResult {
         val text = rawText.trim()
+            .replace(Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b"), "âm lượng")
+            .replace(Regex("(?i)\\bđộ sang\\b"), "độ sáng")
         val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
 
@@ -146,22 +148,54 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // 1. Điều khiển âm lượng (tránh bắt nhầm câu đời thường như "mưa to lên", "đường nhỏ lại", "xe im lặng quá")
+        // 1. Hỏi & điều khiển âm lượng thông minh (hiểu số nói tiếng Việt, nấc, mức cụ thể, %, báo đúng mức hiện tại)
+        val mentionsVolume = lower.contains("âm lượng") || lower.contains("volume") || lower.contains("tiếng loa")
+        if (mentionsVolume && listOf("bao nhiêu", "mức mấy", "mấy phần trăm", "đang ở mức", "hiện tại", "đang mấy").any { lower.contains(it) } &&
+            !listOf("tăng", "giảm", "chỉnh", "đặt", "vặn", "lên", "xuống").any { lower.contains(it) }) {
+            return CommandResult(true, getCurrentVolumeStatusReply(context), shouldAutoMinimize = false)
+        }
+        if (mentionsVolume && listOf("tối đa", "hết cỡ", "max").any { lower.contains(it) }) {
+            val (newCur, maxVol) = setExactMusicVolumeLevel(context, Int.MAX_VALUE)
+            return CommandResult(true, "Dạ em đã chỉnh âm lượng lên mức tối đa $newCur trên $maxVol ạ.", shouldAutoMinimize = true)
+        }
         when {
             lower.contains("tăng âm lượng") || lower.contains("vặn to") || lower.contains("bật to") ||
                 lower.contains("mở to nhạc") || lower.contains("to tiếng") || lower == "to lên" || lower == "mở to" -> {
-                adjustMusicVolume(context, AudioManager.ADJUST_RAISE, steps = 2)
-                return CommandResult(true, "Dạ em tăng âm lượng lên rồi ạ.", shouldAutoMinimize = true)
+                val reply = applySmartVolumeChange(context, lower, isRaise = true)
+                return CommandResult(true, reply, shouldAutoMinimize = true)
             }
             lower.contains("giảm âm lượng") || lower.contains("vặn nhỏ") || lower.contains("nhỏ tiếng") ||
                 lower.contains("giảm nhỏ") || lower.contains("nhỏ nhạc") || lower == "nhỏ lại" || lower == "nhỏ xuống" -> {
-                adjustMusicVolume(context, AudioManager.ADJUST_LOWER, steps = 2)
-                return CommandResult(true, "Dạ em giảm âm lượng xuống rồi ạ.", shouldAutoMinimize = true)
+                val reply = applySmartVolumeChange(context, lower, isRaise = false)
+                return CommandResult(true, reply, shouldAutoMinimize = true)
             }
             lower.contains("tắt tiếng") || lower.contains("tắt âm") || lower == "im lặng" || lower == "im đi" -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_MUTE, steps = 1)
                 return CommandResult(true, "", shouldAutoMinimize = true)
             }
+            mentionsVolume && !lower.contains("tự động") && !lower.contains("theo tốc độ") && !lower.contains("khi trả lời") -> {
+                val targetNum = parseSpokenInt(lower)
+                if (targetNum != null && targetNum in 0..100) {
+                    val isPercent = lower.contains("%") || lower.contains("phần trăm")
+                    val reply = if (isPercent) {
+                        val res = OxproSystemController.setMediaVolumePercent(context, targetNum)
+                        res.spokenReply
+                    } else {
+                        val (newCur, maxVol) = setExactMusicVolumeLevel(context, targetNum)
+                        "Dạ em đã đặt âm lượng ở mức $newCur trên $maxVol ạ."
+                    }
+                    return CommandResult(true, reply, shouldAutoMinimize = true)
+                }
+            }
+        }
+
+        // 1B. Hỏi độ sáng màn hình & trạng thái mạng Wi-Fi/4G tức thì (0ms, không bị đẩy sang Tra cứu tin tức)
+        if (lower.contains("độ sáng") && listOf("bao nhiêu", "mức mấy", "hiện tại", "đang ở mức").any { lower.contains(it) } &&
+            !listOf("tăng", "giảm", "chỉnh", "đặt", "lên", "xuống").any { lower.contains(it) }) {
+            return CommandResult(true, getCurrentBrightnessStatusReply(context), shouldAutoMinimize = false)
+        }
+        if (listOf("có mạng không", "mạng có ổn không", "wifi có kết nối", "wi-fi có kết nối", "đang dùng mạng gì", "có internet không", "kiểm tra mạng").any { lower.contains(it) }) {
+            return CommandResult(true, getCurrentNetworkStatusReply(context), shouldAutoMinimize = false)
         }
 
         // 2. Điều khiển phát nhạc (Zing MP3 / YouTube / MediaSession)
@@ -1042,17 +1076,23 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
         }
         if (lower.contains("độ sáng")) {
-            val pct = REGEX_NUM_1_3.find(lower)?.value?.toIntOrNull()
+            val pct = parseSpokenInt(lower)
             if (pct != null && pct in 5..100) {
                 val res = OxproSystemController.setScreenBrightnessPercent(context, pct)
                 return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
             }
         }
         if (lower.contains("âm lượng") || lower.contains("volume")) {
-            val pct = REGEX_NUM_1_3.find(lower)?.value?.toIntOrNull()
-            if (pct != null && pct in 0..100) {
-                val res = OxproSystemController.setMediaVolumePercent(context, pct)
-                return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
+            val num = parseSpokenInt(lower)
+            if (num != null && num in 0..100) {
+                val isPct = lower.contains("%") || lower.contains("phần trăm")
+                val msg = if (isPct) {
+                    OxproSystemController.setMediaVolumePercent(context, num).spokenReply
+                } else {
+                    val (newCur, maxVol) = setExactMusicVolumeLevel(context, num)
+                    "Dạ em đã chỉnh âm lượng ở mức $newCur trên $maxVol ạ."
+                }
+                return CommandResult(true, msg, shouldAutoMinimize = false)
             }
         }
         if (lower.contains("bật lại tiếng") || lower.contains("mở lại tiếng") || lower.contains("bỏ tắt tiếng")) {
@@ -1150,7 +1190,7 @@ object LocalVoiceCommandRouter {
 
         // 8. Mở Camera 360 (OXPRO X360 / FYT / UIS7862 AVM) & Camera hành trình (DVR)
         if (!lower.contains("tắt") && !lower.contains("đóng") && !lower.contains("thoát") && listOf(
-                "cam 360", "camera 360", "cam ba sau muoi", "xem toàn cảnh", "mở toàn cảnh", "bật toàn cảnh",
+                "cam 360", "camera 360", "cam ba sau", "cam ba trăm sáu", "cam ba sáu mươi", "xem toàn cảnh", "mở toàn cảnh", "bật toàn cảnh", "toàn cảnh 360", "ứng dụng 360", "app 360", "xem 360",
                 "mở cam trước", "mở cam sau", "mở cam trái", "mở cam phải", "bật cam trước", "bật cam sau"
             ).any { lower.contains(it) }
         ) {
@@ -1660,6 +1700,13 @@ object LocalVoiceCommandRouter {
                         "PLAY" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
                         "VOL_UP" -> adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2)
                         "VOL_DOWN" -> adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2)
+                        else -> {
+                            val upArg = arg.uppercase(Locale.ROOT)
+                            if (upArg.startsWith("VOL_SET:")) {
+                                val target = upArg.substringAfter(":").trim().toIntOrNull()
+                                if (target != null) setExactMusicVolumeLevel(context, target)
+                            }
+                        }
                     }
                 }
                 "MOOD" -> {
@@ -1708,10 +1755,17 @@ object LocalVoiceCommandRouter {
                     OxproSystemController.closeCurrentForegroundApp(context)
                     executedExternalApp = true
                 }
+                "CAM360" -> {
+                    if (CarAppLauncher.openCamera360(context).opened) executedExternalApp = true
+                }
                 "OPEN_APP" -> {
-                    if (arg.length >= 2 && CarAppLauncher.openAppBySpokenName(context, arg).opened) {
-                        executedExternalApp = true
-                    }
+                    val argLow = arg.lowercase(Locale("vi", "VN"))
+                    val opened = if (argLow.contains("360") || argLow.contains("avm") || argLow.contains("toàn cảnh")) {
+                        CarAppLauncher.openCamera360(context).opened
+                    } else if (arg.length >= 2) {
+                        CarAppLauncher.openAppBySpokenName(context, arg).opened
+                    } else false
+                    if (opened) executedExternalApp = true
                 }
                 "OXPRO" -> {
                     val up = arg.uppercase(Locale.ROOT)
@@ -2349,6 +2403,129 @@ object LocalVoiceCommandRouter {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
             }
         }
+    }
+
+    private fun getCurrentVolumeStatusReply(context: Context): String {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return "Em chưa đọc được mức âm lượng của màn hình lúc này ạ."
+        val cur = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+        val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
+        val pct = ((cur * 100f) / max).toInt().coerceIn(0, 100)
+        return "Dạ âm lượng hiện tại đang ở mức $cur trên $max (khoảng $pct phần trăm) ạ."
+    }
+
+    private fun setExactMusicVolumeLevel(context: Context, targetLevel: Int): Pair<Int, Int> {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0 to 15
+        val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
+        val clamped = targetLevel.coerceIn(0, max)
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, AudioManager.FLAG_SHOW_UI)
+        }
+        val actual = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(clamped)
+        return actual to max
+    }
+
+    private fun applySmartVolumeChange(context: Context, lower: String, isRaise: Boolean): String {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return if (isRaise) "Dạ em tăng âm lượng lên rồi ạ." else "Dạ em giảm âm lượng xuống rồi ạ."
+        val cur = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+        val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
+        val parsed = parseSpokenInt(lower)
+        val isPct = lower.contains("%") || lower.contains("phần trăm")
+
+        if (parsed == null) {
+            val delta = if (isRaise) 2 else -2
+            val (newCur, maxVol) = setExactMusicVolumeLevel(context, cur + delta)
+            return if (isRaise) {
+                "Dạ em đã tăng âm lượng lên mức $newCur trên $maxVol ạ."
+            } else {
+                "Dạ em đã giảm âm lượng xuống mức $newCur trên $maxVol ạ."
+            }
+        }
+
+        if (isPct) {
+            val res = OxproSystemController.setMediaVolumePercent(context, parsed.coerceIn(0, 100))
+            return res.spokenReply
+        }
+
+        val explicitRelative = listOf("thêm", "bớt", "nấc", "bậc", "đơn vị").any { lower.contains(it) }
+        val target = when {
+            isRaise && (explicitRelative || parsed <= cur) -> (cur + parsed).coerceIn(0, max)
+            isRaise -> parsed.coerceIn(0, max)
+            !isRaise && explicitRelative -> (cur - parsed).coerceIn(0, max)
+            !isRaise && (lower.contains("xuống") || lower.contains("về") || lower.contains("mức")) -> parsed.coerceIn(0, max)
+            else -> (cur - parsed).coerceIn(0, max)
+        }
+        val (newCur, maxVol) = setExactMusicVolumeLevel(context, target)
+        return when {
+            isRaise && (explicitRelative || parsed <= cur) ->
+                "Dạ em đã tăng âm lượng thêm $parsed nấc, hiện đang ở mức $newCur trên $maxVol ạ."
+            isRaise ->
+                "Dạ em đã tăng âm lượng lên mức $newCur trên $maxVol ạ."
+            explicitRelative ->
+                "Dạ em đã giảm âm lượng bớt $parsed nấc, hiện đang ở mức $newCur trên $maxVol ạ."
+            else ->
+                "Dạ em đã giảm âm lượng xuống mức $newCur trên $maxVol ạ."
+        }
+    }
+
+    private fun getCurrentBrightnessStatusReply(context: Context): String {
+        val raw = runCatching {
+            android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
+        }.getOrDefault(-1)
+        if (raw < 0) return "Em chưa đọc được độ sáng màn hình hiện tại ạ."
+        val pct = ((raw * 100f) / 255f).toInt().coerceIn(0, 100)
+        return "Dạ độ sáng màn hình hiện tại đang ở mức khoảng $pct phần trăm ạ."
+    }
+
+    private fun getCurrentNetworkStatusReply(context: Context): String {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            ?: return "Em chưa kiểm tra được trạng thái mạng lúc này ạ."
+        val net = cm.activeNetwork ?: return "Dạ màn hình hiện đang mất kết nối mạng ạ."
+        val caps = cm.getNetworkCapabilities(net) ?: return "Dạ màn hình hiện đang mất kết nối mạng ạ."
+        return when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ->
+                "Dạ màn hình đang kết nối mạng Wi-Fi ổn định ạ."
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                "Dạ màn hình đang kết nối mạng di động 4G ổn định ạ."
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                "Dạ màn hình đang có kết nối mạng dây ổn định ạ."
+            else ->
+                "Dạ màn hình đang có kết nối internet ạ."
+        }
+    }
+
+    /**
+     * Phân tích số nguyên 0..100 từ cả chữ số Ả Rập ("3", "15", "50%")
+     * lẫn số đọc tiếng Việt ("ba", "năm", "mười", "mười lăm", "hai mươi", "năm mươi").
+     */
+    private fun parseSpokenInt(lower: String): Int? {
+        REGEX_NUM_1_3.find(lower)?.value?.toIntOrNull()?.let { return it }
+        if (lower.contains("một trăm")) return 100
+        val units = mapOf(
+            "không" to 0, "một" to 1, "mốt" to 1, "hai" to 2, "ba" to 3,
+            "bốn" to 4, "tư" to 4, "năm" to 5, "lăm" to 5, "nhăm" to 5,
+            "sáu" to 6, "bảy" to 7, "bẩy" to 7, "tám" to 8, "chín" to 9
+        )
+        val tokens = lower.replace(Regex("""[^\p{L}\s]"""), " ").split(REGEX_WHITESPACE).filter { it.isNotBlank() }
+        for (i in tokens.indices) {
+            val t = tokens[i]
+            if (t == "mười") {
+                val nextUnit = tokens.getOrNull(i + 1)?.let { units[it] } ?: 0
+                return 10 + nextUnit
+            }
+            val tensDigit = units[t]
+            if (tensDigit != null && tensDigit in 2..9 && tokens.getOrNull(i + 1) == "mươi") {
+                val nextUnit = tokens.getOrNull(i + 2)?.let { units[it] } ?: 0
+                return tensDigit * 10 + nextUnit
+            }
+        }
+        // Số đơn 0..9 (ưu tiên đứng sau động từ/từ khóa số lượng hoặc ở cuối câu)
+        for (i in tokens.indices.reversed()) {
+            val v = units[tokens[i]]
+            if (v != null) return v
+        }
+        return null
     }
 
     private fun extractQuery(raw: String, prefixes: List<String>): String {

@@ -804,7 +804,7 @@ class HeadlessVoiceAssistant(
         // Luôn giữ 0ms cho lệnh nhanh an toàn / điều khiển tức thì / sổ xăng / nhắc dừng xe
         val urgentLocalKeywords = listOf(
             "dừng nhạc", "tạm dừng", "tắt nhạc", "qua bài", "bài tiếp", "bài trước",
-            "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống",
+            "âm lượng", "tâm lượng", "độ sáng", "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống", "có mạng không", "wifi", "cam 360", "camera 360", "toàn cảnh",
             "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ",
             "nhắc dừng xe", "xóa nhắc", "xem nhắc", "chế độ yên lặng", "tắt yên lặng",
             "đổ xăng", "ghi xăng", "nhiệt độ nước", "ắc quy", "áp suất lốp",

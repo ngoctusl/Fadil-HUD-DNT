@@ -287,6 +287,16 @@ object OfflineVietnameseBrain {
         val norm = normalizeAsrPhoneticTypos(foldVi(rawText))
         if (norm.isBlank()) return false
         if (activeRiddle != null || activeWordChainLastSyllable != null || activeTrueFalse != null) return true
+        // Không chặn AI online với các câu hỏi giải thích, tư vấn, so sánh hoặc hỏi tiêu thụ điện/xăng của thiết bị
+        if (containsAny(
+                norm,
+                "su dung", "ton ", "hao ", "nhieu dien", "nhieu xang", "man hinh",
+                "co nen", "anh huong", "tai sao", "vi sao", "giai thich", "so sanh",
+                "nhung ma", "van de", "chu khong"
+            )
+        ) {
+            return false
+        }
         return containsAny(
             norm,
             "may gio", "hom nay thu may", "ngay bao nhieu", "may ngay nua",

@@ -322,9 +322,21 @@ object OnlineQuickLookupEngine {
         // 6. Tra nhanh Wikipedia Tiếng Việt cho kiến thức/địa danh/nhân vật/khái niệm
         fetchVietnameseWikiSummary(q)?.let { return it }
 
-        // 7. Dự phòng DuckDuckGo Instant Answer (0 đồng, không key) -> sau đó tới Google News RSS Tiếng Việt
+        // 7. Dự phòng DuckDuckGo Instant Answer (0 đồng, không key)
+        // TUYỆT ĐỐI không đẩy câu hỏi thiết bị/hệ thống/xe sang Google News RSS để tránh đọc tin tức lạc đề!
+        val isDeviceOrSystemQuery = listOf(
+            "âm lượng", "tâm lượng", "volume", "độ sáng", "màn hình", "wifi", "wi-fi",
+            "bluetooth", "ứng dụng", "phần mềm", "loa", "nhạc", "bài hát", "dẫn đường", "cam 360", "camera 360"
+        ).any { low.contains(it) }
+        if (isDeviceOrSystemQuery) return null
+
         fetchDuckDuckGoInstantAnswer(q)?.let { return it }
-        return fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = false)
+
+        val looksLikeNewsOrWeb = listOf(
+            "tin", "báo", "sự kiện", "thời sự", "bóng đá", "giá ", "tỷ giá", "thời tiết",
+            "tra mạng", "tìm trên mạng", "mới nhất", "hôm nay"
+        ).any { low.contains(it) }
+        return if (looksLikeNewsOrWeb) fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = false) else null
     }
 
     private fun fetchFreeExchangeRateAnswer(lowQuery: String): String? {

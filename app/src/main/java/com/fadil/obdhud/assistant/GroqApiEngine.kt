@@ -269,6 +269,20 @@ object GroqApiEngine {
         if (tripStats != null && tripStats.distanceKm > 0.05) {
             carParts.add(String.format(Locale.US, "Chuyến %.1fkm (%d phút)", tripStats.distanceKm, tripStats.durationSec / 60))
         }
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            if (am != null) {
+                val vCur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                val vMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val vPct = ((vCur * 100f) / vMax).toInt().coerceIn(0, 100)
+                carParts.add("Âm lượng loa $vCur/$vMax ($vPct%)")
+            }
+            val bRaw = android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
+            if (bRaw >= 0) {
+                val bPct = ((bRaw * 100f) / 255f).toInt().coerceIn(0, 100)
+                carParts.add("Độ sáng màn hình $bPct%")
+            }
+        }
         val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
         if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
 
@@ -282,8 +296,8 @@ object GroqApiEngine {
             "Nếu người lái muốn mở app, dẫn đường, nghe nhạc hoặc đóng app trên đầu OXPRO, hãy trả lời tự nhiên ngắn gọn rồi gắn 1 đến 2 thẻ lệnh cuối câu (bên trong thẻ CHỈ ghi tên địa điểm hoặc tên bài/thể loại thật gọn 2-5 từ, TUYỆT ĐỐI KHÔNG chép cả câu nói của người lái vào thẻ!): " +
             "[CMD:VIETMAP:địa điểm] (dẫn đường bằng Vietmap Live), [CMD:MAP:địa điểm] (dẫn đường bằng Google Maps), " +
             "[CMD:ZING:từ khóa nhạc] (phát nhạc ẩn trên Zing MP3), [CMD:YT:từ khóa] (mở nhạc/video trên YouTube), " +
-            "[CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], " +
-            "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], " +
+            "[CMD:CAM360:] (mở Camera 360), [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], " +
+            "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN|VOL_SET:mức_số], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], " +
             "[CMD:OXPRO:HOME|BACK|SPLIT|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM]."
     }
 }

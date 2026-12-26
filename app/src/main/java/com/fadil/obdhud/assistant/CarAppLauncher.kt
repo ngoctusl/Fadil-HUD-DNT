@@ -48,28 +48,49 @@ object CarAppLauncher {
         "com.syu.avm",
         "com.syu.camera360",
         "com.syu.panorama",
+        "com.syu.backcar",
+        "com.syu.camera",
         "com.fyt.avm",
+        "com.fyt.car360",
         "com.android.avm",
         "com.baony.avm",
         "com.hz.avm",
         "com.tw.avm",
         "com.tw.car360",
+        "com.tw.camera",
         "com.ts.avm",
+        "com.ts.backcar",
+        "com.ts.MainUI",
         "com.car.avm",
         "com.oxpro.avm",
+        "com.oxpro.cam360",
         "com.junsun.avm",
         "com.xyauto.avm",
+        "com.xyauto.camera360",
         "com.autochips.avm",
         "com.microntek.avm",
         "com.forfan.avm",
+        "com.forfan.camera360",
+        "com.szchoiceway.avm",
+        "com.hct.avm",
+        "com.jancar.avm",
+        "com.dudu.avm",
+        "com.zjinnova.avm",
         "com.qf.avm"
     )
 
     private val CAM360_BROADCASTS = listOf(
         "com.syu.avm.open",
+        "com.syu.ms.action.AVM",
         "com.fyt.avm.open",
+        "com.fyt.action.OPEN_AVM",
         "com.android.avm.open",
-        "com.xyauto.avm.open"
+        "android.intent.action.OPEN_360",
+        "com.xyauto.avm.open",
+        "com.xyauto.action.OPEN_360",
+        "com.ts.MainUI.AVM",
+        "com.forfan.action.OPEN_AVM",
+        "com.tw.action.AVM"
     )
 
     // Các gói Camera hành trình (DVR / ADAS) phổ biến
@@ -151,34 +172,75 @@ object CarAppLauncher {
             }
         }
 
-        // Quét toàn bộ app có icon trên màn hình tìm tên/gói chứa 360 / AVM / Toàn cảnh / Panorama
-        val installed = listLauncherApps(context)
+        val selfPkg = context.packageName
+        // Tầng 3: Quét toàn bộ app có icon trên màn hình (loại trừ app HUD của chính mình và app bảo mật/dọn rác)
+        val installed = listLauncherApps(context).filter { it.packageName != selfPkg }
         val matched = installed.firstOrNull { app ->
             val pkgLow = app.packageName.lowercase(Locale.ROOT)
-            app.labelNorm.contains("360") ||
+            val isUnrelated = pkgLow.contains("security") || pkgLow.contains("clean") || pkgLow.contains("qihoo")
+            !isUnrelated && (
+                app.labelNorm.contains("360") ||
                 app.labelNorm.contains("avm") ||
                 app.labelNorm.contains("toan canh") ||
                 app.labelNorm.contains("panorama") ||
+                app.labelNorm.contains("panoramic") ||
+                app.labelNorm.contains("surround") ||
                 app.labelNorm.contains("birdview") ||
+                app.labelNorm.contains("xung quanh") ||
+                app.labelNorm.contains("3d view") ||
                 pkgLow.contains("avm") ||
                 pkgLow.contains("cam360") ||
                 pkgLow.contains("camera360") ||
+                pkgLow.contains("car360") ||
+                pkgLow.contains("panoram") ||
+                pkgLow.contains("surround") ||
+                pkgLow.contains("backcar") ||
                 pkgLow.contains("360")
+            )
         }
         if (matched != null && launchPackage(context, matched.packageName)) {
             prefs.cam360Package = matched.packageName
             return LaunchOutcome(true, matched.label.ifBlank { "Camera 360" })
         }
 
-        // Fallback broadcast chuẩn đầu Android FYT / SYU (nhiều màn ẩn icon AVM nhưng nhận broadcast)
-        var sentBroadcast = false
+        // Tầng 4: Quét TẤT CẢ gói hệ thống đã cài (kể cả app Camera 360 ẩn icon trên màn OXPRO / Topway / FYT)
+        val pm = context.packageManager
+        val allSysApps = runCatching { pm.getInstalledApplications(0) }.getOrDefault(emptyList())
+        val sysCandidate = allSysApps.firstOrNull { ai ->
+            val p = ai.packageName.lowercase(Locale.ROOT)
+            val label = runCatching { normalize(pm.getApplicationLabel(ai).toString()) }.getOrDefault("")
+            ai.packageName != selfPkg &&
+                !p.contains("security") && !p.contains("qihoo") &&
+                (
+                    p.contains("avm") || p.contains("cam360") || p.contains("camera360") ||
+                    p.contains("car360") || p.contains("360cam") || p.contains("360view") ||
+                    p.contains("panoram") || p.contains("surround") || p.contains("backcar") ||
+                    label.contains("360") || label.contains("toan canh") || label.contains("avm")
+                )
+        }
+        if (sysCandidate != null && launchPackageOrFirstActivity(context, sysCandidate.packageName)) {
+            prefs.cam360Package = sysCandidate.packageName
+            val lbl = runCatching { pm.getApplicationLabel(sysCandidate).toString() }.getOrDefault("Camera 360")
+            return LaunchOutcome(true, lbl.ifBlank { "Camera 360" })
+        }
+
+        // Tầng 5: Dự phòng app F-Cam / Aux / Car Camera trên màn Android nếu OEM đặt tên ngắn
+        val camFallback = installed.firstOrNull { app ->
+            app.labelNorm == "camera" || app.labelNorm == "may anh" ||
+                app.labelNorm.contains("f-cam") || app.labelNorm.contains("fcam") ||
+                app.labelNorm.contains("car camera") || app.labelNorm == "aux"
+        }
+        if (camFallback != null && launchPackage(context, camFallback.packageName)) {
+            return LaunchOutcome(true, camFallback.label.ifBlank { "Camera" })
+        }
+
+        // Tầng 6: Fallback broadcast chuẩn đầu Android FYT / SYU / Topway / XYAuto
         for (action in CAM360_BROADCASTS) {
             runCatching {
                 context.sendBroadcast(Intent(action))
-                sentBroadcast = true
             }
         }
-        return if (sentBroadcast) LaunchOutcome(false, "") else LaunchOutcome(false, "")
+        return LaunchOutcome(false, "")
     }
 
     fun openDashcam(context: Context): LaunchOutcome {
@@ -447,6 +509,21 @@ object CarAppLauncher {
                 InstalledApp(pkg, label, foldVi(label))
             }.distinctBy { it.packageName }
         }.getOrDefault(emptyList())
+    }
+
+        private fun launchPackageOrFirstActivity(context: Context, packageName: String): Boolean {
+        if (launchPackage(context, packageName)) return true
+        return runCatching {
+            val pm = context.packageManager
+            val pkgInfo = pm.getPackageInfo(packageName, PackageManager.GET_ACTIVITIES)
+            val act = pkgInfo.activities?.firstOrNull { it.exported && it.enabled } ?: return false
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                setClassName(packageName, act.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     private fun launchPackage(context: Context, pkg: String): Boolean {

@@ -22,6 +22,7 @@
 
     <!-- Mạng cho Wi-Fi ELM327 (TCP Socket) & AI giải thích mã lỗi (tùy chọn khi có 4G) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
