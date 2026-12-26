@@ -518,10 +518,13 @@ object CarAppLauncher {
             lastCamera360OpenMs = 0L
         }
 
-        // Tầng 1 (0ms): LUÔN ấn nút Home ảo trên thanh trạng thái / dock OXPRO + gọi GLOBAL_ACTION_HOME ngay lập tức!
+        // Tầng 1 (0ms + 90ms): Gọi GLOBAL_ACTION_HOME ở 0ms và LUÔN chạm cảm ứng thật vào nút Home OXPRO ở 90ms (tách nhịp để không hủy cử chỉ chạm!)
         if (acc != null) {
-            acc.clickSystemHomeButton(allowCornerFallback = true)
             acc.performHomeAction()
+            mainHandler.postDelayed({
+                if (goHomeSeq.get() != seq) return@postDelayed
+                OxproAccessibilityService.instance?.clickSystemHomeButton(allowCornerFallback = true)
+            }, 90L)
         } else {
             launchHomeIntentExplicit(appCtx, homeComp)
             FytSyuCanbusBridge.pressHomeKeyIpc()
@@ -530,14 +533,13 @@ object CarAppLauncher {
             }
         }
 
-        // Tầng 2 (280ms): Nếu vẫn chưa về Launcher -> ấn lại nút Home ảo OXPRO + phím Home hệ thống + IPC MCU & Broadcast FYT
+        // Tầng 2 (380ms): Nếu vẫn chưa về Launcher -> chạm lại nút Home ảo OXPRO + IPC MCU & Broadcast FYT
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
             val live1 = curAcc?.getLiveActiveWindowPackage().orEmpty()
             if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1)) {
                 curAcc?.clickSystemHomeButton(allowCornerFallback = true)
-                curAcc?.performHomeAction()
                 FytSyuCanbusBridge.pressHomeKeyIpc()
                 for (action in listOf(
                     "com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home",
@@ -546,9 +548,9 @@ object CarAppLauncher {
                     runCatching { appCtx.sendBroadcast(Intent(action)) }
                 }
             }
-        }, 280L)
+        }, 380L)
 
-        // Tầng 3 (620ms): Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> vuốt hiện thanh trên rồi bấm nút Home ảo!
+        // Tầng 3 (720ms): Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> vuốt hiện thanh trên rồi chạm nút Home ảo!
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance ?: return@postDelayed
@@ -556,9 +558,9 @@ object CarAppLauncher {
             if (live2.isBlank() || !isHomeOrLauncherPkg(appCtx, live2)) {
                 curAcc.revealStatusBarAndPressHome()
             }
-        }, 620L)
+        }, 720L)
 
-        // Tầng 4 (980ms): Dự phòng cuối nếu vẫn kẹt -> Back + ấn nút Home ảo + gọi thẳng Launcher OXPRO
+        // Tầng 4 (1100ms): Dự phòng cuối nếu vẫn kẹt -> Back + chạm nút Home ảo + gọi thẳng Launcher OXPRO
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
@@ -566,11 +568,10 @@ object CarAppLauncher {
             if (live3.isBlank() || !isHomeOrLauncherPkg(appCtx, live3)) {
                 curAcc?.performBackAction()
                 curAcc?.clickSystemHomeButton(allowCornerFallback = true)
-                curAcc?.performHomeAction()
                 curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
                 launchHomeIntentExplicit(appCtx, homeComp)
             }
-        }, 980L)
+        }, 1100L)
 
         return true
     }

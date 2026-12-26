@@ -467,21 +467,36 @@ class OxproAccessibilityService : AccessibilityService() {
      * - Tầng A: Khớp viewId / contentDescription / text (hỗ trợ cả bản ROM FYT/OXPRO tiếng Việt, Anh, Trung).
      * - Tầng B (allowCornerFallback): Nếu nút Home trên SystemUI không có tên/id, chọn đúng icon ngoài cùng góc trên-trái thanh trạng thái.
      */
+    private fun tapHomeNodePhysically(node: AccessibilityNodeInfo): Boolean {
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        // Ưu tiên chạm cảm ứng thật vào tâm nút Home (tránh KeyButtonView của SystemUI nhận ACTION_CLICK trả về true nhưng bỏ qua!)
+        if (rect.width() > 6 && rect.height() > 6) {
+            val tapped = dispatchTapAt(rect.centerX().toFloat(), rect.centerY().toFloat())
+            if (tapped) return true
+        }
+        return clickNodeOrParent(node)
+    }
+
     fun clickSystemHomeButton(allowCornerFallback: Boolean = false): Boolean {
         val dm = resources.displayMetrics
         val maxBarY = (dm.heightPixels * 0.14f).toInt().coerceIn(72, 120)
         val maxLeftX = (dm.widthPixels * 0.16f).toInt().coerceIn(110, 220)
         var cornerCandidate: Pair<Int, AccessibilityNodeInfo>? = null
+        val nonHomeTokens = listOf(
+            "back", "recent", "overview", "power", "sleep", "screen_off", "vol", "mute",
+            "wifi", "bluetooth", "gps", "clock", "time", "quay lại", "đa nhiệm", "tắt màn"
+        )
 
         for (r in getAllWindowRoots()) {
             val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
             val isSysBar = pkg.contains("systemui") || pkg.contains("syu") || pkg.contains("fyt") ||
-                pkg.contains("ts.") || pkg.contains("car") || pkg.contains("launcher")
+                pkg.contains("oxpro") || pkg.contains("ts.") || pkg.contains("car")
             if (!isSysBar) continue
             val q = ArrayDeque<AccessibilityNodeInfo>()
             q.add(r)
             var visited = 0
-            while (q.isNotEmpty() && visited < 220) {
+            while (q.isNotEmpty() && visited < 240) {
                 val n = q.removeFirst()
                 visited++
                 val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
@@ -497,10 +512,11 @@ class OxproAccessibilityService : AccessibilityService() {
                         desc.contains("主页") || desc.contains("首页") ||
                         txt == "home" || txt == "trang chủ"
                     ) && n.isVisibleToUser && n.isEnabled
-                if (isHomeBtn && clickNodeOrTapBounds(n)) {
+                if (isHomeBtn && tapHomeNodePhysically(n)) {
                     return true
                 }
-                if (allowCornerFallback && isSysBar && n.isVisibleToUser && n.isEnabled && n.isClickable) {
+                val looksNonHome = nonHomeTokens.any { vid.contains(it) || desc.contains(it) || txt.contains(it) }
+                if (allowCornerFallback && !looksNonHome && n.isVisibleToUser && n.isEnabled && n.isClickable) {
                     val rect = Rect()
                     n.getBoundsInScreen(rect)
                     val w = rect.width()
@@ -523,7 +539,7 @@ class OxproAccessibilityService : AccessibilityService() {
         }
         val fallbackNode = cornerCandidate?.second
         if (allowCornerFallback && fallbackNode != null) {
-            return clickNodeOrTapBounds(fallbackNode)
+            return tapHomeNodePhysically(fallbackNode)
         }
         return false
     }
