@@ -3,6 +3,7 @@ package com.fadil.obdhud.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -368,6 +369,93 @@ class OxproAccessibilityService : AccessibilityService() {
             depth++
         }
         return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    /**
+     * Kéo/chạm trực tiếp lên thanh trượt độ sáng (SeekBar) trong bảng thông báo nhanh của đầu OXPRO X360
+     * để MCU phần cứng thực sự thay đổi độ sáng nền (vượt qua giới hạn Settings.System trên Topway/FYT).
+     */
+    fun setQuickSettingsBrightnessPercent(percent: Int): Boolean {
+        val clamped = percent.coerceIn(5, 100)
+        val opened = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        if (!opened) return false
+
+        mainHandler.postDelayed({
+            val seekNode = findSeekBarNode()
+            if (seekNode != null) {
+                val rect = Rect()
+                seekNode.getBoundsInScreen(rect)
+                if (rect.width() > 40 && rect.height() > 8) {
+                    val pad = (rect.width() * 0.04f)
+                    val usableW = (rect.width() - pad * 2f).coerceAtLeast(10f)
+                    val targetX = (rect.left + pad + usableW * (clamped / 100f)).coerceIn(rect.left + 4f, rect.right - 4f)
+                    val targetY = rect.centerY().toFloat()
+                    dispatchTapAt(targetX, targetY)
+                }
+            }
+            mainHandler.postDelayed({
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }, 420L)
+        }, 580L)
+        return true
+    }
+
+    /**
+     * Kéo bảng điều khiển nhanh của đầu OXPRO X360 và bấm trực tiếp nút gốc
+     * ("Tắt màn hình", "Dọn bộ nhớ", "Bảo vệ mắt", "Chế độ ngủ", "Dữ liệu").
+     */
+    fun clickQuickSettingsTile(tileLabels: List<String>, closeShadeAfter: Boolean = true): Boolean {
+        val opened = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        if (!opened) return false
+
+        mainHandler.postDelayed({
+            var clicked = false
+            for (lbl in tileLabels) {
+                if (clickNodeBySpokenText(lbl)) {
+                    clicked = true
+                    break
+                }
+            }
+            if (closeShadeAfter || !clicked) {
+                mainHandler.postDelayed({
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }, 420L)
+            }
+        }, 580L)
+        return true
+    }
+
+    private fun findSeekBarNode(): AccessibilityNodeInfo? {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let { roots.add(it) }
+        runCatching {
+            windows?.forEach { w -> w.root?.let { roots.add(it) } }
+        }
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        roots.forEach { queue.add(it) }
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 220) {
+            val node = queue.removeFirst()
+            visited++
+            val cls = node.className?.toString().orEmpty()
+            if (cls.contains("SeekBar", ignoreCase = true) || cls.contains("Slider", ignoreCase = true)) {
+                return node
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
+
+    private fun dispatchTapAt(x: Float, y: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        runCatching {
+            val path = Path().apply { moveTo(x, y) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 65L)
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            dispatchGesture(gesture, null, null)
+        }
     }
 
     companion object {

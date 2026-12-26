@@ -436,6 +436,7 @@ object OxproSystemController {
             }
         }
         runCatching { context.sendBroadcast(Intent("com.syu.ms.clean_memory")) }
+        OxproAccessibilityService.instance?.clickQuickSettingsTile(listOf("Dọn bộ nhớ", "Clean", "Boost"), closeShadeAfter = true)
 
         val afterInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(afterInfo)
@@ -456,30 +457,41 @@ object OxproSystemController {
      */
     fun setScreenBrightnessPercent(context: Context, percent: Int): ActionOutcome {
         val clamped = percent.coerceIn(5, 100)
-        if (!hasWriteSettingsPermission(context)) {
+        val acc = OxproAccessibilityService.instance
+        val canWrite = hasWriteSettingsPermission(context)
+        if (!canWrite && acc == null) {
             return ActionOutcome(
                 false,
-                "Để em chỉnh độ sáng màn hình OXPRO, anh cấp quyền Thay đổi cài đặt hệ thống trong Cài đặt giúp em nhé!"
+                "Để em chỉnh độ sáng màn hình OXPRO, anh bật Trợ năng Fadil-HUD hoặc cấp quyền Thay đổi cài đặt hệ thống trong Cài đặt giúp em nhé!"
             )
         }
-        return runCatching {
-            Settings.System.putInt(
-                context.contentResolver,
-                Settings.System.SCREEN_BRIGHTNESS_MODE,
-                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-            )
-            val val255 = (clamped * 255 / 100).coerceIn(10, 255)
-            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, val255)
-            ActionOutcome(true, "Đã chỉnh độ sáng màn hình về $clamped phần trăm ạ!")
-        }.getOrElse {
-            ActionOutcome(false, "Đầu màn hình chưa cho phép chỉnh độ sáng trực tiếp ạ.")
+        if (canWrite) {
+            runCatching {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                )
+                val val255 = (clamped * 255 / 100).coerceIn(10, 255)
+                Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, val255)
+            }
         }
+        // Gửi thêm broadcast độ sáng của đầu Topway/FYT + kéo trực tiếp thanh trượt độ sáng OXPRO qua Trợ năng
+        for (action in listOf("com.ts.MainUI.BACKLIGHT", "com.syu.ms.brightness", "com.fyt.brightness")) {
+            runCatching { context.sendBroadcast(Intent(action).putExtra("brightness", clamped)) }
+        }
+        acc?.setQuickSettingsBrightnessPercent(clamped)
+        return ActionOutcome(true, "Dạ em đã chỉnh độ sáng màn hình về mức $clamped phần trăm ạ!")
     }
 
     /**
-     * Tắt màn hình (chế độ tối đen khi lái đêm trên đầu OXPRO/FYT).
+     * Tắt màn hình (ưu tiên bấm nút "Tắt màn hình" gốc trên thanh điều khiển nhanh OXPRO X360).
      */
     fun turnOffScreen(context: Context): ActionOutcome {
+        val acc = OxproAccessibilityService.instance
+        if (acc != null && acc.clickQuickSettingsTile(listOf("Tắt màn hình", "Screen off"), closeShadeAfter = false)) {
+            return ActionOutcome(true, "Dạ em tắt màn hình OXPRO ngay để đỡ chói mắt ạ!")
+        }
         for (action in listOf("com.syu.ms.screen_off", "com.fyt.screen.off", "com.xyauto.screen.off", "android.intent.action.SCREEN_OFF_CAR")) {
             runCatching { context.sendBroadcast(Intent(action)) }
         }
@@ -490,6 +502,20 @@ object OxproSystemController {
             }
         }
         return ActionOutcome(true, "Đã gửi lệnh tắt sáng màn hình OXPRO để đỡ chói mắt rồi ạ!")
+    }
+
+    /**
+     * Bật/tắt chế độ Bảo vệ mắt gốc trên thanh điều khiển nhanh đầu OXPRO X360.
+     */
+    fun toggleEyeProtection(context: Context): ActionOutcome {
+        val acc = OxproAccessibilityService.instance
+            ?: return ActionOutcome(false, "Để bật tắt chế độ Bảo vệ mắt trên đầu OXPRO, anh bật Trợ năng Fadil-HUD trong Cài đặt giúp em nhé!")
+        val ok = acc.clickQuickSettingsTile(listOf("Bảo vệ mắt", "Eye protection"), closeShadeAfter = true)
+        return if (ok) {
+            ActionOutcome(true, "Dạ em đã chuyển chế độ Bảo vệ mắt trên đầu OXPRO rồi ạ!", shouldAutoMinimize = true)
+        } else {
+            ActionOutcome(false, "Chưa bấm được nút Bảo vệ mắt trên thanh điều khiển nhanh ạ.")
+        }
     }
 
     /**

@@ -1,5 +1,10 @@
 package com.fadil.obdhud.assistant
 
+import com.fadil.obdhud.BuildConfig
+import com.fadil.obdhud.updater.AppUpdater
+import com.fadil.obdhud.updater.UpdatePhase
+import java.io.File
+
 import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Context
@@ -158,14 +163,16 @@ object LocalVoiceCommandRouter {
             val (newCur, maxVol) = setExactMusicVolumeLevel(context, Int.MAX_VALUE)
             return CommandResult(true, "Dạ em đã chỉnh âm lượng lên mức tối đa $newCur trên $maxVol ạ.", shouldAutoMinimize = true)
         }
+        val hasVolRaise = (mentionsVolume && listOf("tăng", "lên", "to hơn", "vặn to").any { lower.contains(it) } && !listOf("giảm", "xuống", "hạ", "nhỏ").any { lower.contains(it) }) ||
+            lower.contains("vặn to") || lower.contains("bật to") || lower.contains("mở to nhạc") || lower.contains("to tiếng") || lower == "to lên" || lower == "mở to"
+        val hasVolLower = (mentionsVolume && listOf("giảm", "hạ", "xuống", "nhỏ bớt", "nhỏ đi").any { lower.contains(it) }) ||
+            lower.contains("vặn nhỏ") || lower.contains("nhỏ tiếng") || lower.contains("giảm nhỏ") || lower.contains("nhỏ nhạc") || lower == "nhỏ lại" || lower == "nhỏ xuống"
         when {
-            lower.contains("tăng âm lượng") || lower.contains("vặn to") || lower.contains("bật to") ||
-                lower.contains("mở to nhạc") || lower.contains("to tiếng") || lower == "to lên" || lower == "mở to" -> {
+            hasVolRaise -> {
                 val reply = applySmartVolumeChange(context, lower, isRaise = true)
                 return CommandResult(true, reply, shouldAutoMinimize = true)
             }
-            lower.contains("giảm âm lượng") || lower.contains("vặn nhỏ") || lower.contains("nhỏ tiếng") ||
-                lower.contains("giảm nhỏ") || lower.contains("nhỏ nhạc") || lower == "nhỏ lại" || lower == "nhỏ xuống" -> {
+            hasVolLower -> {
                 val reply = applySmartVolumeChange(context, lower, isRaise = false)
                 return CommandResult(true, reply, shouldAutoMinimize = true)
             }
@@ -193,6 +200,24 @@ object LocalVoiceCommandRouter {
         if (lower.contains("độ sáng") && listOf("bao nhiêu", "mức mấy", "hiện tại", "đang ở mức").any { lower.contains(it) } &&
             !listOf("tăng", "giảm", "chỉnh", "đặt", "lên", "xuống").any { lower.contains(it) }) {
             return CommandResult(true, getCurrentBrightnessStatusReply(context), shouldAutoMinimize = false)
+        }
+        if (lower.contains("bảo vệ mắt")) {
+            val res = OxproSystemController.toggleEyeProtection(context)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
+        }
+        if (lower.contains("độ sáng")) {
+            val explicitPct = when {
+                lower.contains("một nửa") || lower.contains("nửa") || lower.contains("50%") -> 50
+                lower.contains("một phần tư") || lower.contains("25%") -> 25
+                lower.contains("ba phần tư") || lower.contains("75%") -> 75
+                lower.contains("tối đa") || lower.contains("hết cỡ") || lower.contains("cao nhất") -> 100
+                lower.contains("tối thiểu") || lower.contains("thấp nhất") -> 15
+                else -> parseSpokenInt(lower)?.takeIf { it in 5..100 }
+            }
+            if (explicitPct != null) {
+                val res = OxproSystemController.setScreenBrightnessPercent(context, explicitPct)
+                return CommandResult(true, res.spokenReply, shouldAutoMinimize = true)
+            }
         }
         if (listOf("có mạng không", "mạng có ổn không", "wifi có kết nối", "wi-fi có kết nối", "đang dùng mạng gì", "có internet không", "kiểm tra mạng").any { lower.contains(it) }) {
             return CommandResult(true, getCurrentNetworkStatusReply(context), shouldAutoMinimize = false)
@@ -2546,6 +2571,30 @@ object LocalVoiceCommandRouter {
         return actual to max
     }
 
+    private fun dispatchMcuVolumeSteps(context: Context, isRaise: Boolean, steps: Int) {
+        val count = steps.coerceIn(1, 10)
+        val dir = if (isRaise) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        val key = if (isRaise) KeyEvent.KEYCODE_VOLUME_UP else KeyEvent.KEYCODE_VOLUME_DOWN
+        val bcasts = if (isRaise) {
+            listOf("com.ts.MainUI.VOL_UP", "com.syu.ms.vol_up", "com.fyt.vol.up")
+        } else {
+            listOf("com.ts.MainUI.VOL_DOWN", "com.syu.ms.vol_down", "com.fyt.vol.down")
+        }
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        for (i in 0 until count) {
+            mainHandler.postDelayed({
+                runCatching {
+                    am?.adjustSuggestedStreamVolume(dir, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
+                    am?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                    am?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                }
+                for (act in bcasts) {
+                    runCatching { context.sendBroadcast(Intent(act)) }
+                }
+            }, i * 75L)
+        }
+    }
+
     private fun applySmartVolumeChange(context: Context, lower: String, isRaise: Boolean): String {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return if (isRaise) "Dạ em tăng âm lượng lên rồi ạ." else "Dạ em giảm âm lượng xuống rồi ạ."
@@ -2557,6 +2606,11 @@ object LocalVoiceCommandRouter {
         if (parsed == null) {
             val delta = if (isRaise) 2 else -2
             val (newCur, maxVol) = setExactMusicVolumeLevel(context, cur + delta)
+            if (newCur == cur) {
+                dispatchMcuVolumeSteps(context, isRaise, steps = 2)
+                return if (isRaise) "Dạ em đã gửi lệnh tăng âm lượng thêm 2 nấc trên đầu xe ạ."
+                else "Dạ em đã gửi lệnh giảm âm lượng bớt 2 nấc trên đầu xe ạ."
+            }
             return if (isRaise) {
                 "Dạ em đã tăng âm lượng lên mức $newCur trên $maxVol ạ."
             } else {
@@ -2565,8 +2619,14 @@ object LocalVoiceCommandRouter {
         }
 
         if (isPct) {
-            val res = OxproSystemController.setMediaVolumePercent(context, parsed.coerceIn(0, 100))
-            return res.spokenReply
+            val targetPct = parsed.coerceIn(0, 100)
+            val targetLevel = (max * targetPct / 100).coerceIn(0, max)
+            val (newCur, _) = setExactMusicVolumeLevel(context, targetLevel)
+            if (newCur == cur && targetLevel != cur) {
+                dispatchMcuVolumeSteps(context, targetLevel > cur, steps = 3)
+                return "Dạ đầu xe khóa mức loa Android riêng nên em đã gửi lệnh chỉnh âm lượng MCU về gần mức $targetPct phần trăm ạ."
+            }
+            return "Dạ em đã chỉnh âm lượng về $targetPct phần trăm ạ."
         }
 
         val explicitRelative = listOf("thêm", "bớt", "nấc", "bậc", "đơn vị").any { lower.contains(it) }
@@ -2578,6 +2638,19 @@ object LocalVoiceCommandRouter {
             else -> (cur - parsed).coerceIn(0, max)
         }
         val (newCur, maxVol) = setExactMusicVolumeLevel(context, target)
+
+        // Kiểm tra lại: nếu đầu OXPRO MCU khóa STREAM_MUSIC ở mức cố định (vd 25/25) không đổi theo setStreamVolume
+        // -> tự đổi sang gửi bước phím âm lượng MCU (KEYCODE_VOLUME_UP/DOWN + broadcast) và báo đúng sự thật!
+        if (newCur == cur && target != cur) {
+            val steps = if (explicitRelative) parsed.coerceIn(1, 8) else 3
+            dispatchMcuVolumeSteps(context, isRaise, steps)
+            return if (isRaise) {
+                "Dạ em đã gửi lệnh tăng âm lượng thêm $steps nấc trên bộ âm thanh đầu xe ạ."
+            } else {
+                "Dạ em đã gửi lệnh giảm âm lượng bớt $steps nấc trên bộ âm thanh đầu xe ạ."
+            }
+        }
+
         return when {
             isRaise && (explicitRelative || parsed <= cur) ->
                 "Dạ em đã tăng âm lượng thêm $parsed nấc, hiện đang ở mức $newCur trên $maxVol ạ."
