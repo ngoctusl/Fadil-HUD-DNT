@@ -38,6 +38,9 @@ class CompanionMemoryStore(context: Context) {
     private val file = File(context.applicationContext.filesDir, "companion_memory.json")
     private val speakerMemoryFile = File(context.applicationContext.filesDir, "companion_speaker_memories.json")
     private val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val multiSpaceRegex = Regex("""\s+""")
+    private val diacriticsRegex = Regex("""\p{InCombiningDiacriticalMarks}+""")
+    private val nonAlnumSplitRegex = Regex("""[^a-z0-9]+""")
 
     @Synchronized
     fun load(): State {
@@ -221,7 +224,7 @@ class CompanionMemoryStore(context: Context) {
             )
         )
 
-        return "$intro$healthPart$memoryFollowUp $wish".replace(Regex("\\s+"), " ").trim()
+        return "$intro$healthPart$memoryFollowUp $wish".replace(multiSpaceRegex, " ").trim()
     }
 
     /**
@@ -353,7 +356,7 @@ class CompanionMemoryStore(context: Context) {
     )
 
     private fun speakerKey(name: String): String =
-        name.trim().lowercase(Locale("vi", "VN")).replace(Regex("""\s+"""), " ")
+        name.trim().lowercase(Locale("vi", "VN")).replace(multiSpaceRegex, " ")
 
     private fun tokenizeViKeywords(text: String): Set<String> {
         val stop = setOf(
@@ -363,9 +366,9 @@ class CompanionMemoryStore(context: Context) {
             "co", "khong", "duoc", "bi", "se", "dang", "da", "o", "tai", "ve", "len", "xuong"
         )
         val folded = java.text.Normalizer.normalize(text.lowercase(Locale("vi", "VN")), java.text.Normalizer.Form.NFD)
-            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .replace(diacriticsRegex, "")
             .replace('đ', 'd')
-        return folded.split(Regex("""[^a-z0-9]+"""))
+        return folded.split(nonAlnumSplitRegex)
             .filter { it.length >= 2 && it !in stop }
             .toSet()
     }
@@ -526,7 +529,7 @@ class CompanionMemoryStore(context: Context) {
         val old = map[key] ?: SpeakerMemoryProfile(displayName = cleanName)
 
         val low = spoken.lowercase(Locale("vi", "VN"))
-        val wc = low.split(Regex("""\s+""")).count { it.isNotBlank() }
+        val wc = low.split(multiSpaceRegex).count { it.isNotBlank() }
         val inferredStyle = when {
             listOf("haha", "hihi", "buồn cười", "đùa", "trêu", "chém gió", "kể chuyện cười", "đố vui", "nhé em yêu", "con vợ").any { low.contains(it) } ->
                 "vui vẻ, hay trêu đùa thân mật"
@@ -577,7 +580,7 @@ class CompanionMemoryStore(context: Context) {
         if (mediumTriggers.any { low.contains(it) }) return raw.trim().take(200) to 4
 
         // Lưu thêm các câu kể chuyện đời thường đủ dài (>= 8 từ, không phải lệnh điều khiển xe)
-        val wc = low.split(Regex("""\s+""")).count { it.isNotBlank() }
+        val wc = low.split(multiSpaceRegex).count { it.isNotBlank() }
         val isCommand = listOf("bật ", "tắt ", "mở ", "dẫn đường", "tăng âm", "giảm âm", "chuyển bài", "mấy giờ").any { low.startsWith(it) }
         if (wc >= 8 && !isCommand) {
             return raw.trim().take(200) to 2

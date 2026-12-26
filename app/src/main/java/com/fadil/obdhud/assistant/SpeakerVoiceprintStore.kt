@@ -540,7 +540,7 @@ class SpeakerVoiceprintStore(context: Context) {
 
     @Synchronized
     fun updateProfileSampleMedia(id: String, transcript: String?, pcm: ShortArray?) {
-        val cleanText = transcript?.trim()?.replace(Regex("""\s+"""), " ").orEmpty()
+        val cleanText = transcript?.trim()?.replace(REGEX_MULTI_SPACE, " ").orEmpty()
         val profiles = loadProfiles().toMutableList()
         val idx = profiles.indexOfFirst { it.id == id }
         if (idx < 0) return
@@ -668,7 +668,7 @@ class SpeakerVoiceprintStore(context: Context) {
     private fun computeNextAutoNumber(profiles: List<VoiceProfile>): Int {
         var maxN = 0
         for (p in profiles) {
-            val m = Regex("""Giọng nói #(\d+)""").find(p.name)
+            val m = REGEX_VOICE_INDEX.find(p.name)
             val n = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
             if (n > maxN) maxN = n
         }
@@ -705,6 +705,8 @@ class SpeakerVoiceprintStore(context: Context) {
     }
 
     companion object {
+        private val REGEX_MULTI_SPACE = Regex("""\s+""")
+        private val REGEX_VOICE_INDEX = Regex("""Giọng nói #(\d+)""")
         private const val PREFS_NAME = "fadil_speaker_voiceprints_v1"
         private const val KEY_PROFILES = "voice_profiles_json"
         const val EMBEDDING_DIM = 24

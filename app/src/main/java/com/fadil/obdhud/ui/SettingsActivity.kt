@@ -63,6 +63,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var prefs: PrefsManager
     private var ttsSpinnerInitialized = false
     private var manualCheckRequested = false
+    private val keyTestExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Fadil-KeyTest").apply { isDaemon = true }
+    }
 
     private val btPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -323,7 +326,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.tvGeminiKeyStatus.visibility = android.view.View.VISIBLE
             binding.tvGeminiKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
             binding.tvGeminiKeyStatus.text = "⏳ Đang kiểm tra kết nối Gemini..."
-            Thread {
+            keyTestExecutor.execute {
                 val (ok, msg) = runCatching { HeadlessGeminiApiEngine.testApiKey(rawKey) }
                     .getOrElse { false to "Lỗi kiểm tra kết nối: ${it.message ?: "không xác định"}" }
                 runOnUiThread {
@@ -335,7 +338,7 @@ class SettingsActivity : AppCompatActivity() {
                     binding.tvGeminiKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
                     if (ok) prefs.geminiApiKey = rawKey
                 }
-            }.start()
+            }
         }
         binding.swGroqEnabled.isChecked = prefs.groqEnabled
         binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
@@ -355,7 +358,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnTestGroqKeys.isEnabled = false
             binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
             binding.tvGroqKeyStatus.text = "⏳ Đang kiểm tra ${parsed.size} Groq API Key..."
-            Thread {
+            keyTestExecutor.execute {
                 val (ok, msg) = runCatching { GroqApiEngine.testAllKeys(raw, model) }
                     .getOrElse { false to "Lỗi kiểm tra: ${it.message ?: "không rõ"}" }
                 runOnUiThread {
@@ -372,7 +375,7 @@ class SettingsActivity : AppCompatActivity() {
                         binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
                     }
                 }
-            }.start()
+            }
         }
         binding.swCuriousStrangerNaming.isChecked = prefs.curiousStrangerNamingEnabled
         binding.swBargeInListen.isChecked = prefs.bargeInPriorityListenEnabled
@@ -1805,6 +1808,11 @@ class SettingsActivity : AppCompatActivity() {
             }
             .setNegativeButton("Đóng", null)
             .show()
+    }
+
+    override fun onDestroy() {
+        runCatching { keyTestExecutor.shutdownNow() }
+        super.onDestroy()
     }
 
 }
