@@ -209,6 +209,9 @@ class TtsAlertEngine(
     private var accDrainWarnedThisSession = false
     private var lastRoughRoadWarnMs = 0L
     private var lastHandledRoughRoadEventMs = 0L
+    private var hadObdThisTrip = false
+    private var obdLostStartMs = 0L
+    private var obdDisconnectWarnedThisTrip = false
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
     private var engineStoppedSinceMs = 0L
@@ -502,6 +505,9 @@ class TtsAlertEngine(
             } else if (isEngineRunning) {
                 accOnlyStartMs = 0L
                 accDrainWarnedThisSession = false
+        hadObdThisTrip = false
+        obdLostStartMs = 0L
+        obdDisconnectWarnedThisTrip = false
             }
         }
 
@@ -515,6 +521,9 @@ class TtsAlertEngine(
                 handbrakeWarnedThisTrip = false
         accOnlyStartMs = 0L
         accDrainWarnedThisSession = false
+        hadObdThisTrip = false
+        obdLostStartMs = 0L
+        obdDisconnectWarnedThisTrip = false
                 crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L
@@ -1050,6 +1059,18 @@ class TtsAlertEngine(
                     "và nhìn lại hàng ghế sau nhé"
                 }
                 speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính $backseatPhrase — em đã ghim sẵn chỗ đỗ xe và bấm giờ gửi xe rồi!$noteSuffix")
+            }
+        }
+
+        // 9A. Cảnh báo nhẹ 1 lần nếu đang chạy có OBD2 mà bị lỏng/rớt kết nối giữa chuyến (>= 12s)
+        if (!data.isOxproStandalone) {
+            hadObdThisTrip = true
+            obdLostStartMs = 0L
+        } else if (hadObdThisTrip && !obdDisconnectWarnedThisTrip) {
+            if (obdLostStartMs == 0L) obdLostStartMs = now
+            if (now - obdLostStartMs >= 12_000L) {
+                obdDisconnectWarnedThisTrip = true
+                speak("${activeOwnerName()} ơi, cục theo dõi động cơ OBD2 vừa bị lỏng hoặc mất kết nối — tạm thời em chỉ theo dõi GPS thôi, lúc dừng xe nhớ ấn chặt lại dưới vô-lăng nhé!")
             }
         }
 
@@ -1681,6 +1702,9 @@ class TtsAlertEngine(
         handbrakeWarnedThisTrip = false
         accOnlyStartMs = 0L
         accDrainWarnedThisSession = false
+        hadObdThisTrip = false
+        obdLostStartMs = 0L
+        obdDisconnectWarnedThisTrip = false
         crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L

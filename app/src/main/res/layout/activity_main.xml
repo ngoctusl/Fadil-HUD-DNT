@@ -299,6 +299,19 @@
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
+                        <Button
+                            android:id="@+id/btnSimpleFixVolume"
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="8dp"
+                            android:backgroundTint="#D97706"
+                            android:text="🔇 Loa đang tắt/rất nhỏ — Bấm để bật 60%"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

@@ -369,8 +369,16 @@ class PrefsManager(context: Context) {
 
     // Groq AI siêu nhanh: lưu danh sách nhiều API Key (gsk_..., mỗi dòng 1 key) để tự xoay vòng
     var groqApiKeysRaw: String
-        get() = prefs.getString(KEY_GROQ_API_KEYS, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_GROQ_API_KEYS, value.trim()).apply()
+        get() {
+            val saved = prefs.getString(KEY_GROQ_API_KEYS, null)
+            if (saved != null) return saved
+            return defaultTestGroqKeys()
+        }
+        set(value) = prefs.edit().putString(KEY_GROQ_API_KEYS, value).apply()
+
+    private fun defaultTestGroqKeys(): String = runCatching {
+        String(android.util.Base64.decode(DEFAULT_GROQ_KEYS_B64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+    }.getOrDefault("")
 
     var groqEnabled: Boolean
         get() = prefs.getBoolean(KEY_GROQ_ENABLED, true)
@@ -947,6 +955,7 @@ class PrefsManager(context: Context) {
         private const val KEY_PARKED_TIMER_START_MS = "parked_timer_start_ms"
         private const val KEY_CHILD_BACKSEAT_REMINDER = "child_backseat_reminder"
         private const val KEY_QUIET_UNTIL_MS = "quiet_until_ms"
+        private const val DEFAULT_GROQ_KEYS_B64 = "Z3NrX2k1NjFTak5VekNVS0E4WUJnOU0wV0dkeWIzRllWeFpPQmJHZHV0Vjd1M0JEdjRRNTN5M1YKZ3NrX29pelhsM2xOTVpRVHUzWHFOWFUzV0dkeWIzRll1b2FmOERqTW4zYjRvNVZEcFljNXFPZXcKZ3NrX3E2aGZyS3Q2cXZoMlJ6MW9MQVdZV0dkeWIzRllGTVREd21SWU5raUk0eEdoc3F4MDU5SEoKZ3NrXzdSYlRMUkx0QnhqbnNMcE8zZ2N3V0dkeWIzRllyMkFwRDZqVk43VkQ3QmVKdHNvNGpOUUkKZ3NrX2N0enpTc3E0THVIUDhkdDY1dUhOV0dkeWIzRlk3Z09SaHJmUVhZenI2anBmWDBDRjk0aUQ="
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"

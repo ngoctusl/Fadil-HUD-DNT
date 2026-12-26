@@ -817,6 +817,22 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Cổng OBD2 đang hoạt động bình thường", Toast.LENGTH_SHORT).show()
             }
         }
+        binding.btnSimpleFixVolume.setOnClickListener {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            if (am != null) {
+                val maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                val target = (maxV * 0.6).toInt().coerceAtLeast(1)
+                runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) }
+            }
+            binding.btnSimpleFixVolume.visibility = View.GONE
+            runCatching {
+                startService(
+                    Intent(this, ObdForegroundService::class.java)
+                        .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
+                        .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Đã bật lại âm lượng 60 phần trăm rồi nhé!")
+                )
+            }
+        }
         binding.btnSimplePreTrip.setOnClickListener {
             val summary = LocalVoiceCommandRouter.buildPreTripCheckSummary(this, lastTelemetry)
             runCatching {
@@ -830,6 +846,15 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("🩺 Kiểm tra xe trước khi đi xa")
                 .setMessage(summary)
                 .setPositiveButton("Đã hiểu", null)
+                .setNeutralButton("🔊 Thử loa 2 giây") { _, _ ->
+                    runCatching {
+                        startService(
+                            Intent(this, ObdForegroundService::class.java)
+                                .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
+                                .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Loa hoạt động rõ ràng, chúc anh thượng lộ bình an!")
+                        )
+                    }
+                }
                 .show()
         }
         binding.btnSimpleMarkOil.setOnClickListener {
@@ -897,6 +922,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Đã bật Yên tĩnh 60 phút (chở bé ngủ). Vẫn giữ cảnh báo đỏ nguy hiểm!", Toast.LENGTH_LONG).show()
             }
             updateQuietButtonLabel()
+        checkMediaVolumeForBeginner()
         }
         binding.tvSimpleRemindersList.setOnClickListener {
             val notes = prefs.getPendingStopReminders()
@@ -1276,7 +1302,32 @@ class MainActivity : AppCompatActivity() {
             .setMessage(msg)
             .setPositiveButton("Đóng", null)
             .setNeutralButton("✏️ Sửa số ĐT cứu hộ") { _, _ -> showEditEmergencyPhonesDialog() }
+            .setNegativeButton(if (prefs.childBackseatReminderEnabled) "👶 Tắt nhắc ghế sau" else "👶 Bật nhắc ghế sau") { _, _ ->
+                prefs.childBackseatReminderEnabled = !prefs.childBackseatReminderEnabled
+                Toast.makeText(
+                    this,
+                    if (prefs.childBackseatReminderEnabled) "Đã bật nhấn mạnh nhắc trẻ nhỏ hàng ghế sau!" else "Đã tắt nhấn mạnh nhắc trẻ nhỏ hàng ghế sau.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             .show()
+    }
+
+    private fun checkMediaVolumeForBeginner() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        val maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curV = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        val pct = (curV * 100) / maxV
+        if (pct < 20) {
+            binding.btnSimpleFixVolume.visibility = View.VISIBLE
+            binding.btnSimpleFixVolume.text = if (curV == 0) {
+                "🔇 Loa đang tắt tiếng (0%) — Bấm để bật 60%"
+            } else {
+                "🔈 Loa đang quá nhỏ ($pct%) — Bấm để tăng lên 60%"
+            }
+        } else {
+            binding.btnSimpleFixVolume.visibility = View.GONE
+        }
     }
 
     companion object {
