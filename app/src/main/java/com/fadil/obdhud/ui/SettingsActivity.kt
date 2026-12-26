@@ -805,8 +805,7 @@ class SettingsActivity : AppCompatActivity() {
         val detail = when {
             st.downloading && st.progressText.isNotBlank() -> "⏳ ${st.progressText}"
             st.allReady -> "✅ AI Giọng nói: Đang dùng bản mới nhất (Zipformer 68M • 70.000h • VAD • CAM++)"
-            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel
-⚠️ ${st.lastError}"
+            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
             else -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel"
         }
         binding.tvVoiceAiModelStatus.text = detail
