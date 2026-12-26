@@ -433,9 +433,17 @@ class EdgeLedView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
+    private var cachedNightHour: Boolean = false
+    private var lastNightHourCheckMs: Long = 0L
+
     private fun isNightHour(): Boolean {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return h >= 18 || h < 6
+        val now = System.currentTimeMillis()
+        if (now - lastNightHourCheckMs >= 60_000L || lastNightHourCheckMs == 0L) {
+            lastNightHourCheckMs = now
+            val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            cachedNightHour = (h >= 18 || h < 6)
+        }
+        return cachedNightHour
     }
 
     private fun ensureShaders(w: Float, h: Float) {

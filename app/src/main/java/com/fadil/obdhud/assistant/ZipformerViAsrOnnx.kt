@@ -93,13 +93,19 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
                 runCatching { join?.close() }
                 throw t
             }
-            val encSession = enc!!
-            val decSession = dec!!
-            val joinSession = join!!
+            val encSession = enc
+            val decSession = dec
+            val joinSession = join
+            if (encSession == null || decSession == null || joinSession == null) {
+                runCatching { enc?.close() }
+                runCatching { dec?.close() }
+                runCatching { join?.close() }
+                return@runCatching false
+            }
 
             // Tự động đọc tên và kiểu dữ liệu đầu vào từ metadata của ONNX
             val encNames = encSession.inputNames.toList()
-            encXName = encNames.firstOrNull { it == "x" } ?: encNames.first()
+            encXName = encNames.firstOrNull { it == "x" } ?: encNames.firstOrNull() ?: "x"
             encLensName = encNames.firstOrNull { it.contains("len") } ?: encNames.getOrElse(1) { "x_lens" }
             val lensInfo = encSession.inputInfo[encLensName]?.info as? TensorInfo
             encLensIsInt32 = lensInfo?.type?.name?.contains("INT32") == true
@@ -111,7 +117,7 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
             decContextSize = if (shape != null && shape.size >= 2 && shape[1] in 1..4) shape[1].toInt() else 2
 
             val joinNames = joinSession.inputNames.toList()
-            joinEncName = joinNames.firstOrNull { it.contains("enc") } ?: joinNames.first()
+            joinEncName = joinNames.firstOrNull { it.contains("enc") } ?: joinNames.firstOrNull() ?: "encoder_out"
             joinDecName = joinNames.firstOrNull { it.contains("dec") } ?: joinNames.getOrElse(1) { "decoder_out" }
 
             env = e

@@ -29,6 +29,7 @@ class FuelLedgerRepository(context: Context) {
     private val appContext = context.applicationContext
     private val file = File(appContext.filesDir, "fuel_ledger.json")
 
+    @Synchronized
     fun loadAll(): List<FuelEntry> {
         if (!file.exists()) return emptyList()
         return runCatching {
@@ -54,6 +55,7 @@ class FuelLedgerRepository(context: Context) {
      * Thêm 1 lần đổ xăng mới, đồng thời tự cập nhật ODO, giá xăng/lít và hiệu chỉnh hệ số VE nếu đủ >= 2 lần đổ.
      * Trả về thông báo ngắn gọn về kết quả hiệu chỉnh VE (nếu có).
      */
+    @Synchronized
     fun addFillUp(
         prefs: PrefsManager,
         liters: Double,
@@ -169,7 +171,12 @@ class FuelLedgerRepository(context: Context) {
                     put("note", e.note)
                 })
             }
-            file.writeText(arr.toString(2), Charsets.UTF_8)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(arr.toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(arr.toString(2), Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         }
     }
 }

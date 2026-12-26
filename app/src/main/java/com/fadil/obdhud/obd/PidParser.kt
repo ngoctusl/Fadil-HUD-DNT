@@ -8,6 +8,8 @@ object PidParser {
     private val ERROR_TOKENS = listOf(
         "NO DATA", "UNABLE TO CONNECT", "BUS INIT", "ERROR", "STOPPED", "?"
     )
+    private val NON_HEX_REGEX = Regex("[^0-9A-F]")
+    private val ATRV_VOLT_REGEX = Regex("""(\d{1,2}\.\d{1,2})""")
 
     fun isErrorResponse(raw: String): Boolean {
         val upper = raw.uppercase()
@@ -21,7 +23,7 @@ object PidParser {
         if (isErrorResponse(raw)) return null
         val cleaned = raw.uppercase()
             .replace("SEARCHING...", "")
-            .replace(Regex("[^0-9A-F]"), "")
+            .replace(NON_HEX_REGEX, "")
         val prefix = expectedPrefixHex.uppercase().replace(" ", "")
         val idx = cleaned.indexOf(prefix)
         if (idx < 0) return null
@@ -55,7 +57,7 @@ object PidParser {
     // ATRV: Điện áp đọc trực tiếp từ chân OBD2 (dự phòng), ví dụ "14.1V"
     fun parseAtrvVoltage(raw: String): Double? {
         if (isErrorResponse(raw)) return null
-        val match = Regex("""(\d{1,2}\.\d{1,2})""").find(raw) ?: return null
+        val match = ATRV_VOLT_REGEX.find(raw) ?: return null
         return match.groupValues[1].toDoubleOrNull()
     }
 

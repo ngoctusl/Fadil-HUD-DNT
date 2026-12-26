@@ -1366,11 +1366,12 @@ object OfflineVietnameseBrain {
 
     private fun tryMathOrConversion(norm: String, prefs: PrefsManager, telemetry: TelemetryData? = null): String? {
         val now = System.currentTimeMillis()
-        val hasRecentNum = lastNumericValue != null && (now - lastNumericTimeMs) <= 120_000L
+        val recentPrevVal = lastNumericValue
+        val hasRecentNum = recentPrevVal != null && (now - lastNumericTimeMs) <= 120_000L
 
         // -1. Tính nối tiếp dựa trên kết quả vừa tính ở lượt trước ("cộng thêm 50", "trừ đi 20", "nhân 2 lên", "chia 3 xem", "thế hết bao nhiêu tiền xăng")
-        if (hasRecentNum) {
-            val prevVal = lastNumericValue!!
+        if (hasRecentNum && recentPrevVal != null) {
+            val prevVal = recentPrevVal
             val prevUnit = lastNumericUnit
             if (prevUnit == "km" && containsAny(norm, "het bao nhieu tien xang", "ton bao nhieu xang", "bao nhieu tien xang", "mat bao nhieu xang") && FUEL_KM_REGEX.find(norm) == null) {
                 val avgLPer100 = 6.5 * prefs.fuelVeMultiplier
@@ -2328,13 +2329,14 @@ object OfflineVietnameseBrain {
                 t == "muoi" -> {
                     total += 10
                     idx++
-                    if (idx < n && tokens[idx] in digits) {
-                        total += digits[tokens[idx]]!!
+                    val muoiUnit = if (idx < n) digits[tokens[idx]] else null
+                    if (muoiUnit != null) {
+                        total += muoiUnit
                         idx++
                     }
                 }
                 t in digits -> {
-                    val d = digits[t]!!
+                    val d = digits[t] ?: 0
                     val nxt = tokens.getOrNull(idx + 1)
                     when (nxt) {
                         "tram" -> {
@@ -2345,20 +2347,25 @@ object OfflineVietnameseBrain {
                                 idx++
                             } else if (idx < n && (tokens[idx] == "linh" || tokens[idx] == "le")) {
                                 idx++
-                                if (idx < n && tokens[idx] in digits) {
-                                    total += digits[tokens[idx]]!!
+                                val linhUnit = if (idx < n) digits[tokens[idx]] else null
+                                if (linhUnit != null) {
+                                    total += linhUnit
                                     idx++
                                 }
-                            } else if (idx < n && tokens[idx] in digits && tokens.getOrNull(idx + 1) != "muoi") {
-                                total += digits[tokens[idx]]!! * 10
-                                idx++
+                            } else if (idx < n && tokens.getOrNull(idx + 1) != "muoi") {
+                                val tensUnit = digits[tokens[idx]]
+                                if (tensUnit != null) {
+                                    total += tensUnit * 10
+                                    idx++
+                                }
                             }
                         }
                         "muoi" -> {
                             total += d * 10
                             idx += 2
-                            if (idx < n && tokens[idx] in digits) {
-                                total += digits[tokens[idx]]!!
+                            val onesUnit = if (idx < n) digits[tokens[idx]] else null
+                            if (onesUnit != null) {
+                                total += onesUnit
                                 idx++
                             } else if (idx < n && tokens[idx] == "ruoi") {
                                 total += 5

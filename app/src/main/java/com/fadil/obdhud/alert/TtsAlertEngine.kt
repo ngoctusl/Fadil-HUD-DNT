@@ -341,7 +341,7 @@ class TtsAlertEngine(
                 .replace("{ten}", name)
                 .replace("{xe}", healthPart.trim())
                 .replace("{thoitiet}", weatherWish)
-                .replace(Regex("\\s+"), " ")
+                .replace(REGEX_WHITESPACE, " ")
                 .trim()
             return if (!hasWeatherTag && weatherWish.isNotBlank()) "$rendered $weatherWish" else rendered
         }
@@ -1061,7 +1061,7 @@ class TtsAlertEngine(
      */
     private fun splitNaturalSpeechChunks(spoken: String): List<String> {
         if (spoken.length < 75) return listOf(spoken)
-        val rawParts = spoken.split(Regex("""(?<=[.!?])\s+"""))
+        val rawParts = spoken.split(REGEX_SENTENCE_SPLIT)
             .map { it.trim() }
             .filter { it.isNotBlank() }
         if (rawParts.size <= 1) return listOf(spoken)
@@ -1101,16 +1101,16 @@ class TtsAlertEngine(
         }
 
         fun wordCount(line: String): Int =
-            line.replace(Regex("""[,.!?;:()"“”'—–\-]+"""), " ")
+            line.replace(REGEX_POETRY_PUNCT_DASH, " ")
                 .trim()
-                .split(Regex("""\s+"""))
+                .split(REGEX_WHITESPACE)
                 .count { it.isNotBlank() }
 
         fun isVerseCandidate(line: String): Boolean {
             if (line.isBlank()) return false
             val low = line.lowercase(Locale("vi", "VN"))
             // Loại bỏ dòng chứa thông số kỹ thuật / lệnh / câu dẫn lời
-            if (Regex("""\d+\s*(km/h|°c|rpm|%|vôn|v|mm|bar|lit|lít|nghìn|triệu|đồng)|https?://|p0\d{3}""").containsMatchIn(low)) {
+            if (REGEX_TECH_LINE.containsMatchIn(low)) {
                 return false
             }
             if (line.endsWith(":")) return false
@@ -1119,8 +1119,8 @@ class TtsAlertEngine(
         }
 
         fun extractVowelRhyme(word: String): String {
-            val folded = foldSimple(word).replace(Regex("[^a-z]"), "")
-            val m = Regex("""[aeiouy]+[a-z]*$""").find(folded)
+            val folded = foldSimple(word).replace(REGEX_NON_AZ, "")
+            val m = REGEX_VOWEL_TAIL.find(folded)
             return m?.value ?: folded.takeLast(2)
         }
 
@@ -1142,8 +1142,8 @@ class TtsAlertEngine(
             if (nonBlank.size >= 3 && minC in 4..8 && (maxC - minC) <= 1) return true
             // 3. Kiểm tra vần tiếng Việt (vần chân hoặc vần lưng chữ thứ 6) giữa 2 câu liền kề
             for (i in 0 until nonBlank.size - 1) {
-                val w1 = nonBlank[i].replace(Regex("""[,.!?;:()"“”']+"""), "").trim().split(Regex("""\s+"""))
-                val w2 = nonBlank[i + 1].replace(Regex("""[,.!?;:()"“”']+"""), "").trim().split(Regex("""\s+"""))
+                val w1 = nonBlank[i].replace(REGEX_POETRY_PUNCT, "").trim().split(REGEX_WHITESPACE)
+                val w2 = nonBlank[i + 1].replace(REGEX_POETRY_PUNCT, "").trim().split(REGEX_WHITESPACE)
                 val r1 = w1.lastOrNull()?.let { extractVowelRhyme(it) }.orEmpty()
                 if (r1.length >= 2) {
                     val r2End = w2.lastOrNull()?.let { extractVowelRhyme(it) }.orEmpty()
@@ -1226,52 +1226,21 @@ class TtsAlertEngine(
     }
 
     private fun normalizeForVietnameseTts(raw: String): String {
-        return raw
-            .replace(Regex("""[*`#_~]+"""), " ")
-            .replace(Regex("""\b(\d+)\.(\d{1,2})\b"""), "$1 phẩy $2")
-            .replace(Regex("""(?i)\b(usd)\b"""), "đô la Mỹ")
-            .replace(Regex("""(?i)\b(eur)\b"""), "ơ rô")
-            .replace(Regex("""(?i)\b(jpy)\b"""), "yên Nhật")
-            .replace(Regex("""(?i)\b(btc)\b"""), "bít coi")
-            .replace(Regex("""(?i)\b(eth)\b"""), "ê thê ri um")
-            .replace(Regex("""(?i)\b(vn[dđ])\b"""), "đồng")
-            .replace(Regex("""(?i)°\s*c\b"""), " độ xê")
-            .replace(Regex("""(?i)vin\s*fast\s+fadil"""), "Vin phát Pha điu")
-            .replace(Regex("""(?i)\bfadil\b"""), "Pha điu")
-            .replace(Regex("""(?i)\bvin\s*fast\b"""), "Vin phát")
-            .replace(Regex("""(?i)\boxpro\b"""), "Ốc prô")
-            .replace(Regex("""(?i)\bvgate\s+icar\s+pro\b"""), "Vi gết ai ca prô")
-            .replace(Regex("""(?i)\bvgate\b"""), "Vi gết")
-            .replace(Regex("""(?i)\bobd2\b"""), "ô bê đê hai")
-            .replace(Regex("""(?i)\bobd\b"""), "ô bê đê")
-            .replace(Regex("""(?i)\bcvt7\b"""), "xê vê tê bảy")
-            .replace(Regex("""(?i)\bcvt\b"""), "xê vê tê")
-            .replace(Regex("""(?i)\bron\s*95\b"""), "rôn chín lăm")
-            .replace(Regex("""(?i)\bron\s*92\b"""), "rôn chín hai")
-            .replace(Regex("""(?i)\b5w-?30\b"""), "năm vê kép ba mươi")
-            .replace(Regex("""(?i)\bdexos\s*1\b"""), "đếch xốt một")
-            .replace(Regex("""(?i)\bdex-?cool\b"""), "đếch cun")
-            .replace(Regex("""(?i)\bdin45\b"""), "đin bốn lăm")
-            .replace(Regex("""(?i)\b12v-45ah\b"""), "mười hai vôn bốn lăm am pe giờ")
-            .replace(Regex("""(?i)\bns-?3\b"""), "en ét ba")
-            .replace(Regex("""(?i)\becu\b"""), "e xê u")
-            .replace(Regex("""(?i)\bstft\b"""), "ép tê ép tê")
-            .replace(Regex("""(?i)\bltft\b"""), "en tê ép tê")
-            .replace(Regex("""(?i)\bfuel\s*trim\b"""), "hòa khí")
-            .replace(Regex("""(?i)\bpid\s*012f\b"""), "cảm biến phao xăng")
-            .replace(Regex("""(?i)\bkm/h\b"""), "ki lô mét trên giờ")
+        var out = raw
+        for ((rx, rep) in TTS_NORMALIZE_RULES) {
+            out = out.replace(rx, rep)
+        }
+        out = out
             .replace("°C", " độ xê")
             .replace("—", ", ")
             .replace("–", ", ")
             .replace(" - ", ", ")
-            .let { text ->
-                if (prefs.ttsSoftPausesEnabled) {
-                    text.replace(Regex("""(?i)\b(ơi|nha|nhé|nè)\s+(?![,\.!\?])"""), "$1, ")
-                        .replace(Regex("""\s*,\s*,+"""), ", ")
-                } else {
-                    text
-                }
-            }
+        return if (prefs.ttsSoftPausesEnabled) {
+            out.replace(REGEX_SOFT_PAUSE, "$1, ")
+                .replace(REGEX_MULTI_COMMA, ", ")
+        } else {
+            out
+        }
     }
 
     fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false) {
@@ -1689,5 +1658,53 @@ class TtsAlertEngine(
             tts?.shutdown()
         }
         tts = null
+    }
+
+    companion object {
+        private val REGEX_WHITESPACE = Regex("""\s+""")
+        private val REGEX_SENTENCE_SPLIT = Regex("""(?<=[.!?])\s+""")
+        private val REGEX_POETRY_PUNCT_DASH = Regex("""[,.!?;:()"“”'—–\-]+""")
+        private val REGEX_POETRY_PUNCT = Regex("""[,.!?;:()"“”']+""")
+        private val REGEX_TECH_LINE = Regex("""\d+\s*(km/h|°c|rpm|%|vôn|v\b|mm|bar|lit|lít|nghìn|triệu|đồng)|https?://|p0\d{3}""")
+        private val REGEX_NON_AZ = Regex("[^a-z]")
+        private val REGEX_VOWEL_TAIL = Regex("""[aeiouy]+[a-z]*$""")
+        private val REGEX_SOFT_PAUSE = Regex("""(?i)\b(ơi|nha|nhé|nè)\s+(?![,\.!\?])""")
+        private val REGEX_MULTI_COMMA = Regex("""\s*,\s*,+""")
+
+        private val TTS_NORMALIZE_RULES: List<Pair<Regex, String>> = listOf(
+            Regex("""[*`#_~]+""") to " ",
+            Regex("""\b(\d+)\.(\d{1,2})\b""") to "$1 phẩy $2",
+            Regex("""(?i)\b(usd)\b""") to "đô la Mỹ",
+            Regex("""(?i)\b(eur)\b""") to "ơ rô",
+            Regex("""(?i)\b(jpy)\b""") to "yên Nhật",
+            Regex("""(?i)\b(btc)\b""") to "bít coi",
+            Regex("""(?i)\b(eth)\b""") to "ê thê ri um",
+            Regex("""(?i)\b(vn[dđ])\b""") to "đồng",
+            Regex("""(?i)°\s*c\b""") to " độ xê",
+            Regex("""(?i)vin\s*fast\s+fadil""") to "Vin phát Pha điu",
+            Regex("""(?i)\bfadil\b""") to "Pha điu",
+            Regex("""(?i)\bvin\s*fast\b""") to "Vin phát",
+            Regex("""(?i)\boxpro\b""") to "Ốc prô",
+            Regex("""(?i)\bvgate\s+icar\s+pro\b""") to "Vi gết ai ca prô",
+            Regex("""(?i)\bvgate\b""") to "Vi gết",
+            Regex("""(?i)\bobd2\b""") to "ô bê đê hai",
+            Regex("""(?i)\bobd\b""") to "ô bê đê",
+            Regex("""(?i)\bcvt7\b""") to "xê vê tê bảy",
+            Regex("""(?i)\bcvt\b""") to "xê vê tê",
+            Regex("""(?i)\bron\s*95\b""") to "rôn chín lăm",
+            Regex("""(?i)\bron\s*92\b""") to "rôn chín hai",
+            Regex("""(?i)\b5w-?30\b""") to "năm vê kép ba mươi",
+            Regex("""(?i)\bdexos\s*1\b""") to "đếch xốt một",
+            Regex("""(?i)\bdex-?cool\b""") to "đếch cun",
+            Regex("""(?i)\bdin45\b""") to "đin bốn lăm",
+            Regex("""(?i)\b12v-45ah\b""") to "mười hai vôn bốn lăm am pe giờ",
+            Regex("""(?i)\bns-?3\b""") to "en ét ba",
+            Regex("""(?i)\becu\b""") to "e xê u",
+            Regex("""(?i)\bstft\b""") to "ép tê ép tê",
+            Regex("""(?i)\bltft\b""") to "en tê ép tê",
+            Regex("""(?i)\bfuel\s*trim\b""") to "hòa khí",
+            Regex("""(?i)\bpid\s*012f\b""") to "cảm biến phao xăng",
+            Regex("""(?i)\bkm/h\b""") to "ki lô mét trên giờ"
+        )
     }
 }

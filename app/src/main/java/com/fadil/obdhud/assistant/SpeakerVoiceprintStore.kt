@@ -30,7 +30,7 @@ class SpeakerVoiceprintStore(context: Context) {
         val sampleTranscript: String = "",
         val audioClipPath: String = ""
     ) {
-        val primaryEmbedding: FloatArray get() = embeddings.first()
+        val primaryEmbedding: FloatArray get() = embeddings.firstOrNull() ?: FloatArray(0)
         val isNeural: Boolean get() = embeddings.any { it.size >= NEURAL_DIM_MIN }
     }
 

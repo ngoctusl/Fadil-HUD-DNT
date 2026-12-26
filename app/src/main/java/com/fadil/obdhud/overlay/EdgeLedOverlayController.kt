@@ -48,6 +48,8 @@ class EdgeLedOverlayController(
 
     @Volatile private var lastRealAudioMs: Long = 0L
     @Volatile private var lastDirectMusicMs: Long = 0L
+    @Volatile private var cachedMusicActive: Boolean = false
+    @Volatile private var lastMusicActiveCheckMs: Long = 0L
     private var lastVisualizerAttemptMs: Long = 0L
     @Volatile private var isRestingSilent: Boolean = true
     private var watchdogRunning: Boolean = false
@@ -449,7 +451,11 @@ class EdgeLedOverlayController(
         val now = System.currentTimeMillis()
         if (now - lastDirectMusicMs < 450L) return
 
-        val musicPlayingOnHeadUnit = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        if (now - lastMusicActiveCheckMs >= 250L) {
+            lastMusicActiveCheckMs = now
+            cachedMusicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        }
+        val musicPlayingOnHeadUnit = cachedMusicActive
         // Theo dõi nền âm thanh tự nhiên trong cabin; khi đầu xe đang phát nhạc thì KHÔNG kéo nền lên theo tiếng nhạc (tránh tắt sóng sau 4-5 giây!)
         if (rms < rawMicFloor) {
             rawMicFloor = (rawMicFloor * 0.90f + rms * 0.10f).coerceIn(40f, 380f)

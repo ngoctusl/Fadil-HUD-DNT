@@ -10,7 +10,7 @@ class PrefsManager(context: Context) {
     // --- Kết nối ---
     var connectionMode: ConnectionMode
         get() = runCatching {
-            ConnectionMode.valueOf(prefs.getString(KEY_CONN_MODE, ConnectionMode.BLUETOOTH_SPP.name)!!)
+            ConnectionMode.valueOf(prefs.getString(KEY_CONN_MODE, ConnectionMode.BLUETOOTH_SPP.name) ?: ConnectionMode.BLUETOOTH_SPP.name)
         }.getOrDefault(ConnectionMode.BLUETOOTH_SPP)
         set(value) = prefs.edit().putString(KEY_CONN_MODE, value.name).apply()
 
@@ -32,7 +32,7 @@ class PrefsManager(context: Context) {
 
     var obdProtocol: ObdProtocol
         get() = runCatching {
-            ObdProtocol.valueOf(prefs.getString(KEY_PROTOCOL, ObdProtocol.AUTO.name)!!)
+            ObdProtocol.valueOf(prefs.getString(KEY_PROTOCOL, ObdProtocol.AUTO.name) ?: ObdProtocol.AUTO.name)
         }.getOrDefault(ObdProtocol.AUTO)
         set(value) = prefs.edit().putString(KEY_PROTOCOL, value.name).apply()
 
@@ -55,7 +55,7 @@ class PrefsManager(context: Context) {
     // --- Cửa sổ nổi (Floating Overlay) ---
     var hudStyle: HudStyle
         get() = runCatching {
-            HudStyle.valueOf(prefs.getString(KEY_HUD_STYLE, HudStyle.HORIZONTAL_BAR.name)!!)
+            HudStyle.valueOf(prefs.getString(KEY_HUD_STYLE, HudStyle.HORIZONTAL_BAR.name) ?: HudStyle.HORIZONTAL_BAR.name)
         }.getOrDefault(HudStyle.HORIZONTAL_BAR)
         set(value) = prefs.edit().putString(KEY_HUD_STYLE, value.name).apply()
 
@@ -70,7 +70,7 @@ class PrefsManager(context: Context) {
 
     var edgeLedMode: EdgeLedMode
         get() = runCatching {
-            EdgeLedMode.valueOf(prefs.getString(KEY_EDGE_LED_MODE, EdgeLedMode.MUSIC_REACTIVE.name)!!)
+            EdgeLedMode.valueOf(prefs.getString(KEY_EDGE_LED_MODE, EdgeLedMode.MUSIC_REACTIVE.name) ?: EdgeLedMode.MUSIC_REACTIVE.name)
         }.getOrDefault(EdgeLedMode.MUSIC_REACTIVE)
         set(value) = prefs.edit().putString(KEY_EDGE_LED_MODE, value.name).apply()
 
@@ -447,7 +447,7 @@ class PrefsManager(context: Context) {
         get() {
             ensureTtsDefaultMigrated()
             return runCatching {
-                TtsVoicePreset.valueOf(prefs.getString("tts_voice_preset", TtsVoicePreset.SWEET_YOUNG.name)!!)
+                TtsVoicePreset.valueOf(prefs.getString("tts_voice_preset", TtsVoicePreset.SWEET_YOUNG.name) ?: TtsVoicePreset.SWEET_YOUNG.name)
             }.getOrDefault(TtsVoicePreset.SWEET_YOUNG)
         }
         set(value) = prefs.edit()

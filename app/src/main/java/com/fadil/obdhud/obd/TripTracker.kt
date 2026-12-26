@@ -50,6 +50,7 @@ class TripTracker {
 
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
+    @Synchronized
     fun reset() {
         tripStartMs = System.currentTimeMillis()
         tripActiveStarted = false
@@ -78,6 +79,7 @@ class TripTracker {
         best0To100Sec = null
     }
 
+    @Synchronized
     fun recordAlertEvent(message: String) {
         if (message.isBlank()) return
         val entry = "[${timeFmt.format(Date())}] $message"
@@ -89,6 +91,7 @@ class TripTracker {
     /**
      * Cập nhật mẫu telemetry mới, trả về cặp (TelemetryData đã làm giàu, TripStats).
      */
+    @Synchronized
     fun onSample(
         raw: TelemetryData,
         fuelPriceVndPerLiter: Int = 21500,
@@ -118,7 +121,8 @@ class TripTracker {
         val ect = raw.coolantTempC
         var riseRatePerMin = 0.0
         if (ect != null) {
-            if (peakEct == null || ect > peakEct!!) peakEct = ect
+            val curPeakEct = peakEct
+            if (curPeakEct == null || ect > curPeakEct) peakEct = ect
             ectWindow.addLast(now to ect)
             while (ectWindow.isNotEmpty() && now - ectWindow.first().first > 65_000L) {
                 ectWindow.removeFirst()
@@ -139,14 +143,18 @@ class TripTracker {
 
         val volt = raw.voltageV
         if (volt != null && volt > 5.0) {
-            if (minVolt == null || volt < minVolt!!) minVolt = volt
-            if (maxVolt == null || volt > maxVolt!!) maxVolt = volt
+            val curMinVolt = minVolt
+            if (curMinVolt == null || volt < curMinVolt) minVolt = volt
+            val curMaxVolt = maxVolt
+            if (curMaxVolt == null || volt > curMaxVolt) maxVolt = volt
         }
         val rpm = raw.rpm
-        if (rpm != null && (peakRpm == null || rpm > peakRpm!!)) peakRpm = rpm
+        val curPeakRpm = peakRpm
+        if (rpm != null && (curPeakRpm == null || rpm > curPeakRpm)) peakRpm = rpm
 
         val load = raw.engineLoadPct
-        if (load != null && (peakLoad == null || load > peakLoad!!)) peakLoad = load
+        val curPeakLoad = peakLoad
+        if (load != null && (curPeakLoad == null || load > curPeakLoad)) peakLoad = load
 
         // Phát hiện leo đèo tải nặng (Load >= 75% & RPM >= 2800 liên tục > 12 giây)
         val climbingNow = (load ?: 0.0) >= 75.0 && (rpm ?: 0) >= 2800
@@ -179,7 +187,8 @@ class TripTracker {
         } else if (wasEngineOff && curRpm in 100..900) {
             crankingActive = true
             if (curVolt != null && curVolt in 6.0..13.5) {
-                if (crankingMinVolt == null || curVolt < crankingMinVolt!!) {
+                val prevCrankMin = crankingMinVolt
+                if (prevCrankMin == null || curVolt < prevCrankMin) {
                     crankingMinVolt = curVolt
                 }
             }
@@ -206,12 +215,14 @@ class TripTracker {
             } else {
                 if (!sprintHit60 && spdNow >= 60 && elapsedSec in 2.0..20.0) {
                     sprintHit60 = true
-                    if (best0To60Sec == null || elapsedSec < best0To60Sec!!) {
+                    val curBest60 = best0To60Sec
+                    if (curBest60 == null || elapsedSec < curBest60) {
                         best0To60Sec = elapsedSec
                     }
                 }
                 if (spdNow >= 100 && elapsedSec in 5.0..25.0) {
-                    if (best0To100Sec == null || elapsedSec < best0To100Sec!!) {
+                    val curBest100 = best0To100Sec
+                    if (curBest100 == null || elapsedSec < curBest100) {
                         best0To100Sec = elapsedSec
                     }
                     sprintArmed = false

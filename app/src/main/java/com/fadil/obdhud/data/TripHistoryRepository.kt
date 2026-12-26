@@ -38,6 +38,7 @@ class TripHistoryRepository(context: Context) {
     private val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
     private val dateFmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
 
+    @Synchronized
     fun saveTrip(stats: TripStats, nowMs: Long = System.currentTimeMillis()): TripRecord {
         val date = Date(nowMs)
         val record = TripRecord(
@@ -58,6 +59,7 @@ class TripHistoryRepository(context: Context) {
         return record
     }
 
+    @Synchronized
     fun loadAll(): List<TripRecord> {
         if (!file.exists()) return emptyList()
         return runCatching {
@@ -126,6 +128,7 @@ class TripHistoryRepository(context: Context) {
         }.trim()
     }
 
+    @Synchronized
     fun clearAll() {
         runCatching { if (file.exists()) file.delete() }
     }
@@ -148,7 +151,12 @@ class TripHistoryRepository(context: Context) {
                     }
                 )
             }
-            file.writeText(arr.toString(2), Charsets.UTF_8)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(arr.toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(arr.toString(2), Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         }
     }
 }
