@@ -66,6 +66,9 @@ object LocalVoiceCommandRouter {
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
     private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|chạy\s*nền|chạy\s*ẩn|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+    private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b")
+    private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
+    private val REGEX_COMPOUND_SPLIT = Regex("""(?i)\s+(?:và|rồi|sau đó|xong rồi|xong)\s+(?=(?:mở|bật|phát|đóng|tắt|dừng|tạm dừng|tìm|chỉ đường|dẫn đường|nhắc|gọi|tăng|giảm)\b)""")
     @Volatile
     private var activeMediaBrowser: MediaBrowser? = null
 
@@ -84,14 +87,14 @@ object LocalVoiceCommandRouter {
         allowCompoundSplit: Boolean = true
     ): CommandResult {
         val text = rawText.trim()
-            .replace(Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b"), "âm lượng")
-            .replace(Regex("(?i)\\bđộ sang\\b"), "độ sáng")
+            .replace(REGEX_ASR_VOL_TYPO, "âm lượng")
+            .replace(REGEX_ASR_BRIGHT_TYPO, "độ sáng")
         val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
 
         // 0A. Tách câu lệnh ghép 2 vế ("đóng ứng dụng youtube và mở zing mp3 bài nhẹ nhàng", "tắt nhạc rồi mở vietmap"...)
         if (allowCompoundSplit) {
-            val splitMatch = Regex("""(?i)\s+(?:và|rồi|sau đó|xong rồi|xong)\s+(?=(?:mở|bật|phát|đóng|tắt|dừng|tạm dừng|tìm|chỉ đường|dẫn đường|nhắc|gọi|tăng|giảm)\b)""").find(text)
+            val splitMatch = REGEX_COMPOUND_SPLIT.find(text)
             if (splitMatch != null) {
                 val part1 = text.substring(0, splitMatch.range.first).trim()
                 val part2 = text.substring(splitMatch.range.last + 1).trim()

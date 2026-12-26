@@ -161,11 +161,26 @@ object OxproSystemController {
         return emptyList()
     }
 
-    private fun isLauncherPackage(context: Context, pkg: String): Boolean {
+    @Volatile
+    private var cachedHomePkg: String? = null
+    @Volatile
+    private var cachedHomePkgTimeMs: Long = 0L
+
+    private fun resolveHomePackage(context: Context): String? {
+        val now = System.currentTimeMillis()
+        val cached = cachedHomePkg
+        if (cached != null && now - cachedHomePkgTimeMs < 300_000L) return cached
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePkg = runCatching {
+        val resolved = runCatching {
             context.packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
         }.getOrNull()
+        cachedHomePkg = resolved
+        cachedHomePkgTimeMs = now
+        return resolved
+    }
+
+    private fun isLauncherPackage(context: Context, pkg: String): Boolean {
+        val homePkg = resolveHomePackage(context)
         return pkg == homePkg || pkg.lowercase(Locale.ROOT).contains("launcher")
     }
 
@@ -214,13 +229,10 @@ object OxproSystemController {
             }
         }
 
-        // 2. Nếu app đang nằm ở tiền cảnh -> đưa về Home trước rồi mới kill tiến trình nền
-        val currentFg = getCurrentForegroundApp(context)?.first
-        if (currentFg == pkg) {
-            OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context)
-        }
+        // Hủy mọi tác vụ tự mở lại app đang chờ (tránh xung đột khi người dùng vừa mở đã ra lệnh đóng)
+        CarAppLauncher.cancelPendingOpenVerify()
 
-        // 3. Thử kill background processes chuẩn Android + broadcast đóng app riêng của đầu FYT/SYU
+        // 2. Thử kill background processes chuẩn Android + broadcast đóng app riêng của đầu FYT/SYU
         runCatching {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             am?.killBackgroundProcesses(pkg)
@@ -231,8 +243,8 @@ object OxproSystemController {
             }
         }
 
-        // 4. Thực thi ĐÓNG HẲN ngay lập tức qua Force-Stop Trợ năng (không bỏ qua khi vừa về Home!)
-        //    + kiểm tra an toàn sau 2.8s đảm bảo không kẹt màn hình Cài đặt và app thực sự đã tắt.
+        // 3. Thực thi ĐÓNG HẲN ngay lập tức qua Force-Stop Trợ năng TRƯỚC khi bấm Home
+        //    (tránh kích hoạt khóa STOP_APP_SWITCHES 5 giây của Android 10+ sau khi bấm Home làm kẹt mở Cài đặt!)
         val appCtx = context.applicationContext
         val acc = OxproAccessibilityService.instance
         if (acc != null) {
@@ -498,7 +510,15 @@ object OxproSystemController {
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val target = (max * clamped / 100).coerceIn(0, max)
         am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        return ActionOutcome(true, "Đã chỉnh âm lượng lên $clamped phần trăm ạ!")
+        val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (after != target) {
+            // Đầu OXPRO X360 khóa STREAM_MUSIC theo MCU -> gửi thêm broadcast FYT/SYU đặt mức âm lượng phần cứng
+            val mcuVol = (clamped * 36 / 100).coerceIn(0, 36)
+            for (action in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
+                runCatching { context.sendBroadcast(Intent(action).putExtra("volume", mcuVol).putExtra("percent", clamped)) }
+            }
+        }
+        return ActionOutcome(true, "Dạ em đã chỉnh âm lượng về mức $clamped phần trăm ạ!")
     }
 
     fun setMediaMute(context: Context, mute: Boolean): ActionOutcome {
@@ -509,6 +529,14 @@ object OxproSystemController {
             if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE,
             0
         )
+        runCatching {
+            val code = KeyEvent.KEYCODE_VOLUME_MUTE
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        for (action in listOf("com.syu.ms.mute", "com.fyt.mute")) {
+            runCatching { context.sendBroadcast(Intent(action).putExtra("mute", mute)) }
+        }
         return ActionOutcome(true, if (mute) "Đã tắt tiếng nhạc trên đầu xe ạ." else "Đã mở lại tiếng nhạc rồi ạ!")
     }
 

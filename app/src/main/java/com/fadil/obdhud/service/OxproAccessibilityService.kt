@@ -58,7 +58,11 @@ class OxproAccessibilityService : AccessibilityService() {
         if (pendingForceStopPkg != null) {
             if (now > pendingForceStopExpireMs) {
                 clearForceStopState()
-            } else if (pkg == "com.android.settings" || pkg.contains("settings")) {
+            } else if (
+                pkg == "com.android.settings" ||
+                pkg.contains("settings") ||
+                (pendingForceStopStage == 2 && (pkg == "android" || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED))
+            ) {
                 handlePendingForceStopWindow()
                 return
             }
@@ -70,7 +74,7 @@ class OxproAccessibilityService : AccessibilityService() {
                 val rawText = event.text?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotBlank() }?.joinToString(" - ").orEmpty()
                 if (rawText.length >= 3) {
                     val appLabel = CarAppLauncher.getAppLabel(this, pkg)
-                    val timeStr = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date())
+                    val timeStr = formatTimeHHmm(now)
                     val entry = NotificationItem(appLabel, rawText.take(140), timeStr, now)
                     synchronized(notificationsLock) {
                         // Tránh lưu trùng cùng 1 nội dung liên tiếp trong 15s
@@ -230,7 +234,10 @@ class OxproAccessibilityService : AccessibilityService() {
                     }
                     return
                 }
+                val s1Rect = Rect()
+                stopNode.getBoundsInScreen(s1Rect)
                 if (clickNodeOrTapBounds(stopNode)) {
+                    lastForceStopStage1Bounds = s1Rect
                     pendingForceStopStage = 2
                     mainHandler.postDelayed({ handlePendingForceStopWindow() }, 320L)
                     mainHandler.postDelayed({ handlePendingForceStopWindow() }, 700L)
@@ -238,16 +245,31 @@ class OxproAccessibilityService : AccessibilityService() {
                 }
             }
         } else if (pendingForceStopStage == 2) {
-            // Quét TẤT CẢ cửa sổ (dialog xác nhận trên Android 12/13 nằm ở window riêng!)
-            val confirmKeywords = listOf(
-                "ok", "buộc dừng", "buoc dung", "dừng bắt buộc", "force stop",
-                "đồng ý", "dong y", "xác nhận", "xac nhan", "yes", "确定"
-            )
+            // Quét TẤT CẢ cửa sổ: ưu tiên tuyệt đối android:id/button1 trước để tránh bấm nhầm nút "Buộc dừng" ở nền sau
             var confirmBtn: AccessibilityNodeInfo? = null
             for (r in roots) {
-                confirmBtn = r.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
-                    ?: findNodeByTextKeywords(r, confirmKeywords)
-                if (confirmBtn != null) break
+                val b1 = r.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
+                if (b1 != null && b1.isEnabled) {
+                    confirmBtn = b1
+                    break
+                }
+            }
+            if (confirmBtn == null) {
+                val confirmKeywords = listOf(
+                    "ok", "đồng ý", "dong y", "xác nhận", "xac nhan", "yes", "确定",
+                    "buộc dừng", "buoc dung", "dừng bắt buộc", "force stop"
+                )
+                val s1 = lastForceStopStage1Bounds
+                for (r in roots) {
+                    val cand = findNodeByTextKeywords(r, confirmKeywords)
+                    if (cand != null && cand.isEnabled) {
+                        val cRect = Rect()
+                        cand.getBoundsInScreen(cRect)
+                        if (s1 != null && cRect == s1) continue
+                        confirmBtn = cand
+                        break
+                    }
+                }
             }
             if (confirmBtn != null && confirmBtn.isEnabled) {
                 if (clickNodeOrTapBounds(confirmBtn)) {
@@ -272,6 +294,7 @@ class OxproAccessibilityService : AccessibilityService() {
         pendingForceStopPkg = null
         pendingForceStopStage = 0
         pendingForceStopExpireMs = 0L
+        lastForceStopStage1Bounds = null
     }
 
     fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
@@ -325,15 +348,19 @@ class OxproAccessibilityService : AccessibilityService() {
      * Bấm vào nút/chữ đang hiển thị trên màn hình OXPRO theo giọng nói (VD: "Bỏ qua quảng cáo", "Tiếp tục", "Phát").
      */
     fun clickNodeBySpokenText(spokenQuery: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val roots = getAllWindowRoots()
+        if (roots.isEmpty()) return false
         val norm = CarAppLauncher.foldVietnamese(spokenQuery)
         if (norm.length < 2) return false
         val keywords = mutableListOf(norm)
         if (norm.contains("bo qua") || norm.contains("quang cao")) {
             keywords.addAll(listOf("bỏ qua quảng cáo", "bỏ qua", "skip ad", "skip ads", "skip"))
         }
-        val target = findNodeByTextKeywords(root, keywords) ?: return false
-        return clickNodeOrParent(target)
+        for (root in roots) {
+            val target = findNodeByTextKeywords(root, keywords)
+            if (target != null && clickNodeOrTapBounds(target)) return true
+        }
+        return false
     }
 
     /**
@@ -418,28 +445,46 @@ class OxproAccessibilityService : AccessibilityService() {
      * Kéo/chạm trực tiếp lên thanh trượt độ sáng (SeekBar) trong bảng thông báo nhanh của đầu OXPRO X360
      * để MCU phần cứng thực sự thay đổi độ sáng nền (vượt qua giới hạn Settings.System trên Topway/FYT).
      */
+    private fun dismissNotificationShadeSafely() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)) return
+        }
+        // Chỉ bấm Back nếu bảng thông báo nhanh (SystemUI / SeekBar) vẫn đang mở, tránh thoát nhầm bản đồ
+        val curPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (curPkg == "com.android.systemui" || findSeekBarNode() != null) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+    }
+
+    private fun tapBrightnessSeekBar(clamped: Int): Boolean {
+        val seekNode = findSeekBarNode() ?: return false
+        val rect = Rect()
+        seekNode.getBoundsInScreen(rect)
+        if (rect.width() <= 40 || rect.height() <= 8) return false
+        val pad = (rect.width() * 0.04f)
+        val usableW = (rect.width() - pad * 2f).coerceAtLeast(10f)
+        val targetX = (rect.left + pad + usableW * (clamped / 100f)).coerceIn(rect.left + 4f, rect.right - 4f)
+        val targetY = rect.centerY().toFloat()
+        dispatchTapAt(targetX, targetY)
+        return true
+    }
+
     fun setQuickSettingsBrightnessPercent(percent: Int): Boolean {
         val clamped = percent.coerceIn(5, 100)
         val opened = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         if (!opened) return false
 
         mainHandler.postDelayed({
-            val seekNode = findSeekBarNode()
-            if (seekNode != null) {
-                val rect = Rect()
-                seekNode.getBoundsInScreen(rect)
-                if (rect.width() > 40 && rect.height() > 8) {
-                    val pad = (rect.width() * 0.04f)
-                    val usableW = (rect.width() - pad * 2f).coerceAtLeast(10f)
-                    val targetX = (rect.left + pad + usableW * (clamped / 100f)).coerceIn(rect.left + 4f, rect.right - 4f)
-                    val targetY = rect.centerY().toFloat()
-                    dispatchTapAt(targetX, targetY)
-                }
+            if (tapBrightnessSeekBar(clamped)) {
+                mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 420L)
+            } else {
+                // Thử lại 1 lần nếu bảng điều khiển nhanh mở hơi trễ trên đầu OXPRO
+                mainHandler.postDelayed({
+                    tapBrightnessSeekBar(clamped)
+                    mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 420L)
+                }, 350L)
             }
-            mainHandler.postDelayed({
-                performGlobalAction(GLOBAL_ACTION_BACK)
-            }, 420L)
-        }, 580L)
+        }, 560L)
         return true
     }
 
@@ -461,7 +506,7 @@ class OxproAccessibilityService : AccessibilityService() {
             }
             if (closeShadeAfter || !clicked) {
                 mainHandler.postDelayed({
-                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    dismissNotificationShadeSafely()
                 }, 420L)
             }
         }, 580L)
@@ -540,6 +585,15 @@ class OxproAccessibilityService : AccessibilityService() {
         private var pendingForceStopReturnHome: Boolean = true
         @Volatile
         private var pendingForceStopExpireMs: Long = 0L
+        @Volatile
+        private var lastForceStopStage1Bounds: Rect? = null
+
+        private val timeFmtLock = Any()
+        private val timeFmtHHmm = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+
+        private fun formatTimeHHmm(nowMs: Long): String = synchronized(timeFmtLock) {
+            timeFmtHHmm.format(java.util.Date(nowMs))
+        }
 
         data class NotificationItem(
             val appLabel: String,

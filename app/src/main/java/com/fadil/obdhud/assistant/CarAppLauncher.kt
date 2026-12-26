@@ -15,6 +15,7 @@ import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Bộ điều khiển & mở ứng dụng thông minh dành riêng cho màn hình Android ô tô (OXPRO X360 / FYT UIS7862):
@@ -366,6 +367,7 @@ object CarAppLauncher {
      * Ưu tiên 2: Intent CATEGORY_HOME dự phòng nếu chưa bật Trợ năng.
      */
     fun goHome(context: Context): Boolean {
+        cancelPendingOpenVerify()
         val acc = OxproAccessibilityService.instance
         if (acc != null && acc.performHomeAction()) {
             return true
@@ -559,8 +561,27 @@ object CarAppLauncher {
         return prev[b.length]
     }
 
+    @Volatile
+    private var cachedLauncherApps: List<InstalledApp> = emptyList()
+    @Volatile
+    private var cachedLauncherAppsTimeMs: Long = 0L
+    private val openVerifySeq = AtomicLong(0L)
+
+    fun invalidateAppCache() {
+        cachedLauncherAppsTimeMs = 0L
+    }
+
+    fun cancelPendingOpenVerify() {
+        openVerifySeq.incrementAndGet()
+    }
+
     private fun listLauncherApps(context: Context): List<InstalledApp> {
-        return runCatching {
+        val now = System.currentTimeMillis()
+        val cached = cachedLauncherApps
+        if (cached.isNotEmpty() && now - cachedLauncherAppsTimeMs < 60_000L) {
+            return cached
+        }
+        val fresh = runCatching {
             val pm = context.packageManager
             val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
             val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
@@ -570,6 +591,11 @@ object CarAppLauncher {
                 InstalledApp(pkg, label, foldVi(label))
             }.distinctBy { it.packageName }
         }.getOrDefault(emptyList())
+        if (fresh.isNotEmpty()) {
+            cachedLauncherApps = fresh
+            cachedLauncherAppsTimeMs = now
+        }
+        return fresh
     }
 
         private fun launchPackageOrFirstActivity(context: Context, packageName: String): Boolean {
@@ -608,7 +634,9 @@ object CarAppLauncher {
      */
     private fun scheduleOpenVerifyAndAdapt(appCtx: Context, targetPkg: String) {
         if (!OxproAccessibilityService.isConnected) return
+        val token = openVerifySeq.incrementAndGet()
         mainHandler.postDelayed({
+            if (openVerifySeq.get() != token) return@postDelayed
             val fg1 = OxproAccessibilityService.currentForegroundPackage
             if (fg1 == targetPkg) return@postDelayed
 
@@ -636,10 +664,12 @@ object CarAppLauncher {
 
             // Thích ứng bước 2: kiểm tra lại lần cuối sau 950ms; nếu vẫn bị kẹt màn hình -> về Home rồi mở lại
             mainHandler.postDelayed({
+                if (openVerifySeq.get() != token) return@postDelayed
                 val fg2 = OxproAccessibilityService.currentForegroundPackage
                 if (fg2 == targetPkg) return@postDelayed
                 OxproAccessibilityService.instance?.performHomeAction()
                 mainHandler.postDelayed({
+                    if (openVerifySeq.get() != token) return@postDelayed
                     val retryIntent = appCtx.packageManager.getLaunchIntentForPackage(targetPkg)
                     if (retryIntent != null) {
                         runCatching {
