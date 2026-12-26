@@ -237,7 +237,8 @@ class SettingsActivity : AppCompatActivity() {
             binding.tvGeminiKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
             binding.tvGeminiKeyStatus.text = "⏳ Đang kiểm tra kết nối Gemini..."
             Thread {
-                val (ok, msg) = HeadlessGeminiApiEngine.testApiKey(rawKey)
+                val (ok, msg) = runCatching { HeadlessGeminiApiEngine.testApiKey(rawKey) }
+                    .getOrElse { false to "Lỗi kiểm tra kết nối: ${it.message ?: "không xác định"}" }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     binding.btnTestGeminiKey.isEnabled = true

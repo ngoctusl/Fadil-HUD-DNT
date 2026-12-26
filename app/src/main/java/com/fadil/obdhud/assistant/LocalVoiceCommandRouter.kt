@@ -742,7 +742,7 @@ object LocalVoiceCommandRouter {
                 listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy", "hẳn", "ứng dụng", "app", "tắt", "đóng", "thoát", "đi", "luôn")
             )
             val blockedClose = listOf("đèn", "nhạc", "tiếng", "loa", "máy", "màn hình", "mic", "lắng nghe", "hiệu ứng", "tự động", "cảnh báo", "âm thanh", "wi-fi", "wifi", "bluetooth")
-            if (closeQuery.length >= 2 && blockedClose.none { closeQuery.lowercase(Locale.ROOT).startsWith(it) }) {
+            if (closeQuery.length >= 2 && blockedClose.none { closeQuery.lowercase(Locale("vi", "VN")).startsWith(it) }) {
                 val resolved = CarAppLauncher.resolveAppBySpokenName(context, closeQuery)
                 if (resolved != null) {
                     val res = OxproSystemController.closeAppBySpokenName(context, closeQuery)
@@ -913,7 +913,7 @@ object LocalVoiceCommandRouter {
                 listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy", "ứng dụng", "app", "mở", "bật", "chạy")
             )
             val blockedPhrases = listOf("đèn", "nhạc", "bài", "video", "điều hòa", "cửa", "cốp", "kính", "máy")
-            if (appQuery.length >= 2 && blockedPhrases.none { appQuery.lowercase(Locale.ROOT).startsWith(it) }) {
+            if (appQuery.length >= 2 && blockedPhrases.none { appQuery.lowercase(Locale("vi", "VN")).startsWith(it) }) {
                 val res = CarAppLauncher.openAppBySpokenName(context, appQuery)
                 if (res.opened) {
                     return CommandResult(true, "Dạ em mở ${res.appLabel} ngay ạ!", shouldAutoMinimize = true)
@@ -1470,7 +1470,7 @@ object LocalVoiceCommandRouter {
             // Tìm nhanh videoId đầu tiên ở luồng nền rồi mở thẳng link watch?v=... để TỰ PHÁT NGAY như Kiki
             val appCtx = context.applicationContext
             Thread {
-                val videoId = fetchFirstYouTubeVideoId(query)
+                val videoId = runCatching { fetchFirstYouTubeVideoId(query) }.getOrNull()
                 mainHandler.post {
                     if (!videoId.isNullOrBlank()) {
                         val watchUri = Uri.parse("https://www.youtube.com/watch?v=$videoId")

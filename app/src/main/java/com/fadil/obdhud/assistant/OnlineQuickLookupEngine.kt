@@ -402,7 +402,7 @@ object OnlineQuickLookupEngine {
     }
 
     private fun fetchGoogleNewsRssAnswer(rawQuery: String, isGeneralHeadlines: Boolean): String? {
-        val cleanQ = rawQuery.lowercase(Locale.ROOT)
+        val cleanQ = rawQuery.lowercase(Locale("vi", "VN"))
             .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(biết|xem|hỏi|nghe)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)"""), "")
             .replace(Regex("""\b(nhé|nha|ạ|đi em|đi)\b"""), "")
             .replace(Regex("""[?!.,]+"""), " ")
@@ -499,7 +499,7 @@ object OnlineQuickLookupEngine {
     }
 
     private fun fetchVietnameseWikiSummary(rawQuery: String): String? {
-        val topic = rawQuery.lowercase(Locale.ROOT)
+        val topic = rawQuery.lowercase(Locale("vi", "VN"))
             .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(hỏi|biết)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+hiểu\s+về\s+|kể\s+về\s+|giải\s+thích\s+)"""), "")
             .replace(Regex("""\b(là gì|là ai|ở đâu|như thế nào|có nghĩa là gì|bao nhiêu|nhé|nha|ạ)\b"""), "")
             .replace(Regex("""[?!.,]+"""), " ")

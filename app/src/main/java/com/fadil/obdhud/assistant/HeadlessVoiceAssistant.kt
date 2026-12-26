@@ -117,14 +117,14 @@ class HeadlessVoiceAssistant(
     }
 
     fun shutdown() {
+        requestSeq.incrementAndGet()
+        mainHandler.removeCallbacksAndMessages(null)
         mainHandler.post {
-            requestSeq.incrementAndGet()
-            busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
             busyReleaseRunnable = null
+            partialCommitRunnable = null
             isBusyHandlingTurn = false
             activeTurnSpeaker = null
             speakerQueue.clear()
-            clearPartialCommitTimer()
             isListening = false
             runCatching { speechRecognizer?.cancel() }
             runCatching { speechRecognizer?.destroy() }

@@ -1558,7 +1558,11 @@ class TtsAlertEngine(
     fun shutdown() {
         cancelTtsStuckWatchdog()
         deferredAfterNav = null
-        mainHandler.removeCallbacks(deferredNavRunnable)
+        onTtsSpeakingChanged = null
+        synchronized(pendingSegments) { pendingSegments.clear() }
+        mainHandler.removeCallbacksAndMessages(null)
+        FadilMelodyHumEngine.stopSoftPoetryPad()
+        isSpeakingNow = false
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }
         abandonFocus()
         runCatching {

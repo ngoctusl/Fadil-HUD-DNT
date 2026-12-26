@@ -694,6 +694,11 @@ class ObdForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        FadilMelodyHumEngine.onHummingStateChanged = null
+        FadilMelodyHumEngine.onVisualizerPcm = null
+        FadilMelodyHumEngine.stop()
+        SpeakerVoiceprintEngine.stopPreviewPlayback()
         speedAutoVol.restoreBaseline()
         alwaysOnVoiceWatcher.stop()
         headlessVoice.shutdown()
