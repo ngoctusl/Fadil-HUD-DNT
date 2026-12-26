@@ -1779,12 +1779,12 @@ class OxproAccessibilityService : AccessibilityService() {
                 val curRatio = ((realCur - realMin).toFloat() / span.toFloat()).coerceIn(0.01f, 0.99f)
 
                 val desired = when {
-                    targetPercent != null -> (realMin + (span * targetPercent.coerceIn(0, 100) / 100)).coerceIn(realMin, realMax)
+                    targetPercent != null -> (realMin + kotlin.math.round((span * targetPercent.coerceIn(0, 100)) / 100f).toInt()).coerceIn(realMin, realMax)
                     targetLevel != null -> targetLevel.coerceIn(realMin, realMax)
                     isRaise -> (realCur + steps.coerceAtLeast(1)).coerceIn(realMin, realMax)
                     else -> (realCur - steps.coerceAtLeast(1)).coerceIn(realMin, realMax)
                 }
-                val targetRatio = ((desired - realMin).toFloat() / span.toFloat()).coerceIn(0.01f, 0.99f)
+                val targetRatio = ((desired - realMin).toFloat() / span.toFloat()).coerceIn(0.0f, 1.0f)
 
                 if (setSeekNodeProgressAndTap(seek, targetRatio, currentRatio01 = curRatio)) {
                     lastKnownMcuMax = realMax

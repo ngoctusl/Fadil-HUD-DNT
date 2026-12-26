@@ -3295,14 +3295,14 @@ object LocalVoiceCommandRouter {
         val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume() ?: OxproAccessibilityService.lastKnownMcuVolume
         val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceAtLeast(10)
         if (mcuVol != null) {
-            val pctMcu = ((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
-            return "Dạ âm lượng loa đầu OXPRO hiện đang ở mức $mcuVol trên $mcuMax (khoảng $pctMcu phần trăm) ạ."
+            val pctMcu = kotlin.math.round((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+            return "Dạ âm lượng loa đầu OXPRO hiện đang ở mức $mcuVol trên $mcuMax ($pctMcu phần trăm) ạ."
         }
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return "Em chưa đọc được mức âm lượng của màn hình lúc này ạ."
         val cur = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
         val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
-        val pct = ((cur * 100f) / max).toInt().coerceIn(0, 100)
+        val pct = kotlin.math.round((cur * 100f) / max.toFloat()).toInt().coerceIn(0, 100)
         return "Dạ âm lượng Android hiện báo $cur trên $max ($pct phần trăm) ạ."
     }
 
@@ -3377,7 +3377,21 @@ object LocalVoiceCommandRouter {
         }
 
         if (isPct) {
-            val targetPct = parsed.coerceIn(0, 100)
+            val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+            val curPct = if (mcuBefore != null) {
+                kotlin.math.round((mcuBefore * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+            } else {
+                kotlin.math.round((cur * 100f) / max.toFloat()).toInt().coerceIn(0, 100)
+            }
+            val explicitAbsolute = listOf("về ", "thành ", "mức ", "đến ", "tới ", "xuống ", "lên ").any { lower.contains(it) } &&
+                !listOf("thêm", "bớt", "nữa", "đi ").any { lower.contains(it) }
+            val explicitRelPct = listOf("thêm", "bớt", "nữa", "đi ").any { lower.contains(it) } ||
+                (!explicitAbsolute && ((isRaise && parsed <= curPct) || (!isRaise && parsed >= curPct)))
+            val targetPct = when {
+                explicitRelPct && isRaise -> (curPct + parsed).coerceIn(0, 100)
+                explicitRelPct && !isRaise -> (curPct - parsed).coerceIn(0, 100)
+                else -> parsed.coerceIn(0, 100)
+            }
             return OxproSystemController.setMediaVolumePercent(context, targetPct).spokenReply
         }
 

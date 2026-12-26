@@ -709,7 +709,8 @@ object OxproSystemController {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ActionOutcome(false, "Không truy cập được bộ âm thanh đầu xe ạ.")
         val clamped = percent.coerceIn(0, 100)
-        val mcuVol = (clamped * 36 / 100).coerceIn(0, 36)
+        val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+        val mcuVol = kotlin.math.round((clamped * mcuMax) / 100f).toInt().coerceIn(0, mcuMax)
         val acc = OxproAccessibilityService.instance
         val mcuBefore = FytSyuCanbusBridge.liveMcuVolume ?: acc?.readStatusBarVolume()
 
@@ -719,27 +720,32 @@ object OxproSystemController {
         }
         val ipcOk = FytSyuCanbusBridge.setMcuVolumeIpc(mcuVol)
 
-        // 2. Đồng bộ cả Android STREAM_MUSIC + broadcast FYT/Topway
+        // 2. Đồng bộ cả Android STREAM_MUSIC (làm tròn chuẩn) + broadcast FYT/Topway
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val target = (max * clamped / 100).coerceIn(0, max)
+        val target = kotlin.math.round((max * clamped) / 100f).toInt().coerceIn(0, max)
         runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI) }
         for (action in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
             runCatching { context.sendBroadcast(Intent(action).putExtra("volume", mcuVol).putExtra("percent", clamped)) }
         }
         if (ipcOk) {
-            return ActionOutcome(true, "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
+            return ActionOutcome(true, "Dạ em đã chỉnh âm lượng loa OXPRO về mức $mcuVol trên $mcuMax ($clamped phần trăm) ạ!")
         }
 
+        val curEst = mcuBefore ?: kotlin.math.round(
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) * mcuMax.toFloat() / max.toFloat()
+        ).toInt()
+        val delta = mcuVol - curEst
         val touched = acc?.setMcuVolumeViaStatusBar(
-            targetLevel = null,
-            isRaise = clamped >= 50,
-            steps = 2,
+            targetLevel = mcuVol,
+            isRaise = delta >= 0,
+            steps = kotlin.math.abs(delta).coerceIn(1, 10),
             targetPercent = clamped
         ) == true
         if (touched) {
-            return ActionOutcome(true, "Dạ em đang kéo thanh âm lượng đầu OXPRO về mức $clamped phần trăm ạ!")
+            return ActionOutcome(true, "Dạ em đã kéo thanh âm lượng đầu OXPRO về mức $clamped phần trăm ($mcuVol trên $mcuMax) ạ!")
         }
-        return ActionOutcome(true, "Dạ em đã chỉnh âm lượng về mức $clamped phần trăm ạ!")
+        val actualPct = kotlin.math.round((target * 100f) / max.toFloat()).toInt().coerceIn(0, 100)
+        return ActionOutcome(true, "Dạ em đã chỉnh âm lượng về mức $target trên $max ($actualPct phần trăm) ạ!")
     }
 
     fun setMediaMute(context: Context, mute: Boolean): ActionOutcome {
@@ -795,13 +801,15 @@ object OxproSystemController {
 
         val mcuVol = FytSyuCanbusBridge.liveMcuVolume ?: OxproAccessibilityService.instance?.readStatusBarVolume()
         if (mcuVol != null) {
-            parts.add("âm lượng loa đầu xe mức $mcuVol trên 36")
+            val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+            val mcuPct = kotlin.math.round((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+            parts.add("âm lượng loa đầu xe mức $mcuVol trên $mcuMax ($mcuPct phần trăm)")
         } else {
             val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             if (audio != null) {
                 val maxV = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                 val curV = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                val volPct = (curV * 100 / maxV).coerceIn(0, 100)
+                val volPct = kotlin.math.round((curV * 100f) / maxV.toFloat()).toInt().coerceIn(0, 100)
                 parts.add("âm lượng $volPct phần trăm")
             }
         }
