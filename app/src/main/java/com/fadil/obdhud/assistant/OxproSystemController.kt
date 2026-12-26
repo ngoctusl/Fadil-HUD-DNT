@@ -252,13 +252,18 @@ object OxproSystemController {
             if (triggered) {
                 mainHandler.postDelayed({
                     val fgFinal = OxproAccessibilityService.currentForegroundPackage
-                    if (fgFinal == "com.android.settings" || fgFinal == pkg) {
-                        OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(appCtx)
+                    val curAcc = OxproAccessibilityService.instance
+                    if (fgFinal == pkg && curAcc != null) {
+                        // Nếu Force-Stop qua Cài đặt bị ROM OEM chặn -> tự chuyển sang mở Đa nhiệm vuốt bay thẻ app rồi về Home!
+                        curAcc.swipeAwayCurrentAppInRecentsAndGoHome()
+                        mainHandler.postDelayed({ CarAppLauncher.goHome(appCtx) }, 1_300L)
+                    } else if (fgFinal == "com.android.settings" || fgFinal == pkg) {
+                        CarAppLauncher.goHome(appCtx)
                     }
                     runCatching {
                         (appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.killBackgroundProcesses(pkg)
                     }
-                }, 2_800L)
+                }, 2_600L)
                 return ActionOutcome(true, "Dạ em đang buộc dừng hẳn $label ngay ạ!", shouldAutoMinimize = true)
             }
         }

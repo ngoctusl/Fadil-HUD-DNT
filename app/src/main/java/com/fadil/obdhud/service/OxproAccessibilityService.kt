@@ -298,6 +298,23 @@ class OxproAccessibilityService : AccessibilityService() {
         lastForceStopStage1Bounds = null
     }
 
+    /**
+     * Dự phòng đóng hẳn ứng dụng kiểu vuốt tay người thật: mở Đa nhiệm (Recents) -> vuốt mạnh thẻ ứng dụng lên trên -> về Home.
+     */
+    fun swipeAwayCurrentAppInRecentsAndGoHome(): Boolean {
+        if (!performGlobalAction(GLOBAL_ACTION_RECENTS)) return false
+        mainHandler.postDelayed({
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+            val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+            dispatchDrag(w * 0.5f, h * 0.62f, w * 0.5f, h * 0.10f, 220L)
+            mainHandler.postDelayed({
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }, 420L)
+        }, 480L)
+        return true
+    }
+
     fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
     fun performBackAction(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun performRecentsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
