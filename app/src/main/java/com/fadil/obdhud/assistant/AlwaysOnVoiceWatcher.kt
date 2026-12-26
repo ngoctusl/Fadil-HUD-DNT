@@ -545,21 +545,22 @@ class AlwaysOnVoiceWatcher(
                     }
                     val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.18f, 0.65f)
                     val minRmsGate = when {
-                        musicActive -> if (farField) 32f else 60f
-                        farField -> 12f
-                        else -> 32f
+                        musicActive -> if (farField) 28f else 52f
+                        farField -> 10f
+                        else -> 24f
                     }
-                    // Khi KHÔNG bật nhạc: yêu cầu tiếng nói nổi lên trên nền ồn xe (noiseFloor * 1.18f) hoặc Silero rất chắc chắn (>= 0.60 & >= noiseFloor * 1.04f)
-                    // -> Cabin yên tĩnh (noiseFloor ~20-50) vẫn bắt cực nhạy giọng nhỏ; đang chạy xe/bật quạt gió (noiseFloor 150-800) sẽ chặn sạch tiếng máy/lốp/gió!
+                    // Cân bằng nhạy giọng nói nhỏ của chủ xe mà vẫn lọc tiếng ồn nền đều của động cơ/quạt gió:
+                    // - Khi Silero VAD tự tin (>= 0.42 lúc yên tĩnh): bắt ngay cả giọng nói nhỏ sát nền ồn
+                    // - Khi Silero ở mức trung bình (vadThresh..0.42): yêu cầu năng lượng nhỉnh hơn nền ồn (noiseFloor * 1.10f)
                     val highConfSoftVoice = if (musicActive) {
-                        sileroProb >= 0.62f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
+                        sileroProb >= 0.52f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.05f)
                     } else {
-                        sileroProb >= 0.60f && rms >= maxOf(10f, noiseFloor * 1.04f)
+                        sileroProb >= 0.42f && rms >= maxOf(8f, noiseFloor * 1.02f)
                     }
                     val passesEnergy = highConfSoftVoice || if (musicActive) {
-                        rms >= maxOf(minRmsGate, musicNoiseFloor * 1.22f)
+                        rms >= maxOf(minRmsGate, musicNoiseFloor * 1.18f)
                     } else {
-                        rms >= maxOf(minRmsGate, noiseFloor * 1.18f)
+                        rms >= maxOf(minRmsGate, noiseFloor * 1.10f)
                     }
                     val detected = sileroProb >= vadThresh && passesEnergy
                     if (!detected && !inSpeech && !musicActive) {
@@ -584,8 +585,8 @@ class AlwaysOnVoiceWatcher(
                         speechFrames++
                         val minStartFrames = when {
                             musicActive -> 4
-                            sileroProb != null && sileroProb >= 0.58f -> 3
-                            else -> 4
+                            sileroProb != null && sileroProb >= 0.42f -> 2
+                            else -> 3
                         }
                         if (speechFrames >= minStartFrames) { // ~96-128ms tiếng người -> bắt nhạy từ gọi ngắn nhưng không nháy widget vì tiếng trống nhạc
                             inSpeech = true
@@ -675,8 +676,8 @@ class AlwaysOnVoiceWatcher(
                     if (voicedTotal < MIN_VOICED_FRAMES || rawCapturedLen < chunkSamples * 12) {
                         continue
                     }
-                    // Chặn tiếng ồn xe (quạt gió, ổ gà, xi-nhan, gầm lốp) có xác suất Silero đỉnh quá thấp trước khi khuếch đại 12x đưa vào Zipformer
-                    if (sileroVad.isReady && peakSileroProb < 0.52f && voicedTotal < 12) {
+                    // Chỉ chặn xung tiếng ồn cực ngắn & xác suất Silero rất thấp (ổ gà, xi-nhan); giữ trọn câu hỏi ngắn/giọng nhỏ
+                    if (sileroVad.isReady && peakSileroProb < 0.34f && voicedTotal < 7) {
                         continue
                     }
                     // Cắt bớt đuôi im lặng/ồn mặt đường (giữ lại ~192ms đệm tự nhiên sau tiếng nói cuối) -> ASR nhanh hơn 30-50% & CAM++ chính xác hơn!
@@ -714,9 +715,11 @@ class AlwaysOnVoiceWatcher(
                         continue
                     }
                     val extractedSample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
-                    // Nếu cả CAM++ lẫn DSP 24D đều KHÔNG tìm thấy sóng hài giọng người (tiếng ồn xe, ổ gà, quạt gió, xi-nhan...)
-                    // -> loại bỏ ngay thay vì gán nhầm thành giọng Chủ xe! Chỉ cho qua khi là câu nói thì thầm dài có Silero đỉnh rất cao (>= 0.72).
-                    if (extractedSample == null && !(voicedTotal >= 14 && peakSileroProb >= 0.72f)) {
+                    // Nếu Zipformer ĐÃ nhận diện ra câu tiếng Việt rõ ràng (>= 2 từ hoặc >= 5 ký tự) thì KHÔNG BAO GIỜ vứt bỏ dù nói nhỏ/ngắn khiến voiceprint null;
+                    // Chỉ loại bỏ tiếng ồn ngắn không có sóng hài và ASR chỉ ra 1 âm rác ngắn.
+                    val spokenWordCount = spokenText.split(Regex("\\s+")).count { it.isNotBlank() }
+                    val hasClearSpokenWords = spokenWordCount >= 2 || spokenText.length >= 5
+                    if (extractedSample == null && !hasClearSpokenWords && peakSileroProb < 0.52f) {
                         reportMicState(MicVisualState.STANDBY)
                         continue
                     }

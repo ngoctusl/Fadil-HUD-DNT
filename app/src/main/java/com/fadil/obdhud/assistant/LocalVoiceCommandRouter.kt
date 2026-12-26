@@ -57,6 +57,41 @@ object LocalVoiceCommandRouter {
         val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
 
+        // 0B. Tùy chỉnh chế độ tự hạ nhỏ nhạc khi trợ lý trả lời (bằng giọng nói khi đang lái xe)
+        val isDuckMusicContext = (
+            (lower.contains("nhỏ nhạc") || lower.contains("hạ nhạc") || lower.contains("giảm nhạc")) &&
+                (lower.contains("khi nói") || lower.contains("khi trả lời") || lower.contains("lúc nói") || lower.contains("lúc trả lời"))
+            ) || listOf(
+                "tắt hạ nhỏ nhạc", "tắt nhỏ nhạc khi", "không nhỏ nhạc khi", "đừng nhỏ nhạc khi",
+                "bật hạ nhỏ nhạc", "bật nhỏ nhạc khi", "nhỏ nhạc khi nói", "hạ nhỏ nhạc khi nói"
+            ).any { lower.contains(it) }
+        if (isDuckMusicContext) {
+            val prefs = PrefsManager(context)
+            val pctMatch = Regex("""\b(\d{1,3})\s*(%|phần trăm)?\b""").find(lower)
+            val turnOff = listOf("tắt", "không", "đừng", "giữ nguyên", "bỏ").any { lower.contains(it) } && pctMatch == null
+            return when {
+                turnOff -> {
+                    prefs.ttsDuckMusicEnabled = false
+                    CommandResult(true, "Dạ em đã tắt tự hạ nhỏ nhạc khi trả lời, nhạc sẽ giữ nguyên âm lượng ạ.", shouldAutoMinimize = true)
+                }
+                pctMatch != null -> {
+                    val pct = (pctMatch.groupValues[1].toIntOrNull() ?: 30).coerceIn(0, 100)
+                    prefs.ttsDuckMusicEnabled = pct < 100
+                    prefs.ttsDuckMusicPercent = pct
+                    val msg = when {
+                        pct == 0 -> "Dạ em đã chỉnh khi trả lời sẽ tạm dừng hẳn nhạc (0 phần trăm) ạ."
+                        pct >= 100 -> "Dạ em đã chỉnh giữ nguyên âm lượng nhạc 100 phần trăm khi trả lời ạ."
+                        else -> "Dạ em đã chỉnh khi trả lời sẽ hạ nhạc xuống còn $pct phần trăm ạ."
+                    }
+                    CommandResult(true, msg, shouldAutoMinimize = true)
+                }
+                else -> {
+                    prefs.ttsDuckMusicEnabled = true
+                    CommandResult(true, "Dạ em đã bật tự hạ nhỏ nhạc xuống còn ${prefs.ttsDuckMusicPercent} phần trăm khi trả lời ạ.", shouldAutoMinimize = true)
+                }
+            }
+        }
+
         // 1. Điều khiển âm lượng (tránh bắt nhầm câu đời thường như "mưa to lên", "đường nhỏ lại", "xe im lặng quá")
         when {
             lower.contains("tăng âm lượng") || lower.contains("vặn to") || lower.contains("bật to") ||
@@ -1240,8 +1275,8 @@ object LocalVoiceCommandRouter {
 
     private fun normalizeMusicSearchQuery(raw: String): String {
         var q = raw.trim()
-            .replace(Regex("""(?i)\b(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?\b"""), " ")
-            .replace(Regex("""(?i)\b(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)\b"""), " ")
+            .replace(Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])"""), " ")
+            .replace(Regex("""(?i)(?<![\p{L}\p{N}])(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)(?![\p{L}\p{N}])"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim(' ', ',', '.', '!', '?', '“', '”', '"')
         if (q.isBlank()) return ""
@@ -1673,9 +1708,12 @@ object LocalVoiceCommandRouter {
 
     private fun extractQuery(raw: String, prefixes: List<String>): String {
         var result = raw.trim()
-        val sorted = prefixes.sortedByDescending { it.length }
+        val sorted = prefixes.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
         for (p in sorted) {
-            result = result.replace(Regex(Regex.escape(p), RegexOption.IGNORE_CASE), " ")
+            result = result.replace(
+                Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(p) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE),
+                " "
+            )
         }
         return result.replace(Regex("\\s+"), " ").trim()
     }

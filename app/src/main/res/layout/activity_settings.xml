@@ -181,6 +181,52 @@
                     <Button android:id="@+id/btnTestTts" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="10dp" android:text="Thử giọng nói" android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- Khung nổi bật: Điều chỉnh hạ nhỏ nhạc khi xe trả lời (0% - 100%) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="4dp"
+                    android:background="#2410B981"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔊 ÂM LƯỢNG NHẠC KHI XE TRẢ LỜI (0% – 100%)"
+                        android:textColor="#34D399"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                    <Switch
+                        android:id="@+id/swTtsDuckMusic"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Tự hạ nhỏ nhạc khi trợ lý trả lời (tắt = giữ nguyên nhạc 100%)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+                    <LinearLayout
+                        android:id="@+id/llTtsDuckPercentContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/tvTtsDuckMusicLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Mức nhạc khi nói: 30% (Nhỏ xuống còn 30%)"
+                            android:textColor="#E2E8F0"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+                        <SeekBar
+                            android:id="@+id/sbTtsDuckMusic"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="20" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- Tùy chỉnh phong cách, tốc độ, cao độ & nhịp thở giọng đọc TTS -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -265,34 +311,7 @@
                         android:textColor="@color/text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
-                        android:id="@+id/swTtsDuckMusic"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="Tự hạ nhỏ nhạc khi trợ lý trả lời"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp" />
 
-                    <LinearLayout
-                        android:id="@+id/llTtsDuckPercentContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:orientation="vertical">
-                        <TextView
-                            android:id="@+id/tvTtsDuckMusicLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Mức nhạc khi nói: 30% (Nhỏ xuống còn 30%)"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-                        <SeekBar
-                            android:id="@+id/sbTtsDuckMusic"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:max="20" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
@@ -365,8 +384,9 @@
                 <EditText android:id="@+id/etCustomWakeWords" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:hint="VD: fadil, con vợ, vợ hai, xe ơi" android:textColor="@color/text_primary" android:textSize="13sp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="4dp" android:gravity="center_vertical" android:orientation="horizontal">
-                    <Button android:id="@+id/btnManageVoiceProfiles" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginEnd="14dp" android:backgroundTint="#0EA5E9" android:text="🎙️ Quản lý Chủ xe &amp; mẫu giọng nói" android:textColor="#FFFFFF" android:textSize="12sp" />
-                    <Switch android:id="@+id/swFarFieldCabinMic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thu xa toàn cabin (ghế trước + ghế sau)" android:textColor="@color/text_primary" />
+                    <Button android:id="@+id/btnOwnerVoiceStudio" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginEnd="8dp" android:backgroundTint="#10B981" android:text="🎯 Bộ thu mẫu Chủ xe (đủ tiếng ồn)" android:textColor="#FFFFFF" android:textSize="12sp" />
+                    <Button android:id="@+id/btnManageVoiceProfiles" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginEnd="10dp" android:backgroundTint="#0EA5E9" android:text="🎙️ Quản lý Chủ xe &amp; mẫu giọng" android:textColor="#FFFFFF" android:textSize="12sp" />
+                    <Switch android:id="@+id/swFarFieldCabinMic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thu xa toàn cabin" android:textColor="@color/text_primary" />
                 </LinearLayout>
 
                 <LinearLayout

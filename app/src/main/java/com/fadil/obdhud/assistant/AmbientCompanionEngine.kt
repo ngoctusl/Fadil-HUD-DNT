@@ -177,7 +177,9 @@ class AmbientCompanionEngine(
         ).coerceAtLeast(2048)
         val readBuf = ShortArray(1024)
         var recorder: AudioRecord? = null
+        var consecutiveReadErrors = 0
 
+        try {
         while (running) {
             if (pausedForVoice || !prefs.companionModeEnabled || !prefs.ambientMicWatchEnabled) {
                 if (recorder != null) {
@@ -218,6 +220,7 @@ class AmbientCompanionEngine(
 
             val count = runCatching { recorder.read(readBuf, 0, readBuf.size) }.getOrDefault(-1)
             if (count > 0) {
+                consecutiveReadErrors = 0
                 var sumSq = 0.0
                 for (i in 0 until count) {
                     val v = readBuf[i].toDouble()
@@ -232,6 +235,13 @@ class AmbientCompanionEngine(
                 if (rms >= 4200.0) {
                     lastSuddenSpikeMs = now
                 }
+            } else {
+                consecutiveReadErrors++
+                if (count < 0 || consecutiveReadErrors >= 5) {
+                    runCatching { recorder?.stop(); recorder?.release() }
+                    recorder = null
+                    consecutiveReadErrors = 0
+                }
             }
             try {
                 Thread.sleep(250L)
@@ -239,6 +249,8 @@ class AmbientCompanionEngine(
                 break
             }
         }
-        runCatching { recorder?.stop(); recorder?.release() }
+        } finally {
+            runCatching { recorder?.stop(); recorder?.release() }
+        }
     }
 }

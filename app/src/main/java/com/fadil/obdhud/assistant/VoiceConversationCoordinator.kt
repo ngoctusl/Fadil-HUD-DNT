@@ -148,9 +148,10 @@ class VoiceConversationCoordinator(
         } else {
             if (sample.isNeural) 0.24f else 0.42f
         }
+        val isUnextractedSoftVoice = sample.pitchHz <= 0f && sample.embedding.all { it == 0f }
         val likelyOwnerVoiceShift = owner != null &&
             (profile == null || !profile.isNamed) &&
-            match.ownerScore >= ownerShiftThresh
+            (match.ownerScore >= ownerShiftThresh || (!isMusicPlaying && isUnextractedSoftVoice && isMeaningfulSentence(spoken)))
         val effectiveProfile = if (likelyOwnerVoiceShift) owner else profile
 
         // Cập nhật mẫu thoại chữ & clip nghe lại SAU khi đã loại tự vọng TTS

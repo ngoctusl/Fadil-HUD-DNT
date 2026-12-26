@@ -375,12 +375,115 @@ class SpeakerVoiceprintStore(context: Context) {
     }
 
     @Synchronized
-    fun setOwner(id: String) {
+    fun setOwner(id: String, ownerName: String? = null) {
+        val cleanOwnerName = ownerName?.trim()?.takeIf {
+            it.isNotBlank() && !it.equals("quý khách", ignoreCase = true)
+        }
         val profiles = loadProfiles().map { p ->
-            if (p.id == id) p.copy(isOwner = true, isNamed = true, allowReply = true)
-            else p.copy(isOwner = false)
+            if (p.id == id) {
+                val finalName = cleanOwnerName ?: p.name
+                p.copy(
+                    name = finalName,
+                    isOwner = true,
+                    isNamed = true,
+                    allowReply = true
+                )
+            } else {
+                // Nếu hồ sơ cũ trùng tên chủ xe mới thì saveProfiles() sẽ tự động gộp vào cùng 1 người!
+                p.copy(isOwner = false)
+            }
         }
         saveProfiles(profiles)
+    }
+
+    @Synchronized
+    fun syncOwnerProfileName(newOwnerName: String) {
+        val clean = newOwnerName.trim()
+        if (clean.isBlank() || clean.equals("quý khách", ignoreCase = true)) return
+        val profiles = loadProfiles().toMutableList()
+        val ownerIdx = profiles.indexOfFirst { it.isOwner }
+        if (ownerIdx < 0) return
+        profiles[ownerIdx] = profiles[ownerIdx].copy(name = clean, isNamed = true, allowReply = true)
+        saveProfiles(profiles)
+    }
+
+    @Synchronized
+    fun mergeProfiles(sourceId: String, targetId: String): VoiceProfile? {
+        if (sourceId == targetId) return loadProfiles().firstOrNull { it.id == targetId }
+        val profiles = loadProfiles().toMutableList()
+        val srcIdx = profiles.indexOfFirst { it.id == sourceId }
+        val tgtIdx = profiles.indexOfFirst { it.id == targetId }
+        if (srcIdx < 0 || tgtIdx < 0) return null
+        val src = profiles[srcIdx]
+        val target = profiles[tgtIdx]
+        val merged = mergeTwoProfiles(target, src)
+        profiles[tgtIdx] = merged
+        if (src.audioClipPath.isNotBlank() && src.audioClipPath != merged.audioClipPath) {
+            runCatching { File(src.audioClipPath).delete() }
+        }
+        profiles.removeAt(srcIdx)
+        saveProfiles(profiles)
+        return loadProfiles().firstOrNull { it.id == merged.id }
+    }
+
+    private fun mergeTwoProfiles(target: VoiceProfile, src: VoiceProfile): VoiceProfile {
+        val mergedIsOwner = target.isOwner || src.isOwner
+        val maxCap = if (mergedIsOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
+        val byDim = LinkedHashMap<Int, MutableList<FloatArray>>()
+        for (v in target.embeddings) byDim.getOrPut(v.size) { mutableListOf() }.add(v)
+        for (v in src.embeddings) byDim.getOrPut(v.size) { mutableListOf() }.add(v)
+        val mergedEmbeddings = byDim.values.flatMap { it.takeLast(maxCap) }
+        val mergedPitch = when {
+            target.pitchHz > 40f && src.pitchHz > 40f -> (target.pitchHz + src.pitchHz) * 0.5f
+            target.pitchHz > 40f -> target.pitchHz
+            src.pitchHz > 40f -> src.pitchHz
+            else -> target.pitchHz
+        }
+        val mergedTranscript = listOf(target.sampleTranscript, src.sampleTranscript)
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+            .takeLast(420)
+            .trimStart('•', ' ')
+        val bestClip = target.audioClipPath.takeIf { it.isNotBlank() && File(it).exists() }
+            ?: src.audioClipPath.takeIf { it.isNotBlank() && File(it).exists() }
+            ?: target.audioClipPath
+        return target.copy(
+            isNamed = target.isNamed || src.isNamed,
+            isOwner = mergedIsOwner,
+            allowReply = target.allowReply || src.allowReply,
+            embeddings = mergedEmbeddings,
+            pitchHz = mergedPitch,
+            sampleCount = target.sampleCount + src.sampleCount,
+            lastHeardMs = maxOf(target.lastHeardMs, src.lastHeardMs),
+            sampleTranscript = mergedTranscript,
+            audioClipPath = bestClip
+        )
+    }
+
+    private fun consolidateSamePersonProfiles(input: List<VoiceProfile>): List<VoiceProfile> {
+        val result = mutableListOf<VoiceProfile>()
+        for (p in input) {
+            if (!p.isNamed || p.name.isBlank() || p.name.startsWith("Giọng nói #", ignoreCase = true)) {
+                result.add(p)
+                continue
+            }
+            val existingIdx = result.indexOfFirst {
+                it.isNamed && it.name.trim().equals(p.name.trim(), ignoreCase = true)
+            }
+            if (existingIdx >= 0) {
+                val base = result[existingIdx]
+                // Ưu tiên giữ tên/ID của hồ sơ Chủ xe nếu một trong hai là Chủ xe
+                val (primary, secondary) = if (p.isOwner && !base.isOwner) p to base else base to p
+                val merged = mergeTwoProfiles(primary, secondary)
+                if (secondary.audioClipPath.isNotBlank() && secondary.audioClipPath != merged.audioClipPath) {
+                    runCatching { File(secondary.audioClipPath).delete() }
+                }
+                result[existingIdx] = merged
+            } else {
+                result.add(p)
+            }
+        }
+        return result
     }
 
     @Synchronized
@@ -573,8 +676,9 @@ class SpeakerVoiceprintStore(context: Context) {
     }
 
     private fun saveProfiles(profiles: List<VoiceProfile>) {
+        val consolidated = consolidateSamePersonProfiles(profiles)
         val arr = JSONArray()
-        for (p in profiles) {
+        for (p in consolidated) {
             val multiArr = JSONArray()
             for (vec in p.embeddings) {
                 val vecArr = JSONArray()
@@ -606,8 +710,8 @@ class SpeakerVoiceprintStore(context: Context) {
         const val EMBEDDING_DIM = 24
         const val NEURAL_DIM_MIN = 128
         private const val MAX_PROFILES = 12
-        private const val MAX_CENTROIDS_PER_PROFILE = 8
-        private const val MAX_OWNER_CENTROIDS = 20
+        private const val MAX_CENTROIDS_PER_PROFILE = 12
+        private const val MAX_OWNER_CENTROIDS = 24
 
         // Ngưỡng chuẩn cho 3D-Speaker CAM++ 192 chiều (Cosine similarity — tối ưu cho khoang xe có ồn gió/nhạc)
         private const val NEURAL_MATCH_THRESHOLD = 0.55f
