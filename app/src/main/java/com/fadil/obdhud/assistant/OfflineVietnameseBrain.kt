@@ -473,6 +473,14 @@ object OfflineVietnameseBrain {
     private val COMPOUND_SPLIT_REGEX = Regex("""\s+(?:voi lai|va con|voi|va|roi xem|roi kiem tra|con)\s+|,\s*""")
     private val TRIEU_RUOI_REGEX = Regex("""(\d+)\s+trieu\s+ruoi""")
     private val NGHIN_RUOI_REGEX = Regex("""(\d+)\s+nghin\s+ruoi""")
+    private val REPAIR_CMD_REGEX = Regex("""(?i)^(?:không phải|nhầm rồi|sai rồi|em nghe nhầm rồi|ý anh là|ý tôi là|anh hỏi là|tôi hỏi là)[,:\s]+(?:ý anh là|ý tôi là|anh hỏi|tôi hỏi|em xem)?[,:\s]*(.{4,100})""")
+    private val CHAIN_MATH_REGEX = Regex("""^(?:the\s+|vay\s+|con\s+)?(cong them|cong|them|tru di|tru|bot|nhan voi|nhan|chia cho|chia)\s+(\d+(?:[.,]\d+)?)\s*(nghin|ngan|k|trieu|km|cay|nguoi)?""")
+    private val UNTIL_HOUR_REGEX = Regex("""(?:tu gio den|den|toi)\s+(\d{1,2})\s*(?:gio|h)(?:\s*(\d{1,2})\s*(?:phut)?)?\s*(sang|trua|chieu|toi)?\s*(?:con bao lau|con may tieng|con may phut)""")
+    private val NOTE_CMD_REGEX = Regex("""(?i)^(?:fadil\s+)?(?:nhớ giúp|ghi nhớ|lưu ghi chú|nhắc|dặn em)\s+(?:anh|em|tôi|mình)?\s*(?:là\s+|rằng\s+|nhé\s+)?(.{3,80})""")
+    private val RANGE_NUM_REGEX = Regex("""(\d+)\s*(?:den|toi|-)\s*(\d+)""")
+    private val CHOICE_CMD_REGEX = Regex("""(?i)(?:chọn giúp|chọn|nên|ăn|uống|đi|mua)\s+(?:anh|em|mình|cho anh|cho em|giữa)?\s*(.{2,35}?)\s+(?:hay là|hay|hoặc)\s+(.{2,35}?)(?:[?!.]|$)""")
+    private val LIKE_CMD_REGEX = Regex("""(?i)(?:anh|em|tôi|mình)\s+(?:rất\s+|cực\s+)?thích\s+(.{3,45})""")
+    private val TRIP_CMD_REGEX = Regex("""(?i)(?:anh|em|tôi|mình)\s+(?:đang|sắp|chuẩn bị)\s+đi\s+(.{2,40})""")
 
     private val STOP_WORDS = setOf(
         "la", "va", "cua", "cho", "voi", "thi", "ma", "nha", "nhe", "a", "oi", "em", "anh",
@@ -574,7 +582,7 @@ object OfflineVietnameseBrain {
         val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 120_000L
 
         // 0A. Sửa lỗi hội thoại tự nhiên ("không phải, ý anh là ...", "nhầm rồi, anh hỏi ...")
-        val repairMatch = Regex("""(?i)^(?:không phải|nhầm rồi|sai rồi|em nghe nhầm rồi|ý anh là|ý tôi là|anh hỏi là|tôi hỏi là)[,:\s]+(?:ý anh là|ý tôi là|anh hỏi|tôi hỏi|em xem)?[,:\s]*(.{4,100})""").find(raw)
+        val repairMatch = REPAIR_CMD_REGEX.find(raw)
         if (repairMatch != null) {
             val corrected = repairMatch.groupValues[1].trim()
             if (corrected.length >= 4 && !corrected.equals(raw, ignoreCase = true)) {
@@ -1394,7 +1402,7 @@ object OfflineVietnameseBrain {
                 rememberNumeric(costK.toDouble(), "nghin")
                 return "Với quãng đường ${prevVal.roundToInt()} cây vừa nãy thì tốn tầm $litStr lít xăng, khoảng $costK nghìn đồng ạ!"
             }
-            val chainMatch = Regex("""^(?:the\s+|vay\s+|con\s+)?(cong them|cong|them|tru di|tru|bot|nhan voi|nhan|chia cho|chia)\s+(\d+(?:[.,]\d+)?)\s*(nghin|ngan|k|trieu|km|cay|nguoi)?""").find(norm)
+            val chainMatch = CHAIN_MATH_REGEX.find(norm)
             if (chainMatch != null) {
                 val opWord = chainMatch.groupValues[1]
                 var rhs = chainMatch.groupValues[2].replace(',', '.').toDoubleOrNull()
@@ -2278,7 +2286,7 @@ object OfflineVietnameseBrain {
         }
 
         // 5. Từ giờ đến X giờ (sáng/trưa/chiều/tối) còn bao lâu?
-        val untilHourMatch = Regex("""(?:tu gio den|den|toi)\s+(\d{1,2})\s*(?:gio|h)(?:\s*(\d{1,2})\s*(?:phut)?)?\s*(sang|trua|chieu|toi)?\s*(?:con bao lau|con may tieng|con may phut)""").find(norm)
+        val untilHourMatch = UNTIL_HOUR_REGEX.find(norm)
         if (untilHourMatch != null) {
             var targetH = untilHourMatch.groupValues[1].toIntOrNull() ?: -1
             val targetM = untilHourMatch.groupValues[2].toIntOrNull() ?: 0
@@ -2678,7 +2686,7 @@ object OfflineVietnameseBrain {
         }
 
         // 3. Lưu ghi chú nhanh bằng giọng nói ("nhớ giúp anh ...", "ghi nhớ ...", "nhắc anh tí ...")
-        val noteMatch = Regex("""(?i)^(?:fadil\s+)?(?:nhớ giúp|ghi nhớ|lưu ghi chú|nhắc|dặn em)\s+(?:anh|em|tôi|mình)?\s*(?:là\s+|rằng\s+|nhé\s+)?(.{3,80})""").find(rawText.trim())
+        val noteMatch = NOTE_CMD_REGEX.find(rawText.trim())
         if (noteMatch != null && !containsAny(norm, "nho khong", "co nho", "nhac lai", "nho duoc khong")) {
             val noteText = noteMatch.groupValues[1].trim().trim(',', '.', '?', '!')
             if (noteText.length >= 3) {
@@ -2768,7 +2776,7 @@ object OfflineVietnameseBrain {
 
         // 2. Chọn số ngẫu nhiên từ A đến B
         if (norm.contains("so ngau nhien") || norm.contains("boc tham so") || norm.contains("chon mot so")) {
-            val m = Regex("""(\d+)\s*(?:den|toi|-)\s*(\d+)""").find(norm)
+            val m = RANGE_NUM_REGEX.find(norm)
             val a = m?.groupValues?.get(1)?.toIntOrNull() ?: 1
             val b = m?.groupValues?.get(2)?.toIntOrNull() ?: 10
             val lo = minOf(a, b)
@@ -2778,7 +2786,7 @@ object OfflineVietnameseBrain {
         }
 
         // 3. Phân vân chọn giữa A hay B ("chọn giúp anh phở hay bún", "nên ăn cơm hay phở")
-        val choiceMatch = Regex("""(?i)(?:chọn giúp|chọn|nên|ăn|uống|đi|mua)\s+(?:anh|em|mình|cho anh|cho em|giữa)?\s*(.{2,35}?)\s+(?:hay là|hay|hoặc)\s+(.{2,35}?)(?:[?!.]|$)""").find(rawText.trim())
+        val choiceMatch = CHOICE_CMD_REGEX.find(rawText.trim())
         if (choiceMatch != null) {
             val optA = choiceMatch.groupValues[1].trim().trim(',', '.', '?', '!')
             val optB = choiceMatch.groupValues[2].trim().trim(',', '.', '?', '!')
@@ -2794,7 +2802,7 @@ object OfflineVietnameseBrain {
         }
 
         // 4. Người nói chia sẻ sở thích ("anh thích...", "tôi thích...", "mình thích...")
-        val likeMatch = Regex("""(?i)(?:anh|em|tôi|mình)\s+(?:rất\s+|cực\s+)?thích\s+(.{3,45})""").find(rawText.trim())
+        val likeMatch = LIKE_CMD_REGEX.find(rawText.trim())
         if (likeMatch != null) {
             val thing = likeMatch.groupValues[1].trim().trim(',', '.', '?', '!')
             if (thing.length >= 3) {
@@ -2804,7 +2812,7 @@ object OfflineVietnameseBrain {
         }
 
         // 5. Người nói kể đang đi / sắp đi đâu ("anh đang đi...", "mình chuẩn bị đi...")
-        val tripMatch = Regex("""(?i)(?:anh|em|tôi|mình)\s+(?:đang|sắp|chuẩn bị)\s+đi\s+(.{2,40})""").find(rawText.trim())
+        val tripMatch = TRIP_CMD_REGEX.find(rawText.trim())
         if (tripMatch != null) {
             val place = tripMatch.groupValues[1].trim().trim(',', '.', '?', '!')
             if (place.length >= 2 && !norm.contains("dan duong") && !norm.contains("chi duong")) {
