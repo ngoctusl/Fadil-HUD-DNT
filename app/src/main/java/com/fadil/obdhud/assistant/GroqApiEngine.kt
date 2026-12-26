@@ -285,6 +285,8 @@ object GroqApiEngine {
         }
         val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
         if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
+        val installedApps = runCatching { CarAppLauncher.getCompactInstalledAppList(context, 25) }.getOrDefault("")
+        if (installedApps.isNotBlank()) carParts.add("Các ứng dụng đang cài trên màn hình: $installedApps")
 
         val activeCar = CarKnowledgeRepository.getActiveCar(context)
         return "Bạn là trợ lý giọng nói tiếng Việt trên ô tô ${activeCar.name} (màn hình OXPRO X360). " +

@@ -1410,6 +1410,13 @@ object LocalVoiceCommandRouter {
                 val res = CarAppLauncher.openAppBySpokenName(context, appQuery)
                 if (res.opened) {
                     return CommandResult(true, "Dạ em mở ${res.appLabel} ngay ạ!", shouldAutoMinimize = true)
+                } else if (res.suggestedApps.isNotEmpty() && listOf("mở ứng dụng", "mở app", "bật ứng dụng", "bật app").any { lower.contains(it) }) {
+                    val sugText = res.suggestedApps.joinToString(", ")
+                    return CommandResult(
+                        true,
+                        "Em chưa thấy ứng dụng '$appQuery', gần giống nhất trên máy có: $sugText. Anh muốn mở ứng dụng nào ạ?",
+                        shouldAutoMinimize = false
+                    )
                 }
             }
         }

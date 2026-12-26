@@ -27,7 +27,8 @@ object CarAppLauncher {
 
     data class LaunchOutcome(
         val opened: Boolean,
-        val appLabel: String = ""
+        val appLabel: String = "",
+        val suggestedApps: List<String> = emptyList()
     )
 
     private data class InstalledApp(
@@ -208,7 +209,7 @@ object CarAppLauncher {
         val allSysApps = runCatching { pm.getInstalledApplications(0) }.getOrDefault(emptyList())
         val sysCandidate = allSysApps.firstOrNull { ai ->
             val p = ai.packageName.lowercase(Locale.ROOT)
-            val label = runCatching { normalize(pm.getApplicationLabel(ai).toString()) }.getOrDefault("")
+            val label = runCatching { foldVi(pm.getApplicationLabel(ai).toString()) }.getOrDefault("")
             ai.packageName != selfPkg &&
                 !p.contains("security") && !p.contains("qihoo") &&
                 (
@@ -339,40 +340,23 @@ object CarAppLauncher {
             }
         }
 
-        // 3. Khớp mờ trên toàn bộ ứng dụng có icon trong màn hình Android
-        val installed = listLauncherApps(context)
-        val queryTokens = norm.split(' ').filter { it.length >= 2 }.toSet()
-        var bestApp: InstalledApp? = null
-        var bestScore = 0
+        // 3. Khớp mờ nâng cao (Levenshtein + tách từ + tên gói) trên toàn bộ ứng dụng hiện có trên màn hình
+        val installed = listLauncherApps(context).filter { it.packageName != context.packageName && it.labelNorm.isNotBlank() }
+        val scored = installed.map { app -> app to scoreAppNameMatch(norm, app) }
+            .sortedByDescending { it.second }
 
-        for (app in installed) {
-            if (app.packageName == context.packageName) continue
-            val lbl = app.labelNorm
-            if (lbl.isBlank()) continue
-            val score = when {
-                lbl == norm -> 100
-                lbl.startsWith(norm) -> 82
-                lbl.contains(norm) -> 70
-                norm.contains(lbl) && lbl.length >= 3 -> 64
-                else -> {
-                    val appTokens = lbl.split(' ').filter { it.length >= 2 }.toSet()
-                    if (queryTokens.isNotEmpty() && appTokens.isNotEmpty()) {
-                        val overlap = queryTokens.count { qt -> appTokens.any { at -> at == qt || at.startsWith(qt) } }
-                        val ratio = overlap.toDouble() / queryTokens.size.toDouble()
-                        if (overlap >= 1 && ratio >= 0.65) (overlap * 22 + (ratio * 20).toInt()) else 0
-                    } else 0
-                }
-            }
-            if (score > bestScore) {
-                bestScore = score
-                bestApp = app
-            }
+        val topMatch = scored.firstOrNull()
+        if (topMatch != null && topMatch.second >= 50 && launchPackageOrFirstActivity(context, topMatch.first.packageName)) {
+            return LaunchOutcome(true, topMatch.first.label)
         }
 
-        if (bestApp != null && bestScore >= 40 && launchPackage(context, bestApp.packageName)) {
-            return LaunchOutcome(true, bestApp.label)
-        }
-        return LaunchOutcome(false)
+        // Không đủ chắc để tự mở -> trả về tối đa 3 ứng dụng có tên gần giống nhất để trợ lý hỏi lại tự nhiên
+        val suggestions = scored
+            .filter { it.second >= 22 }
+            .take(3)
+            .map { it.first.label }
+            .distinct()
+        return LaunchOutcome(false, "", suggestions)
     }
 
     fun goHome(context: Context): Boolean {
@@ -496,6 +480,73 @@ object CarAppLauncher {
         val n = arr.length()
         prefs.voiceNotesJson = "[]"
         return n
+    }
+
+    /**
+     * Lấy danh sách rút gọn tên các ứng dụng đang cài trên màn hình (tối đa [limit] app)
+     * để bơm vào ngữ cảnh AI giúp AI chọn đúng tên ứng dụng gần nhất.
+     */
+    fun getCompactInstalledAppList(context: Context, limit: Int = 28): String {
+        val selfPkg = context.packageName
+        return listLauncherApps(context)
+            .filter { it.packageName != selfPkg && it.label.isNotBlank() }
+            .map { it.label }
+            .distinct()
+            .take(limit)
+            .joinToString(", ")
+    }
+
+    private fun scoreAppNameMatch(queryNorm: String, app: InstalledApp): Int {
+        val lbl = app.labelNorm
+        val qCompact = queryNorm.replace(" ", "")
+        val lCompact = lbl.replace(" ", "")
+        val pkgTail = app.packageName.substringAfterLast('.').lowercase(Locale.ROOT)
+
+        if (lbl == queryNorm || lCompact == qCompact) return 100
+        if (lbl.startsWith(queryNorm) || lCompact.startsWith(qCompact)) return 88
+        if (lbl.contains(queryNorm) || (qCompact.length >= 3 && lCompact.contains(qCompact))) return 76
+        if (queryNorm.contains(lbl) && lbl.length >= 3) return 68
+        if (qCompact.length >= 3 && pkgTail.contains(qCompact)) return 64
+
+        val qTokens = queryNorm.split(' ').filter { it.length >= 2 }
+        val aTokens = lbl.split(' ').filter { it.length >= 2 }
+        var tokenScore = 0
+        if (qTokens.isNotEmpty() && aTokens.isNotEmpty()) {
+            var matchedCount = 0
+            for (qt in qTokens) {
+                val hit = aTokens.any { at ->
+                    at == qt || at.startsWith(qt) || qt.startsWith(at) ||
+                        (qt.length >= 3 && at.length >= 3 && levenshteinDistance(qt, at) <= 1)
+                }
+                if (hit) matchedCount++
+            }
+            if (matchedCount > 0) {
+                val ratio = matchedCount.toDouble() / qTokens.size.toDouble()
+                tokenScore = (matchedCount * 22 + (ratio * 35).toInt()).coerceAtMost(85)
+            }
+        }
+
+        val maxLen = maxOf(qCompact.length, lCompact.length).coerceAtLeast(1)
+        val dist = levenshteinDistance(qCompact, lCompact)
+        val simScore = (((maxLen - dist).toDouble() / maxLen.toDouble()) * 82.0).toInt().coerceAtLeast(0)
+        return maxOf(tokenScore, simScore)
+    }
+
+    private fun levenshteinDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        val prev = IntArray(b.length + 1) { it }
+        val curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            System.arraycopy(curr, 0, prev, 0, prev.size)
+        }
+        return prev[b.length]
     }
 
     private fun listLauncherApps(context: Context): List<InstalledApp> {
