@@ -597,6 +597,45 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "Xe đã gửi được khoảng $durStr (tính từ lúc $fromStr) rồi nhé!", shouldAutoMinimize = false)
         }
 
+        // 6C-0E. Quản lý việc chờ nhắc lúc dừng xe (Xem / Xóa)
+        if (listOf("xóa nhắc việc", "huỷ nhắc việc", "hủy nhắc việc", "bỏ nhắc việc dừng xe", "xóa hết nhắc việc").any { lower.contains(it) }) {
+            val count = PrefsManager(context).consumeAllStopReminders().size
+            val reply = if (count > 0) "Đã xóa $count việc chờ nhắc lúc dừng xe rồi nhé!" else "Hiện không có việc nào đang chờ nhắc lúc dừng xe cả."
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (listOf("xem nhắc việc", "còn việc gì nhắc", "nhắc việc gì lúc dừng xe", "lát dừng xe nhắc gì", "đang nhớ nhắc gì").any { lower.contains(it) }) {
+            val list = PrefsManager(context).getPendingStopReminders()
+            val reply = if (list.isEmpty()) {
+                "Hiện em chưa lưu việc nào chờ nhắc lúc dừng xe. Anh có thể dặn ví dụ: lát dừng xe nhắc anh lấy đồ trong cốp nhé!"
+            } else {
+                "Lúc dừng xe em đang nhớ nhắc ${list.size} việc: ${list.joinToString("; ")}."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+
+        // 6C-0F. Cẩm nang 0ms cứu xe khỏi hỏng nặng (đường ngập, nước rửa kính, lốp dự phòng)
+        if (listOf("ngập nước", "lội nước", "thủy kích", "chết máy giữa nước").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Nếu xe chết máy giữa đường ngập nước, tuyệt đối KHÔNG đề lại máy kẻo thủy kích cong tay biên, hãy bật đèn cảnh báo và gọi cứu hộ ngay! Còn nếu nước nông dưới nửa bánh xe buộc phải đi qua thì tắt điều hòa, về số L, đi đều ga và tránh rà phanh nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("nước rửa kính", "châm nước kính", "đổ nước rửa kính").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Mở nắp capo lên, bình nước rửa kính là nắp nhựa màu xanh dương có hình vòi phun nước. Anh châm nước rửa kính chuyên dụng hoặc nước sạch, tuyệt đối KHÔNG đổ nhầm vào bình nước làm mát nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("lốp dự phòng", "bánh dự phòng", "bộ kích", "kích lốp").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Lốp dự phòng, con đội kích lốp và cờ-lê mở ốc trên Fadil nằm ngay dưới tấm lót sàn trong cốp sau. Nếu gặp sự cố giữa đường tối không quen tay, anh cứ mở Sổ cứu hộ nhanh gọi thợ cho an toàn nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+
         // 6C-1. Nhắc việc lúc dừng xe / tắt máy (chống quên đồ trong cốp, đón con, mua đồ...)
         val stopRemindTriggers = listOf("lát dừng xe nhắc", "khi nào dừng xe nhắc", "dừng xe nhớ nhắc", "dừng xe nhắc", "về tới nhà nhắc", "tắt máy nhắc", "xuống xe nhắc")
         if (stopRemindTriggers.any { lower.contains(it) }) {

@@ -207,6 +207,8 @@ class TtsAlertEngine(
     private var handbrakeWarnedThisTrip = false
     private var accOnlyStartMs = 0L
     private var accDrainWarnedThisSession = false
+    private var lastRoughRoadWarnMs = 0L
+    private var lastHandledRoughRoadEventMs = 0L
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
     private var engineStoppedSinceMs = 0L
@@ -1048,6 +1050,15 @@ class TtsAlertEngine(
                     "và nhìn lại hàng ghế sau nhé"
                 }
                 speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính $backseatPhrase — em đã ghim sẵn chỗ đỗ xe và bấm giờ gửi xe rồi!$noteSuffix")
+            }
+        }
+
+        // 9B. Cảnh báo đường xóc/ổ gà từ cảm biến đầu OXPRO (chống lặp 10 phút)
+        if (data.roughRoadEventMs > 0L && data.roughRoadEventMs != lastHandledRoughRoadEventMs && speed >= 20) {
+            lastHandledRoughRoadEventMs = data.roughRoadEventMs
+            if (now - lastRoughRoadWarnMs >= 10 * 60_000L) {
+                lastRoughRoadWarnMs = now
+                speak("${activeOwnerName()} ơi đường hơi xóc, giảm nhẹ ga và giữ chắc tay lái để êm lốp và gầm xe nhé!")
             }
         }
 

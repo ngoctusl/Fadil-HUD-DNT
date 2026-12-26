@@ -898,6 +898,23 @@ class MainActivity : AppCompatActivity() {
             }
             updateQuietButtonLabel()
         }
+        binding.tvSimpleRemindersList.setOnClickListener {
+            val notes = prefs.getPendingStopReminders()
+            if (notes.isNotEmpty()) {
+                AlertDialog.Builder(this)
+                    .setTitle("🔔 Việc chờ nhắc lúc dừng xe")
+                    .setMessage(notes.joinToString("\n") { "• $it" })
+                    .setPositiveButton("Đóng", null)
+                    .setNegativeButton("Xóa tất cả") { _, _ ->
+                        prefs.consumeAllStopReminders()
+                        Toast.makeText(this, "Đã xóa hết việc chờ nhắc lúc dừng xe.", Toast.LENGTH_SHORT).show()
+                        renderSimpleDashboard(lastTelemetry)
+                    }
+                    .show()
+            } else {
+                showQuickMaintenanceSummaryDialog()
+            }
+        }
         binding.btnSimpleMaintLog.setOnClickListener {
             showQuickMaintenanceSummaryDialog()
         }

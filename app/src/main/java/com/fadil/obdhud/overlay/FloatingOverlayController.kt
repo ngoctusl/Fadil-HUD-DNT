@@ -781,6 +781,13 @@ class FloatingOverlayController(
         }
         sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = true)
         sb.appendStyled(statusText, statusCol, bold = true, relSize = 0.94f)
+        if (prefs.isQuietModeActive()) {
+            sb.appendStyled("  🤫", 0xFFC4B5FD.toInt(), bold = true, relSize = 0.92f)
+        }
+        val stopCount = prefs.getPendingStopReminders().size
+        if (stopCount > 0) {
+            sb.appendStyled("  🔔$stopCount", 0xFFFDE047.toInt(), bold = true, relSize = 0.88f)
+        }
         return sb
     }
 
