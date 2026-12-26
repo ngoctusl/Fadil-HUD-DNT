@@ -28,6 +28,8 @@ import com.fadil.obdhud.data.AlertLevel
 import com.fadil.obdhud.data.ConnectionState
 import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.assistant.GeminiWebViewActivity
+import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
+import com.fadil.obdhud.assistant.LocalVoiceCommandRouter
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.DriveMood
 import com.fadil.obdhud.data.FuelLedgerRepository
@@ -53,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: PrefsManager
     private var obdService: ObdForegroundService? = null
+    private var lastTelemetry: TelemetryData? = null
+    private var forceExpertModeInSession = false
     private var isBound = false
     private var collectJobs = mutableListOf<Job>()
     private var lastScannedDtcItems: List<DtcItem> = emptyList()
@@ -101,6 +105,8 @@ class MainActivity : AppCompatActivity() {
         binding.gaugeVolt.configure("ĐIỆN ÁP HỆ THỐNG", "V", 10.5f, 15.5f)
 
         setupButtons()
+        setupSimpleDashboardButtons()
+        applyDashboardMode()
         observeAppUpdates()
         requestRuntimePermissionsIfNeeded()
     }
@@ -180,6 +186,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
+        applyDashboardMode()
+        renderSimpleDashboard(lastTelemetry)
         val wakeMs = ObdForegroundService.lastAccWakeMs
         if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi &&
             wakeMs > 0L && wakeMs != lastHandledAccWakeMs &&
@@ -380,6 +388,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderTelemetry(data: TelemetryData) {
+        lastTelemetry = data
+        renderSimpleDashboard(data)
         val ect = data.coolantTempC
         val ectColor = when {
             ect == null -> 0xFF38BDF8.toInt()
@@ -774,6 +784,269 @@ class MainActivity : AppCompatActivity() {
                 val msg = FuelLedgerRepository(this).addFillUp(prefs, liters, vnd, odo, etNote.text.toString())
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 showFuelLedgerDialog()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun applyDashboardMode() {
+        val showSimple = prefs.simpleBeginnerModeEnabled && !forceExpertModeInSession
+        binding.svSimpleDashboard.visibility = if (showSimple) View.VISIBLE else View.GONE
+        binding.llExpertCockpitContainer.visibility = if (showSimple) View.GONE else View.VISIBLE
+        binding.btnSwitchToSimple.visibility = if (!showSimple && prefs.simpleBeginnerModeEnabled) View.VISIBLE else View.GONE
+        if (showSimple) {
+            renderSimpleDashboard(lastTelemetry)
+        }
+    }
+
+    private fun setupSimpleDashboardButtons() {
+        binding.btnSwitchToExpert.setOnClickListener {
+            forceExpertModeInSession = true
+            applyDashboardMode()
+        }
+        binding.btnSwitchToSimple.setOnClickListener {
+            forceExpertModeInSession = false
+            applyDashboardMode()
+        }
+        binding.btnSimpleReconnect.setOnClickListener {
+            val svc = obdService ?: run { startAndBindObdService(); return@setOnClickListener }
+            if (svc.connectionState.value == ConnectionState.DISCONNECTED || svc.connectionState.value == ConnectionState.ERROR) {
+                svc.startConnection()
+                Toast.makeText(this, "Đang kết nối lại cổng OBD2...", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Cổng OBD2 đang hoạt động bình thường", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnSimplePreTrip.setOnClickListener {
+            val summary = LocalVoiceCommandRouter.buildPreTripCheckSummary(this, lastTelemetry)
+            runCatching {
+                startService(
+                    Intent(this, ObdForegroundService::class.java)
+                        .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
+                        .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, summary)
+                )
+            }
+            AlertDialog.Builder(this)
+                .setTitle("🩺 Kiểm tra xe trước khi đi xa")
+                .setMessage(summary)
+                .setPositiveButton("Đã hiểu", null)
+                .show()
+        }
+        binding.btnSimpleMarkOil.setOnClickListener {
+            val odo = prefs.totalOdoKm
+            if (odo > 0f) {
+                prefs.lastOilChangeKm = odo
+                Toast.makeText(this, "Đã ghi nhận thay dầu tại mốc ${odo.toInt()} km!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Đã đánh dấu vừa thay dầu! Anh có thể cập nhật số km ODO trong Cài đặt.", Toast.LENGTH_SHORT).show()
+            }
+            renderSimpleDashboard(lastTelemetry)
+        }
+        binding.btnSimpleMarkTire.setOnClickListener {
+            prefs.lastTireCheckMs = System.currentTimeMillis()
+            Toast.makeText(this, "Đã ghi nhận vừa kiểm tra/bơm 4 lốp hôm nay! Em sẽ nhắc lại sau 14 ngày.", Toast.LENGTH_SHORT).show()
+            renderSimpleDashboard(lastTelemetry)
+        }
+        binding.btnSimpleGas.setOnClickListener {
+            openMapSearch("cây xăng gần nhất")
+        }
+        binding.btnSimpleGarage.setOnClickListener {
+            openMapSearch("gara sửa ô tô gần nhất")
+        }
+        binding.btnSimpleFindCar.setOnClickListener {
+            val lat = prefs.lastParkedLat
+            val lon = prefs.lastParkedLon
+            if (lat == 0.0 && lon == 0.0) {
+                Toast.makeText(this, "Chưa có tọa độ đỗ xe nào được lưu (chuyến nào có GPS lúc tắt máy sẽ tự ghim).", Toast.LENGTH_LONG).show()
+            } else {
+                runCatching {
+                    val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon(Vị trí đỗ xe Fadil)")
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                }.onFailure {
+                    Toast.makeText(this, "Không mở được ứng dụng bản đồ.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        binding.btnSimpleRescue.setOnClickListener {
+            showRescueBookDialog()
+        }
+    }
+
+    private fun openMapSearch(query: String) {
+        runCatching {
+            val uri = Uri.parse("geo:0,0?q=${Uri.encode(query)}")
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        }.onFailure {
+            Toast.makeText(this, "Không mở được ứng dụng bản đồ để tìm $query.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun renderSimpleDashboard(data: TelemetryData?) {
+        if (binding.svSimpleDashboard.visibility != View.VISIBLE) return
+
+        // 1. Trạng thái Đèn Giao Thông (ẩn hoàn toàn rác -- ở chế độ OXPRO Độc lập)
+        when {
+            data == null || data.isOxproStandalone -> {
+                binding.tvSimpleHealthIcon.text = "🟢"
+                binding.tvSimpleHealthTitle.text = "OXPRO Độc lập • Sẵn sàng"
+                binding.tvSimpleHealthTitle.setTextColor(0xFF4ADE80.toInt())
+                val spd = data?.speedKmh?.let { "Tốc độ GPS: $it km/h" } ?: "GPS & Trợ lý giọng nói đang trực"
+                binding.tvSimpleHealthSubtitle.text = "$spd • Chưa cắm cục OBD2 (vẫn dẫn đường & nhắc chống quên bình thường)"
+                binding.tvSimpleFuelEst.text = "💡 Mẹo: Nói \"lát dừng xe nhắc anh...\" để em nhắc khi tắt máy"
+                binding.cardSimpleHealth.setCardBackgroundColor(0xFF122136.toInt())
+            }
+            data.alertLevel == AlertLevel.DANGER -> {
+                binding.tvSimpleHealthIcon.text = "🔴"
+                binding.tvSimpleHealthTitle.text = "Cần dừng kiểm tra ngay!"
+                binding.tvSimpleHealthTitle.setTextColor(0xFFFCA5A5.toInt())
+                binding.tvSimpleHealthSubtitle.text = data.activeAlertText.ifBlank { "Động cơ hoặc bình điện đang báo nguy hiểm" }
+                binding.cardSimpleHealth.setCardBackgroundColor(0xFF7F1D1D.toInt())
+            }
+            data.alertLevel == AlertLevel.WARNING -> {
+                binding.tvSimpleHealthIcon.text = "🟡"
+                binding.tvSimpleHealthTitle.text = "Cần lưu ý sớm"
+                binding.tvSimpleHealthTitle.setTextColor(0xFFFDE047.toInt())
+                binding.tvSimpleHealthSubtitle.text = data.activeAlertText.ifBlank { "Có cảnh báo nhẹ — chạy dịu ga và kiểm tra khi rảnh" }
+                binding.cardSimpleHealth.setCardBackgroundColor(0xFF78350F.toInt())
+            }
+            else -> {
+                binding.tvSimpleHealthIcon.text = "🟢"
+                binding.tvSimpleHealthTitle.text = "Xe khỏe • Chạy yên tâm"
+                binding.tvSimpleHealthTitle.setTextColor(0xFF4ADE80.toInt())
+                val ectStr = data.coolantTempC?.let { "Nước mát ${it}°C" } ?: "Máy ổn định"
+                val voltStr = data.voltageV?.let { String.format(Locale.US, "Bình %.1fV", it) } ?: ""
+                binding.tvSimpleHealthSubtitle.text = listOf(ectStr, voltStr).filter { it.isNotBlank() }.joinToString(" • ")
+                binding.cardSimpleHealth.setCardBackgroundColor(0xFF122136.toInt())
+            }
+        }
+
+        if (data != null && !data.isOxproStandalone) {
+            val fuelPct = data.fuelLevelPct
+            binding.tvSimpleFuelEst.text = if (fuelPct != null) {
+                val estKm = ((fuelPct / 100.0) * 32.0 / 6.8 * 100.0).toInt().coerceAtLeast(0)
+                "⛽ Mức xăng ~$fuelPct% — Đi được khoảng $estKm km"
+            } else {
+                "⛽ Tầm chạy ước tính: Chưa đọc được mức xăng từ cổng OBD2"
+            }
+        }
+
+        // 2. Danh sách Nhắc chống quên & Bảo dưỡng
+        val bullets = mutableListOf<String>()
+        val stopNotes = prefs.getPendingStopReminders()
+        if (stopNotes.isNotEmpty()) {
+            bullets.add("🔔 Nhắc khi dừng xe: ${stopNotes.joinToString("; ")}")
+        }
+        val inspDays = DateReminderHelper.daysRemaining(prefs.inspectionDueDate)
+        if (inspDays != null) {
+            val label = when {
+                inspDays < 0 -> "⚠️ Đăng kiểm ĐÃ QUÁ HẠN ${-inspDays} ngày!"
+                inspDays <= 14 -> "🟡 Đăng kiểm còn $inspDays ngày (${prefs.inspectionDueDate})"
+                else -> "🟢 Đăng kiểm còn $inspDays ngày"
+            }
+            bullets.add(label)
+        }
+        val insDays = DateReminderHelper.daysRemaining(prefs.insuranceDueDate)
+        if (insDays != null && insDays <= 30) {
+            bullets.add(if (insDays < 0) "⚠️ Bảo hiểm ĐÃ QUÁ HẠN!" else "🟡 Bảo hiểm còn $insDays ngày")
+        }
+        if (prefs.totalOdoKm > 0f && prefs.lastOilChangeKm > 0f) {
+            val left = prefs.oilIntervalKm - (prefs.totalOdoKm - prefs.lastOilChangeKm).toInt()
+            bullets.add(if (left <= 0) "🔴 Đã đến hạn thay dầu máy!" else if (left <= 500) "🟡 Còn ~$left km thay dầu máy" else "🟢 Dầu máy còn ~$left km")
+        }
+        val tireAgeDays = if (prefs.lastTireCheckMs > 0L) ((System.currentTimeMillis() - prefs.lastTireCheckMs) / 86_400_000L).toInt() else -1
+        bullets.add(
+            when {
+                tireAgeDays < 0 -> "🛞 Chưa ghi lịch kiểm tra áp suất lốp (bấm Đã bơm lốp sau khi bơm)"
+                tireAgeDays >= 14 -> "🟡 Đã $tireAgeDays ngày chưa kiểm tra/bơm 4 lốp"
+                else -> "🟢 Đã kiểm tra lốp cách đây $tireAgeDays ngày"
+            }
+        )
+        binding.tvSimpleRemindersList.text = bullets.joinToString("\n")
+    }
+
+    private fun showRescueBookDialog() {
+        val coords = OnlineQuickLookupEngine.getBestAvailableCoords(this)
+        val coordLine = if (coords != null) {
+            String.format(Locale.US, "📍 Tọa độ hiện tại: %.5f, %.5f", coords.first, coords.second)
+        } else {
+            "📍 Chưa bắt được tọa độ GPS hiện tại"
+        }
+        val familyPhone = prefs.emergencyContactPhone.ifBlank { "Chưa lưu" }
+        val garagePhone = prefs.favoriteGaragePhone.ifBlank { "Chưa lưu" }
+
+        val guide = buildString {
+            appendLine(coordLine)
+            appendLine("👨‍👩‍👧 Người thân: $familyPhone")
+            appendLine("🔧 Gara quen: $garagePhone")
+            appendLine()
+            appendLine("1️⃣ Xịt lốp giữa đường:")
+            appendLine("• Bật đèn tam giác khẩn cấp, tấp gọn sát lề phẳng, về số P, kéo phanh tay.")
+            appendLine("• Nếu không tự thay được lốp dự phòng, gọi gara quen hoặc cứu hộ lốp lưu động.")
+            appendLine()
+            appendLine("2️⃣ Đề không nổ máy:")
+            appendLine("• Kiểm tra cần số đã ở P chưa, đạp chặt chân phanh, xoay nhẹ vô-lăng nếu bị khóa cổ.")
+            appendLine("• Nếu đèn taplo mờ/tạch tạch -> yếu bình ắc quy, cần câu bình.")
+            appendLine()
+            appendLine("3️⃣ Đèn báo ĐỎ trên taplo (nhiệt độ / nhớt / phanh):")
+            appendLine("• Tấp lề an toàn, tắt máy ngay, KHÔNG mở nắp két nước khi máy còn nóng!")
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("🆘 Sổ cứu hộ nhanh 1 chạm")
+            .setMessage(guide)
+            .setNeutralButton("✏️ Lưu số ĐT") { _, _ -> showEditEmergencyPhonesDialog() }
+
+        if (prefs.emergencyContactPhone.isNotBlank()) {
+            builder.setPositiveButton("📞 Gọi người thân") { _, _ ->
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${prefs.emergencyContactPhone}")))
+                }
+            }
+        } else {
+            builder.setPositiveButton("Đóng", null)
+        }
+
+        if (prefs.favoriteGaragePhone.isNotBlank()) {
+            builder.setNegativeButton("📞 Gọi gara quen") { _, _ ->
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${prefs.favoriteGaragePhone}")))
+                }
+            }
+        } else {
+            builder.setNegativeButton("🔧 Tìm gara gần nhất") { _, _ ->
+                openMapSearch("gara sửa ô tô gần nhất")
+            }
+        }
+        builder.show()
+    }
+
+    private fun showEditEmergencyPhonesDialog() {
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val p = (16 * resources.displayMetrics.density).toInt()
+            setPadding(p, p / 2, p, 0)
+        }
+        val etFamily = EditText(this).apply {
+            hint = "Số điện thoại người thân (vd: 0912345678)"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(prefs.emergencyContactPhone)
+        }
+        val etGarage = EditText(this).apply {
+            hint = "Số điện thoại gara / thợ quen"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(prefs.favoriteGaragePhone)
+        }
+        box.addView(etFamily)
+        box.addView(etGarage)
+
+        AlertDialog.Builder(this)
+            .setTitle("✏️ Lưu số điện thoại cứu hộ")
+            .setView(box)
+            .setPositiveButton("Lưu") { _, _ ->
+                prefs.emergencyContactPhone = etFamily.text.toString().trim()
+                prefs.favoriteGaragePhone = etGarage.text.toString().trim()
+                Toast.makeText(this, "Đã lưu số cứu hộ nhanh!", Toast.LENGTH_SHORT).show()
+                showRescueBookDialog()
             }
             .setNegativeButton("Hủy", null)
             .show()

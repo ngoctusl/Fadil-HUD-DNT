@@ -73,6 +73,40 @@ class PrefsManager(context: Context) {
         get() = prefs.getLong(KEY_LAST_TIRE_CHECK_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_TIRE_CHECK_MS, value).apply()
 
+    /** Danh sách việc cần nhắc lúc dừng xe tắt máy (mỗi dòng 1 mục). */
+    var pendingStopRemindersRaw: String
+        get() = prefs.getString(KEY_PENDING_STOP_REMINDERS, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_PENDING_STOP_REMINDERS, value).apply()
+
+    fun addStopReminder(item: String) {
+        val clean = item.trim().replace("\n", " ")
+        if (clean.isBlank()) return
+        val existing = getPendingStopReminders().toMutableList()
+        if (existing.none { it.equals(clean, ignoreCase = true) }) {
+            existing.add(clean)
+        }
+        pendingStopRemindersRaw = existing.takeLast(5).joinToString("\n")
+    }
+
+    fun getPendingStopReminders(): List<String> =
+        pendingStopRemindersRaw.lines().map { it.trim() }.filter { it.isNotBlank() }
+
+    fun consumeAllStopReminders(): List<String> {
+        val list = getPendingStopReminders()
+        if (list.isNotEmpty()) pendingStopRemindersRaw = ""
+        return list
+    }
+
+    /** Số điện thoại người thân (gọi 1 chạm trong Sổ cứu hộ nhanh). */
+    var emergencyContactPhone: String
+        get() = prefs.getString(KEY_EMERGENCY_CONTACT_PHONE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_EMERGENCY_CONTACT_PHONE, value.trim()).apply()
+
+    /** Số điện thoại gara / thợ quen (gọi 1 chạm trong Sổ cứu hộ nhanh). */
+    var favoriteGaragePhone: String
+        get() = prefs.getString(KEY_FAVORITE_GARAGE_PHONE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_FAVORITE_GARAGE_PHONE, value.trim()).apply()
+
     // --- Viền LED 4 cạnh màn hình (Cảnh báo + Nháy theo nhạc) v2.6.0 ---
     var edgeLedEnabled: Boolean
         get() = prefs.getBoolean(KEY_EDGE_LED_ENABLED, true)
@@ -883,6 +917,9 @@ class PrefsManager(context: Context) {
         private const val KEY_GROQ_PRIMARY_MODEL = "groq_primary_model"
         private const val KEY_SIMPLE_BEGINNER_MODE = "simple_beginner_mode"
         private const val KEY_LAST_TIRE_CHECK_MS = "last_tire_check_ms"
+        private const val KEY_PENDING_STOP_REMINDERS = "pending_stop_reminders"
+        private const val KEY_EMERGENCY_CONTACT_PHONE = "emergency_contact_phone"
+        private const val KEY_FAVORITE_GARAGE_PHONE = "favorite_garage_phone"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"

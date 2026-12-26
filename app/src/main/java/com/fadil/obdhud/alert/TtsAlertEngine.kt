@@ -203,6 +203,8 @@ class TtsAlertEngine(
     private var pendingRetrySpeech: String? = null
     private var ttsInitRetryCount = 0
     private var rolloffReminderSpokenThisTrip = false
+    private var handbrakeDragStartMs = 0L
+    private var handbrakeWarnedThisTrip = false
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
     private var engineStoppedSinceMs = 0L
@@ -487,6 +489,8 @@ class TtsAlertEngine(
             if (now - engineStoppedSinceMs > 120_000L) {
                 greetingSpokenThisTrip = false
                 rolloffReminderSpokenThisTrip = false
+                handbrakeDragStartMs = 0L
+                handbrakeWarnedThisTrip = false
                 crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L
@@ -543,7 +547,26 @@ class TtsAlertEngine(
             // Dự phòng thông minh khi adapter không có SW-CAN: nhắc nhẹ 1 lần duy nhất lúc xe vừa lăn bánh
             rolloffReminderSpokenThisTrip = true
             if (!prefs.startupGreetingEnabled) {
-                speak("Lăn bánh thôi ${activeOwnerName()} ơi! Nhớ thắt dây an toàn và kiểm tra cửa đóng chặt rồi nhé!")
+                speak("Lăn bánh thôi ${activeOwnerName()} ơi! Nhớ thắt dây an toàn, hạ hết phanh tay và kiểm tra cửa đóng chặt rồi nhé!")
+            }
+        }
+
+        // 0C-bis. Cảnh báo gián tiếp quên hạ phanh tay (đi chậm 5-25 km/h, đường phẳng < 2.2%, tải máy >= 45% kéo dài >= 15s)
+        if (!data.isOxproStandalone && !handbrakeWarnedThisTrip) {
+            val loadNow = data.engineLoadPct ?: 0.0
+            val slopeAbs = kotlin.math.abs(data.slopePct ?: 0.0)
+            val rpmCheck = rpm ?: 0
+            val suspectHandbrakeDrag = speed in 5..25 && loadNow >= 45.0 && slopeAbs < 2.2 && rpmCheck in 1100..2600
+            if (suspectHandbrakeDrag) {
+                if (handbrakeDragStartMs == 0L) handbrakeDragStartMs = now
+                if (now - handbrakeDragStartMs >= 15_000L) {
+                    handbrakeWarnedThisTrip = true
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("Kiểm tra phanh tay")
+                    speak("${activeOwnerName()} ơi, xe đang hơi nặng máy bất thường lúc đi chậm — kiểm tra nhanh xem đã hạ hết phanh tay chưa nhé!")
+                }
+            } else {
+                handbrakeDragStartMs = 0L
             }
         }
 
@@ -562,14 +585,10 @@ class TtsAlertEngine(
                     technicalDetail = "Điện áp ắc quy lúc đề nổ vừa tụt xuống $cStr vôn (mức khỏe chuẩn từ 10 phẩy 2 vôn trở lên). ${activeOwnerName()} nên kiểm tra bình DIN45 12V-45Ah, siết lại cọc bình và đo dòng sạc máy phát sớm kẻo khó đề giữa đường ạ."
                 )
                 if (prefs.simpleBeginnerModeEnabled) {
-                        speak("${activeOwnerName()} ơi, bình điện lúc đề máy hơi yếu một chút. Hôm nay xe vẫn đi bình thường, nhưng rảnh nhớ mang ra tiệm kiểm tra bình kẻo hôm sau khó đề nhé!")
-                    } else {
-                        if (prefs.simpleBeginnerModeEnabled) {
-                        speak("${activeOwnerName()} ơi, bình điện lúc đề máy hơi yếu một chút. Hôm nay xe vẫn đi bình thường, nhưng rảnh nhớ mang ra tiệm kiểm tra bình kẻo hôm sau khó đề nhé!")
-                    } else {
-                        speak("${activeOwnerName()} ơi, lúc vừa đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh ${activeOwnerName()} cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
-                    }
-                    }
+                    speak("${activeOwnerName()} ơi, bình điện lúc đề máy hơi yếu một chút. Hôm nay xe vẫn đi bình thường, nhưng rảnh nhớ mang ra tiệm kiểm tra bình kẻo hôm sau khó đề nhé!")
+                } else {
+                    speak("${activeOwnerName()} ơi, lúc vừa đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh ${activeOwnerName()} cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
+                }
             }
         }
 
@@ -987,7 +1006,11 @@ class TtsAlertEngine(
                     prefs.lastParkedLon = lon
                     prefs.lastParkedTimeMs = now
                 }
-                speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính và nhìn lại hàng ghế sau nhé — em đã ghim sẵn chỗ đỗ xe rồi!")
+                val stopNotes = prefs.consumeAllStopReminders()
+                val noteSuffix = if (stopNotes.isNotEmpty()) {
+                    " À, lúc nãy dặn em nhắc việc này lúc dừng xe: ${stopNotes.joinToString("; ")} nhé!"
+                } else ""
+                speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính và nhìn lại hàng ghế sau nhé — em đã ghim sẵn chỗ đỗ xe rồi!$noteSuffix")
             }
         }
 
@@ -1604,6 +1627,8 @@ class TtsAlertEngine(
         highRpmHits = 0
         greetingSpokenThisTrip = false
         rolloffReminderSpokenThisTrip = false
+        handbrakeDragStartMs = 0L
+        handbrakeWarnedThisTrip = false
         crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L

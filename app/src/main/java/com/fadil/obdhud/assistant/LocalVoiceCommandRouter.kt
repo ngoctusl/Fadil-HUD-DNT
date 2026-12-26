@@ -450,6 +450,55 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "Bây giờ là $timeStr, $dateStr.", shouldAutoMinimize = false)
         }
 
+        // 6C-1. Nhắc việc lúc dừng xe / tắt máy (chống quên đồ trong cốp, đón con, mua đồ...)
+        val stopRemindTriggers = listOf("lát dừng xe nhắc", "khi nào dừng xe nhắc", "dừng xe nhớ nhắc", "dừng xe nhắc", "về tới nhà nhắc", "tắt máy nhắc", "xuống xe nhắc")
+        if (stopRemindTriggers.any { lower.contains(it) }) {
+            val idxNhac = lower.indexOf("nhắc")
+            val rawTask = if (idxNhac >= 0) rawText.substring(idxNhac + 4).trim() else ""
+            val cleanTask = rawTask
+                .replace(Regex("^(anh|em|mình|tôi|chú|bác|bạn|nhớ|giúp|hộ|với)\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("^(anh|em|mình|tôi|nhớ)\s+", RegexOption.IGNORE_CASE), "")
+                .trim(' ', '.', ',', '!', '?')
+            return if (cleanTask.isBlank()) {
+                CommandResult(true, "Anh muốn lát dừng xe em nhắc việc gì ạ? Cứ nói ví dụ: lát dừng xe nhắc anh lấy đồ trong cốp nhé!", shouldAutoMinimize = false)
+            } else {
+                PrefsManager(context).addStopReminder(cleanTask)
+                CommandResult(true, "Đã ghi nhớ! Lát dừng xe tắt máy em sẽ tự nhắc: $cleanTask.", shouldAutoMinimize = false)
+            }
+        }
+
+        // 6C-2. Kiểm tra tổng thể xe trước khi đi xa (3 câu tiếng Việt đời thường)
+        if (lower.contains("kiểm tra xe trước khi đi xa") || lower.contains("kiểm tra xe đi xa") ||
+            lower.contains("khám xe đi xa") || lower.contains("xe đi xa được không") ||
+            lower.contains("kiểm tra tổng thể xe")) {
+            val summary = buildPreTripCheckSummary(context, telemetry)
+            return CommandResult(true, summary, shouldAutoMinimize = false)
+        }
+
+        // 6C-3. Gọi nhanh người thân / gara quen (1 chạm ACTION_DIAL)
+        if (lower.contains("gọi người thân") || lower.contains("gọi số khẩn cấp")) {
+            val phone = PrefsManager(context).emergencyContactPhone
+            if (phone.isBlank()) {
+                return CommandResult(true, "Chưa lưu số người thân. Anh mở mục Cứu hộ nhanh trên màn hình chính để lưu số nhé!", shouldAutoMinimize = false)
+            }
+            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val ok = tryStartActivity(context, dialIntent)
+            return CommandResult(true, if (ok) "Đang mở quay số gọi người thân." else "Không mở được trình gọi điện trên màn hình.", shouldAutoMinimize = ok)
+        }
+        if (lower.contains("gọi gara quen") || lower.contains("gọi thợ quen") || lower.contains("gọi tiệm sửa xe")) {
+            val phone = PrefsManager(context).favoriteGaragePhone
+            if (phone.isBlank()) {
+                return CommandResult(true, "Chưa lưu số gara quen. Anh mở mục Cứu hộ nhanh trên màn hình chính để lưu số nhé!", shouldAutoMinimize = false)
+            }
+            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val ok = tryStartActivity(context, dialIntent)
+            return CommandResult(true, if (ok) "Đang mở quay số gọi gara quen." else "Không mở được trình gọi điện trên màn hình.", shouldAutoMinimize = ok)
+        }
+
         // 6D. Tìm vị trí đỗ xe gần nhất đã lưu bằng GPS
         if (lower.contains("xe đỗ ở đâu") || lower.contains("vị trí đỗ xe") || lower.contains("tìm xe")) {
             val prefs = PrefsManager(context)
@@ -2071,5 +2120,83 @@ object LocalVoiceCommandRouter {
             )
         }
         return result.replace(REGEX_WHITESPACE, " ").trim()
+    }
+
+    /**
+     * Tổng hợp kiểm tra xe trước khi đi xa trong 3 câu tiếng Việt đời thường, dễ hiểu cho người mới lái.
+     */
+    fun buildPreTripCheckSummary(context: Context, telemetry: TelemetryData?): String {
+        val prefs = PrefsManager(context)
+        val issues = mutableListOf<String>()
+        val okParts = mutableListOf<String>()
+
+        // 1. Sức khỏe máy & điện (OBD2 hoặc chế độ OXPRO)
+        val sentence1 = when {
+            telemetry == null || telemetry.isOxproStandalone -> {
+                "Hiện xe đang chạy chế độ OXPRO độc lập chưa cắm cổng OBD2 nên em chưa đọc được nước máy và bình điện."
+            }
+            else -> {
+                val ect = telemetry.coolantTempC
+                val volt = telemetry.voltageV
+                if (ect != null && ect >= prefs.ectWarnTempC) {
+                    issues.add("nước làm mát hơi nóng (${ect}°C)")
+                } else if (ect != null) {
+                    okParts.add("máy mát ổn định (${ect}°C)")
+                }
+                if (volt != null && volt < prefs.voltAccMin) {
+                    issues.add("bình điện hơi yếu (${String.format(Locale.US, "%.1f", volt)}V)")
+                } else if (volt != null) {
+                    okParts.add("bình điện khỏe (${String.format(Locale.US, "%.1f", volt)}V)")
+                }
+                val fuelPct = telemetry.fuelLevelPct
+                if (fuelPct != null) {
+                    val estKm = ((fuelPct / 100.0) * 32.0 / 6.8 * 100.0).toInt().coerceAtLeast(0)
+                    if (estKm < 80) {
+                        issues.add("xăng còn ít (đi được khoảng $estKm cây)")
+                    } else {
+                        okParts.add("xăng đi được khoảng $estKm cây")
+                    }
+                }
+                if (issues.isEmpty()) {
+                    "Kiểm tra nhanh xe ổn: ${okParts.ifEmpty { listOf("động cơ vận hành bình thường") }.joinToString(", ")}."
+                } else {
+                    "Lưu ý trước khi đi xa: ${issues.joinToString(", ")}."
+                }
+            }
+        }
+
+        // 2. Bảo dưỡng, lốp & giấy tờ
+        val remindItems = mutableListOf<String>()
+        val inspDays = DateReminderHelper.daysRemaining(prefs.inspectionDueDate)
+        if (inspDays != null && inspDays <= 14) {
+            remindItems.add(if (inspDays < 0) "đăng kiểm đã quá hạn" else "đăng kiểm còn $inspDays ngày")
+        }
+        val insDays = DateReminderHelper.daysRemaining(prefs.insuranceDueDate)
+        if (insDays != null && insDays <= 14) {
+            remindItems.add(if (insDays < 0) "bảo hiểm đã quá hạn" else "bảo hiểm còn $insDays ngày")
+        }
+        if (prefs.totalOdoKm > 0f && prefs.lastOilChangeKm > 0f) {
+            val oilLeft = prefs.oilIntervalKm - (prefs.totalOdoKm - prefs.lastOilChangeKm).toInt()
+            if (oilLeft <= 500) {
+                remindItems.add(if (oilLeft <= 0) "đã đến hạn thay dầu máy" else "còn khoảng $oilLeft cây nữa thay dầu máy")
+            }
+        }
+        val tireAgeDays = if (prefs.lastTireCheckMs > 0L) ((System.currentTimeMillis() - prefs.lastTireCheckMs) / 86_400_000L).toInt() else 999
+        if (tireAgeDays >= 14) {
+            remindItems.add("đã lâu chưa kiểm tra áp suất 4 lốp")
+        }
+        val sentence2 = if (remindItems.isEmpty()) {
+            "Giấy tờ đăng kiểm, bảo hiểm, dầu máy và lịch bơm lốp đều đang trong hạn an toàn."
+        } else {
+            "Về bảo dưỡng và giấy tờ: ${remindItems.joinToString(", ")}."
+        }
+
+        // 3. Lời khuyên hành động rõ ràng
+        val sentence3 = if (issues.isEmpty() && remindItems.isEmpty()) {
+            "Xe sẵn sàng lên đường, nhớ thắt dây an toàn, hạ hết phanh tay và chúc anh thượng lộ bình an!"
+        } else {
+            "Anh nên xử lý sớm các mục trên trước khi chạy đường dài cho yên tâm tuyệt đối nhé!"
+        }
+        return "$sentence1 $sentence2 $sentence3"
     }
 }
