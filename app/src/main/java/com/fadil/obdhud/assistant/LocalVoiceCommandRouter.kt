@@ -57,6 +57,8 @@ object LocalVoiceCommandRouter {
     private val REGEX_DUCK_PCT = Regex("""(?<!\d)(\d{1,3})\s*(%|phần trăm)?(?![\p{L}\p{N}])""")
     private val REGEX_SPLIT_TWO = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""")
     private val REGEX_SPLIT_APP1_CLEAN = Regex("""(?i)(?<![\p{L}\p{N}])(?:màn hình|ứng dụng|app)(?![\p{L}\p{N}])""")
+    private val REGEX_STOP_REMINDER_PREFIX_1 = Regex("^(anh|em|mình|tôi|chú|bác|bạn|nhớ|giúp|hộ|với)\\s+", RegexOption.IGNORE_CASE)
+    private val REGEX_STOP_REMINDER_PREFIX_2 = Regex("^(anh|em|mình|tôi|nhớ)\\s+", RegexOption.IGNORE_CASE)
     private val REGEX_SPLIT_APP2_CLEAN = Regex("""(?i)(?<![\p{L}\p{N}])(?:ứng dụng|app|nhé|nha|ạ|giúp anh|giúp em)(?![\p{L}\p{N}])""")
     private val REGEX_NUM_2_3 = Regex("""\d{2,3}""")
     private val REGEX_NUM_1_3 = Regex("""\d{1,3}""")
@@ -346,7 +348,7 @@ object LocalVoiceCommandRouter {
                 else -> {
                     AppUpdater.checkForUpdates(context, manual = true)
                     val appCtxUpd = context.applicationContext
-                    Thread {
+                    routerIoExecutor.execute {
                         repeat(10) {
                             runCatching { Thread.sleep(600L) }
                             val nowSt = AppUpdater.state.value
@@ -369,7 +371,7 @@ object LocalVoiceCommandRouter {
                                 return@Thread
                             }
                         }
-                    }.start()
+                    }
                     CommandResult(
                         true,
                         "Dạ ứng dụng đang ở bản v$curVer, em đang kiểm tra bản cập nhật mới nhất trên GitHub cho anh nhé!",
@@ -562,7 +564,7 @@ object LocalVoiceCommandRouter {
                 val appCtx = context.applicationContext
                 if (OnlineQuickLookupEngine.isOnline(appCtx)) {
                     // Đọc câu yêu cầu đợi ngay lập tức, sau đó tìm tọa độ chính xác trên mạng rồi ưu tiên mở Vietmap Live
-                    Thread {
+                    routerIoExecutor.execute {
                         val found = runCatching {
                             OnlineQuickLookupEngine.findNearestPlace(appCtx, dest, preferNearby = isNearbySearch)
                         }.getOrNull()
@@ -597,7 +599,7 @@ object LocalVoiceCommandRouter {
                             }
                             onAsyncStatus?.invoke("🗺️ Dẫn đường $openedApp", msg, true)
                         }
-                    }.start()
+                    }
                     return CommandResult(
                         handled = true,
                         spokenReply = "Để em tra địa chỉ $dest cho chuẩn rồi mở dẫn đường ngay, đợi em vài giây nhé!",
@@ -937,8 +939,8 @@ object LocalVoiceCommandRouter {
             val idxNhac = lower.indexOf("nhắc")
             val rawTask = if (idxNhac >= 0) rawText.substring(idxNhac + 4).trim() else ""
             val cleanTask = rawTask
-                .replace(Regex("^(anh|em|mình|tôi|chú|bác|bạn|nhớ|giúp|hộ|với)\\s+", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("^(anh|em|mình|tôi|nhớ)\\s+", RegexOption.IGNORE_CASE), "")
+                .replace(REGEX_STOP_REMINDER_PREFIX_1, "")
+                .replace(REGEX_STOP_REMINDER_PREFIX_2, "")
                 .trim(' ', '.', ',', '!', '?')
             return if (cleanTask.isBlank()) {
                 CommandResult(true, "Anh muốn lát dừng xe em nhắc việc gì ạ? Cứ nói ví dụ: lát dừng xe nhắc anh lấy đồ trong cốp nhé!", shouldAutoMinimize = false)
@@ -3050,7 +3052,7 @@ object LocalVoiceCommandRouter {
         if (query.isNotBlank()) {
             // Tìm nhanh videoId đầu tiên ở luồng nền rồi mở thẳng link watch?v=... để TỰ PHÁT NGAY như Kiki
             val appCtx = context.applicationContext
-            Thread {
+            routerIoExecutor.execute {
                 val videoId = runCatching { fetchFirstYouTubeVideoId(query) }.getOrNull()
                 mainHandler.post {
                     if (!videoId.isNullOrBlank()) {
@@ -3092,7 +3094,7 @@ object LocalVoiceCommandRouter {
                     ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                     tryStartActivity(appCtx, webIntent)
                 }
-            }.start()
+            }
             return true
         }
 

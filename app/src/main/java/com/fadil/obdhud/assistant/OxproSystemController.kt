@@ -95,30 +95,61 @@ object OxproSystemController {
         return runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
     }
 
-    fun openAccessibilitySettings(context: Context) {
-        runCatching {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun openSettingsSafe(context: Context, primaryIntent: Intent, fallbackToast: String) {
+        val opened = runCatching {
+            val prepared = Intent(primaryIntent).apply {
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-        }
+            if (prepared.resolveActivity(context.packageManager) == null) return@runCatching false
+            context.startActivity(prepared)
+            true
+        }.getOrDefault(false)
+        if (opened) return
+
+        val openedGeneral = runCatching {
+            val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+            true
+        }.getOrDefault(false)
+        android.widget.Toast.makeText(
+            context,
+            if (openedGeneral) fallbackToast else "Bản ROM đầu OXPRO này không mở trực tiếp được mục cài đặt này ạ.",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        openSettingsSafe(
+            context,
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            "Anh mở Cài đặt → Hỗ trợ tiếp cận (Trợ năng) để bật Fadil HUD nhé!"
+        )
     }
 
     fun openUsageStatsSettings(context: Context) {
-        runCatching {
-            val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
+        openSettingsSafe(
+            context,
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+            "Anh mở Cài đặt → Quyền truy cập dữ liệu sử dụng để bật Fadil HUD nhé!"
+        )
     }
 
     fun openWriteSettingsPermission(context: Context) {
-        runCatching {
-            val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
+        val direct = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+        val ok = runCatching {
+            if (context !is android.app.Activity) direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (direct.resolveActivity(context.packageManager) == null) return@runCatching false
+            context.startActivity(direct)
+            true
+        }.getOrDefault(false)
+        if (!ok) {
+            openSettingsSafe(
+                context,
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS),
+                "Anh mở Cài đặt → Sửa đổi cài đặt hệ thống để cấp quyền chỉnh độ sáng cho Fadil HUD nhé!"
+            )
         }
     }
 
@@ -131,12 +162,11 @@ object OxproSystemController {
     }
 
     fun openNotificationListenerSettings(context: Context) {
-        runCatching {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
+        openSettingsSafe(
+            context,
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+            "Anh mở Cài đặt → Quyền truy cập thông báo để bật Fadil HUD nhé!"
+        )
     }
 
     fun isDeviceAdminEnabled(context: Context): Boolean {
@@ -225,12 +255,11 @@ object OxproSystemController {
     }
 
     fun openNotificationPolicySettings(context: Context) {
-        runCatching {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
+        openSettingsSafe(
+            context,
+            Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+            "Anh mở Cài đặt → Không làm phiền để cấp quyền cho Fadil HUD nhé!"
+        )
     }
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {

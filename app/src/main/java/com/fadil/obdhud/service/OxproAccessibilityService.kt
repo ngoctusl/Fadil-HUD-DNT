@@ -38,6 +38,16 @@ class OxproAccessibilityService : AccessibilityService() {
         isConnected = true
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (instance === this) {
+            instance = null
+        }
+        isConnected = false
+        clearForceStopState()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         if (instance === this) {

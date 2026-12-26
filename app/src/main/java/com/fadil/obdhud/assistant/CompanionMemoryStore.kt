@@ -116,7 +116,7 @@ class CompanionMemoryStore(context: Context) {
         if (gapMs in 1L..300_000L) {
             return prev to gapMs
         }
-        val today = dayFmt.format(Date(now))
+        val today = synchronized(dayFmt) { dayFmt.format(Date(now)) }
         val todayCount = if (prev.lastBootDate == today) prev.bootCountToday + 1 else 1
         val next = prev.copy(
             totalBootCount = prev.totalBootCount + 1,
@@ -131,7 +131,7 @@ class CompanionMemoryStore(context: Context) {
     fun recordCompletedTrip(stats: TripStats) {
         if (stats.distanceKm < 0.5) return
         val prev = load()
-        val today = dayFmt.format(Date())
+        val today = synchronized(dayFmt) { dayFmt.format(Date()) }
         save(
             prev.copy(
                 lastTripKm = stats.distanceKm,
