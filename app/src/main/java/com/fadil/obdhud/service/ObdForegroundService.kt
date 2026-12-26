@@ -200,6 +200,8 @@ class ObdForegroundService : Service() {
     }
 
     private fun handleAccWakeSequence(fromSuspendJump: Boolean = false) {
+        // Tự khôi phục kết nối cầu IPC Canbus/MCU FYT nếu com.syu.ms bị khởi động lại sau ngủ sâu S3
+        runCatching { FytSyuCanbusBridge.connect(this) }
         val now = System.currentTimeMillis()
         val sleptSnapshotMs = ttsEngine.peekElapsedSinceAccSleep(now)
         if (now - lastAccWakeMs < 8_000L) {

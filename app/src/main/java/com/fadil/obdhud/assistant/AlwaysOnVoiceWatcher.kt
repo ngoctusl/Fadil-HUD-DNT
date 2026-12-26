@@ -222,6 +222,7 @@ class AlwaysOnVoiceWatcher(
         var utterancePos = 0
         var lastVoicedUtterancePos = 0
         var zeroFramesStreak = 0
+        var shortReadStreak = 0
         var lastZeroRecoveryMs = 0L
         var musicNoiseFloor = 180f
         var musicSeenInUtterance = false
@@ -352,12 +353,14 @@ class AlwaysOnVoiceWatcher(
                     }
                     recorder = rec
                     zeroFramesStreak = 0
+                    shortReadStreak = 0
                     sileroVad.resetState()
                     reportMicState(MicVisualState.STANDBY)
                 }
 
                 val activeRec = recorder ?: continue
                 if (activeRec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    shortReadStreak = 0
                     releaseRecorder()
                     resetCapture()
                     reportMicState(MicVisualState.DISCONNECTED)
@@ -369,6 +372,7 @@ class AlwaysOnVoiceWatcher(
                 val read = activeRec.read(frameBuf, 0, frameBuf.size)
                 if (read < 0) {
                     // Mic bị Camera 360 / hệ thống thu hồi -> xoay sang nguồn mic kế tiếp & tự kết nối lại ngay
+                    shortReadStreak = 0
                     audioSourceIdx = (audioSourceIdx + 1) % 3
                     releaseRecorder()
                     resetCapture()
@@ -378,9 +382,22 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
                 if (read < chunkSamples) {
-                    delay(35L)
+                    shortReadStreak++
+                    if (shortReadStreak >= 40) {
+                        // Audio HAL trả 0 liên tục sau cuộc gọi Bluetooth / ZLink / Cam 360 -> tự khởi tạo lại AudioRecord
+                        shortReadStreak = 0
+                        audioSourceIdx = (audioSourceIdx + 1) % 3
+                        releaseRecorder()
+                        resetCapture()
+                        reportMicState(MicVisualState.DISCONNECTED)
+                        emitMicLevel(0f, force = true)
+                        delay(700L)
+                    } else {
+                        delay(35L)
+                    }
                     continue
                 }
+                shortReadStreak = 0
 
                 // 1) Giữ nguyên luồng mic thô tự nhiên (KHÔNG lọc, KHÔNG cắt ngưỡng) cho hiệu ứng LED/HUD khi không bật nhạc
                 val rawRms = computeRms(frameBuf, read)

@@ -299,9 +299,10 @@ object FytSyuCanbusBridge {
         }
     }
 
-    fun setMcuVolumeIpc(level0To36: Int): Boolean {
+    fun setMcuVolumeIpc(level: Int): Boolean {
         val mod = soundModule ?: return false
-        val clamped = level0To36.coerceIn(0, 36)
+        val maxVol = com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuMax.coerceIn(30, 100)
+        val clamped = level.coerceIn(0, maxVol)
         val ok = sendModuleCmd(mod, 0, intArrayOf(clamped))
         if (ok) liveMcuVolume = clamped
         return ok
@@ -312,7 +313,8 @@ object FytSyuCanbusBridge {
         val count = steps.coerceIn(1, 10)
         val cur = liveMcuVolume
         if (cur != null) {
-            val target = (if (isRaise) cur + count else cur - count).coerceIn(0, 36)
+            val maxVol = com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuMax.coerceIn(30, 100)
+            val target = (if (isRaise) cur + count else cur - count).coerceIn(0, maxVol)
             return setMcuVolumeIpc(target)
         }
         // Chuẩn FYT FinalSound.C_VOL = 0: -1 = VOL+, -2 = VOL-
@@ -360,7 +362,10 @@ object FytSyuCanbusBridge {
     }
 
     fun connect(context: Context): Boolean {
-        if (isConnected) return true
+        if (isConnected && toolkitBinder?.isBinderAlive == true) return true
+        if (isConnected) {
+            disconnect()
+        }
         val appCtx = context.applicationContext
         boundContext = appCtx
         val candidates = mutableListOf<Intent>()
