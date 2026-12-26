@@ -69,7 +69,7 @@ object OnlineQuickLookupEngine {
     private val REGEX_SENTENCE_SPLIT = Regex("""(?<=[.!?])\s+""")
     private val PLACE_QUERY_REPLACEMENTS = listOf(
         Regex("""(?i)(?<![\p{L}\p{N}])(gần đây|gần nhất|quanh đây|xung quanh|cho anh|cho em|cho mình|giúp anh|giúp mình|với|nhé|nha|ạ)(?![\p{L}\p{N}])""") to " ",
-        Regex("""(?i)(?<![\p{L}\p{N}])cây xăng(?![\p{L}\p{N}])""") to "trạm xăng",
+        Regex("""(?i)(?<![\p{L}\p{N}])(cây xăng|cái xăng|chỗ xăng|đổ xăng|bơm xăng|bán xăng|xăng dầu)(?![\p{L}\p{N}])""") to "trạm xăng",
         Regex("""(?i)(?<![\p{L}\p{N}])quán ăn(?![\p{L}\p{N}])""") to "nhà hàng quán ăn",
         Regex("""(?i)(?<![\p{L}\p{N}])sửa xe(?![\p{L}\p{N}])""") to "gara ô tô"
     )
@@ -214,6 +214,29 @@ object OnlineQuickLookupEngine {
             return prefs.lastParkedLat to prefs.lastParkedLon
         }
         return null
+    }
+
+    /**
+     * Tóm tắt ngắn vị trí GPS hiện có (không chặn mạng) để bơm vào ngữ cảnh AI (Groq / Gemini),
+     * đảm bảo AI luôn biết xe đã có tọa độ GPS thật và không bao giờ báo "chưa có vị trí".
+     */
+    fun getCompactLocationForAi(context: Context): String {
+        val coords = getBestAvailableCoords(context)
+        val area = cachedWeather?.placeName?.takeIf { it.isNotBlank() }
+        return when {
+            area != null && coords != null -> String.format(
+                Locale.US,
+                "khu vực %s (GPS %.5f, %.5f)",
+                area, coords.first, coords.second
+            )
+            coords != null -> String.format(
+                Locale.US,
+                "GPS trực tiếp %.5f, %.5f",
+                coords.first, coords.second
+            )
+            area != null -> "khu vực $area"
+            else -> ""
+        }
     }
 
     /**

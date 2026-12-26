@@ -197,6 +197,8 @@ object HeadlessGeminiApiEngine {
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
             val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
             if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")
+            val locCtx = OnlineQuickLookupEngine.getCompactLocationForAi(context)
+            if (locCtx.isNotBlank()) append("Vị trí GPS thực tế của xe: $locCtx. ")
             val weatherCtx = OnlineQuickLookupEngine.getCompactWeatherForAi()
             if (weatherCtx.isNotBlank()) append("Ngữ cảnh thời tiết thực tế: $weatherCtx. ")
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
@@ -210,6 +212,7 @@ object HeadlessGeminiApiEngine {
                 append("Cảnh báo sức khỏe xe gần nhất trong chuyến đi: $symptom. ")
             }
             append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường. ")
+            append("QUY TẮC BẮT BUỘC: TUYỆT ĐỐI KHÔNG BAO GIỜ hỏi ngược lại chủ xe hoặc nói 'chưa nhận được vị trí / chưa có thông số' đối với thông tin hệ thống đã có sẵn (GPS, vị trí, tốc độ, xăng, nhiệt độ, thời tiết, ứng dụng). Khi chủ xe cần tìm địa điểm gần nhất hoặc dẫn đường (cây xăng, quán ăn, gara, nhà thuốc... kể cả nhận dạng giọng nói méo chữ như 'cái xăng' = 'cây xăng'), KHÔNG ĐƯỢC từ chối hay bảo tự tìm — hãy báo đang mở bản đồ dẫn đường ngay và LUÔN gắn thẻ [CMD:MAP:tên địa điểm] hoặc [CMD:VIETMAP:tên địa điểm]. ")
             append("Nếu người lái muốn thực hiện thao tác thật trên xe (kể cả nói bóng gió tự nhiên như 'chói mắt quá', 'vặn nhỏ nhạc', 'nhớ giúp anh...', 'mở nhạc chill'), hãy trả lời tự nhiên rồi gắn ĐÚNG 1 thẻ lệnh ở cuối câu: ")
             append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], [CMD:CLOSE_CURRENT:], [CMD:OXPRO:HOME|BACK|RECENTS|SPLIT|NOTIF|SCREENSHOT|CLEAN_RAM|SCREEN_OFF|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLICK:tên nút], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:MEM:chuyện vui/thông tin quan trọng của người đang nói], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Nếu người nói vừa kể chuyện vui hoặc chi tiết cá nhân đáng nhớ, hãy âm thầm gắn [CMD:MEM:...] ở cuối câu. Không giải thích về thẻ lệnh.")
         }

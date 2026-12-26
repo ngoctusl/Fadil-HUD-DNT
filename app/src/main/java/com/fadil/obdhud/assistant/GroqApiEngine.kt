@@ -285,19 +285,28 @@ object GroqApiEngine {
             carParts.add(String.format(Locale.US, "Chuyến %.1fkm (%d phút)", tripStats.distanceKm, tripStats.durationSec / 60))
         }
         runCatching {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-            if (am != null) {
-                val vCur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-                val vMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                val vPct = ((vCur * 100f) / vMax).toInt().coerceIn(0, 100)
-                carParts.add("Âm lượng loa $vCur/$vMax ($vPct%)")
+            val mcuVol = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume
+            if (mcuVol != null) {
+                val mcuMax = com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+                val vPct = kotlin.math.round((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+                carParts.add("Âm lượng loa MCU $mcuVol/$mcuMax ($vPct%)")
+            } else {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                if (am != null) {
+                    val vCur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                    val vMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val vPct = kotlin.math.round((vCur * 100f) / vMax.toFloat()).toInt().coerceIn(0, 100)
+                    carParts.add("Âm lượng loa $vCur/$vMax ($vPct%)")
+                }
             }
             val bRaw = android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
             if (bRaw >= 0) {
-                val bPct = ((bRaw * 100f) / 255f).toInt().coerceIn(0, 100)
+                val bPct = kotlin.math.round((bRaw * 100f) / 255f).toInt().coerceIn(0, 100)
                 carParts.add("Độ sáng màn hình $bPct%")
             }
         }
+        val locCtx = OnlineQuickLookupEngine.getCompactLocationForAi(context)
+        if (locCtx.isNotBlank()) carParts.add("Vị trí xe: $locCtx")
         runCatching {
             val upSt = com.fadil.obdhud.updater.AppUpdater.state.value
             val curV = com.fadil.obdhud.BuildConfig.VERSION_NAME
@@ -320,7 +329,8 @@ object GroqApiEngine {
             "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG dùng markdown, KHÔNG dùng emoji, KHÔNG viết suy luận <think>. " +
             (if (prefs.simpleBeginnerModeEnabled) "Chủ xe không rành kỹ thuật ô tô: dùng tiếng Việt đời thường dễ hiểu, KHÔNG dùng thuật ngữ kỹ thuật như ECT, OBD2, STFT, LTFT, MAP, Mode 03 trừ khi được hỏi kỹ; nếu có sự cố luôn trả lời theo 3 bước ngắn: đi tiếp được không, 1 việc làm ngay, và gợi ý tìm gara hoặc cây xăng. " else "") +
             "Dữ liệu xe hiện tại: ${carParts.joinToString(", ")}. " +
-            "Khi nhận dạng giọng nói có lỗi chính tả tiếng Việt, hãy tự suy luận đúng ý (ví dụ: 'à line', 'việt mép', 'biệt mép' là Vietmap Live; 'dinh em m p ba', 'rinh mp3' là Zing MP3; 'iu túp' là YouTube). " +
+            "QUY TẮC BẮT BUỘC: TUYỆT ĐỐI KHÔNG BAO GIỜ hỏi ngược lại chủ xe hoặc nói 'chưa nhận được vị trí / chưa có dữ liệu' đối với thông tin hệ thống đã có sẵn (GPS, vị trí, tốc độ, xăng, nhiệt độ, thời tiết, ứng dụng). Khi chủ xe cần tìm địa điểm gần nhất hoặc dẫn đường (cây xăng, quán ăn, gara, nhà thuốc... kể cả khi nhận dạng giọng nói méo chữ như 'cái xăng' = 'cây xăng'), KHÔNG ĐƯỢC từ chối hay bảo chủ xe tự tìm — hãy trả lời ngắn gọn đang mở bản đồ dẫn đường ngay và LUÔN gắn thẻ [CMD:VIETMAP:tên địa điểm] hoặc [CMD:MAP:tên địa điểm] (ví dụ [CMD:MAP:cây xăng gần nhất]). " +
+            "Khi nhận dạng giọng nói có lỗi chính tả tiếng Việt, hãy tự suy luận đúng ý (ví dụ: 'cái xăng' là cây xăng; 'à line', 'việt mép', 'biệt mép' là Vietmap Live; 'dinh em m p ba', 'rinh mp3' là Zing MP3; 'iu túp' là YouTube). " +
             "Nếu người lái muốn mở app, dẫn đường, nghe nhạc hoặc đóng app trên đầu OXPRO, hãy trả lời tự nhiên ngắn gọn rồi gắn 1 đến 2 thẻ lệnh cuối câu (bên trong thẻ CHỈ ghi tên địa điểm hoặc tên bài/thể loại thật gọn 2-5 từ, TUYỆT ĐỐI KHÔNG chép cả câu nói của người lái vào thẻ!): " +
             "[CMD:VIETMAP:địa điểm] (dẫn đường bằng Vietmap Live), [CMD:MAP:địa điểm] (dẫn đường bằng Google Maps), " +
             "[CMD:ZING:từ khóa nhạc] (phát nhạc ẩn trên Zing MP3), [CMD:YT:từ khóa] (mở nhạc/video trên YouTube), " +
