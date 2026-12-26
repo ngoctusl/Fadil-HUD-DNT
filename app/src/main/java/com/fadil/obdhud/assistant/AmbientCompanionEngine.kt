@@ -486,6 +486,38 @@ class AmbientCompanionEngine(
         // NHÓM 4: THÔNG TIN KHÁC (Đầu OXPRO RAM/nhiệt, giờ ăn uống, lái đêm, cabin yên ắng)
         // =========================================================================
 
+        // 4.0. Nhắc chủ động theo THỜI TIẾT thực tế (mưa đường trơn, sương mù, nắng gắt) khi đang chạy
+        val weather = OnlineQuickLookupEngine.getCachedWeatherContext()
+        if (weather != null && isCurrentlyMoving && speed >= 15) {
+            val isRain = weather.weatherCode in 51..67 || weather.weatherCode in 80..99
+            val isFog = weather.weatherCode in 45..48
+            val isHot = weather.tempC >= 36
+            if (isRain || isFog || isHot) {
+                if (canSpeakCategory("weather_tip", now, categoryCooldownMs = 45 * 60_000L, globalCooldownMs = 210_000L)) {
+                    val msg = when {
+                        isRain -> "Ngoài trời đang có mưa $who ơi, đường dễ trơn trượt nên nhớ giữ khoảng cách xa hơn và kiểm tra cần gạt mưa nhé!"
+                        isFog -> "Khu vực này đang có sương mù đấy $who ạ, nhớ bật đèn gầm sương mù và chạy chậm quan sát kỹ nhé!"
+                        else -> "Ngoài trời đang nắng gắt khoảng ${weather.tempC} độ C $who ạ, nhớ chỉnh điều hòa dễ chịu và uống đủ nước nhé!"
+                    }
+                    emitProactive("weather_tip", now, msg)
+                    return
+                }
+            }
+        }
+
+        // 4.0B. Nhắc đổ xăng chủ động kèm gợi ý tìm cây xăng khi mức nhiên liệu thấp (<= 15%)
+        val fuelPct = data.fuelLevelPct
+        if (fuelPct != null && fuelPct in 1..15) {
+            if (canSpeakCategory("low_fuel_suggest", now, categoryCooldownMs = 25 * 60_000L, globalCooldownMs = 180_000L)) {
+                emitProactive(
+                    "low_fuel_suggest",
+                    now,
+                    "Xăng trong bình chỉ còn khoảng $fuelPct phần trăm thôi $who ơi! Cần em chỉ đường tới cây xăng gần nhất không ạ?"
+                )
+                return
+            }
+        }
+
         // 4A. Đầu OXPRO RAM thấp hoặc hơi nóng -> gợi ý dọn bộ nhớ chủ động
         val freeRam = data.freeRamPct
         val huTemp = data.headUnitTempC

@@ -66,8 +66,14 @@ class HeadlessVoiceAssistant(
     private var awaitingAsyncNetworkReply = false
     private var activeTurnSpeaker: String? = null
     private var busyReleaseRunnable: Runnable? = null
+    private val prefs by lazy { PrefsManager(context.applicationContext) }
     private val aiNetworkExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "Fadil-VoiceNet").apply { isDaemon = true }
+    }
+
+    private fun runOnAiExecutor(block: () -> Unit) {
+        if (aiNetworkExecutor.isShutdown) return
+        runCatching { aiNetworkExecutor.execute(block) }
     }
 
     fun toggleListen() {
@@ -96,7 +102,7 @@ class HeadlessVoiceAssistant(
             if (isListening) return@post
             val now = System.currentTimeMillis()
             val resolvedSpeaker = speakerName?.trim()?.takeIf { it.isNotBlank() }
-                ?: PrefsManager(context).resolveActiveOwnerName(context)
+                ?: prefs.resolveActiveOwnerName(context)
             val activeSpk = activeTurnSpeaker?.trim()
             val isDifferentSpeaker = isBusyHandlingTurn &&
                 !activeSpk.isNullOrBlank() &&
@@ -390,7 +396,7 @@ class HeadlessVoiceAssistant(
             onVoiceUiUpdate("✨ Fadil AI • Dự phòng", "Gemini Live chập chờn, đang chuyển nhánh trả lời nhanh...", false, 4_500L)
         }
 
-        aiNetworkExecutor.execute {
+        runOnAiExecutor {
             val groqReply = if (GroqApiEngine.hasApiKey(appCtxAi) && isOnline()) {
                 runCatching {
                     GroqApiEngine.generateNaturalReply(appCtxAi, cleanSpoken, telSnap, tripSnap, resolvedSpeaker)
@@ -562,7 +568,7 @@ class HeadlessVoiceAssistant(
             val loadingBody = if (useGeminiLive) "Đang đẩy dữ liệu xe & kết nối trực tiếp..." else "Đang suy nghĩ câu trả lời tự nhiên..."
             onVoiceUiUpdate(loadingTitle, loadingBody, false, 4_500L)
             scheduleBusyReleaseAndDrain(180)
-            aiNetworkExecutor.execute {
+            runOnAiExecutor {
                 if (useGeminiLive) {
                     val sentToLive = runCatching {
                         onTryGeminiLiveTurn?.invoke(spoken, resolvedSpeaker, telSnap, tripSnap) == true
@@ -731,7 +737,7 @@ class HeadlessVoiceAssistant(
         val explicitOpenGeminiUi = listOf("mở gemini", "mở màn hình gemini", "mở tab gemini").any { spoken.lowercase(Locale("vi", "VN")).contains(it) }
         awaitingAsyncNetworkReply = true
         scheduleBusyReleaseAndDrain(180)
-        aiNetworkExecutor.execute {
+        runOnAiExecutor {
             // Tra cứu 100% ẨN hoàn toàn ở nền: Web công khai (0 đồng) -> Headless Gemini AI ngầm (nếu có key) -> Bộ não offline; TUYỆT ĐỐI không bật tab đè màn hình!
             val quickAns = if (explicitOpenGeminiUi) null else runCatching {
                 OnlineQuickLookupEngine.quickSearchAnswer(appCtx, spoken)

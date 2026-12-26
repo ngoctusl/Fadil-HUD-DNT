@@ -32,7 +32,9 @@ object GroqApiEngine {
     private val FALLBACK_MODELS = listOf(
         "qwen/qwen3.8-27b",
         "openai/gpt-oss-120b",
-        "openai/gpt-oss-20b"
+        "openai/gpt-oss-20b",
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant"
     )
 
     private val REGEX_THINK_BLOCK = Regex("""(?is)<think>.*?</think>""")
@@ -103,18 +105,21 @@ object GroqApiEngine {
             }
         }
 
-        val now = System.currentTimeMillis()
+        val startWallMs = System.currentTimeMillis()
         var attempts = 0
         for ((apiKey, model) in candidates) {
+            val curNow = System.currentTimeMillis()
+            if (curNow - startWallMs >= 12_000L) break
             val bucketId = "${apiKey.hashCode()}|$model"
             val blockedUntil = cooldownUntilMs[bucketId] ?: 0L
-            if (now < blockedUntil) continue
+            if (curNow < blockedUntil) continue
 
             attempts++
             val res = callChatCompletion(apiKey, model, messages)
             if (!res.reply.isNullOrBlank()) {
                 return res.reply
             }
+            val errNow = System.currentTimeMillis()
             when (res.httpCode) {
                 429 -> {
                     val bodyLow = res.errorBody.lowercase(Locale.ROOT)
@@ -125,21 +130,31 @@ object GroqApiEngine {
                     } else {
                         ((res.retryAfterSec ?: 65L).coerceIn(15L, 300L)) * 1_000L
                     }
-                    cooldownUntilMs[bucketId] = System.currentTimeMillis() + waitMs
+                    cooldownUntilMs[bucketId] = errNow + waitMs
                 }
                 401, 403 -> {
                     // Key sai hoặc bị thu hồi -> khóa toàn bộ model trên key này trong 1 giờ
-                    val blockExp = System.currentTimeMillis() + 3_600_000L
+                    val blockExp = errNow + 3_600_000L
                     for (m in models) {
                         cooldownUntilMs["${apiKey.hashCode()}|$m"] = blockExp
                     }
                 }
                 404 -> {
-                    // Model không tồn tại -> bỏ qua model này trong 1 giờ
-                    cooldownUntilMs[bucketId] = System.currentTimeMillis() + 3_600_000L
+                    // Model không tồn tại / đã ngừng hỗ trợ -> khóa model này trên TẤT CẢ key để nhảy ngay sang model dự phòng
+                    val blockExp = errNow + 3_600_000L
+                    for (k in keys) {
+                        cooldownUntilMs["${k.hashCode()}|$model"] = blockExp
+                    }
+                }
+                500, 502, 503, 504 -> {
+                    // Máy chủ model quá tải -> tạm bỏ qua model này trên tất cả key trong 2 phút để chuyển model khác ngay
+                    val blockExp = errNow + 120_000L
+                    for (k in keys) {
+                        cooldownUntilMs["${k.hashCode()}|$model"] = blockExp
+                    }
                 }
             }
-            if (attempts >= 5) break
+            if (attempts >= 6) break
         }
         return null
     }

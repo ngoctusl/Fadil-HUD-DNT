@@ -119,6 +119,8 @@ object OnlineQuickLookupEngine {
     /**
      * Tạo câu chúc & nhắc nhở lái xe thông minh bám sát ngữ cảnh thời tiết thực tế (mưa, sương mù, nắng nóng, rét đậm, gió to, mát mẻ).
      */
+    fun getCachedWeatherContext(): WeatherContext? = cachedWeather
+
     fun getCachedWeatherWish(): String {
         val w = cachedWeather ?: return ""
         if (System.currentTimeMillis() - w.fetchedAtMs > 2L * 60L * 60L * 1000L) return ""
