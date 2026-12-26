@@ -473,6 +473,15 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("tts_soft_pauses", true)
         set(value) = prefs.edit().putBoolean("tts_soft_pauses", value).apply()
 
+    var ttsDuckMusicEnabled: Boolean
+        get() = prefs.getBoolean("tts_duck_music_enabled", true)
+        set(value) = prefs.edit().putBoolean("tts_duck_music_enabled", value).apply()
+
+    /** Mức âm lượng nhạc còn lại khi trợ lý trả lời (0..100%, mặc định 30%). 0% = tạm dừng nhạc, 100% = giữ nguyên. */
+    var ttsDuckMusicPercent: Int
+        get() = prefs.getInt("tts_duck_music_percent", 30).coerceIn(0, 100)
+        set(value) = prefs.edit().putInt("tts_duck_music_percent", value.coerceIn(0, 100)).apply()
+
     var warmupAlertEnabled: Boolean
         get() = prefs.getBoolean(KEY_WARMUP_ALERT, true)
         set(value) = prefs.edit().putBoolean(KEY_WARMUP_ALERT, value).apply()

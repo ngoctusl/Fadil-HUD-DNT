@@ -137,10 +137,13 @@ object LocalVoiceCommandRouter {
         val isYouTubeIntent = lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video") || lower.contains("xem video")
         val isSpotifyIntent = lower.contains("spotify")
         val isZingIntent = listOf(
-            "zing", "zinh", "mp3", "mờ pê ba", "em pê ba",
-            "trên dinh", "bằng dinh", "qua dinh", "mở dinh",
-            "trên rinh", "bằng rinh", "qua rinh", "mở rinh",
-            "trên jing", "bằng jing", "trên ring"
+            "zing", "zinh", "mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
+            "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
+            "dinh mp3", "rinh mp3", "zin mp3", "gin mp3",
+            "trên dinh", "bằng dinh", "qua dinh", "mở dinh", "bật dinh",
+            "trên rinh", "bằng rinh", "qua rinh", "mở rinh", "bật rinh",
+            "trên zin", "bằng zin", "qua zin", "mở zin", "bật zin",
+            "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring"
         ).any { lower.contains(it) }
         val isSongOrMusicIntent = isZingIntent || isSpotifyIntent || isYouTubeIntent ||
             listOf(
@@ -162,7 +165,11 @@ object LocalVoiceCommandRouter {
                     "bằng zing mp3", "bằng zingmp3", "bằng zing", "qua zing mp3", "qua zingmp3", "qua zing",
                     "trên zing mp3", "trên zingmp3", "trên zing", "mở zing mp3", "mở zingmp3", "mở zing",
                     "trên dinh", "bằng dinh", "qua dinh", "mở dinh", "trên rinh", "bằng rinh", "qua rinh", "mở rinh",
-                    "trên zinh", "bằng zinh", "trên jing", "trên ring", "zing mp3", "zingmp3", "zing", "zinh", "mp3",
+                    "trên zinh", "bằng zinh", "trên zin", "bằng zin", "qua zin", "mở zin", "bật zin",
+                    "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
+                    "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
+                    "dinh mp3", "rinh mp3", "zin mp3", "gin mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
+                    "zing mp3", "zingmp3", "zing", "zinh", "zin", "mp3",
                     "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
                     "tìm bài", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
                 )
@@ -1234,7 +1241,7 @@ object LocalVoiceCommandRouter {
     private fun normalizeMusicSearchQuery(raw: String): String {
         var q = raw.trim()
             .replace(Regex("""(?i)\b(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?\b"""), " ")
-            .replace(Regex("""(?i)\b(zing\s*mp3|zingmp3|mp3)\b"""), " ")
+            .replace(Regex("""(?i)\b(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)\b"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim(' ', ',', '.', '!', '?', '“', '”', '"')
         if (q.isBlank()) return ""
@@ -1310,6 +1317,23 @@ object LocalVoiceCommandRouter {
                         val controller = MediaController(appCtx, browser.sessionToken)
                         if (cleanQuery.isBlank()) {
                             controller.transportControls.play()
+                            // Nếu hàng đợi Zing MP3 đang trống sau khi khởi động nguội -> tự kích phát playlist nền sau 1.5s mà KHÔNG bật giao diện đè bản đồ
+                            mainHandler.postDelayed({
+                                val stNow = runCatching { controller.playbackState?.state }.getOrNull()
+                                val activeNow = stNow == PlaybackState.STATE_PLAYING ||
+                                    stNow == PlaybackState.STATE_BUFFERING ||
+                                    runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                                if (!activeNow) {
+                                    runCatching {
+                                        val seedQuery = "nhạc trẻ hay nhất"
+                                        val extras = Bundle().apply {
+                                            putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                                            putString(SearchManager.QUERY, seedQuery)
+                                        }
+                                        controller.transportControls.playFromSearch(seedQuery, extras)
+                                    }
+                                }
+                            }, 1_500L)
                         } else {
                             val extras = Bundle().apply {
                                 putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
@@ -1317,7 +1341,7 @@ object LocalVoiceCommandRouter {
                             }
                             controller.transportControls.playFromSearch(cleanQuery, extras)
                         }
-                        // Kiểm tra sau 3.5 giây xem Zing MP3 đã thực sự chạy nhạc nền chưa; nếu chưa -> fallback tự phát YouTube mượt mà
+                        // Cho Zing MP3 đủ thời gian khởi động nền & đệm 4G trên đầu OXPRO (4.2s) trước khi xét fallback
                         mainHandler.postDelayed({
                             val state = runCatching { controller.playbackState?.state }.getOrNull()
                             val playing = state == PlaybackState.STATE_PLAYING ||
@@ -1328,7 +1352,7 @@ object LocalVoiceCommandRouter {
                             if (!playing) {
                                 fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                             }
-                        }, 2_600L)
+                        }, 4_200L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
@@ -1405,14 +1429,14 @@ object LocalVoiceCommandRouter {
         val cleanQuery = normalizeMusicSearchQuery(query)
         val isZing = pkg.contains("zing", ignoreCase = true)
 
-        // Nếu người dùng chỉ yêu cầu "mở Zing MP3" / "bật Spotify" (không kèm tên bài) -> MỞ THẲNG GIAO DIỆN APP NGAY + tự bấm Play!
-        if (cleanQuery.isBlank()) {
-            return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
-        }
-
-        // Ưu tiên 1 (Chuẩn Kiki Auto): Phát nhạc CHẠY NỀN trực tiếp qua MediaBrowserService
+        // Ưu tiên 1 (Chuẩn Kiki Auto): LUÔN thử phát nhạc CHẠY NỀN trực tiếp qua MediaBrowserService trước (kể cả khi chỉ nói "mở nhạc Zing MP3" không kèm tên bài -> không che bản đồ!)
         if (tryPlayViaBackgroundMediaBrowser(context, pkg, cleanQuery, allowFallbackToYouTube = allowFallbackToYouTube)) {
             return true
+        }
+
+        // Nếu app không có MediaBrowserService và không kèm tên bài -> mở app + tự bấm Play
+        if (cleanQuery.isBlank()) {
+            return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
         }
 
         // Ưu tiên 2 (Nếu app không hỗ trợ MediaBrowserService):

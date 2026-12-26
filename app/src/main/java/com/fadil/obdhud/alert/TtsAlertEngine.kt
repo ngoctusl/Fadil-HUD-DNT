@@ -143,16 +143,39 @@ class TtsAlertEngine(
         return false
     }
 
-    private val audioAttrs = AudioAttributes.Builder()
+    // 3 cấu hình AudioAttributes tương ứng 3 chế độ hạ nhạc khi trả lời:
+    // - Không hạ nhạc: USAGE_MEDIA (không kích hoạt AudioFocus duck hay Navi Mix của đầu OXPRO/FYT)
+    // - Hạ nhạc xuống 0% (tạm dừng): USAGE_ASSISTANCE_NAVIGATION_GUIDANCE + AUDIOFOCUS_GAIN_TRANSIENT
+    // - Hạ nhạc theo % tùy chỉnh (1..99%): USAGE_ALARM độc lập để hạ STREAM_MUSIC đúng % mà không làm nhỏ giọng trả lời
+    private val audioAttrsNavPause = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(audioAttrs)
+    private val audioAttrsMediaNoDuck = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private val audioAttrsAlarmDuck = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private val focusRequestTransientPause = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(audioAttrsNavPause)
         .setAcceptsDelayedFocusGain(false)
         .setOnAudioFocusChangeListener { }
         .build()
+
+    private val duckLock = Any()
+    @Volatile var isMusicDuckedNow: Boolean = false
+        private set
+    private var activeFocusRequest: AudioFocusRequest? = null
+    private var savedPreDuckMusicVol: Int = -1
+    private var duckedTargetMusicVol: Int = -1
+    private var savedPreDuckAlarmVol: Int = -1
+    private var adjustedTargetAlarmVol: Int = -1
 
     private var ectAlertState: AlertLevel = AlertLevel.NORMAL
     private var lastEctSpokenMs: Long = 0L
@@ -224,7 +247,7 @@ class TtsAlertEngine(
         val langResult = engine.setLanguage(Locale("vi", "VN"))
         isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
             langResult != TextToSpeech.LANG_NOT_SUPPORTED
-        engine.setAudioAttributes(audioAttrs)
+        engine.setAudioAttributes(selectAudioAttributesForDuckMode())
         applyVoiceSettings()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -1280,7 +1303,7 @@ class TtsAlertEngine(
             lastSpokenNorm = if (appendedNorm.length > 900) appendedNorm.takeLast(900) else appendedNorm
             return
         }
-        runCatching { audioManager.requestAudioFocus(focusRequest) }
+        acquireFocusAndDuckMusic()
         val mode = if (queueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
         // Khóa mic NGAY LẬP TỨC trước khi phát tiếng để không bao giờ lọt âm tiết đầu tiên của chính mình
         isSpeakingNow = true
@@ -1301,6 +1324,7 @@ class TtsAlertEngine(
             FadilMelodyHumEngine.stopSoftPoetryPad()
             isSpeakingNow = false
             onTtsSpeakingChanged?.invoke(false)
+            abandonFocus()
             // Đầu Android ngủ sâu S3 có thể ngắt dịch vụ Google TTS -> tự khởi tạo lại và đọc ngay
             pendingRetrySpeech = spoken
             reinitTtsEngine()
@@ -1450,6 +1474,7 @@ class TtsAlertEngine(
     fun applyVoiceSettings() {
         val engine = tts ?: return
         if (!isTtsReady) return
+        runCatching { engine.setAudioAttributes(selectAudioAttributesForDuckMode()) }
         selectVietnameseVoiceForPreset(engine, prefs.ttsVoicePreset)
         engine.setSpeechRate(prefs.ttsSpeechRate)
         engine.setPitch(prefs.ttsPitch)
@@ -1552,8 +1577,108 @@ class TtsAlertEngine(
         lastFreshAirWarnMs = 0L
     }
 
+    private fun selectAudioAttributesForDuckMode(): AudioAttributes {
+        if (!prefs.ttsDuckMusicEnabled) return audioAttrsMediaNoDuck
+        val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
+        return when {
+            pct >= 100 -> audioAttrsMediaNoDuck
+            pct == 0 -> audioAttrsNavPause
+            else -> audioAttrsAlarmDuck
+        }
+    }
+
+    private fun acquireFocusAndDuckMusic() {
+        synchronized(duckLock) {
+            val duckOn = prefs.ttsDuckMusicEnabled
+            val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
+            if (!duckOn || pct >= 100) {
+                releaseFocusAndRestoreLocked()
+                runCatching { tts?.setAudioAttributes(audioAttrsMediaNoDuck) }
+                return
+            }
+            if (pct == 0) {
+                restoreVolumesLocked()
+                runCatching { tts?.setAudioAttributes(audioAttrsNavPause) }
+                if (activeFocusRequest == null) {
+                    runCatching { audioManager.requestAudioFocus(focusRequestTransientPause) }
+                    activeFocusRequest = focusRequestTransientPause
+                }
+                isMusicDuckedNow = true
+                return
+            }
+            // Hạ chính xác STREAM_MUSIC xuống còn pct% (1..99%), phát TTS trên kênh STREAM_ALARM độc lập
+            activeFocusRequest?.let { req ->
+                runCatching { audioManager.abandonAudioFocusRequest(req) }
+                activeFocusRequest = null
+            }
+            runCatching { tts?.setAudioAttributes(audioAttrsAlarmDuck) }
+            val maxMusic = runCatching { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
+            val baseMusic = if (savedPreDuckMusicVol >= 0) {
+                savedPreDuckMusicVol
+            } else {
+                val curMusic = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+                if (curMusic <= 0) {
+                    isMusicDuckedNow = false
+                    return
+                }
+                savedPreDuckMusicVol = curMusic
+                curMusic
+            }
+            val targetMusic = Math.round(baseMusic * pct / 100f).coerceIn(1, baseMusic)
+            if (targetMusic < baseMusic) {
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetMusic, 0) }
+                duckedTargetMusicVol = targetMusic
+            } else {
+                savedPreDuckMusicVol = -1
+                duckedTargetMusicVol = -1
+            }
+
+            // Đồng bộ tạm mức loa STREAM_ALARM theo tỷ lệ âm lượng đang nghe để giọng trả lời luôn rõ đều (không bị nhỏ theo nhạc)
+            val maxAlarm = runCatching { audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM) }.getOrDefault(7).coerceAtLeast(1)
+            val curAlarm = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_ALARM) }.getOrDefault(maxAlarm)
+            val baseAlarm = if (savedPreDuckAlarmVol >= 0) savedPreDuckAlarmVol else curAlarm
+            val desiredAlarm = Math.round(baseMusic.toFloat() / maxMusic.toFloat() * maxAlarm.toFloat()).coerceIn(1, maxAlarm)
+            if (desiredAlarm != curAlarm) {
+                if (savedPreDuckAlarmVol < 0) savedPreDuckAlarmVol = baseAlarm
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, desiredAlarm, 0) }
+                adjustedTargetAlarmVol = desiredAlarm
+            }
+            isMusicDuckedNow = savedPreDuckMusicVol >= 0
+        }
+    }
+
+    private fun restoreVolumesLocked() {
+        if (savedPreDuckMusicVol >= 0) {
+            val curNow = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(-1)
+            if (duckedTargetMusicVol < 0 || curNow < 0 || kotlin.math.abs(curNow - duckedTargetMusicVol) <= 1) {
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedPreDuckMusicVol, 0) }
+            }
+            savedPreDuckMusicVol = -1
+            duckedTargetMusicVol = -1
+        }
+        if (savedPreDuckAlarmVol >= 0) {
+            val curAlarmNow = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_ALARM) }.getOrDefault(-1)
+            if (adjustedTargetAlarmVol < 0 || curAlarmNow < 0 || kotlin.math.abs(curAlarmNow - adjustedTargetAlarmVol) <= 1) {
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, savedPreDuckAlarmVol, 0) }
+            }
+            savedPreDuckAlarmVol = -1
+            adjustedTargetAlarmVol = -1
+        }
+    }
+
+    private fun releaseFocusAndRestoreLocked() {
+        activeFocusRequest?.let { req ->
+            runCatching { audioManager.abandonAudioFocusRequest(req) }
+            activeFocusRequest = null
+        }
+        restoreVolumesLocked()
+        isMusicDuckedNow = false
+    }
+
     private fun abandonFocus() {
-        runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
+        synchronized(duckLock) {
+            releaseFocusAndRestoreLocked()
+        }
     }
 
     fun shutdown() {

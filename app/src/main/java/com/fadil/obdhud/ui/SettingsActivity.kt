@@ -173,6 +173,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        binding.swTtsDuckMusic.isChecked = prefs.ttsDuckMusicEnabled
+        val duckStep = (prefs.ttsDuckMusicPercent / 5).coerceIn(0, 20)
+        binding.sbTtsDuckMusic.progress = duckStep
+        binding.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(duckStep * 5)
+        updateTtsDuckSliderState(prefs.ttsDuckMusicEnabled)
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
@@ -421,6 +426,18 @@ class SettingsActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 val pitch = (75 + p) / 100f
                 binding.tvTtsPitchLabel.text = formatTtsPitchLabel(pitch)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        binding.swTtsDuckMusic.setOnCheckedChangeListener { _, isChecked ->
+            updateTtsDuckSliderState(isChecked)
+        }
+
+        binding.sbTtsDuckMusic.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(p * 5)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1138,6 +1155,22 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSpeechRate = (70 + binding.sbTtsRate.progress) / 100f
         prefs.ttsPitch = (75 + binding.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.swTtsSoftPauses.isChecked
+        prefs.ttsDuckMusicEnabled = binding.swTtsDuckMusic.isChecked
+        prefs.ttsDuckMusicPercent = (binding.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
+    }
+
+    private fun updateTtsDuckSliderState(enabled: Boolean) {
+        binding.sbTtsDuckMusic.isEnabled = enabled
+        binding.llTtsDuckPercentContainer.alpha = if (enabled) 1.0f else 0.45f
+    }
+
+    private fun formatTtsDuckLabel(percent: Int): String {
+        val p = percent.coerceIn(0, 100)
+        return when {
+            p == 0 -> "Mức nhạc khi nói: 0% (Tạm dừng hẳn nhạc)"
+            p >= 100 -> "Mức nhạc khi nói: 100% (Giữ nguyên âm lượng nhạc)"
+            else -> "Mức nhạc khi nói: ${p}% (Nhỏ xuống còn ${p}%)"
+        }
     }
 
     private fun formatTtsRateLabel(rate: Float): String {

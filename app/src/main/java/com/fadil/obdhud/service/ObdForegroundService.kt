@@ -561,7 +561,9 @@ class ObdForegroundService : Service() {
         val enriched = withTrend.copy(alertLevel = alertLevel, activeAlertText = alertText)
         _telemetry.value = enriched
         _tripStats.value = trip
-        speedAutoVol.onSpeedSample(enriched.speedKmh)
+        if (!ttsEngine.isSpeakingNow && !ttsEngine.isMusicDuckedNow) {
+            speedAutoVol.onSpeedSample(enriched.speedKmh)
+        }
         ambientCompanion.onTelemetryTick(enriched, trip)
         csvLogger.appendSample(enriched, prefs.csvLoggingEnabled && !demoSimulator.isRunning)
         if (!demoSimulator.isRunning && trip.distanceKm - lastPersistedTripKm >= 0.5) {

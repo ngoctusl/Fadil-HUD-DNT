@@ -177,7 +177,7 @@
                 android:visibility="gone">
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                    <Switch android:id="@+id/swTtsEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bật đọc cảnh báo giọng nói (tự hạ nhẹ nhạc)" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swTtsEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bật đọc cảnh báo &amp; giọng nói trả lời" android:textColor="@color/text_primary" />
                     <Button android:id="@+id/btnTestTts" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="10dp" android:text="Thử giọng nói" android:textSize="12sp" />
                 </LinearLayout>
 
@@ -264,6 +264,35 @@
                         android:text="Ngắt nhịp phẩy mềm mại, tự nhiên theo câu tiếng Việt"
                         android:textColor="@color/text_primary"
                         android:textSize="12.5sp" />
+
+                    <Switch
+                        android:id="@+id/swTtsDuckMusic"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Tự hạ nhỏ nhạc khi trợ lý trả lời"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+
+                    <LinearLayout
+                        android:id="@+id/llTtsDuckPercentContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/tvTtsDuckMusicLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Mức nhạc khi nói: 30% (Nhỏ xuống còn 30%)"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+                        <SeekBar
+                            android:id="@+id/sbTtsDuckMusic"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="20" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
