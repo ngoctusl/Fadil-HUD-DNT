@@ -205,6 +205,8 @@ class TtsAlertEngine(
     private var rolloffReminderSpokenThisTrip = false
     private var handbrakeDragStartMs = 0L
     private var handbrakeWarnedThisTrip = false
+    private var accOnlyStartMs = 0L
+    private var accDrainWarnedThisSession = false
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
     private var engineStoppedSinceMs = 0L
@@ -483,6 +485,24 @@ class TtsAlertEngine(
         val speed = data.speedKmh ?: 0
         val isEngineRunning = (rpm ?: 0) > 450
 
+        // 0A-bis. Cảnh báo bật điện ngồi chờ ACC không nổ máy quá 10 phút (tránh cạn bình DIN45)
+        if (!data.isOxproStandalone) {
+            if (!isEngineRunning && data.voltageV != null) {
+                if (accOnlyStartMs == 0L) accOnlyStartMs = now
+                val accElapsed = now - accOnlyStartMs
+                val lowAccVolt = data.voltageV < 12.1 && accElapsed >= 60_000L
+                if (!accDrainWarnedThisSession && (accElapsed >= 10 * 60_000L || lowAccVolt)) {
+                    accDrainWarnedThisSession = true
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("Cẩn thận cạn ắc quy (ACC)")
+                    speak("${activeOwnerName()} ơi, xe đang bật điện chờ mà chưa nổ máy khá lâu rồi, cẩn thận cạn bình ắc quy khó đề — nổ máy vài phút hoặc tắt hẳn khóa nếu còn chờ lâu nhé!")
+                }
+            } else if (isEngineRunning) {
+                accOnlyStartMs = 0L
+                accDrainWarnedThisSession = false
+            }
+        }
+
         // Reset trạng thái chuyến mới nếu tắt máy > 2 phút
         if (!isEngineRunning) {
             if (engineStoppedSinceMs == 0L) engineStoppedSinceMs = now
@@ -491,6 +511,8 @@ class TtsAlertEngine(
                 rolloffReminderSpokenThisTrip = false
                 handbrakeDragStartMs = 0L
                 handbrakeWarnedThisTrip = false
+        accOnlyStartMs = 0L
+        accDrainWarnedThisSession = false
                 crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L
@@ -620,6 +642,12 @@ class TtsAlertEngine(
                             technicalDetail = "Đã đến mốc bảo dưỡng dầu hộp số CVT Jatco JF015E (mỗi 4 vạn km). ${activeOwnerName()} nhớ thay đúng loại dầu chuẩn CVT (NS-3 hoặc J4) và vệ sinh lọc tinh hộp số để chuyển số mượt ạ."
                         )
                     }
+                }
+            }
+            if (prefs.lastTireCheckMs > 0L) {
+                val tireDays = ((now - prefs.lastTireCheckMs) / 86_400_000L).toInt()
+                if (tireDays >= 14) {
+                    reminders.add("Đã $tireDays ngày chưa kiểm tra áp suất 4 lốp, rảnh ghé bơm chuẩn 2 phẩy 2 cân cho êm xe và đỡ tốn xăng nhé!")
                 }
             }
             if (reminders.isNotEmpty()) {
@@ -1010,7 +1038,16 @@ class TtsAlertEngine(
                 val noteSuffix = if (stopNotes.isNotEmpty()) {
                     " À, lúc nãy dặn em nhắc việc này lúc dừng xe: ${stopNotes.joinToString("; ")} nhé!"
                 } else ""
-                speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính và nhìn lại hàng ghế sau nhé — em đã ghim sẵn chỗ đỗ xe rồi!$noteSuffix")
+                prefs.parkedTimerStartMs = now
+                val calNow = java.util.Calendar.getInstance()
+                val minOfDay = calNow.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calNow.get(java.util.Calendar.MINUTE)
+                val isSchoolWindow = (minOfDay in (6 * 60 + 30)..(8 * 60 + 30)) || (minOfDay in (16 * 60)..(18 * 60))
+                val backseatPhrase = if (prefs.childBackseatReminderEnabled && isSchoolWindow) {
+                    "và đặc biệt kiểm tra kỹ hàng ghế sau xem có trẻ nhỏ hay đồ đạc gì không nhé"
+                } else {
+                    "và nhìn lại hàng ghế sau nhé"
+                }
+                speak("Tới nơi rồi ${activeOwnerName()} ơi! Nhớ về số P, kéo phanh tay, tắt đèn xe, lên hết kính $backseatPhrase — em đã ghim sẵn chỗ đỗ xe và bấm giờ gửi xe rồi!$noteSuffix")
             }
         }
 
@@ -1629,6 +1666,8 @@ class TtsAlertEngine(
         rolloffReminderSpokenThisTrip = false
         handbrakeDragStartMs = 0L
         handbrakeWarnedThisTrip = false
+        accOnlyStartMs = 0L
+        accDrainWarnedThisSession = false
         crankingWarnedThisTrip = false
         thermostatWarnedThisTrip = false
         fanFailStartMs = 0L

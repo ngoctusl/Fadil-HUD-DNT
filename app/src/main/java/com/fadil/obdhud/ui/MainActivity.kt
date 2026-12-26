@@ -848,6 +848,7 @@ class MainActivity : AppCompatActivity() {
             renderSimpleDashboard(lastTelemetry)
         }
         binding.btnSimpleGas.setOnClickListener {
+            Toast.makeText(this, "⛽ Mẹo Fadil: Nắp bình xăng ở bên PHẢI (bên phụ), đổ xăng A95 nhé!", Toast.LENGTH_LONG).show()
             openMapSearch("cây xăng gần nhất")
         }
         binding.btnSimpleGarage.setOnClickListener {
@@ -869,6 +870,24 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnSimpleRescue.setOnClickListener {
             showRescueBookDialog()
+        }
+        binding.btnQuickSetupWizard.setOnClickListener {
+            showQuickSetupWizardDialog()
+        }
+        binding.btnQuickCheckPerms.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            } else {
+                requestRuntimePermissionsIfNeeded()
+                Toast.makeText(this, "Đã kiểm tra quyền Micro & Vị trí!", Toast.LENGTH_SHORT).show()
+            }
+            renderQuickSetupCard()
+        }
+        binding.btnQuickDismiss.setOnClickListener {
+            prefs.quickSetupDismissed = true
+            binding.cardQuickSetup.visibility = View.GONE
         }
     }
 
@@ -932,6 +951,13 @@ class MainActivity : AppCompatActivity() {
 
         // 2. Danh sách Nhắc chống quên & Bảo dưỡng
         val bullets = mutableListOf<String>()
+        if (prefs.parkedTimerStartMs > 0L) {
+            val parkedMin = ((System.currentTimeMillis() - prefs.parkedTimerStartMs) / 60_000L).coerceAtLeast(0L)
+            if (parkedMin in 1L..1440L) {
+                val durTxt = if (parkedMin >= 60L) "${parkedMin / 60}h ${parkedMin % 60}p" else "${parkedMin} phút"
+                bullets.add("⏱️ Mốc gửi xe gần nhất: cách đây $durTxt")
+            }
+        }
         val stopNotes = prefs.getPendingStopReminders()
         if (stopNotes.isNotEmpty()) {
             bullets.add("🔔 Nhắc khi dừng xe: ${stopNotes.joinToString("; ")}")
@@ -1049,6 +1075,84 @@ class MainActivity : AppCompatActivity() {
                 showRescueBookDialog()
             }
             .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun renderQuickSetupCard() {
+        if (prefs.quickSetupDismissed) {
+            binding.cardQuickSetup.visibility = View.GONE
+            return
+        }
+        val hasPhones = prefs.emergencyContactPhone.isNotBlank() || prefs.favoriteGaragePhone.isNotBlank()
+        val hasDates = prefs.inspectionDueDate.isNotBlank() || prefs.insuranceDueDate.isNotBlank()
+        val hasOdo = prefs.totalOdoKm > 0f
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val hasLoc = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val allPerms = hasOverlay && hasMic && hasLoc
+
+        if (hasPhones && hasDates && hasOdo && allPerms) {
+            binding.cardQuickSetup.visibility = View.GONE
+            return
+        }
+        binding.cardQuickSetup.visibility = View.VISIBLE
+        binding.btnQuickCheckPerms.visibility = if (allPerms) View.GONE else View.VISIBLE
+        val lines = listOf(
+            "${if (hasPhones) "🟢" else "🟡"} Số người thân / gara quen",
+            "${if (hasDates) "🟢" else "🟡"} Hạn đăng kiểm & bảo hiểm",
+            "${if (hasOdo) "🟢" else "🟡"} Công-tơ-mét ODO (để tự đếm lịch thay dầu)",
+            "${if (allPerms) "🟢" else "🔴"} 3 quyền sống còn: HUD nổi${if (hasOverlay) "✓" else "✗"}, Mic${if (hasMic) "✓" else "✗"}, GPS${if (hasLoc) "✓" else "✗"}"
+        )
+        binding.tvQuickSetupStatus.text = lines.joinToString("\n")
+    }
+
+    private fun showQuickSetupWizardDialog() {
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val p = (16 * resources.displayMetrics.density).toInt()
+            setPadding(p, p / 2, p, 0)
+        }
+        val etFamily = EditText(this).apply {
+            hint = "1. Số ĐT người thân (vd: 0912345678)"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(prefs.emergencyContactPhone)
+        }
+        val etGarage = EditText(this).apply {
+            hint = "2. Số ĐT gara / thợ quen"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(prefs.favoriteGaragePhone)
+        }
+        val etInsp = EditText(this).apply {
+            hint = "3. Hạn đăng kiểm (dd/MM/yyyy, vd: 15/06/2027)"
+            setText(prefs.inspectionDueDate)
+        }
+        val etOdo = EditText(this).apply {
+            hint = "4. Công-tơ-mét ODO hiện tại (km, vd: 45000)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            if (prefs.totalOdoKm > 0f) setText(prefs.totalOdoKm.toInt().toString())
+        }
+        box.addView(etFamily)
+        box.addView(etGarage)
+        box.addView(etInsp)
+        box.addView(etOdo)
+
+        AlertDialog.Builder(this)
+            .setTitle("⚡ Thiết lập nhanh 60 giây")
+            .setView(box)
+            .setPositiveButton("Lưu tất cả") { _, _ ->
+                prefs.emergencyContactPhone = etFamily.text.toString().trim()
+                prefs.favoriteGaragePhone = etGarage.text.toString().trim()
+                val inspRaw = etInsp.text.toString().trim()
+                if (inspRaw.isNotBlank()) prefs.inspectionDueDate = inspRaw
+                val odoVal = etOdo.text.toString().replace(".", "").replace(",", "").toFloatOrNull()
+                if (odoVal != null && odoVal > 0f) {
+                    prefs.totalOdoKm = odoVal
+                    if (prefs.lastOilChangeKm <= 0f) prefs.lastOilChangeKm = odoVal
+                }
+                Toast.makeText(this, "Đã lưu thiết lập chống quên thành công!", Toast.LENGTH_SHORT).show()
+                renderSimpleDashboard(lastTelemetry)
+            }
+            .setNegativeButton("Để sau", null)
             .show()
     }
 

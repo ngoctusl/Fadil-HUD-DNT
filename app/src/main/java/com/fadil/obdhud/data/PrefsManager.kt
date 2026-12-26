@@ -107,6 +107,21 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_FAVORITE_GARAGE_PHONE, "") ?: ""
         set(value) = prefs.edit().putString(KEY_FAVORITE_GARAGE_PHONE, value.trim()).apply()
 
+    /** Đã ẩn hoặc hoàn tất thẻ Thiết lập nhanh 60 giây cho người mới lái. */
+    var quickSetupDismissed: Boolean
+        get() = prefs.getBoolean(KEY_QUICK_SETUP_DISMISSED, false)
+        set(value) = prefs.edit().putBoolean(KEY_QUICK_SETUP_DISMISSED, value).apply()
+
+    /** Mốc thời gian bắt đầu bấm giờ gửi xe (ms). */
+    var parkedTimerStartMs: Long
+        get() = prefs.getLong(KEY_PARKED_TIMER_START_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_PARKED_TIMER_START_MS, value).apply()
+
+    /** Nhấn mạnh nhắc kiểm tra trẻ nhỏ / đồ đạc hàng ghế sau vào khung giờ đưa đón. */
+    var childBackseatReminderEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CHILD_BACKSEAT_REMINDER, true)
+        set(value) = prefs.edit().putBoolean(KEY_CHILD_BACKSEAT_REMINDER, value).apply()
+
     // --- Viền LED 4 cạnh màn hình (Cảnh báo + Nháy theo nhạc) v2.6.0 ---
     var edgeLedEnabled: Boolean
         get() = prefs.getBoolean(KEY_EDGE_LED_ENABLED, true)
@@ -920,6 +935,9 @@ class PrefsManager(context: Context) {
         private const val KEY_PENDING_STOP_REMINDERS = "pending_stop_reminders"
         private const val KEY_EMERGENCY_CONTACT_PHONE = "emergency_contact_phone"
         private const val KEY_FAVORITE_GARAGE_PHONE = "favorite_garage_phone"
+        private const val KEY_QUICK_SETUP_DISMISSED = "quick_setup_dismissed"
+        private const val KEY_PARKED_TIMER_START_MS = "parked_timer_start_ms"
+        private const val KEY_CHILD_BACKSEAT_REMINDER = "child_backseat_reminder"
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"

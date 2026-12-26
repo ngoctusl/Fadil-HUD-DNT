@@ -406,7 +406,8 @@ class FloatingOverlayController(
                     MotionEvent.ACTION_MOVE -> {
                         val dx = (event.rawX - initialTouchX).toInt()
                         val dy = (event.rawY - initialTouchY).toInt()
-                        if (isDragging || abs(dx) > 8 || abs(dy) > 8) {
+                        val holdToDragLocked = prefs.simpleBeginnerModeEnabled && !isMicButton && (System.currentTimeMillis() - downTime < 700L)
+                        if (!holdToDragLocked && (isDragging || abs(dx) > 8 || abs(dy) > 8)) {
                             isDragging = true
                             val dm = context.resources.displayMetrics
                             val minY = 0

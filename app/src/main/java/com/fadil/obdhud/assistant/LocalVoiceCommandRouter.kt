@@ -450,6 +450,81 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "Bây giờ là $timeStr, $dateStr.", shouldAutoMinimize = false)
         }
 
+        // 6C-0A. Sổ tay Fadil 0ms OFFLINE (bên bình xăng, áp suất lốp, đỗ xe trên dốc)
+        if (listOf("bình xăng bên nào", "nắp xăng bên nào", "nắp bình xăng bên nào", "đổ xăng bên nào", "mở nắp xăng").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Nắp bình xăng Fadil nằm ở bên phải, phía ghế phụ, cần giật mở nằm dưới sàn cạnh ghế lái. Anh đổ xăng A95, bình đầy khoảng 32 lít, nhớ tắt máy và kiểm tra nhân viên vặn chặt nắp trước khi chạy nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("bơm lốp bao nhiêu", "áp suất lốp bao nhiêu", "bơm mấy cân", "lốp mấy cân", "lốp bao nhiêu cân").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Lốp VinFast Fadil bơm chuẩn 2 phẩy 2 cân, khoảng 32 PSI cho cả 4 bánh. Nếu chở đủ 5 người và nhiều đồ đi xa thì bơm 2 bánh sau 2 phẩy 4 cân là êm và tiết kiệm xăng nhất nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("đỗ dốc", "đỗ xe trên dốc", "đậu xe trên dốc", "về p trên dốc", "đỗ xe số tự động trên dốc").any { lower.contains(it) }) {
+            return CommandResult(
+                true,
+                "Đỗ xe số tự động trên dốc đúng cách: đạp giữ phanh chân, đẩy về N, kéo thật chặt phanh tay, nhả nhẹ phanh chân cho phanh tay gánh xe, rồi mới đạp lại phanh chân đẩy về P để hộp số không bị kẹt khựng sáng hôm sau nhé!",
+                shouldAutoMinimize = false
+            )
+        }
+
+        // 6C-0B. Từ điển đèn Taplo 0ms OFFLINE theo hình thù người mới mô tả
+        val isDashLightQuery = listOf("đèn báo", "đèn hình", "taplo", "bảng đồng hồ", "cá vàng", "ấm trà", "nhiệt kế đỏ", "đèn abs", "đèn túi khí").any { lower.contains(it) }
+        if (isDashLightQuery) {
+            val lightReply = when {
+                listOf("ấm trà", "bình dầu", "giọt dầu", "đèn nhớt").any { lower.contains(it) } ->
+                    "Đèn đỏ hình ấm trà hoặc giọt dầu là cảnh báo áp suất dầu nhớt nguy hiểm! Anh phải tấp lề tắt máy ngay lập tức, tuyệt đối không cố chạy kẻo bó máy và gọi thợ kiểm tra nhé!"
+                listOf("nhiệt kế", "sóng nước", "nước sôi", "quá nhiệt").any { lower.contains(it) } ->
+                    "Đèn đỏ hình nhiệt kế là máy đang quá nóng! Anh tấp lề an toàn tắt máy nghỉ ngay, tuyệt đối không mở nắp két nước khi máy còn nóng kẻo bỏng nhé!"
+                listOf("chấm than", "chữ p", "đèn phanh").any { lower.contains(it) } && !lower.contains("vô lăng") && !lower.contains("lốp") ->
+                    "Đèn đỏ chấm than hoặc chữ P là cảnh báo phanh! Trước hết anh kiểm tra xem đã hạ hết phanh tay chưa; nếu hạ hết rồi mà đèn vẫn đỏ thì tấp lề kiểm tra dầu phanh ngay nhé!"
+                listOf("cục pin", "bình ắc quy", "hình bình", "đèn ắc quy").any { lower.contains(it) } ->
+                    "Đèn đỏ hình cục pin ắc quy là lỗi máy phát không sạc điện! Anh tắt bớt điều hòa và nhạc, chạy thẳng ra gara gần nhất kẻo hết bình tắt máy giữa đường nhé!"
+                listOf("cá vàng", "con cá", "động cơ", "check engine").any { lower.contains(it) } ->
+                    "Đèn vàng hình con cá là báo lỗi động cơ. Nếu đèn sáng đứng yên và xe chạy vẫn êm thì anh vẫn đi tiếp được, rảnh ghé gara kiểm tra hoặc bảo em đọc mã lỗi. Còn nếu đèn nhấp nháy liên tục thì tấp lề ngay nhé!"
+                listOf("vô lăng", "tay lái").any { lower.contains(it) } ->
+                    "Đèn hình vô lăng là lỗi trợ lực lái điện, tay lái sẽ nặng hơn bình thường. Anh giảm tốc độ, tấp lề tắt máy khởi động lại; nếu vẫn sáng thì chạy chậm ra gara kiểm tra nhé!"
+                listOf("túi khí", "ôm bóng", "người ngồi").any { lower.contains(it) } ->
+                    "Đèn hình người ôm bóng là báo lỗi túi khí. Xe vẫn chạy bình thường nhưng túi khí có thể không bung khi va chạm, anh nhớ mang ra hãng kiểm tra sớm nhé!"
+                lower.contains("abs") ->
+                    "Đèn vàng chữ ABS là lỗi chống bó cứng phanh. Phanh thường vẫn ăn nhưng phanh gấp dễ trượt bánh, anh giữ khoảng cách xa hơn và ghé gara vệ sinh cảm biến bánh xe nhé!"
+                else -> null
+            }
+            if (lightReply != null) {
+                return CommandResult(true, lightReply, shouldAutoMinimize = false)
+            }
+        }
+
+        // 6C-0C. Bấm giờ gửi xe & Hỏi đã gửi xe bao lâu (chống quên giờ bãi đỗ)
+        if (listOf("bấm giờ gửi xe", "gửi xe lúc này", "đã gửi xe", "bắt đầu gửi xe").any { lower.contains(it) }) {
+            val nowMs = System.currentTimeMillis()
+            PrefsManager(context).parkedTimerStartMs = nowMs
+            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMs))
+            return CommandResult(true, "Đã bấm giờ gửi xe từ lúc $timeStr! Lúc nào cần kiểm tra cứ hỏi em: xe gửi mấy tiếng rồi nhé!", shouldAutoMinimize = false)
+        }
+        if (listOf("gửi mấy tiếng", "gửi xe mấy tiếng", "gửi bao lâu", "gửi xe bao lâu", "đỗ mấy tiếng", "đỗ bao lâu").any { lower.contains(it) }) {
+            val prefs = PrefsManager(context)
+            val startMs = if (prefs.parkedTimerStartMs > 0L) prefs.parkedTimerStartMs else prefs.lastParkedTimeMs
+            if (startMs <= 0L) {
+                return CommandResult(true, "Em chưa có mốc giờ gửi xe nào. Lúc đỗ xe anh cứ nói bấm giờ gửi xe là em ghi lại ngay!", shouldAutoMinimize = false)
+            }
+            val diffMin = ((System.currentTimeMillis() - startMs) / 60_000L).coerceAtLeast(0L)
+            val hrs = diffMin / 60L
+            val mins = diffMin % 60L
+            val durStr = when {
+                hrs > 0L && mins > 0L -> "$hrs tiếng $mins phút"
+                hrs > 0L -> "$hrs tiếng"
+                else -> "$mins phút"
+            }
+            val fromStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(startMs))
+            return CommandResult(true, "Xe đã gửi được khoảng $durStr (tính từ lúc $fromStr) rồi nhé!", shouldAutoMinimize = false)
+        }
+
         // 6C-1. Nhắc việc lúc dừng xe / tắt máy (chống quên đồ trong cốp, đón con, mua đồ...)
         val stopRemindTriggers = listOf("lát dừng xe nhắc", "khi nào dừng xe nhắc", "dừng xe nhớ nhắc", "dừng xe nhắc", "về tới nhà nhắc", "tắt máy nhắc", "xuống xe nhắc")
         if (stopRemindTriggers.any { lower.contains(it) }) {
