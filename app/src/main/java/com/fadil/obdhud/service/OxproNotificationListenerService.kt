@@ -119,6 +119,35 @@ class OxproNotificationListenerService : NotificationListenerService() {
         }
 
         /**
+         * Kiểm tra chính xác một app nhạc (Zing MP3, YouTube, Spotify...) có đang thực sự phát qua MediaSession không.
+         */
+        fun isPackagePlaying(context: Context, targetPkg: String): Boolean {
+            if (targetPkg.isBlank()) return false
+            return getActiveControllers(context).any { ctrl ->
+                if (!ctrl.packageName.equals(targetPkg, ignoreCase = true)) return@any false
+                val st = ctrl.playbackState?.state
+                st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+            }
+        }
+
+        /**
+         * Gửi lệnh phát trực tiếp vào MediaSession đang tồn tại của đúng package (chạy ẩn 100%).
+         */
+        fun playMediaForPackage(context: Context, targetPkg: String): Boolean {
+            if (targetPkg.isBlank()) return false
+            var sent = false
+            for (ctrl in getActiveControllers(context)) {
+                if (ctrl.packageName.equals(targetPkg, ignoreCase = true)) {
+                    runCatching {
+                        ctrl.transportControls.play()
+                        sent = true
+                    }
+                }
+            }
+            return sent
+        }
+
+        /**
          * Dừng phát MediaSession của đúng 1 package cụ thể (dùng khi tắt Zing MP3, YouTube, Spotify...).
          */
         fun stopMediaForPackage(context: Context, targetPkg: String): Boolean {

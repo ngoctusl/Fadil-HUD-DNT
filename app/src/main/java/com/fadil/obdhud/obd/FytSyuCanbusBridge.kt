@@ -307,12 +307,47 @@ object FytSyuCanbusBridge {
         return ok
     }
 
+    fun stepMcuVolumeIpc(isRaise: Boolean, steps: Int = 2): Boolean {
+        val mod = soundModule ?: return false
+        val count = steps.coerceIn(1, 10)
+        val cur = liveMcuVolume
+        if (cur != null) {
+            val target = (if (isRaise) cur + count else cur - count).coerceIn(0, 36)
+            return setMcuVolumeIpc(target)
+        }
+        // Chuẩn FYT FinalSound.C_VOL = 0: -1 = VOL+, -2 = VOL-
+        val code = if (isRaise) -1 else -2
+        var anyOk = false
+        repeat(count) {
+            if (sendModuleCmd(mod, 0, intArrayOf(code))) anyOk = true
+        }
+        return anyOk
+    }
+
+    fun setMcuMuteIpc(mute: Boolean): Boolean {
+        val mod = soundModule ?: return false
+        // Chuẩn FYT FinalSound: C_VOL(0, [-3]) toggle mute hoặc C_MUTE(1, [0/1])
+        val ok1 = sendModuleCmd(mod, 1, intArrayOf(if (mute) 1 else 0))
+        if (ok1) return true
+        return if (mute) sendModuleCmd(mod, 0, intArrayOf(-3)) else false
+    }
+
     fun setMcuBrightnessIpc(percent0To100: Int): Boolean {
         val mod = mainModule ?: return false
         val clamped = percent0To100.coerceIn(5, 100)
         val ok = sendModuleCmd(mod, 14, intArrayOf(clamped))
         if (ok) liveMcuBrightness = clamped
         return ok
+    }
+
+    /**
+     * Gửi lệnh thoát giao diện Camera 360 / AVM về màn hình chính qua Module 0 (Main MCU) của đầu FYT/SYU.
+     */
+    fun exitCamera360Ipc(): Boolean {
+        val mod = mainModule ?: return false
+        // C_APP_ID = 0 -> APP_ID_NULL(0) hoặc KEY_HOME trên FYT Main MCU
+        val ok1 = sendModuleCmd(mod, 0, intArrayOf(0))
+        return ok1
     }
 
     fun connect(context: Context): Boolean {

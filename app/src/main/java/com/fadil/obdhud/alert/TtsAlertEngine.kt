@@ -46,6 +46,10 @@ class TtsAlertEngine(
 
     // Bộ chống tự nghe nhầm giọng chính mình (Self-Echo Guard)
     @Volatile var isSpeakingNow: Boolean = false
+        set(value) {
+            field = value
+            isAnyTtsSpeaking = value
+        }
         private set
     @Volatile private var lastSpokenNorm: String = ""
     @Volatile private var lastSpokenEndMs: Long = 0L
@@ -1826,6 +1830,7 @@ class TtsAlertEngine(
     }
 
     companion object {
+        @Volatile var isAnyTtsSpeaking: Boolean = false
         private val REGEX_WHITESPACE = Regex("""\s+""")
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         private val REGEX_NON_ALNUM_SPACE = Regex("""[^a-z0-9\s]""")

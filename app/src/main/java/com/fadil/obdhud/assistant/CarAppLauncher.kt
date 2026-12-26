@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.obd.FytSyuCanbusBridge
 import com.fadil.obdhud.service.OxproAccessibilityService
 import org.json.JSONArray
 import org.json.JSONObject
@@ -161,16 +162,25 @@ object CarAppLauncher {
         listOf("ch play", "cua hang play", "play store") to listOf("com.android.vending")
     )
 
+    @Volatile
+    private var lastCamera360OpenMs: Long = 0L
+
+    private fun markCamera360Opened() {
+        lastCamera360OpenMs = System.currentTimeMillis()
+    }
+
     fun openCamera360(context: Context): LaunchOutcome {
         val prefs = PrefsManager(context)
         val savedPkg = prefs.cam360Package
         if (savedPkg.isNotBlank() && launchPackage(context, savedPkg)) {
+            markCamera360Opened()
             return LaunchOutcome(true, "Camera 360")
         }
 
         for (pkg in CAM360_PACKAGES) {
             if (launchPackage(context, pkg)) {
                 prefs.cam360Package = pkg
+                markCamera360Opened()
                 return LaunchOutcome(true, "Camera 360")
             }
         }
@@ -203,6 +213,7 @@ object CarAppLauncher {
         }
         if (matched != null && launchPackage(context, matched.packageName)) {
             prefs.cam360Package = matched.packageName
+            markCamera360Opened()
             return LaunchOutcome(true, matched.label.ifBlank { "Camera 360" })
         }
 
@@ -223,6 +234,7 @@ object CarAppLauncher {
         }
         if (sysCandidate != null && launchPackageOrFirstActivity(context, sysCandidate.packageName)) {
             prefs.cam360Package = sysCandidate.packageName
+            markCamera360Opened()
             val lbl = runCatching { pm.getApplicationLabel(sysCandidate).toString() }.getOrDefault("Camera 360")
             return LaunchOutcome(true, lbl.ifBlank { "Camera 360" })
         }
@@ -421,13 +433,53 @@ object CarAppLauncher {
         val appCtx = context.applicationContext
         val acc = OxproAccessibilityService.instance
 
-        // Nếu đang ở sẵn màn hình chính -> dừng ngay, không nháy màn hình
         val beforePkg = acc?.getLiveActiveWindowPackage().orEmpty()
-        if (beforePkg.isNotBlank() && isHomeOrLauncherPkg(appCtx, beforePkg)) {
+        val beforeLow = beforePkg.lowercase(Locale.ROOT)
+        val cam360Active = (System.currentTimeMillis() - lastCamera360OpenMs < 15 * 60_000L) ||
+            (acc?.hasAnyCamera360Window() == true) ||
+            beforeLow.contains("avm") || beforeLow.contains("cam360") || beforeLow.contains("camera360") ||
+            beforeLow.contains("car360") || beforeLow.contains("backcar") || beforeLow.contains("360")
+
+        // Nếu đang ở sẵn màn hình chính và KHÔNG có lớp phủ Camera 360 đè lên -> dừng ngay, không nháy màn hình
+        if (!cam360Active && beforePkg.isNotBlank() && isHomeOrLauncherPkg(appCtx, beforePkg)) {
             return true
         }
 
-        // Tầng 1: Bấm nút Home hệ thống mượt 1 nhịp + đóng AVM nếu đang mở Camera 360
+        // Tầng 1: Nếu đang mở Camera 360 trên OXPRO/FYT -> thoát lớp phủ 360 bằng Back + Broadcast đóng AVM + IPC MCU trước khi về Home!
+        if (cam360Active) {
+            FytSyuCanbusBridge.exitCamera360Ipc()
+            for (action in listOf(
+                "com.syu.avm.close", "com.syu.avm.exit", "com.syu.camera360.close",
+                "com.syu.camera360.exit", "com.fyt.avm.close", "com.ts.MainUI.BACK",
+                "com.syu.ms.home", "com.fyt.home", "com.ts.MainUI.HOME"
+            )) {
+                runCatching { appCtx.sendBroadcast(Intent(action)) }
+            }
+            acc?.performBackAction()
+            mainHandler.postDelayed({
+                if (goHomeSeq.get() != seq) return@postDelayed
+                val curAcc = OxproAccessibilityService.instance
+                curAcc?.performHomeAction()
+                launchHomeIntentExplicit(appCtx)
+            }, 180L)
+            mainHandler.postDelayed({
+                if (goHomeSeq.get() != seq) return@postDelayed
+                val curAcc = OxproAccessibilityService.instance
+                if (curAcc?.hasAnyCamera360Window() == true) {
+                    if (!curAcc.clickCamera360ExitButton()) {
+                        curAcc.performBackAction()
+                    }
+                    mainHandler.postDelayed({
+                        if (goHomeSeq.get() != seq) return@postDelayed
+                        OxproAccessibilityService.instance?.performHomeAction()
+                        launchHomeIntentExplicit(appCtx)
+                    }, 180L)
+                }
+                lastCamera360OpenMs = 0L
+            }, 560L)
+            return true
+        }
+
         val accHomeOk = acc?.performHomeAction() == true
         for (action in listOf("com.syu.avm.close", "com.fyt.avm.close")) {
             runCatching { appCtx.sendBroadcast(Intent(action)) }

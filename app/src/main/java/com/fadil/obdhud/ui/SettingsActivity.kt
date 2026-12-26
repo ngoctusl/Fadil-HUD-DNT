@@ -84,6 +84,14 @@ class SettingsActivity : AppCompatActivity() {
 
     private val micTestLines = ArrayDeque<String>()
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            updatePermissionStatusTexts()
+            updateOxproPermissionCard()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         updatePermissionStatusTexts()
@@ -730,24 +738,29 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvCountdownSummary.text = "$dk  |  $bh\nDầu máy còn: ${oilRem} km  •  Dầu CVT còn: ${cvtRem} km"
     }
 
+    private fun stylePermButton(btn: android.widget.Button, granted: Boolean, grantedLabel: String, pendingLabel: String, pendingHex: String = "#334155") {
+        btn.text = if (granted) grantedLabel else pendingLabel
+        val colorHex = if (granted) "#15803D" else pendingHex
+        btn.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor(colorHex))
+    }
+
     private fun updatePermissionStatusTexts() {
         val overlayOk = Settings.canDrawOverlays(this)
-        binding.btnGrantOverlay.text = if (overlayOk) "Quyền Cửa sổ nổi: ĐÃ CẤP ✓" else "Cấp quyền Cửa sổ nổi"
+        stylePermButton(binding.btnGrantOverlay, overlayOk, "✓ Cửa sổ nổi: ĐÃ CẤP", "○ Cấp quyền Cửa sổ nổi", "#0EA5E9")
 
         val btOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         } else {
             checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         }
-        binding.btnGrantBt.text = if (btOk) "Quyền Bluetooth: ĐÃ CẤP ✓" else "Cấp quyền Bluetooth (Android 10-13+)"
+        stylePermButton(binding.btnGrantBt, btOk, "✓ Bluetooth / GPS: ĐÃ CẤP", "○ Cấp quyền Bluetooth (Android 10-13+)", "#334155")
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
-        binding.btnIgnoreBattery.text =
-            if (batteryOk) "Tắt tối ưu pin: ĐÃ BẬT ✓" else "Tắt tối ưu pin (Chống kill nền)"
+        stylePermButton(binding.btnIgnoreBattery, batteryOk, "✓ Chống tắt nền: ĐÃ BẬT", "○ Tắt tối ưu pin (Chống kill nền)", "#334155")
+
         val audioOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        binding.btnGrantAudio.text =
-            if (audioOk) "Quyền Nhạc: ĐÃ CẤP ✓" else "Cấp quyền Nhạc (Visualizer)"
+        stylePermButton(binding.btnGrantAudio, audioOk, "✓ Micro / Nhạc: ĐÃ CẤP", "○ Cấp quyền Micro & Nhạc", "#334155")
     }
 
     @SuppressLint("MissingPermission")
@@ -1638,20 +1651,31 @@ class SettingsActivity : AppCompatActivity() {
         val adminOk = OxproSystemController.isDeviceAdminEnabled(this)
         val dndOk = OxproSystemController.hasNotificationPolicyAccess(this)
         val battOk = OxproSystemController.isIgnoringBatteryOptimizations(this)
+        val grantedCount = listOf(accOk, usageOk, writeOk, notifOk, adminOk, dndOk, battOk).count { it }
         val fg = OxproSystemController.getCurrentForegroundApp(this)?.second ?: "Chưa đọc được"
+
+        stylePermButton(binding.btnEnableOxproAccessibility, accOk, "✓ Trợ năng OXPRO", "Bật Trợ năng OXPRO", "#0EA5E9")
+        stylePermButton(binding.btnEnableOxproUsageStats, usageOk, "✓ App đang mở", "Đọc App đang mở", "#334155")
+        stylePermButton(binding.btnEnableOxproWriteSettings, writeOk, "✓ Chỉnh độ sáng", "Chỉnh độ sáng", "#334155")
+        stylePermButton(binding.btnEnableOxproNotifListener, notifOk, "✓ Thông báo & Nhạc", "Đọc Thông báo & Nhạc", "#1E3A8A")
+        stylePermButton(binding.btnEnableOxproDeviceAdmin, adminOk, "✓ Quản trị Tắt màn", "Quản trị Tắt màn", "#334155")
+        stylePermButton(binding.btnEnableOxproDndPolicy, dndOk, "✓ Âm lượng / DND", "Âm lượng / DND", "#334155")
+
         binding.tvOxproPermStatus.text = buildString {
-            append(if (accOk) "✅ Trợ năng OXPRO: ĐÃ BẬT (đóng app, chia đôi, độ sáng/loa MCU)\n" else "⚠️ Trợ năng OXPRO: Chưa bật (bấm nút bên dưới -> Fadil HUD)\n")
-            append(if (notifOk) "✅ Thông báo & MediaSession: ĐÃ BẬT" else "○ Thông báo & Media: Chưa bật")
+            append("📊 Đã cấp $grantedCount/7 quyền hệ thống OXPRO\n")
+            append(if (accOk) "✅ Trợ năng: ĐÃ CẤP" else "⚠️ Trợ năng: Chưa cấp")
             append("  •  ")
-            append(if (usageOk) "✅ App đang mở: Đã cấp" else "○ App đang mở: Chưa cấp")
+            append(if (notifOk) "✅ Thông báo & Nhạc: ĐÃ CẤP" else "○ Thông báo & Nhạc: Chưa cấp")
             append("\n")
-            append(if (writeOk) "✅ Độ sáng: Đã cấp" else "○ Độ sáng: Chưa cấp")
+            append(if (usageOk) "✅ App đang mở: ĐÃ CẤP" else "○ App đang mở: Chưa cấp")
             append("  •  ")
-            append(if (adminOk) "✅ Tắt màn: Đã cấp" else "○ Tắt màn: Chưa cấp")
+            append(if (writeOk) "✅ Độ sáng: ĐÃ CẤP" else "○ Độ sáng: Chưa cấp")
             append("  •  ")
-            append(if (dndOk) "✅ DND: Đã cấp" else "○ DND: Chưa cấp")
+            append(if (adminOk) "✅ Tắt màn: ĐÃ CẤP" else "○ Tắt màn: Chưa cấp")
+            append("\n")
+            append(if (dndOk) "✅ DND: ĐÃ CẤP" else "○ DND: Chưa cấp")
             append("  •  ")
-            append(if (battOk) "✅ Chống tắt nền" else "○ Tối ưu pin")
+            append(if (battOk) "✅ Chống tắt nền: ĐÃ CẤP" else "○ Tối ưu pin: Chưa cấp")
             if (accOk || usageOk) append("\n📱 App gần nhất nhận được: $fg")
         }
     }

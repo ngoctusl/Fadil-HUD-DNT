@@ -504,14 +504,46 @@ class OxproAccessibilityService : AccessibilityService() {
      * Kéo/chạm trực tiếp lên thanh trượt độ sáng (SeekBar) trong bảng thông báo nhanh của đầu OXPRO X360
      * để MCU phần cứng thực sự thay đổi độ sáng nền (vượt qua giới hạn Settings.System trên Topway/FYT).
      */
-    private fun dismissNotificationShadeSafely() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)) return
-        }
-        // Chỉ bấm Back nếu bảng thông báo nhanh (SystemUI / SeekBar) vẫn đang mở, tránh thoát nhầm bản đồ
+    private fun isQuickSettingsShadeVisible(): Boolean {
         val curPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
-        if (curPkg == "com.android.systemui" || findSeekBarNode() != null) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
+        if (curPkg.equals("com.android.systemui", ignoreCase = true)) return true
+        if (findSeekBarNode() != null) return true
+        val qsKeywords = listOf("tắt màn hình", "dọn bộ nhớ", "bảo vệ mắt", "chế độ ngủ", "khởi động lại")
+        for (r in getAllWindowRoots()) {
+            if (findNodeByTextKeywords(r, qsKeywords) != null) return true
+        }
+        return false
+    }
+
+    private fun swipeUpCloseShade() {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+        val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+        // Vuốt từ giữa-dưới thanh điều khiển nhanh lên sát mép trên (không bấm Back nhầm vào Vietmap)
+        dispatchDrag(w * 0.5f, h * 0.52f, w * 0.5f, 4f, 190L)
+    }
+
+    private fun dismissNotificationShadeSafely(attempt: Int = 0) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)) }
+        }
+        // Đóng nốt hàng nút ngang OXPRO (Bảo vệ mắt / Tắt màn hình / Dọn bộ nhớ) nếu vẫn còn treo lơ lửng phía trên
+        if (isQuickSettingsShadeVisible()) {
+            val curPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+            if (curPkg.equals("com.android.systemui", ignoreCase = true)) {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
+            swipeUpCloseShade()
+        }
+        if (attempt < 1) {
+            mainHandler.postDelayed({
+                if (isQuickSettingsShadeVisible()) {
+                    dismissNotificationShadeSafely(attempt = attempt + 1)
+                }
+            }, 380L)
         }
     }
 
@@ -644,10 +676,14 @@ class OxproAccessibilityService : AccessibilityService() {
                 val n = q.removeFirst()
                 visited++
                 val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
                 val rect = Rect()
                 n.getBoundsInScreen(rect)
-                if (rect.top in 0..120 && rect.bottom in 10..150) {
-                    if (vid.contains("vol") || vid.contains("sound") || vid.contains("audio")) {
+                val inTopOrSideBar = (rect.top in 0..135 && rect.bottom in 10..165) ||
+                    (rect.left in 0..145 && rect.right in 10..180)
+                if (inTopOrSideBar) {
+                    if (vid.contains("vol") || vid.contains("sound") || vid.contains("audio") ||
+                        desc.contains("âm lượng") || desc.contains("volume") || desc.contains("loa")) {
                         return n
                     }
                 }
@@ -696,26 +732,55 @@ class OxproAccessibilityService : AccessibilityService() {
         val openedPopup = if (volNode != null) {
             clickNodeOrTapBounds(volNode)
         } else {
-            // Dự phòng khi app toàn màn hình ẩn thanh trạng thái: bật popup âm lượng hệ thống bằng FLAG_SHOW_UI
+            // Dự phòng khi app toàn màn hình ẩn thanh trạng thái: bật popup âm lượng toàn cục (adjustVolume) để ROM OXPRO hiện thanh loa MCU
             runCatching {
                 val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
-                am?.adjustStreamVolume(
-                    android.media.AudioManager.STREAM_MUSIC,
-                    android.media.AudioManager.ADJUST_SAME,
-                    android.media.AudioManager.FLAG_SHOW_UI
-                )
+                val dir = if (targetLevel == null) {
+                    if (isRaise) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
+                } else {
+                    android.media.AudioManager.ADJUST_SAME
+                }
+                am?.adjustVolume(dir, android.media.AudioManager.FLAG_SHOW_UI)
                 am != null
             }.getOrDefault(false)
         }
         if (!openedPopup) return false
 
+        fun tryTapVolumeStepButton(): Boolean {
+            val keys = if (isRaise) listOf("vol_up", "volume_up", "vol_add", "volume_plus", "add", "plus", "+")
+            else listOf("vol_down", "volume_down", "vol_sub", "volume_minus", "sub", "minus", "-")
+            for (r in getAllWindowRoots()) {
+                val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                if (!pkg.contains("systemui") && !pkg.contains("syu") && !pkg.contains("fyt") && !pkg.contains("ts.") && !pkg.contains("car")) continue
+                val q = ArrayDeque<AccessibilityNodeInfo>()
+                q.add(r)
+                var v = 0
+                while (q.isNotEmpty() && v < 120) {
+                    val n = q.removeFirst()
+                    v++
+                    val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                    val txt = n.text?.toString()?.trim().orEmpty()
+                    val match = keys.any { k -> (k.length > 1 && vid.contains(k)) || txt == k }
+                    if (match && n.isVisibleToUser) {
+                        val taps = steps.coerceIn(1, 6)
+                        repeat(taps) { idx ->
+                            mainHandler.postDelayed({ clickNodeOrTapBounds(n) }, idx * 90L)
+                        }
+                        return true
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+                }
+            }
+            return false
+        }
+
         fun applySeekOnce(): Boolean {
-            val seek = findSeekBarNode() ?: return false
-            if (setSeekNodeProgressAndTap(seek, desired.toFloat() / maxMcu.toFloat())) {
+            val seek = findVolumeSeekBarNode()
+            if (seek != null && setSeekNodeProgressAndTap(seek, desired.toFloat() / maxMcu.toFloat())) {
                 lastKnownMcuVolume = desired
                 return true
             }
-            return false
+            return tryTapVolumeStepButton()
         }
 
         mainHandler.postDelayed({
@@ -758,6 +823,180 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }, 520L)
         return true
+    }
+
+    /**
+     * Ưu tiên tìm thanh trượt âm lượng trong cửa sổ SystemUI / SYU / FYT / Car để không bao giờ kéo nhầm thanh tua nhạc của YouTube/Zing!
+     */
+    private fun findVolumeSeekBarNode(): AccessibilityNodeInfo? {
+        val roots = getAllWindowRoots()
+        val systemRoots = roots.filter { r ->
+            val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            pkg.contains("systemui") || pkg.contains("syu") || pkg.contains("fyt") || pkg.contains("ts.") || pkg.contains("car")
+        }
+        val orderedRoots = if (systemRoots.isNotEmpty()) systemRoots else roots
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        orderedRoots.forEach { queue.add(it) }
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 220) {
+            val node = queue.removeFirst()
+            visited++
+            val cls = node.className?.toString().orEmpty()
+            val vid = node.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+            if (vid.contains("brightness")) continue
+            if (
+                cls.contains("SeekBar", ignoreCase = true) ||
+                cls.contains("Slider", ignoreCase = true) ||
+                vid.contains("volume_slider") ||
+                vid.contains("vol_seek") ||
+                vid.contains("seekbar")
+            ) {
+                val rCheck = Rect()
+                node.getBoundsInScreen(rCheck)
+                if ((rCheck.width() > 60 && rCheck.height() > 6) || (rCheck.height() > 60 && rCheck.width() > 6)) {
+                    return node
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Dự phòng tự động bấm vào video đầu tiên trên trang kết quả tìm kiếm YouTube/ReVanced
+     * nếu máy không lấy được videoId trực tiếp từ mạng.
+     */
+    fun scheduleAutoClickFirstYouTubeResult() {
+        fun tryClickFirstVideo(): Boolean {
+            val root = rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString().orEmpty()
+            if (!YOUTUBE_PACKAGES.contains(pkg)) return false
+            // Nếu video player đang phát rồi (có nút pause/player_view) -> không bấm đè!
+            val hasPlayer = runCatching {
+                root.findAccessibilityNodeInfosByViewId("$pkg:id/player_view").isNotEmpty() ||
+                    root.findAccessibilityNodeInfosByViewId("$pkg:id/watch_player").isNotEmpty()
+            }.getOrDefault(false)
+            if (hasPlayer) return true
+
+            val dm = resources.displayMetrics
+            val minY = (dm.heightPixels * 0.16f).toInt()
+            val maxY = (dm.heightPixels * 0.85f).toInt()
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(root)
+            var visited = 0
+            var bestNode: AccessibilityNodeInfo? = null
+            var bestTop = Int.MAX_VALUE
+            while (q.isNotEmpty() && visited < 260) {
+                val n = q.removeFirst()
+                visited++
+                val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val txt = n.text?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val isAd = desc.contains("quảng cáo") || desc.contains("được tài trợ") ||
+                    txt.contains("quảng cáo") || txt.contains("được tài trợ") ||
+                    vid.contains("ad_") || vid.contains("promoted")
+                if (isAd) continue
+                val r = Rect()
+                n.getBoundsInScreen(r)
+                val looksLikeVideoCard = (
+                    vid.contains("thumbnail") || vid.contains("video_info") || vid.contains("title") ||
+                        (n.isClickable && r.width() >= (dm.widthPixels * 0.22f).toInt() && r.height() in 70..(dm.heightPixels * 0.55f).toInt())
+                    ) && r.top in minY..maxY && n.isVisibleToUser &&
+                    !vid.contains("search") && !vid.contains("filter") && !vid.contains("chip") && !vid.contains("tab")
+                if (looksLikeVideoCard && r.top < bestTop) {
+                    bestTop = r.top
+                    bestNode = n
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+            if (bestNode != null) {
+                return clickNodeOrTapBounds(bestNode)
+            }
+            return false
+        }
+
+        mainHandler.postDelayed({
+            if (!tryClickFirstVideo()) {
+                mainHandler.postDelayed({ tryClickFirstVideo() }, 1_400L)
+            }
+        }, 1_550L)
+    }
+
+    /**
+     * Bấm nhanh nút Phát trong Zing MP3 nếu app vừa khởi động nguội vào giao diện nhưng chưa tự phát nhạc.
+     */
+    fun tryClickPlayInMusicApp(targetPkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (!pkg.equals(targetPkg, ignoreCase = true)) return false
+        val keywords = listOf("phát tất cả", "phát ngẫu nhiên", "tiếp tục phát", "phát ngay", "play all", "play")
+        val byText = findNodeByTextKeywords(root, keywords)
+        if (byText != null && byText.isVisibleToUser && clickNodeOrTapBounds(byText)) {
+            return true
+        }
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 200) {
+            val n = q.removeFirst()
+            visited++
+            val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+            val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+            if ((vid.contains("btn_play") || vid.contains("play_pause") || vid.contains("iv_play") ||
+                    desc == "phát" || desc == "play") && n.isVisibleToUser) {
+                if (clickNodeOrTapBounds(n)) return true
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return false
+    }
+
+    /**
+     * Kiểm tra trên TẤT CẢ các cửa sổ (kể cả overlay hệ thống) xem Camera 360 / AVM có đang hiển thị không.
+     */
+    fun hasAnyCamera360Window(): Boolean {
+        return getAllWindowRoots().any { r ->
+            val p = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            p.contains("avm") || p.contains("cam360") || p.contains("camera360") ||
+                p.contains("car360") || p.contains("panoram") || p.contains("backcar") ||
+                (p.contains("360") && !p.contains("security") && !p.contains("qihoo"))
+        }
+    }
+
+    /**
+     * Tìm và bấm nút Thoát / Home / Back nằm trên lớp giao diện Camera 360 (nếu phím Back hệ thống không đóng được).
+     */
+    fun clickCamera360ExitButton(): Boolean {
+        val camRoots = getAllWindowRoots().filter { r ->
+            val p = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            p.contains("avm") || p.contains("cam360") || p.contains("camera360") ||
+                p.contains("car360") || p.contains("panoram") || p.contains("backcar") ||
+                (p.contains("360") && !p.contains("security"))
+        }
+        val targets = if (camRoots.isNotEmpty()) camRoots else listOfNotNull(rootInActiveWindow)
+        val keys = listOf("thoát", "exit", "back", "close", "home", "quay lại", "đóng")
+        for (root in targets) {
+            val byText = findNodeByTextKeywords(root, keys)
+            if (byText != null && byText.isVisibleToUser && clickNodeOrTapBounds(byText)) {
+                return true
+            }
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(root)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 160) {
+                val n = q.removeFirst()
+                visited++
+                val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                if ((vid.contains("exit") || vid.contains("close") || vid.contains("back") || vid.contains("home")) &&
+                    n.isVisibleToUser) {
+                    if (clickNodeOrTapBounds(n)) return true
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+        }
+        return false
     }
 
     private fun findSeekBarNode(): AccessibilityNodeInfo? {

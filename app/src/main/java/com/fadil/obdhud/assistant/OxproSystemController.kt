@@ -607,21 +607,31 @@ object OxproSystemController {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ActionOutcome(false, "Không truy cập được bộ âm thanh đầu xe ạ.")
         val clamped = percent.coerceIn(0, 100)
+        val mcuVol = (clamped * 36 / 100).coerceIn(0, 36)
+        val acc = OxproAccessibilityService.instance
+        val mcuBefore = FytSyuCanbusBridge.liveMcuVolume ?: acc?.readStatusBarVolume()
+
+        // 1. Luôn ưu tiên chỉnh thẳng loa MCU qua cầu IPC FYT/SYU trước (không phụ thuộc Android STREAM_MUSIC)
+        if (!FytSyuCanbusBridge.isConnected) {
+            runCatching { FytSyuCanbusBridge.connect(context) }
+        }
+        val ipcOk = FytSyuCanbusBridge.setMcuVolumeIpc(mcuVol)
+
+        // 2. Đồng bộ cả Android STREAM_MUSIC + broadcast FYT/Topway
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val target = (max * clamped / 100).coerceIn(0, max)
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (after != target) {
-            // Đầu OXPRO X360 khóa STREAM_MUSIC theo MCU -> kéo thanh âm lượng MCU qua Trợ năng + gửi broadcast FYT/SYU
-            val mcuVol = (clamped * 36 / 100).coerceIn(0, 36)
-            if (FytSyuCanbusBridge.setMcuVolumeIpc(mcuVol)) {
-                return ActionOutcome(true, "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
-            }
-            val acc = OxproAccessibilityService.instance
-            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuVol, isRaise = true, steps = 0) == true
-            for (action in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
-                runCatching { context.sendBroadcast(Intent(action).putExtra("volume", mcuVol).putExtra("percent", clamped)) }
-            }
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI) }
+        for (action in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
+            runCatching { context.sendBroadcast(Intent(action).putExtra("volume", mcuVol).putExtra("percent", clamped)) }
+        }
+        if (ipcOk) {
+            return ActionOutcome(true, "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
+        }
+
+        val after = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(target)
+        val mcuUnchanged = mcuBefore != null && mcuBefore != mcuVol && acc?.readStatusBarVolume() == mcuBefore
+        if (after != target || mcuUnchanged) {
+            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuVol, isRaise = mcuVol >= (mcuBefore ?: 12), steps = 2) == true
             if (!touched && acc == null) {
                 return ActionOutcome(
                     true,
@@ -646,10 +656,11 @@ object OxproSystemController {
             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         }
-        for (action in listOf("com.syu.ms.mute", "com.fyt.mute")) {
+        FytSyuCanbusBridge.setMcuMuteIpc(mute)
+        for (action in listOf("com.syu.ms.mute", "com.fyt.mute", "com.ts.MainUI.MUTE")) {
             runCatching { context.sendBroadcast(Intent(action).putExtra("mute", mute)) }
         }
-        if (mute) {
+        if (mute && !FytSyuCanbusBridge.isConnected) {
             OxproAccessibilityService.instance?.setMcuVolumeViaStatusBar(targetLevel = 0, isRaise = false, steps = 0)
         }
         return ActionOutcome(true, if (mute) "Đã tắt tiếng nhạc trên đầu xe ạ." else "Đã mở lại tiếng nhạc rồi ạ!")

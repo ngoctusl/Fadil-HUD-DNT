@@ -27,7 +27,10 @@ import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.service.ObdForegroundService
+import com.fadil.obdhud.alert.TtsAlertEngine
+import com.fadil.obdhud.obd.FytSyuCanbusBridge
 import com.fadil.obdhud.service.OxproAccessibilityService
+import com.fadil.obdhud.service.OxproNotificationListenerService
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -64,7 +67,7 @@ object LocalVoiceCommandRouter {
     private val REGEX_VOICE_FUEL_LITER = Regex("""(\d+(?:[.,]\d+)?)\s*(lít|lit)""")
     private val REGEX_VOICE_DATE = Regex("""(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})""")
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
-    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|chạy\s*ẩn\s*dưới\s*nền|chạy\s*dưới\s*nền|ở\s*dưới\s*nền|dưới\s*nền|chạy\s*nền|chạy\s*ẩn|ở\s*nền|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
+    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|ở\s*chế\s*độ\s*nền|chế\s*độ\s*nền|chạy\s*ẩn\s*dưới\s*nền|chạy\s*dưới\s*nền|ở\s*dưới\s*nền|dưới\s*nền|chạy\s*nền|chạy\s*ẩn|phát\s*nền|nhạc\s*nền|ở\s*nền|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
     private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
@@ -163,8 +166,8 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, getCurrentVolumeStatusReply(context), shouldAutoMinimize = false)
         }
         if (mentionsVolume && listOf("tối đa", "hết cỡ", "max").any { lower.contains(it) }) {
-            val (newCur, maxVol) = setExactMusicVolumeLevel(context, Int.MAX_VALUE)
-            return CommandResult(true, "Dạ em đã chỉnh âm lượng lên mức tối đa $newCur trên $maxVol ạ.", shouldAutoMinimize = true)
+            val res = OxproSystemController.setMediaVolumePercent(context, 100)
+            return CommandResult(true, res.spokenReply, shouldAutoMinimize = true)
         }
         val hasVolRaise = (mentionsVolume && listOf("tăng", "lên", "to hơn", "vặn to").any { lower.contains(it) } && !listOf("giảm", "xuống", "hạ", "nhỏ").any { lower.contains(it) }) ||
             lower.contains("vặn to") || lower.contains("bật to") || lower.contains("mở to nhạc") || lower.contains("to tiếng") || lower == "to lên" || lower == "mở to"
@@ -180,7 +183,7 @@ object LocalVoiceCommandRouter {
                 return CommandResult(true, reply, shouldAutoMinimize = true)
             }
             lower.contains("tắt tiếng") || lower.contains("tắt âm") || lower == "im lặng" || lower == "im đi" -> {
-                adjustMusicVolume(context, AudioManager.ADJUST_MUTE, steps = 1)
+                OxproSystemController.setMediaMute(context, true)
                 return CommandResult(true, "", shouldAutoMinimize = true)
             }
             mentionsVolume && !lower.contains("tự động") && !lower.contains("theo tốc độ") && !lower.contains("khi trả lời") -> {
@@ -191,14 +194,19 @@ object LocalVoiceCommandRouter {
                         val res = OxproSystemController.setMediaVolumePercent(context, targetNum)
                         res.spokenReply
                     } else {
+                        val mcuTarget = targetNum.coerceIn(0, 36)
+                        if (!FytSyuCanbusBridge.isConnected) runCatching { FytSyuCanbusBridge.connect(context) }
+                        val ipcOk = FytSyuCanbusBridge.setMcuVolumeIpc(mcuTarget)
+                        val acc = OxproAccessibilityService.instance
+                        val mcuBefore = FytSyuCanbusBridge.liveMcuVolume ?: acc?.readStatusBarVolume()
                         val (newCur, maxVol) = setExactMusicVolumeLevel(context, targetNum)
-                        if (newCur != targetNum.coerceIn(0, maxVol)) {
-                            val mcuTarget = targetNum.coerceIn(0, 36)
-                            val acc = OxproAccessibilityService.instance
-                            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = true, steps = 0) == true
-                            for (act in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
-                                runCatching { context.sendBroadcast(Intent(act).putExtra("volume", mcuTarget)) }
-                            }
+                        for (act in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
+                            runCatching { context.sendBroadcast(Intent(act).putExtra("volume", mcuTarget)) }
+                        }
+                        if (ipcOk) {
+                            "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuTarget trên 36 ạ."
+                        } else if (newCur != targetNum.coerceIn(0, maxVol) || (mcuBefore != null && mcuBefore != mcuTarget && acc?.readStatusBarVolume() == mcuBefore)) {
+                            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = mcuTarget >= (mcuBefore ?: 12), steps = 2) == true
                             if (touched) {
                                 "Dạ em đang chỉnh âm lượng loa đầu OXPRO về mức $mcuTarget trên 36 ạ."
                             } else {
@@ -409,7 +417,7 @@ object LocalVoiceCommandRouter {
             "trên rinh", "bằng rinh", "qua rinh", "mở rinh", "bật rinh",
             "trên zin", "bằng zin", "qua zin", "mở zin", "bật zin",
             "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
-            "chạy ẩn", "chạy nền", "dưới nền"
+            "chạy ẩn", "chạy nền", "dưới nền", "chế độ nền", "nhạc nền", "phát nền", "mở nền", "bật nền", "nghe nền", "ở nền"
         ).any { lower.contains(it) }
         val isGenericMusicPhrase = !isClosingMusicApp && listOf(
             "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
@@ -436,7 +444,7 @@ object LocalVoiceCommandRouter {
                     "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
                     "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
                     "dinh mp3", "rinh mp3", "zin mp3", "gin mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
-                    "chạy ẩn dưới nền", "chạy dưới nền", "ở dưới nền", "dưới nền", "chạy ẩn", "chạy nền", "ở nền",
+                    "ở chế độ nền", "chế độ nền", "chạy ẩn dưới nền", "chạy dưới nền", "ở dưới nền", "dưới nền", "chạy ẩn", "chạy nền", "nhạc nền", "phát nền", "mở nền", "bật nền", "nghe nền", "ở nền",
                     "dinh em m p ba", "rinh em m p ba", "zing em m p ba", "em m p ba", "m p ba", "em p ba", "mờ p ba", "dinh em", "rinh em", "zing mp3", "zingmp3", "zing", "zinh", "zin", "mp3", "bây giờ", "một bài hát", "một bài", "một bản nhạc",
                     "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
                     "tìm bài", "tìm video", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
@@ -2113,9 +2121,18 @@ object LocalVoiceCommandRouter {
         val zingPkg = findInstalledZingPackage(context)
         // Riêng Zing MP3: LUÔN phát CHẠY ẨN qua MediaBrowserService/MediaSession — KHÔNG BAO GIỜ mở giao diện đè màn hình!
         if (preferZing) {
-            val targetZing = zingPkg ?: "com.zing.mp3"
-            if (openMediaAppPlayFromSearch(context, targetZing, query, allowFallbackToYouTube = false)) return "Zing MP3"
-            if (isPackageInstalled(context, targetZing)) {
+            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = false)) return "Zing MP3"
+            // Nếu máy chưa cài Zing MP3 nhưng người dùng yêu cầu phát nhạc ở chế độ nền -> thử các app nhạc nền khác!
+            for ((bgPkg, bgName) in listOf(
+                "com.google.android.apps.youtube.music" to "YouTube Music",
+                "com.spotify.music" to "Spotify",
+                "ht.nct" to "NhacCuaTui"
+            )) {
+                if (isPackageInstalled(context, bgPkg) && openMediaAppPlayFromSearch(context, bgPkg, query, allowFallbackToYouTube = false)) {
+                    return bgName
+                }
+            }
+            if (zingPkg != null) {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
                 return "Zing MP3"
             }
@@ -2235,9 +2252,11 @@ object LocalVoiceCommandRouter {
 
                         fun isPlaybackActiveNow(): Boolean {
                             val st = runCatching { controller.playbackState?.state }.getOrNull()
-                            return st == PlaybackState.STATE_PLAYING ||
-                                st == PlaybackState.STATE_BUFFERING ||
-                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) return true
+                            if (OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)) return true
+                            // Tránh nhầm giọng đọc TTS của chính trợ lý (STREAM_MUSIC) là nhạc Zing MP3 đang phát!
+                            if (TtsAlertEngine.isAnyTtsSpeaking) return false
+                            return runCatching { am?.isMusicActive == true }.getOrDefault(false)
                         }
 
                         // Duyệt cây MediaBrowser chuẩn Android Auto (tối đa 2 tầng) -> gọi playFromMediaId chạy ẩn 100% không bật UI
@@ -2311,7 +2330,20 @@ object LocalVoiceCommandRouter {
                                 }, 1_600L)
                             }
                         }
-                        // Kiểm tra sau 4.6s: nếu đang phát -> GIỮ nguyên activeMediaBrowser để tránh Android unbind tắt ngang dịch vụ nền Zing MP3!
+                        // Nhịp chốt sau khi TTS nói xong (~2.4s): phát lại 1 lần nữa nếu TTS vừa chiếm AudioFocus làm Zing MP3 tạm dừng!
+                        mainHandler.postDelayed({
+                            if (!isPlaybackActiveNow()) {
+                                runCatching {
+                                    if (cleanQuery.isBlank()) controller.transportControls.play()
+                                    else controller.transportControls.playFromSearch(cleanQuery, Bundle().apply {
+                                        putString(SearchManager.QUERY, cleanQuery)
+                                        putString(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
+                                    })
+                                }
+                                OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
+                            }
+                        }, 2_400L)
+                        // Kiểm tra sau 5.2s: nếu đang phát -> GIỮ nguyên activeMediaBrowser để tránh Android unbind tắt ngang dịch vụ nền Zing MP3!
                         mainHandler.postDelayed({
                             val playing = isPlaybackActiveNow()
                             if (!playing) {
@@ -2319,7 +2351,7 @@ object LocalVoiceCommandRouter {
                                 if (activeMediaBrowser === browser) activeMediaBrowser = null
                                 fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
                             }
-                        }, 4_600L)
+                        }, 5_200L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
@@ -2391,28 +2423,38 @@ object LocalVoiceCommandRouter {
                     CarAppLauncher.goHome(appCtx)
                 }
             }
-            // Chờ Zing MP3 khởi động nguội qua màn hình chờ tím & vừa có tiếng nhạc là lập tức thu nhỏ về nền (tối đa 4.6s)
+            // Chờ Zing MP3 khởi động nguội qua màn hình chờ tím & chỉ thu nhỏ khi NHẠC THẬT SỰ PHÁT (không bị nhầm với giọng TTS!)
             val startAt = System.currentTimeMillis()
+            var clickedUiPlay = false
             val pollRunnable = object : Runnable {
                 override fun run() {
                     if (returned) return
                     val elapsed = System.currentTimeMillis() - startAt
-                    val musicOn = runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                    if (musicOn && elapsed >= 900L) {
+                    val sessionPlaying = OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)
+                    val realMusicOn = sessionPlaying || (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
+                    if (sessionPlaying && elapsed >= 1_200L) {
                         returnToBackgroundNow()
                         return
                     }
-                    if (elapsed in 1_000L..1_450L || elapsed in 2_100L..2_550L) {
+                    if (realMusicOn && elapsed >= 2_400L) {
+                        returnToBackgroundNow()
+                        return
+                    }
+                    if (elapsed in 1_400L..1_900L || elapsed in 2_800L..3_300L) {
+                        OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
                         sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
                     }
-                    if (elapsed >= 4_600L) {
+                    if (!clickedUiPlay && elapsed >= 2_200L) {
+                        clickedUiPlay = OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg) == true
+                    }
+                    if (elapsed >= 5_800L) {
                         returnToBackgroundNow()
                         return
                     }
-                    mainHandler.postDelayed(this, 400L)
+                    mainHandler.postDelayed(this, 450L)
                 }
             }
-            mainHandler.postDelayed(pollRunnable, 700L)
+            mainHandler.postDelayed(pollRunnable, 900L)
         } else {
             sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
         }
@@ -2535,20 +2577,26 @@ object LocalVoiceCommandRouter {
                         }
                         if (tryStartActivity(appCtx, fallbackWatch)) return@post
                     }
-                    // Fallback nếu mất mạng hoặc không lấy được videoId
+                    // Fallback nếu mất mạng hoặc không lấy được videoId -> mở tìm kiếm + tự động bấm video đầu tiên qua Trợ năng!
                     if (installedPkg != null) {
                         val playSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                             setPackage(installedPkg)
                             putExtra(SearchManager.QUERY, query)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        if (tryStartActivity(appCtx, playSearch)) return@post
+                        if (tryStartActivity(appCtx, playSearch)) {
+                            OxproAccessibilityService.instance?.scheduleAutoClickFirstYouTubeResult()
+                            return@post
+                        }
                         val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
                             setPackage(installedPkg)
                             putExtra(SearchManager.QUERY, query)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        if (tryStartActivity(appCtx, searchIntent)) return@post
+                        if (tryStartActivity(appCtx, searchIntent)) {
+                            OxproAccessibilityService.instance?.scheduleAutoClickFirstYouTubeResult()
+                            return@post
+                        }
                     }
                     val webIntent = Intent(
                         Intent.ACTION_VIEW,
@@ -2570,28 +2618,74 @@ object LocalVoiceCommandRouter {
     }
 
     private fun fetchFirstYouTubeVideoId(query: String): String? {
+        // Lớp 1 (nhanh & chuẩn nhất): YouTube InnerTube JSON API (/youtubei/v1/search) - không bị trang Consent hay JS rỗng
+        val safeQuery = query.replace("\", "\\").replace(""", "\"").trim()
+        val videoRendererRegex = Regex(""videoRenderer"\s*:\s*\{\s*"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"")
+        val hexEscapedRegex = Regex("\\x22videoId\\x22:\\x22([a-zA-Z0-9_-]{11})\\x22")
+
+        var apiConn: HttpURLConnection? = null
+        try {
+            val apiUrl = URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+            val body = "{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250101.00.00","hl":"vi","gl":"VN"}},"query":"$safeQuery"}"
+            apiConn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 3_500
+                readTimeout = 3_500
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9")
+            }
+            apiConn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (apiConn.responseCode in 200..299) {
+                apiConn.inputStream.bufferedReader().use { reader ->
+                    val sb = StringBuilder(65_536)
+                    val chunk = CharArray(8_192)
+                    while (sb.length < 360_000) {
+                        val n = reader.read(chunk)
+                        if (n <= 0) break
+                        sb.append(chunk, 0, n)
+                        val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+                        if (!vr.isNullOrBlank()) return vr
+                    }
+                    val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+                    if (!vr.isNullOrBlank()) return vr
+                    val fallback = REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
+                    if (!fallback.isNullOrBlank()) return fallback
+                }
+            }
+        } catch (_: Throwable) {
+            // Chuyển sang lớp 2
+        } finally {
+            runCatching { apiConn?.disconnect() }
+        }
+
+        // Lớp 2 (dự phòng): tải HTML Desktop kèm cookie CONSENT=YES+cb
         var conn: HttpURLConnection? = null
         return try {
             val url = URL("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
             conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 2_500
-                readTimeout = 2_500
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
+                connectTimeout = 3_500
+                readTimeout = 3_500
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                setRequestProperty("Cookie", "CONSENT=YES+cb; PREF=hl=vi&gl=VN")
+                setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9")
             }
             if (conn.responseCode !in 200..299) return null
             conn.inputStream.bufferedReader().use { reader ->
                 val sb = StringBuilder(65_536)
                 val chunk = CharArray(8_192)
-                while (sb.length < 220_000) {
+                while (sb.length < 380_000) {
                     val n = reader.read(chunk)
                     if (n <= 0) break
                     sb.append(chunk, 0, n)
-                    val found = REGEX_YT_VIDEO_ID.find(sb)
-                    if (found != null) {
-                        return found.groupValues.getOrNull(1)
-                    }
+                    val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+                        ?: hexEscapedRegex.find(sb)?.groupValues?.getOrNull(1)
+                    if (!vr.isNullOrBlank()) return vr
                 }
-                REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
+                videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+                    ?: hexEscapedRegex.find(sb)?.groupValues?.getOrNull(1)
+                    ?: REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
             }
         } catch (_: Throwable) {
             null
@@ -2743,6 +2837,7 @@ object LocalVoiceCommandRouter {
         for (i in 0 until count) {
             mainHandler.postDelayed({
                 runCatching {
+                    am?.adjustVolume(dir, AudioManager.FLAG_SHOW_UI)
                     am?.adjustSuggestedStreamVolume(dir, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
                     am?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
                     am?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
@@ -2750,7 +2845,7 @@ object LocalVoiceCommandRouter {
                 for (act in bcasts) {
                     runCatching { context.sendBroadcast(Intent(act)) }
                 }
-            }, i * 75L)
+            }, i * 85L)
         }
     }
 
@@ -2762,20 +2857,30 @@ object LocalVoiceCommandRouter {
         val parsed = parseSpokenInt(lower)
         val isPct = lower.contains("%") || lower.contains("phần trăm")
 
+        if (!FytSyuCanbusBridge.isConnected) runCatching { FytSyuCanbusBridge.connect(context) }
+        val acc = OxproAccessibilityService.instance
+        val mcuBefore = FytSyuCanbusBridge.liveMcuVolume ?: acc?.readStatusBarVolume()
+
         if (parsed == null) {
+            val steps = 3
+            val ipcOk = FytSyuCanbusBridge.stepMcuVolumeIpc(isRaise = isRaise, steps = steps)
             val delta = if (isRaise) 2 else -2
             val (newCur, maxVol) = setExactMusicVolumeLevel(context, cur + delta)
-            if (newCur == cur) {
-                val acc = OxproAccessibilityService.instance
-                val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = null, isRaise = isRaise, steps = 3) == true
-                dispatchMcuVolumeSteps(context, isRaise, steps = 3)
+            dispatchMcuVolumeSteps(context, isRaise, steps = steps)
+            if (ipcOk) {
+                return if (isRaise) "Dạ em đã tăng thẳng âm lượng loa MCU đầu OXPRO thêm $steps nấc ạ."
+                else "Dạ em đã giảm thẳng âm lượng loa MCU đầu OXPRO bớt $steps nấc ạ."
+            }
+            val mcuStuck = mcuBefore != null && acc?.readStatusBarVolume() == mcuBefore
+            if (newCur == cur || mcuStuck) {
+                val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = null, isRaise = isRaise, steps = steps) == true
                 return if (touched) {
-                    if (isRaise) "Dạ em đang kéo tăng âm lượng loa đầu OXPRO thêm 3 nấc ạ."
-                    else "Dạ em đang kéo giảm âm lượng loa đầu OXPRO bớt 3 nấc ạ."
+                    if (isRaise) "Dạ em đang kéo tăng âm lượng loa đầu OXPRO thêm $steps nấc ạ."
+                    else "Dạ em đang kéo giảm âm lượng loa đầu OXPRO bớt $steps nấc ạ."
                 } else if (isRaise) {
-                    "Dạ em đã gửi lệnh tăng âm lượng thêm 3 nấc trên đầu xe ạ."
+                    "Dạ em đã gửi lệnh tăng âm lượng thêm $steps nấc trên đầu xe ạ."
                 } else {
-                    "Dạ em đã gửi lệnh giảm âm lượng bớt 3 nấc trên đầu xe ạ."
+                    "Dạ em đã gửi lệnh giảm âm lượng bớt $steps nấc trên đầu xe ạ."
                 }
             }
             return if (isRaise) {
@@ -2787,20 +2892,7 @@ object LocalVoiceCommandRouter {
 
         if (isPct) {
             val targetPct = parsed.coerceIn(0, 100)
-            val targetLevel = (max * targetPct / 100).coerceIn(0, max)
-            val (newCur, _) = setExactMusicVolumeLevel(context, targetLevel)
-            if (newCur == cur && targetLevel != cur) {
-                val mcuTarget = (targetPct * 36 / 100).coerceIn(0, 36)
-                val acc = OxproAccessibilityService.instance
-                val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = targetLevel > cur, steps = 3) == true
-                dispatchMcuVolumeSteps(context, targetLevel > cur, steps = 3)
-                return if (touched) {
-                    "Dạ em đang kéo thanh âm lượng loa đầu OXPRO về khoảng mức $mcuTarget trên 36 ($targetPct phần trăm) ạ."
-                } else {
-                    "Dạ đầu xe khóa mức loa Android riêng nên em đã gửi lệnh chỉnh âm lượng MCU về gần mức $targetPct phần trăm ạ."
-                }
-            }
-            return "Dạ em đã chỉnh âm lượng về $targetPct phần trăm ạ."
+            return OxproSystemController.setMediaVolumePercent(context, targetPct).spokenReply
         }
 
         val explicitRelative = listOf("thêm", "bớt", "nấc", "bậc", "đơn vị").any { lower.contains(it) }
@@ -2811,16 +2903,30 @@ object LocalVoiceCommandRouter {
             !isRaise && (lower.contains("xuống") || lower.contains("về") || lower.contains("mức")) -> parsed.coerceIn(0, max)
             else -> (cur - parsed).coerceIn(0, max)
         }
+        val mcuTarget = if (explicitRelative) null else parsed.coerceIn(0, 36)
+        val steps = if (explicitRelative) parsed.coerceIn(1, 10) else 3
+        val ipcOk = if (mcuTarget != null) {
+            FytSyuCanbusBridge.setMcuVolumeIpc(mcuTarget)
+        } else {
+            FytSyuCanbusBridge.stepMcuVolumeIpc(isRaise = isRaise, steps = steps)
+        }
         val (newCur, maxVol) = setExactMusicVolumeLevel(context, target)
+        dispatchMcuVolumeSteps(context, isRaise, steps)
+        if (ipcOk) {
+            return if (mcuTarget != null) {
+                "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuTarget trên 36 ạ."
+            } else if (isRaise) {
+                "Dạ em đã tăng thẳng âm lượng loa MCU đầu OXPRO thêm $steps nấc ạ."
+            } else {
+                "Dạ em đã giảm thẳng âm lượng loa MCU đầu OXPRO bớt $steps nấc ạ."
+            }
+        }
 
-        // Kiểm tra lại: nếu đầu OXPRO MCU khóa STREAM_MUSIC ở mức cố định (vd 25/25) không đổi theo setStreamVolume
-        // -> ưu tiên chạm trực tiếp thanh âm lượng MCU trên thanh trạng thái qua Trợ năng + gửi broadcast MCU!
-        if (newCur == cur && target != cur) {
-            val acc = OxproAccessibilityService.instance
-            val mcuTarget = if (explicitRelative) null else parsed.coerceIn(0, 36)
-            val steps = if (explicitRelative) parsed.coerceIn(1, 10) else 3
+        // Kiểm tra lại: nếu đầu OXPRO MCU khóa STREAM_MUSIC hoặc số loa thanh trạng thái chưa đổi
+        // -> ưu tiên chạm trực tiếp thanh âm lượng MCU trên thanh trạng thái qua Trợ năng!
+        val mcuStuck = mcuBefore != null && acc?.readStatusBarVolume() == mcuBefore
+        if ((newCur == cur && target != cur) || mcuStuck) {
             val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = isRaise, steps = steps) == true
-            dispatchMcuVolumeSteps(context, isRaise, steps)
             if (touched) {
                 return if (mcuTarget != null) {
                     "Dạ em đang kéo thanh âm lượng loa đầu OXPRO về mức $mcuTarget trên 36 ạ."
