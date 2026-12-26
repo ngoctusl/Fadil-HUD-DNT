@@ -283,6 +283,17 @@ object GroqApiEngine {
                 carParts.add("Độ sáng màn hình $bPct%")
             }
         }
+        runCatching {
+            val upSt = com.fadil.obdhud.updater.AppUpdater.state.value
+            val curV = com.fadil.obdhud.BuildConfig.VERSION_NAME
+            val upText = when (upSt.phase) {
+                com.fadil.obdhud.updater.UpdatePhase.DOWNLOADING -> "App v$curV (đang tải v${upSt.release?.versionName ?: ""} ${upSt.progressPercent}%)"
+                com.fadil.obdhud.updater.UpdatePhase.READY_TO_INSTALL -> "App v$curV (đã tải xong v${upSt.release?.versionName ?: ""}, sẵn sàng cài đặt)"
+                com.fadil.obdhud.updater.UpdatePhase.AVAILABLE -> "App v$curV (có bản mới v${upSt.release?.versionName ?: ""})"
+                else -> "App v$curV"
+            }
+            carParts.add(upText)
+        }
         val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
         if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
         val installedApps = runCatching { CarAppLauncher.getCompactInstalledAppList(context, 25) }.getOrDefault("")

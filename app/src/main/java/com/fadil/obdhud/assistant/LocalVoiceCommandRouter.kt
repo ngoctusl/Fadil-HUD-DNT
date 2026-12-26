@@ -198,6 +198,84 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, getCurrentNetworkStatusReply(context), shouldAutoMinimize = false)
         }
 
+        // 1C. Kiểm tra, tải & cài đặt bản cập nhật ứng dụng trực tiếp từ AppUpdater (tránh bị nhầm sang kiểm tra xe hoặc AI đoán mò)
+        val isAppUpdateIntent = listOf(
+            "phiên bản cập nhật", "bản cập nhật", "cập nhật ứng dụng", "cập nhật app", "cập nhật phần mềm",
+            "phiên bản mới", "bản mới nhất", "kiểm tra cập nhật", "tải bản mới", "cài bản mới", "cài cập nhật",
+            "đang dùng phiên bản", "phiên bản hiện tại", "bản hiện tại là"
+        ).any { lower.contains(it) }
+        if (isAppUpdateIntent) {
+            val st = AppUpdater.state.value
+            val curVer = BuildConfig.VERSION_NAME
+            val wantsInstall = listOf("cài đặt", "cài ngay", "cài bản", "cài luôn").any { lower.contains(it) }
+            return when (st.phase) {
+                UpdatePhase.DOWNLOADING -> {
+                    val ver = st.release?.versionName?.let { "v$it" } ?: "mới"
+                    CommandResult(
+                        true,
+                        "Dạ ứng dụng đang ở bản v$curVer và đang tải bản cập nhật $ver được ${st.progressPercent} phần trăm rồi ạ!",
+                        shouldAutoMinimize = false
+                    )
+                }
+                UpdatePhase.READY_TO_INSTALL -> {
+                    val ver = st.release?.versionName?.let { "v$it" } ?: "mới"
+                    val apkPath = st.apkFilePath
+                    if (wantsInstall && !apkPath.isNullOrBlank()) {
+                        AppUpdater.launchInstaller(context, File(apkPath))
+                        CommandResult(true, "Dạ bản $ver đã tải xong, em mở màn hình cài đặt ngay cho anh ạ!", shouldAutoMinimize = true)
+                    } else {
+                        CommandResult(
+                            true,
+                            "Dạ bản cập nhật $ver đã tải sẵn 100 phần trăm rồi ạ! Anh có thể nói 'cài đặt bản cập nhật' hoặc bấm Cài đặt ngay trong Cài đặt nhé.",
+                            shouldAutoMinimize = false
+                        )
+                    }
+                }
+                UpdatePhase.AVAILABLE -> {
+                    val ver = st.release?.versionName?.let { "v$it" } ?: "mới"
+                    AppUpdater.startDownloadNow(context)
+                    CommandResult(
+                        true,
+                        "Dạ hiện tại là bản v$curVer, đã có bản mới $ver! Em đang bắt đầu tải xuống ngay cho anh ạ.",
+                        shouldAutoMinimize = false
+                    )
+                }
+                else -> {
+                    AppUpdater.checkForUpdates(context, manual = true)
+                    val appCtxUpd = context.applicationContext
+                    Thread {
+                        repeat(10) {
+                            runCatching { Thread.sleep(600L) }
+                            val nowSt = AppUpdater.state.value
+                            if (nowSt.phase != UpdatePhase.CHECKING && nowSt.phase != UpdatePhase.IDLE) {
+                                val msg = when (nowSt.phase) {
+                                    UpdatePhase.DOWNLOADING ->
+                                        "Đã tìm thấy bản mới v${nowSt.release?.versionName ?: ""} và đang tải (${nowSt.progressPercent}%) ạ!"
+                                    UpdatePhase.AVAILABLE -> {
+                                        AppUpdater.startDownloadNow(appCtxUpd)
+                                        "Đã có bản mới v${nowSt.release?.versionName ?: ""}, em đang tự tải xuống ngay ạ!"
+                                    }
+                                    UpdatePhase.READY_TO_INSTALL ->
+                                        "Bản mới v${nowSt.release?.versionName ?: ""} đã tải sẵn 100%, anh chỉ cần nói 'cài đặt bản cập nhật' nhé!"
+                                    UpdatePhase.UP_TO_DATE ->
+                                        "Dạ bản v$curVer đang là phiên bản mới nhất trên GitHub rồi ạ."
+                                    else ->
+                                        nowSt.statusMessage.ifBlank { "Chưa kiểm tra được bản cập nhật lúc này ạ." }
+                                }
+                                onAsyncStatus?.invoke("🔄 Cập nhật ứng dụng", msg, true)
+                                return@Thread
+                            }
+                        }
+                    }.start()
+                    CommandResult(
+                        true,
+                        "Dạ ứng dụng đang ở bản v$curVer, em đang kiểm tra bản cập nhật mới nhất trên GitHub cho anh nhé!",
+                        shouldAutoMinimize = false
+                    )
+                }
+            }
+        }
+
         // 2. Điều khiển phát nhạc (Zing MP3 / YouTube / MediaSession)
         when {
             lower.contains("qua bài") || lower.contains("chuyển bài") || lower.contains("bài tiếp") || lower.contains("next") -> {

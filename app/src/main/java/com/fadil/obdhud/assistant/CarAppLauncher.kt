@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.service.OxproAccessibilityService
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
@@ -578,9 +579,81 @@ object CarAppLauncher {
     }
 
     private fun launchPackage(context: Context, pkg: String): Boolean {
-        return runCatching {
+        val launched = runCatching {
             val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (launched) {
+            scheduleOpenVerifyAndAdapt(context.applicationContext, pkg)
+        }
+        return launched
+    }
+
+    /**
+     * Vòng lặp kiểm tra & tự đổi thao tác khi MỞ ứng dụng (Closed-Loop Adaptive Open):
+     * - Sau 900ms kiểm tra xem màn hình thực sự đã chuyển sang [pkg] chưa (qua OxproAccessibilityService).
+     * - Nếu chưa lên tiền cảnh -> tự đổi sang mở đích danh Activity launcher với cờ REORDER_TO_FRONT.
+     * - Sau thêm 900ms nếu vẫn bị kẹt -> về Home gỡ lớp che rồi mở lại Activity chính (hoặc exported Activity đầu tiên).
+     */
+    private fun scheduleOpenVerifyAndAdapt(appCtx: Context, targetPkg: String) {
+        if (!OxproAccessibilityService.isConnected) return
+        mainHandler.postDelayed({
+            val fg1 = OxproAccessibilityService.currentForegroundPackage
+            if (fg1 == targetPkg) return@postDelayed
+
+            // Thích ứng bước 1: mở đích danh ComponentName launcher với REORDER_TO_FRONT + CLEAR_TOP
+            val retriedExplicit = runCatching {
+                val pm = appCtx.packageManager
+                val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(targetPkg)
+                val actInfo = pm.queryIntentActivities(q, 0).firstOrNull()?.activityInfo ?: return@runCatching false
+                val explicit = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setClassName(targetPkg, actInfo.name)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+                }
+                appCtx.startActivity(explicit)
+                true
+            }.getOrDefault(false)
+
+            if (!retriedExplicit) {
+                launchFirstExportedActivityDirect(appCtx, targetPkg)
+            }
+
+            // Thích ứng bước 2: kiểm tra lại lần cuối sau 950ms; nếu vẫn bị kẹt màn hình -> về Home rồi mở lại
+            mainHandler.postDelayed({
+                val fg2 = OxproAccessibilityService.currentForegroundPackage
+                if (fg2 == targetPkg) return@postDelayed
+                OxproAccessibilityService.instance?.performHomeAction()
+                mainHandler.postDelayed({
+                    val retryIntent = appCtx.packageManager.getLaunchIntentForPackage(targetPkg)
+                    if (retryIntent != null) {
+                        runCatching {
+                            retryIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                            appCtx.startActivity(retryIntent)
+                        }
+                    } else {
+                        launchFirstExportedActivityDirect(appCtx, targetPkg)
+                    }
+                }, 380L)
+            }, 950L)
+        }, 900L)
+    }
+
+    private fun launchFirstExportedActivityDirect(context: Context, packageName: String): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val pkgInfo = pm.getPackageInfo(packageName, PackageManager.GET_ACTIVITIES)
+            val act = pkgInfo.activities?.firstOrNull { it.exported && it.enabled } ?: return false
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                setClassName(packageName, act.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
             context.startActivity(intent)
             true
         }.getOrDefault(false)
