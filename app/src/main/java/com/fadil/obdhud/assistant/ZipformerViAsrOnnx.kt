@@ -275,7 +275,7 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
         }
         return sb.toString()
             .replace("\u2581", " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(REGEX_MULTI_SPACE, " ")
             .trim()
             .lowercase(VI_LOCALE)
     }
@@ -404,6 +404,7 @@ class ZipformerViAsrOnnx(private val resolveModelDir: () -> File) {
 
     companion object {
         private val VI_LOCALE = Locale("vi", "VN")
+        private val REGEX_MULTI_SPACE = Regex("""\s+""")
         private const val SAMPLE_RATE = 16_000
         private const val FRAME_SIZE = 400
         private const val HOP_SIZE = 160

@@ -157,7 +157,7 @@ class DtcOfflineRepository(context: Context) {
                 canDriveVi = rec.canDrive
             )
         }
-        if (matches.isEmpty() && Regex("^[pcbu][0-9a-f]{4}$").matches(q)) {
+        if (matches.isEmpty() && REGEX_DTC_CODE.matches(q)) {
             return listOf(lookup(q.uppercase(), isPending = false))
         }
         return matches

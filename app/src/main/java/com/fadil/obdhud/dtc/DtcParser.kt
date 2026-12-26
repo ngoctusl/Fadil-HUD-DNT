@@ -7,6 +7,7 @@ import com.fadil.obdhud.obd.PidParser
  * Hỗ trợ cả khung đơn và đa khung ISO-TP (CAN).
  */
 object DtcParser {
+    private val REGEX_NON_HEX_COLON = Regex("[^0-9A-F:]")
 
     private val PREFIX_MAP = charArrayOf('P', 'C', 'B', 'U')
 
@@ -16,7 +17,7 @@ object DtcParser {
         val lines = raw.uppercase()
             .replace("SEARCHING...", "")
             .split("\n")
-            .map { it.replace(Regex("[^0-9A-F:]"), "").trim() }
+            .map { it.replace(REGEX_NON_HEX_COLON, "").trim() }
             .filter { it.isNotBlank() }
 
         // Ghép payload từ các dòng (xử lý đa khung dạng "0:4302..." / "1:0115...")

@@ -3306,13 +3306,13 @@ object LocalVoiceCommandRouter {
     }
 
     private fun getCurrentVolumeStatusReply(context: Context): String {
+        val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
         val ipcVol = FytSyuCanbusBridge.liveMcuVolume
         if (ipcVol != null) {
-            val pctMcu = ((ipcVol * 100f) / 36f).toInt().coerceIn(0, 100)
-            return "Dạ âm lượng loa MCU đầu OXPRO hiện đang ở mức $ipcVol trên 36 (khoảng $pctMcu phần trăm) ạ."
+            val pctMcu = kotlin.math.round((ipcVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+            return "Dạ âm lượng loa MCU đầu OXPRO hiện đang ở mức $ipcVol trên $mcuMax ($pctMcu phần trăm) ạ."
         }
         val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume() ?: OxproAccessibilityService.lastKnownMcuVolume
-        val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceAtLeast(10)
         if (mcuVol != null) {
             val pctMcu = kotlin.math.round((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
             return "Dạ âm lượng loa đầu OXPRO hiện đang ở mức $mcuVol trên $mcuMax ($pctMcu phần trăm) ạ."

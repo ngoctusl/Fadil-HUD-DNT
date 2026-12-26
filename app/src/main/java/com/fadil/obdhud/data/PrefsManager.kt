@@ -424,7 +424,7 @@ class PrefsManager(context: Context) {
         for (w in base) {
             out.add(w)
             val folded = java.text.Normalizer.normalize(w.replace('đ', 'd'), java.text.Normalizer.Form.NFD)
-                .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+                .replace(REGEX_DIACRITICS, "")
             if (folded.length >= 2) out.add(folded)
             if (w == "fadil" || w == "vinfast fadil") {
                 out.addAll(listOf("vinfast fadil", "fadil", "pha điu", "pha điêu", "pha đin", "pha diu"))
@@ -816,6 +816,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_VOICE_NOTES_JSON, value).apply()
 
     companion object {
+        private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
         fun selfPronounFor(driverName: String): String {
             val low = driverName.trim().lowercase()

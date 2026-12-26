@@ -31,6 +31,7 @@ data class DetailedCarGuide(
 )
 
 object CarKnowledgeRepository {
+    private val REGEX_NON_HEX = Regex("[^0-9A-Fa-f]")
 
     @Volatile
     private var loaded = false
@@ -196,7 +197,7 @@ object CarKnowledgeRepository {
         if (cleaned.isBlank() || cleaned.contains("NO DATA", ignoreCase = true) || cleaned.contains("ERROR", ignoreCase = true)) {
             return null
         }
-        val hexOnly = cleaned.replace(Regex("[^0-9A-Fa-f]"), "")
+        val hexOnly = cleaned.replace(REGEX_NON_HEX, "")
         val idx = hexOnly.uppercase(Locale.US).indexOf("4902")
         if (idx < 0 || idx + 6 >= hexOnly.length) return null
         val payload = hexOnly.substring(idx + 6)

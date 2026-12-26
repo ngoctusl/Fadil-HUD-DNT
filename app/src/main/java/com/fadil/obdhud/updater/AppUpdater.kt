@@ -86,6 +86,8 @@ data class AppUpdateDownloadState(
  * 4. Đồng bộ StateFlow dùng chung + tránh xung đột Background/Foreground + thông báo tiến trình im lặng & thông báo cài đặt 1 chạm qua FileProvider.
  */
 object AppUpdater {
+    private val REGEX_SHA256_EXACT = REGEX_SHA256_EXACT
+    private val REGEX_SHA256_FIND = REGEX_SHA256_FIND
 
     private const val GITHUB_REPO = "ngoctusl/Fadil-HUD-DNT"
     private const val API_LATEST_URL = "https://api.github.com/repos/$GITHUB_REPO/releases/latest"

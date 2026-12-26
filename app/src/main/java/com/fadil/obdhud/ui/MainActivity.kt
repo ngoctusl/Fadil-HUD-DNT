@@ -822,11 +822,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.btnSimpleFixVolume.setOnClickListener {
-            val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-            if (am != null) {
-                val maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-                val target = (maxV * 0.6).toInt().coerceAtLeast(1)
-                runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) }
+            runCatching {
+                com.fadil.obdhud.assistant.OxproSystemController.setMediaVolumePercent(this, 60)
+            }.onFailure {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                if (am != null) {
+                    val maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val target = kotlin.math.round(maxV * 0.6f).toInt().coerceIn(1, maxV)
+                    runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) }
+                }
             }
             binding.btnSimpleFixVolume.visibility = View.GONE
             runCatching {
@@ -1321,10 +1325,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkMediaVolumeForBeginner() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
-        val maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val curV = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-        val pct = (curV * 100) / maxV
+        val mcuVol = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume
+        val (curV, pct) = if (mcuVol != null) {
+            val mcuMax = com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuMax.coerceIn(10, 100)
+            mcuVol to kotlin.math.round((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+        } else {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+            val maxV = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            cur to kotlin.math.round((cur * 100f) / maxV.toFloat()).toInt().coerceIn(0, 100)
+        }
         if (pct < 20) {
             binding.btnSimpleFixVolume.visibility = View.VISIBLE
             binding.btnSimpleFixVolume.text = if (curV == 0) {
