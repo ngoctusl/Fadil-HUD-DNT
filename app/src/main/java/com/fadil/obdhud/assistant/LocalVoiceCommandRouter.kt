@@ -1398,6 +1398,85 @@ object LocalVoiceCommandRouter {
             val res = OxproSystemController.setMediaMute(context, false)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = false)
         }
+        // 6F2-A. Đọc nhanh nội dung màn hình đang mở bằng dữ liệu Trợ năng (như TalkBack rảnh tay khi lái xe)
+        if (listOf(
+                "trên màn hình đang có gì", "màn hình đang có gì", "màn hình đang hiện gì",
+                "màn hình có gì", "đọc màn hình", "đọc nội dung màn hình", "đọc giúp màn hình",
+                "mô tả màn hình", "đang hiển thị gì"
+            ).any { lower.contains(it) }
+        ) {
+            val acc = OxproAccessibilityService.instance
+                ?: return CommandResult(true, "Anh bật Trợ năng Fadil-HUD trong Cài đặt để em đọc được nội dung trên màn hình nhé!", shouldAutoMinimize = false)
+            val summary = acc.readVisibleScreenSummary(8)
+            val reply = if (summary.isNotBlank()) {
+                "Trên màn hình hiện có: $summary."
+            } else {
+                "Màn hình hiện tại không xuất nhãn chữ Trợ năng nên em chưa đọc được nội dung ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+
+        // 6F2-B. Đóng hộp thoại / popup / quảng cáo cản màn hình
+        if (listOf("đóng hộp thoại", "bỏ qua hộp thoại", "tắt thông báo nổi", "đóng quảng cáo", "tắt quảng cáo").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.dismissBlockingPopup() == true
+            return CommandResult(
+                true,
+                if (ok) "Dạ em đã đóng hộp thoại trên màn hình rồi ạ!" else "Em chưa thấy nút đóng hoặc bỏ qua nào đang hiện trên màn hình ạ.",
+                shouldAutoMinimize = ok
+            )
+        }
+
+        // 6F2-C. Chọn kết quả / mục theo số thứ tự ("chọn kết quả đầu tiên", "chọn mục thứ 2", "chọn bài số 3")
+        val isOrdinalSelect = listOf(
+            "chọn kết quả", "bấm kết quả", "mở kết quả",
+            "chọn mục", "chọn cái", "chọn dòng", "chọn bài thứ", "chọn số "
+        ).any { lower.contains(it) }
+        if (isOrdinalSelect) {
+            val ord = when {
+                lower.contains("đầu tiên") || lower.contains("thứ nhất") || lower.contains("số 1") || lower.contains("số một") -> 1
+                lower.contains("thứ hai") || lower.contains("thứ 2") || lower.contains("số 2") -> 2
+                lower.contains("thứ ba") || lower.contains("thứ 3") || lower.contains("số 3") -> 3
+                lower.contains("thứ tư") || lower.contains("thứ 4") || lower.contains("số 4") -> 4
+                lower.contains("thứ năm") || lower.contains("thứ 5") || lower.contains("số 5") -> 5
+                lower.contains("thứ sáu") || lower.contains("thứ 6") || lower.contains("số 6") -> 6
+                else -> parseSpokenInt(lower)?.takeIf { it in 1..6 }
+            }
+            if (ord != null) {
+                val acc = OxproAccessibilityService.instance
+                    ?: return CommandResult(true, "Anh bật Trợ năng Fadil-HUD trong Cài đặt để em chọn mục trên màn hình nhé!", shouldAutoMinimize = false)
+                val picked = acc.clickVisibleItemByOrdinal(ord)
+                return if (picked != null) {
+                    CommandResult(true, "Dạ em đã chọn mục thứ $ord: $picked ạ!", shouldAutoMinimize = true)
+                } else {
+                    CommandResult(true, "Em chưa thấy mục thứ $ord có thể bấm trên màn hình lúc này ạ.", shouldAutoMinimize = false)
+                }
+            }
+        }
+
+        // 6F2-D. Điền chữ / tìm kiếm rảnh tay vào ô nhập liệu trên bất kỳ ứng dụng nào ("gõ ...", "nhập chữ ...", "điền vào ô tìm kiếm ...")
+        if (lower.startsWith("gõ ") || lower.startsWith("nhập chữ ") || lower.startsWith("nhập văn bản ") ||
+            lower.startsWith("điền chữ ") || lower.contains("gõ vào ô tìm kiếm") || lower.contains("điền vào ô tìm kiếm") ||
+            lower.startsWith("tìm trên màn hình ")
+        ) {
+            val toType = extractQuery(
+                text,
+                listOf(
+                    "gõ vào ô tìm kiếm", "điền vào ô tìm kiếm", "nhập văn bản", "nhập chữ",
+                    "điền chữ", "tìm trên màn hình", "gõ chữ", "gõ"
+                )
+            )
+            if (toType.isNotBlank()) {
+                val acc = OxproAccessibilityService.instance
+                    ?: return CommandResult(true, "Anh bật Trợ năng Fadil-HUD trong Cài đặt để em nhập chữ rảnh tay nhé!", shouldAutoMinimize = false)
+                val ok = acc.typeTextIntoVisibleField(toType, autoSubmit = true)
+                return CommandResult(
+                    true,
+                    if (ok) "Dạ em đã nhập \"$toType\" vào màn hình rồi ạ!" else "Em chưa thấy ô nhập liệu hoặc nút tìm kiếm nào đang hiện trên màn hình ạ.",
+                    shouldAutoMinimize = ok
+                )
+            }
+        }
+
         if (lower.contains("bỏ qua quảng cáo") || lower.startsWith("bấm ") || lower.startsWith("chạm vào ") || lower.startsWith("nhấn ")) {
             val targetBtn = if (lower.contains("bỏ qua quảng cáo")) {
                 "bỏ qua quảng cáo"

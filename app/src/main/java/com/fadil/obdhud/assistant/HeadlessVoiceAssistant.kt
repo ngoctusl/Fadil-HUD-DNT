@@ -865,7 +865,8 @@ class HeadlessVoiceAssistant(
             "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ", "màn hình chính", "về home", "nút home", "bấm home", "ấn home", "quay lại", "đa nhiệm", "bảo vệ mắt", "dọn bộ nhớ", "dọn ram", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng",
             "nhắc dừng xe", "xóa nhắc", "xem nhắc", "chế độ yên lặng", "tắt yên lặng",
             "đổ xăng", "ghi xăng", "nhiệt độ nước", "ắc quy", "áp suất lốp",
-            "cứu hộ", "gửi vị trí", "sos"
+            "cứu hộ", "gửi vị trí", "sos",
+            "đọc màn hình", "màn hình đang có gì", "màn hình đang hiện gì", "chọn kết quả", "chọn mục", "chọn cái", "chọn số", "gõ ", "nhập chữ", "điền chữ", "đóng hộp thoại", "đóng quảng cáo"
         )
         if (urgentLocalKeywords.any { low.contains(it) }) return false
 

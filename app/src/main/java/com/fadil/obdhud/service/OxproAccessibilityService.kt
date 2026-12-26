@@ -564,6 +564,33 @@ class OxproAccessibilityService : AccessibilityService() {
     /**
      * Bấm vào nút/chữ đang hiển thị trên màn hình OXPRO theo giọng nói (VD: "Bỏ qua quảng cáo", "Tiếp tục", "Phát").
      */
+    private fun getTopAppWindowRoot(): AccessibilityNodeInfo? {
+        runCatching {
+            val topApp = windows
+                ?.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.sortedByDescending { it.layer }
+                ?.firstOrNull { w ->
+                    val p = w.root?.packageName?.toString()?.trim().orEmpty()
+                    p.isNotBlank() && !isIgnoredOverlayOrSystemPackage(p)
+                }
+            if (topApp?.root != null) return topApp.root
+        }
+        val active = rootInActiveWindow
+        val activePkg = active?.packageName?.toString()?.trim().orEmpty()
+        if (active != null && activePkg.isNotBlank() && !isIgnoredOverlayOrSystemPackage(activePkg)) {
+            return active
+        }
+        return getAllWindowRoots().firstOrNull { r ->
+            val p = r.packageName?.toString()?.trim().orEmpty()
+            p.isNotBlank() && !isIgnoredOverlayOrSystemPackage(p)
+        } ?: active
+    }
+
+    /**
+     * Bấm vào nút/mục hiển thị trên màn hình bằng dữ liệu Trợ năng (text + contentDescription):
+     * - Tầng 1: Khớp từ khóa chuẩn (nhanh, chính xác cho "Bỏ qua quảng cáo", "Tiếp tục", "Phát"...).
+     * - Tầng 2: So khớp mờ tiếng Việt không dấu theo tỷ lệ từ khớp + ưu tiên node clickable.
+     */
     fun clickNodeBySpokenText(spokenQuery: String): Boolean {
         val roots = getAllWindowRoots()
         if (roots.isEmpty()) return false
@@ -577,17 +604,209 @@ class OxproAccessibilityService : AccessibilityService() {
             val target = findNodeByTextKeywords(root, keywords)
             if (target != null && clickNodeOrTapBounds(target)) return true
         }
+        // Tầng 2: So khớp mờ theo từ tiếng Việt không dấu (tương tự TalkBack screen-reader)
+        val qTokens = norm.split(" ").filter { it.length >= 2 }
+        if (qTokens.isEmpty()) return false
+        var bestScore = 0
+        var bestNode: AccessibilityNodeInfo? = null
+        val appRoot = getTopAppWindowRoot() ?: roots.firstOrNull() ?: return false
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(appRoot)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 320) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser && n.isEnabled) {
+                val rawLabel = listOfNotNull(
+                    n.text?.toString()?.trim()?.takeIf { it.isNotBlank() },
+                    n.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                ).joinToString(" ")
+                if (rawLabel.length in 2..120) {
+                    val folded = CarAppLauncher.foldVietnamese(rawLabel)
+                    var score = when {
+                        folded == norm -> 120
+                        folded.contains(norm) -> 85
+                        else -> {
+                            val matched = qTokens.count { t -> folded.contains(t) }
+                            if (matched * 100 >= qTokens.size * 65) 45 + matched * 12 else 0
+                        }
+                    }
+                    if (score > 0) {
+                        if (n.isClickable || n.parent?.isClickable == true) score += 20
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestNode = n
+                        }
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return bestNode != null && clickNodeOrTapBounds(bestNode)
+    }
+
+    /**
+     * Chọn mục / kết quả theo số thứ tự (1 = đầu tiên, 2 = thứ 2, 3 = thứ 3...) trên màn hình hiện tại
+     * (dùng tốt cho kết quả tìm kiếm YouTube, địa điểm Vietmap/Maps, danh sách bài hát, tin nhắn...).
+     * Trả về tên mục vừa bấm hoặc null nếu không tìm thấy.
+     */
+    fun clickVisibleItemByOrdinal(oneBasedIndex: Int): String? {
+        if (oneBasedIndex < 1 || oneBasedIndex > 8) return null
+        val root = getTopAppWindowRoot() ?: return null
+        val dm = resources.displayMetrics
+        val minY = (dm.heightPixels * 0.11f).toInt().coerceIn(56, 110)
+
+        data class ClickableItem(val top: Int, val left: Int, val label: String, val node: AccessibilityNodeInfo)
+        val candidates = mutableListOf<ClickableItem>()
+        val seenLabels = HashSet<String>()
+
+        fun extractCompactLabel(node: AccessibilityNodeInfo): String {
+            val parts = LinkedHashSet<String>()
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(node)
+            var v = 0
+            while (q.isNotEmpty() && v < 40 && parts.size < 2) {
+                val cur = q.removeFirst()
+                v++
+                val t = cur.text?.toString()?.trim().orEmpty()
+                val d = cur.contentDescription?.toString()?.trim().orEmpty()
+                val pick = when {
+                    t.length in 2..70 && !t.all { it.isDigit() || it == ':' || it == '/' || it == '.' } -> t
+                    d.length in 2..70 && !d.all { it.isDigit() || it == ':' || it == '/' || it == '.' } -> d
+                    else -> ""
+                }
+                if (pick.isNotBlank()) parts.add(pick)
+                for (i in 0 until cur.childCount) cur.getChild(i)?.let { q.add(it) }
+            }
+            return parts.joinToString(" - ").take(80)
+        }
+
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 360) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser && n.isEnabled && n.isClickable && !n.isEditable) {
+                val rect = Rect()
+                n.getBoundsInScreen(rect)
+                if (rect.top >= minY && rect.width() >= 150 && rect.height() >= 48 && rect.height() <= (dm.heightPixels * 0.65f).toInt()) {
+                    val label = extractCompactLabel(n)
+                    val key = CarAppLauncher.foldVietnamese(label)
+                    if (label.length >= 2 && key.isNotBlank() && seenLabels.add(key)) {
+                        candidates.add(ClickableItem(rect.top, rect.left, label, n))
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+
+        val sorted = candidates.sortedWith(compareBy<ClickableItem> { it.top / 48 }.thenBy { it.left })
+        val chosen = sorted.getOrNull(oneBasedIndex - 1) ?: return null
+        return if (clickNodeOrTapBounds(chosen.node)) chosen.label else null
+    }
+
+    /**
+     * Nhập văn bản rảnh tay vào ô nhập liệu (EditText) đang hiện trên màn hình (YouTube, Maps, Zalo, Chrome, Vietmap...).
+     * Nếu chưa thấy ô nhập liệu -> tự bấm biểu tượng Tìm kiếm (nếu có) rồi điền chữ sau 360ms.
+     */
+    fun typeTextIntoVisibleField(textToType: String, autoSubmit: Boolean = true): Boolean {
+        val clean = textToType.trim()
+        if (clean.isBlank()) return false
+
+        fun findEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            var focusedEdit: AccessibilityNodeInfo? = null
+            var firstEdit: AccessibilityNodeInfo? = null
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(root)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 280) {
+                val n = q.removeFirst()
+                visited++
+                if (n.isVisibleToUser && n.isEnabled && n.isEditable) {
+                    if (n.isFocused) {
+                        focusedEdit = n
+                        break
+                    }
+                    if (firstEdit == null) firstEdit = n
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+            return focusedEdit ?: firstEdit
+        }
+
+        fun fillAndSubmit(editNode: AccessibilityNodeInfo): Boolean {
+            runCatching { editNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+            runCatching { editNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+            val args = android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, clean)
+            }
+            val setOk = runCatching { editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
+            if (setOk && autoSubmit) {
+                mainHandler.postDelayed({
+                    var submitted = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        submitted = runCatching {
+                            editNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                        }.getOrDefault(false)
+                    }
+                    if (!submitted) {
+                        val r2 = getTopAppWindowRoot()
+                        val submitBtn = r2?.let {
+                            findNodeByTextKeywords(it, listOf("tìm kiếm", "tìm", "search", "gửi", "send", "đi", "go"))
+                        }
+                        if (submitBtn != null && !submitBtn.isEditable) {
+                            clickNodeOrTapBounds(submitBtn)
+                        }
+                    }
+                }, 220L)
+            }
+            return setOk
+        }
+
+        val root = getTopAppWindowRoot() ?: return false
+        val edit = findEditable(root)
+        if (edit != null) return fillAndSubmit(edit)
+
+        // Chưa mở ô tìm kiếm -> thử bấm nút Search trước rồi điền sau 380ms
+        val searchTrigger = findNodeByTextKeywords(root, listOf("tìm kiếm", "search", "tìm"))
+        if (searchTrigger != null && clickNodeOrTapBounds(searchTrigger)) {
+            mainHandler.postDelayed({
+                val r2 = getTopAppWindowRoot() ?: return@postDelayed
+                findEditable(r2)?.let { fillAndSubmit(it) }
+            }, 380L)
+            return true
+        }
         return false
     }
 
     /**
-     * Đọc nhanh tối đa [maxItems] dòng chữ chính đang hiển thị trên màn hình hiện tại.
+     * Đóng nhanh hộp thoại / quảng cáo / popup đang che màn hình bằng Trợ năng.
      */
-    fun readVisibleScreenSummary(maxItems: Int = 6): String {
-        val root = rootInActiveWindow ?: return ""
+    fun dismissBlockingPopup(): Boolean {
+        val dismissKeywords = listOf(
+            "bỏ qua quảng cáo", "bỏ qua", "để sau", "không phải lúc này",
+            "đóng", "hủy", "skip ad", "skip", "dismiss", "close", "not now", "later", "cancel"
+        )
+        for (root in getAllWindowRoots()) {
+            val target = findNodeByTextKeywords(root, dismissKeywords)
+            if (target != null && clickNodeOrTapBounds(target)) return true
+        }
+        return false
+    }
+
+    /**
+     * Đọc nhanh tối đa [maxItems] dòng chữ / nhãn Trợ năng chính đang hiển thị trên ứng dụng tiền cảnh (tương tự TalkBack).
+     */
+    fun readVisibleScreenSummary(maxItems: Int = 8): String {
+        val root = getTopAppWindowRoot() ?: return ""
+        val pkg = root.packageName?.toString()?.trim().orEmpty()
+        val appLabel = if (pkg.isNotBlank()) CarAppLauncher.getAppLabel(this, pkg) else ""
         val items = LinkedHashSet<String>()
         collectReadableTexts(root, items, maxItems)
-        return items.joinToString(", ")
+        if (items.isEmpty()) return if (appLabel.isNotBlank()) "Đang mở $appLabel nhưng màn hình không có chữ đọc được" else ""
+        val body = items.joinToString(", ")
+        return if (appLabel.isNotBlank()) "Đang mở $appLabel: $body" else body
     }
 
     private fun collectReadableTexts(
@@ -597,16 +816,24 @@ class OxproAccessibilityService : AccessibilityService() {
         depth: Int = 0,
         visited: IntArray = intArrayOf(0)
     ) {
-        if (node == null || out.size >= maxItems || depth > 24 || visited[0] >= 260) return
+        if (node == null || out.size >= maxItems || depth > 24 || visited[0] >= 300) return
         visited[0]++
-        val txt = node.text?.toString()?.trim().orEmpty()
-        if (txt.length in 2..48 && !txt.all { it.isDigit() || it == ':' || it == '/' || it == '.' }) {
-            out.add(txt)
+        if (node.isVisibleToUser) {
+            val txt = node.text?.toString()?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val pick = when {
+                txt.length in 2..64 && !txt.all { it.isDigit() || it == ':' || it == '/' || it == '.' || it == '-' } -> txt
+                desc.length in 2..64 && !desc.all { it.isDigit() || it == ':' || it == '/' || it == '.' || it == '-' } -> desc
+                else -> ""
+            }
+            if (pick.isNotBlank()) {
+                out.add(pick)
+            }
         }
         if (out.size >= maxItems) return
         for (i in 0 until node.childCount) {
             collectReadableTexts(node.getChild(i), out, maxItems, depth + 1, visited)
-            if (out.size >= maxItems || visited[0] >= 260) break
+            if (out.size >= maxItems || visited[0] >= 300) break
         }
     }
 
