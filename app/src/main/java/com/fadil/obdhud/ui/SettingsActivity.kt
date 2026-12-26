@@ -284,6 +284,19 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnEnableOxproDndPolicy.setOnClickListener {
             OxproSystemController.openNotificationPolicySettings(this)
         }
+        binding.btnScanOxproCanbus.setOnClickListener {
+            val report = com.fadil.obdhud.obd.FytSyuCanbusBridge.scanHeadUnitCanbusServices(this)
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("🔌 Chẩn đoán Canbus / MCU OXPRO")
+                .setMessage(report)
+                .setPositiveButton("Sao chép") { _, _ ->
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus", report))
+                    Toast.makeText(this, "Đã sao chép kết quả quét Canbus/MCU!", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
+        }
         updateOxproPermissionCard()
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices

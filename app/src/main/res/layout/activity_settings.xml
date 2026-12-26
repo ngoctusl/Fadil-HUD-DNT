@@ -584,6 +584,16 @@
                             android:textColor="#FFFFFF"
                             android:textSize="11sp" />
                     </LinearLayout>
+                    <Button
+                        android:id="@+id/btnScanOxproCanbus"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="5dp"
+                        android:backgroundTint="#0F766E"
+                        android:text="🔌 Quét dịch vụ Canbus / MCU (Cửa xe &amp; Vô lăng)"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:layout_marginBottom="6dp" android:background="#152238" android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp">

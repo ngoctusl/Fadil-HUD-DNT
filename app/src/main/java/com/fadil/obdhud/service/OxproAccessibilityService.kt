@@ -105,6 +105,15 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }
 
+        // 1C. Bắt popup cảnh báo mở cửa của app Canbus gốc trên đầu OXPRO/FYT/Topway
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg.lowercase(Locale.ROOT).contains("canbus")) {
+            val clsLow = event.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val txtLow = event.text?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
+            if (clsLow.contains("door") || txtLow.contains("cửa") || txtLow.contains("door")) {
+                lastCanbusDoorPopupMs = now
+            }
+        }
+
         // 2. Ghi nhận ứng dụng đang mở thực sự (bỏ qua SystemUI, bàn phím, overlay HUD của chính mình)
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (!isIgnoredOverlayOrSystemPackage(pkg)) {
@@ -862,6 +871,14 @@ class OxproAccessibilityService : AccessibilityService() {
         @Volatile
         var lastAppliedBrightnessPct: Int? = null
             private set
+
+        @Volatile
+        var lastCanbusDoorPopupMs: Long = 0L
+            private set
+
+        fun isCanbusDoorPopupActive(maxAgeMs: Long = 8_000L): Boolean {
+            return lastCanbusDoorPopupMs > 0L && (System.currentTimeMillis() - lastCanbusDoorPopupMs) <= maxAgeMs
+        }
 
         private val timeFmtLock = Any()
         private val timeFmtHHmm = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())

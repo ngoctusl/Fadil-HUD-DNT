@@ -55,6 +55,7 @@ import com.fadil.obdhud.obd.PidScanResult
 import com.fadil.obdhud.obd.TripCsvLogger
 import com.fadil.obdhud.obd.GpsElevationTracker
 import com.fadil.obdhud.obd.FytCanbusReverseDetector
+import com.fadil.obdhud.obd.FytSyuCanbusBridge
 import com.fadil.obdhud.obd.HeadUnitSensorHub
 import com.fadil.obdhud.obd.SpeedAutoVolumeController
 import com.fadil.obdhud.obd.TripTracker
@@ -362,6 +363,7 @@ class ObdForegroundService : Service() {
         gpsTracker.start()
         sensorHub.start()
         reverseDetector.start()
+        FytSyuCanbusBridge.connect(this)
         companionMemory = CompanionMemoryStore(this)
         ambientCompanion = AmbientCompanionEngine(this, prefs, companionMemory) { msg ->
             ttsEngine.speak(msg)
@@ -681,7 +683,7 @@ class ObdForegroundService : Service() {
         val gpsAlt = if (prefs.altitudeSlopeEnabled) gpsTracker.currentAltitudeM else null
         val gpsSlope = if (prefs.altitudeSlopeEnabled) gpsTracker.currentSlopePct else null
         val huSnap = if (rawTelemetry.isOxproStandalone) null else (preFetchedHu ?: sensorHub.getSnapshot())
-        val canbusSteer = reverseDetector.getFreshSteeringAngleDeg()
+        val canbusSteer = FytSyuCanbusBridge.getFreshSteeringAngleDeg() ?: reverseDetector.getFreshSteeringAngleDeg()
         val liveSnap = preFetchedHu ?: huSnap ?: sensorHub.getSnapshot()
         val spdNow = rawTelemetry.speedKmh ?: 0
         val resolvedSteerDeg: Int? = when {
@@ -694,6 +696,10 @@ class ObdForegroundService : Service() {
             resolvedSteerDeg != null -> liveSnap.steeringImuSource
             else -> ""
         }
+        val canbusDoorOpen = FytSyuCanbusBridge.anyDoorOpen
+            ?: if (OxproAccessibilityService.isCanbusDoorPopupActive()) true else null
+        val resolvedDoorAjar = canbusDoorOpen ?: rawTelemetry.doorAjar
+        val resolvedDoorSummary = FytSyuCanbusBridge.buildOpenDoorsSummary()
         val mergedRaw = if (huSnap != null) {
             rawTelemetry.copy(
                 headingVi = gpsTracker.currentHeadingVi,
@@ -708,11 +714,15 @@ class ObdForegroundService : Service() {
                 hardBrakeEventMs = huSnap.hardBrakeEventMs,
                 sharpCornerEventMs = huSnap.sharpCornerEventMs,
                 roughRoadEventMs = huSnap.roughRoadEventMs,
+                doorAjar = resolvedDoorAjar,
+                openDoorsSummary = resolvedDoorSummary,
                 steeringAngleDeg = resolvedSteerDeg,
                 steeringSource = resolvedSteerSrc
             )
         } else {
             rawTelemetry.copy(
+                doorAjar = resolvedDoorAjar,
+                openDoorsSummary = resolvedDoorSummary,
                 steeringAngleDeg = resolvedSteerDeg,
                 steeringSource = resolvedSteerSrc
             )
@@ -882,6 +892,7 @@ class ObdForegroundService : Service() {
         headlessVoice.shutdown()
         ambientCompanion.stop()
         reverseDetector.stop()
+        FytSyuCanbusBridge.disconnect()
         sensorHub.stop()
         if (powerReceiverRegistered) {
             runCatching { unregisterReceiver(powerSleepReceiver) }
@@ -988,6 +999,7 @@ class ObdForegroundService : Service() {
             appendLine(if (data.isOnline) "✓ Mạng / Wi-Fi: Đang kết nối (${data.wifiLevel.coerceIn(0, 4)}/4 vạch)" else "○ Mạng / Wi-Fi: Đang chạy 100% Offline")
             appendLine("✓ Micro không gian cabin: ${ambientCompanion.getCabinNoiseLevelVi()}")
             appendLine("✓ Canbus số lùi (Cam 360): Đang lắng nghe (${if (reverseDetector.isInReverse) "Đang số R" else "Bình thường"})")
+            appendLine(FytSyuCanbusBridge.getShortStatusLine())
         }.trim()
     }
 

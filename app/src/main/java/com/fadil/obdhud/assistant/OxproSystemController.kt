@@ -11,6 +11,7 @@ import android.os.PowerManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.receiver.OxproDeviceAdminReceiver
+import com.fadil.obdhud.obd.FytSyuCanbusBridge
 import com.fadil.obdhud.service.OxproNotificationListenerService
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -542,6 +543,9 @@ object OxproSystemController {
         for (action in listOf("com.ts.MainUI.BACKLIGHT", "com.syu.ms.brightness", "com.fyt.brightness")) {
             runCatching { context.sendBroadcast(Intent(action).putExtra("brightness", clamped)) }
         }
+        if (FytSyuCanbusBridge.setMcuBrightnessIpc(clamped)) {
+            return ActionOutcome(true, "Dạ em đã chỉnh thẳng độ sáng MCU màn hình OXPRO về mức $clamped phần trăm ạ!")
+        }
         if (acc != null) {
             acc.setQuickSettingsBrightnessPercent(clamped)
             return ActionOutcome(true, "Dạ em đang kéo thanh độ sáng màn hình OXPRO về mức $clamped phần trăm ạ!")
@@ -610,6 +614,9 @@ object OxproSystemController {
         if (after != target) {
             // Đầu OXPRO X360 khóa STREAM_MUSIC theo MCU -> kéo thanh âm lượng MCU qua Trợ năng + gửi broadcast FYT/SYU
             val mcuVol = (clamped * 36 / 100).coerceIn(0, 36)
+            if (FytSyuCanbusBridge.setMcuVolumeIpc(mcuVol)) {
+                return ActionOutcome(true, "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
+            }
             val acc = OxproAccessibilityService.instance
             val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuVol, isRaise = true, steps = 0) == true
             for (action in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
@@ -676,7 +683,7 @@ object OxproSystemController {
 
         telemetry?.headUnitTempC?.let { parts.add("nhiệt độ chip OXPRO $it độ C") }
 
-        val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume()
+        val mcuVol = FytSyuCanbusBridge.liveMcuVolume ?: OxproAccessibilityService.instance?.readStatusBarVolume()
         if (mcuVol != null) {
             parts.add("âm lượng loa đầu xe mức $mcuVol trên 36")
         } else {

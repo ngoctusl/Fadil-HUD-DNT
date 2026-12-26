@@ -84,6 +84,7 @@ data class TelemetryData(
     val isHeavyClimb: Boolean = false,
     val seatbeltUnbuckled: Boolean? = null,
     val doorAjar: Boolean? = null,
+    val openDoorsSummary: String = "",
     val isLongDownhillD: Boolean = false,
     val crankingMinVoltV: Double? = null,
     val tripDurationSec: Long = 0L,
