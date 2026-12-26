@@ -500,9 +500,17 @@ class FloatingOverlayController(
         }
     }
 
+    private var cachedNightHour: Boolean = false
+    private var lastNightHourCheckMs: Long = 0L
+
     private fun isNightHour(): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 18 || hour < 6
+        val now = System.currentTimeMillis()
+        if (now - lastNightHourCheckMs >= 60_000L || lastNightHourCheckMs == 0L) {
+            lastNightHourCheckMs = now
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            cachedNightHour = (hour >= 18 || hour < 6)
+        }
+        return cachedNightHour
     }
 
     private fun applyStyleAndRender() {

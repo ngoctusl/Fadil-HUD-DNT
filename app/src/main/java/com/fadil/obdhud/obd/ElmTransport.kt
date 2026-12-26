@@ -99,10 +99,8 @@ class BluetoothSppTransport(
         val out = output ?: throw IOException("Bluetooth chưa kết nối")
         val inp = input ?: throw IOException("Bluetooth chưa kết nối")
 
-        // Xả bộ đệm cũ trước khi gửi lệnh mới
-        while (inp.available() > 0) {
-            inp.read()
-        }
+        // Xả bộ đệm cũ an toàn (có giới hạn tối đa để tránh treo nếu ELM327 phát nhiễu liên tục)
+        drainInputBuffer(inp)
 
         out.write((command.trim() + "\r").toByteArray(Charsets.US_ASCII))
         out.flush()
@@ -159,9 +157,7 @@ class WifiTcpTransport(
         val out = output ?: throw IOException("Wi-Fi ELM327 chưa kết nối")
         val inp = input ?: throw IOException("Wi-Fi ELM327 chưa kết nối")
 
-        while (inp.available() > 0) {
-            inp.read()
-        }
+        drainInputBuffer(inp)
 
         out.write((command.trim() + "\r").toByteArray(Charsets.US_ASCII))
         out.flush()
@@ -179,6 +175,19 @@ class WifiTcpTransport(
     }
 }
 
+private fun drainInputBuffer(inp: InputStream) {
+    val trash = ByteArray(256)
+    var drained = 0
+    val deadline = System.currentTimeMillis() + 150L
+    while (drained < 4096 && System.currentTimeMillis() < deadline) {
+        val avail = inp.available()
+        if (avail <= 0) break
+        val n = inp.read(trash, 0, minOf(avail, trash.size))
+        if (n <= 0) break
+        drained += n
+    }
+}
+
 private fun readUntilPrompt(inp: InputStream, timeoutMs: Long): String {
     val sb = StringBuilder()
     val deadline = System.currentTimeMillis() + timeoutMs
@@ -191,7 +200,7 @@ private fun readUntilPrompt(inp: InputStream, timeoutMs: Long): String {
             if (readCount == -1) throw IOException("ELM327 đã ngắt luồng dữ liệu")
             val chunk = String(buffer, 0, readCount, Charsets.US_ASCII)
             sb.append(chunk)
-            if (sb.indexOf(">") >= 0) {
+            if (sb.indexOf(">") >= 0 || sb.length >= 4096) {
                 break
             }
         } else {

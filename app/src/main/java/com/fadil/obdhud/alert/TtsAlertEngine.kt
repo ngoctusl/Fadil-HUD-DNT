@@ -1421,9 +1421,9 @@ class TtsAlertEngine(
         val lower = input.lowercase(Locale.ROOT).replace('đ', 'd')
         val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)
         return decomposed
-            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
-            .replace(Regex("""[^a-z0-9\s]"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(REGEX_DIACRITICS, "")
+            .replace(REGEX_NON_ALNUM_SPACE, " ")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
     }
 
@@ -1662,6 +1662,8 @@ class TtsAlertEngine(
 
     companion object {
         private val REGEX_WHITESPACE = Regex("""\s+""")
+        private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
+        private val REGEX_NON_ALNUM_SPACE = Regex("""[^a-z0-9\s]""")
         private val REGEX_SENTENCE_SPLIT = Regex("""(?<=[.!?])\s+""")
         private val REGEX_POETRY_PUNCT_DASH = Regex("""[,.!?;:()"“”'—–\-]+""")
         private val REGEX_POETRY_PUNCT = Regex("""[,.!?;:()"“”']+""")

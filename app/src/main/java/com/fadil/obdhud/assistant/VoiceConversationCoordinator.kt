@@ -100,7 +100,7 @@ class VoiceConversationCoordinator(
         val folded = foldVi(t)
         val okShort = setOf("co", "khong", "u", "ok", "da", "vang", "di", "ke", "bat", "tat", "thoi", "dung", "tiep", "lai", "hat", "tho")
         if (folded in okShort) return false
-        val words = folded.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val words = folded.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
         return words.size == 1 && folded.length <= 2
     }
 
@@ -419,12 +419,12 @@ class VoiceConversationCoordinator(
 
     private fun isMeaningfulSentence(text: String): Boolean {
         val trimmed = text.trim()
-        val words = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val words = trimmed.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
         return words.size >= 2 && trimmed.length >= 4
     }
 
     private fun summarizeNaturally(text: String): String {
-        val clean = text.trim().replace(Regex("""\s+"""), " ")
+        val clean = text.trim().replace(REGEX_WHITESPACE, " ")
         val words = clean.split(" ")
         if (words.size <= 12) return clean
         return words.take(11).joinToString(" ") + "..."
@@ -469,17 +469,13 @@ class VoiceConversationCoordinator(
             out = out.replace(Regex("(?i)" + Regex.escape(w)), " ")
         }
         // Xóa thêm các biến thể phát âm ASR của từ gọi ở đầu/cuối câu
-        val phoneticRegexes = listOf(
-            Regex("""(?i)\b(vinfast\s+)?(fadil|pha\s*điu|pha\s*điêu|pha\s*đin|pha\s*diu|pha\s*đi|fa\s*điu|fa\s*diu|pha\s*dêu|va\s*điu|ba\s*điu)\b"""),
-            Regex("""(?i)\b(con\s*vợ|vợ\s*hai|vợ\s*ơi|xe\s*ơi|trợ\s*lý|ô\s*tô\s*ơi)\b""")
-        )
-        for (rgx in phoneticRegexes) {
+        for (rgx in PHONETIC_WAKE_REGEXES) {
             out = out.replace(rgx, " ")
         }
-        out = out.replace(Regex("""^[\s,.:;!?]+"""), "")
-            .replace(Regex("""^(?i)(ơi|này|nhé|nha|ạ|à|ê|alo|a lô|chào|hey|hi)\b[\s,.:;!?]*"""), "")
-            .replace(Regex("""(?i)\b(ơi|à|ạ)$"""), "")
-            .replace(Regex("""\s+"""), " ")
+        out = out.replace(REGEX_LEADING_PUNCT, "")
+            .replace(REGEX_LEADING_GREETING, "")
+            .replace(REGEX_TRAILING_PARTICLE, "")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
         return out
     }
@@ -488,9 +484,9 @@ class VoiceConversationCoordinator(
         val lower = input.lowercase(Locale.ROOT).replace('đ', 'd')
         val decomposed = Normalizer.normalize(lower, Normalizer.Form.NFD)
         return decomposed
-            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
-            .replace(Regex("""[^a-z0-9\s]"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(REGEX_DIACRITICS, "")
+            .replace(REGEX_NON_ALNUM_SPACE, " ")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
     }
 
@@ -540,14 +536,8 @@ class VoiceConversationCoordinator(
 
     private fun extractSpokenName(raw: String): String? {
         var s = raw.trim().lowercase(Locale("vi", "VN"))
-        val prefixes = listOf(
-            "gọi vị khách này là", "gọi người đó là", "sửa lại thành",
-            "người đó là", "lưu tên là", "đặt tên là", "không phải",
-            "sửa thành", "đổi thành", "nhầm rồi", "sai rồi",
-            "gọi là", "lưu là", "tên là", "đó là", "đấy là", "kia là", "là"
-        )
-        for (p in prefixes) {
-            val m = Regex("(?i)(?:^|\\s)" + Regex.escape(p) + "\\s+").find(s)
+        for (prefixRgx in NAME_PREFIX_REGEXES) {
+            val m = prefixRgx.find(s)
             if (m != null) {
                 val after = s.substring(m.range.last + 1).trim()
                 if (after.isNotBlank()) {
@@ -556,9 +546,9 @@ class VoiceConversationCoordinator(
                 }
             }
         }
-        s = s.replace(Regex("""\b(nhé|nha|nhỉ|đi|ạ|em ơi|fadil|pha điu)\b"""), " ")
-            .replace(Regex("""[,.:;!?"]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
+        s = s.replace(REGEX_NAME_NOISE, " ")
+            .replace(REGEX_NAME_PUNCT, " ")
+            .replace(REGEX_WHITESPACE, " ")
             .trim()
 
         val words = s.split(" ").filter { it.isNotBlank() }
@@ -577,10 +567,29 @@ class VoiceConversationCoordinator(
         )
 
         private val WAKE_WORD_REGEXES = listOf(
-            Regex("""(?i)\bvinfast\s+fadil\b"""),
-            Regex("""(?i)\bfadil\b"""),
-            Regex("""(?i)\bpha\s*(điu|điêu|đin|diu)\b"""),
-            Regex("""(?i)\b(xe\s+ơi|trợ\s+lý)\b""")
+            Regex("""(?i)(?<![\p{L}\p{N}])vinfast\s+fadil(?![\p{L}\p{N}])"""),
+            Regex("""(?i)(?<![\p{L}\p{N}])fadil(?![\p{L}\p{N}])"""),
+            Regex("""(?i)(?<![\p{L}\p{N}])pha\s*(điu|điêu|đin|diu)(?![\p{L}\p{N}])"""),
+            Regex("""(?i)(?<![\p{L}\p{N}])(xe\s+ơi|trợ\s+lý)(?![\p{L}\p{N}])""")
         )
+
+        private val REGEX_WHITESPACE = Regex("""\s+""")
+        private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
+        private val REGEX_NON_ALNUM_SPACE = Regex("""[^a-z0-9\s]""")
+        private val PHONETIC_WAKE_REGEXES = listOf(
+            Regex("""(?i)(?<![\p{L}\p{N}])(vinfast\s+)?(fadil|pha\s*điu|pha\s*điêu|pha\s*đin|pha\s*diu|pha\s*đi|fa\s*điu|fa\s*diu|pha\s*dêu|va\s*điu|ba\s*điu)(?![\p{L}\p{N}])"""),
+            Regex("""(?i)(?<![\p{L}\p{N}])(con\s*vợ|vợ\s*hai|vợ\s*ơi|xe\s*ơi|trợ\s*lý|ô\s*tô\s*ơi)(?![\p{L}\p{N}])""")
+        )
+        private val REGEX_LEADING_PUNCT = Regex("""^[\s,.:;!?]+""")
+        private val REGEX_LEADING_GREETING = Regex("""^(?i)(ơi|này|nhé|nha|ạ|à|ê|alo|a lô|chào|hey|hi)(?![\p{L}\p{N}])[\s,.:;!?]*""")
+        private val REGEX_TRAILING_PARTICLE = Regex("""(?i)(?<![\p{L}\p{N}])(ơi|à|ạ)$""")
+        private val REGEX_NAME_NOISE = Regex("""(?i)(?<![\p{L}\p{N}])(nhé|nha|nhỉ|đi|ạ|em ơi|fadil|pha điu)(?![\p{L}\p{N}])""")
+        private val REGEX_NAME_PUNCT = Regex("""[,.:;!?"]+""")
+        private val NAME_PREFIX_REGEXES = listOf(
+            "gọi vị khách này là", "gọi người đó là", "sửa lại thành",
+            "người đó là", "lưu tên là", "đặt tên là", "không phải",
+            "sửa thành", "đổi thành", "nhầm rồi", "sai rồi",
+            "gọi là", "lưu là", "tên là", "đó là", "đấy là", "kia là", "là"
+        ).map { p -> Regex("(?i)(?:^|\\s)" + Regex.escape(p) + "\\s+") }
     }
 }
