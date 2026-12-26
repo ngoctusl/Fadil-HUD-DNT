@@ -868,7 +868,7 @@ class HeadlessVoiceAssistant(
             "cứu hộ", "gửi vị trí", "sos",
             "đọc màn hình", "màn hình đang có gì", "màn hình đang hiện gì", "chọn kết quả", "chọn mục", "chọn cái", "chọn số", "gõ ", "nhập chữ", "điền chữ", "đóng hộp thoại", "đóng quảng cáo",
             "bấm đồng ý", "bấm xác nhận", "bấm cho phép", "bấm ok", "lên đầu trang", "phóng to toàn màn hình", "thu nhỏ màn hình", "tua tới", "tua lại", "phụ đề", "thích video", "bắt đầu dẫn đường", "hủy dẫn đường", "dừng dẫn đường", "căn giữa bản đồ", "trả lời tin nhắn", "nhắn lại", "phát wifi", "hotspot", "bật gps", "tắt gps", "chế độ tối", "các nút trên màn hình",
-            "phóng to bản đồ", "thu nhỏ bản đồ", "zoom to", "zoom nhỏ", "nghe máy", "bắt máy", "cúp máy", "từ chối cuộc gọi", "loa ngoài", "bấm góc", "chạm góc", "giữa màn hình", "nhấn giữ", "bấm giữ", "xóa ô nhập", "xóa ô tìm kiếm", "quay lại 2 bước", "quay lại 3 bước", "đọc chỉ đường", "gạt công tắc"
+            "phóng to bản đồ", "thu nhỏ bản đồ", "zoom to", "zoom nhỏ", "nghe máy", "bắt máy", "cúp máy", "từ chối cuộc gọi", "loa ngoài", "bấm góc", "chạm góc", "giữa màn hình", "nhấn giữ", "bấm giữ", "xóa ô nhập", "xóa ô tìm kiếm", "quay lại 2 bước", "quay lại 3 bước", "đọc chỉ đường", "gạt công tắc", "tìm chữ", "trên màn hình có chữ", "hộp thoại đang báo gì", "đọc hộp thoại", "sao chép màn hình", "dán vào ô nhập", "dán chữ", "thanh trượt", "phát ngẫu nhiên", "trộn bài", "lặp lại bài này", "tải lại trang", "làm mới màn hình"
         )
         if (urgentLocalKeywords.any { low.contains(it) }) return false
 

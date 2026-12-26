@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -105,6 +108,15 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }
 
+        // 1B2. Tự động đóng hộp thoại treo ứng dụng ANR ("không phản hồi") để không che màn hình khi đang lái xe
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg == "android" && now - lastAnrDismissMs >= 2_500L) {
+            val clsLow = event.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            if (clsLow.contains("notresponding") || clsLow.contains("anr") || clsLow.contains("alertdialog")) {
+                lastAnrDismissMs = now
+                tryAutoDismissAnrDialog()
+            }
+        }
+
         // 1C. Bắt popup cảnh báo mở cửa của app Canbus gốc trên đầu OXPRO/FYT/Topway
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg.lowercase(Locale.ROOT).contains("canbus")) {
             val clsLow = event.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
@@ -133,6 +145,7 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     private var lastAutoSkipCheckMs: Long = 0L
+    private var lastAnrDismissMs: Long = 0L
 
     private fun tryAutoSkipYouTubeAd() {
         val root = rootInActiveWindow ?: return
@@ -1202,6 +1215,150 @@ class OxproAccessibilityService : AccessibilityService() {
             hops++
         }
         return if (clickNodeOrTapBounds(labelNode)) "đã chuyển trạng thái" else null
+    }
+
+    /**
+     * Tự động phát hiện và đóng hộp thoại hệ thống báo ứng dụng treo (ANR: "không phản hồi" / "isn't responding")
+     * để không che mất bản đồ hoặc camera khi đang lái xe.
+     */
+    private fun tryAutoDismissAnrDialog(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val texts = LinkedHashSet<String>()
+        collectReadableTexts(root, texts, 10)
+        val joined = CarAppLauncher.foldVietnamese(texts.joinToString(" "))
+        val isAnr = joined.contains("khong phan hoi") ||
+            joined.contains("isn't responding") ||
+            joined.contains("isnt responding") ||
+            joined.contains("not responding") ||
+            joined.contains("da dung") ||
+            joined.contains("keeps stopping")
+        if (!isAnr) return false
+        val closeBtn = findNodeByTextKeywords(
+            root,
+            listOf("dong ung dung", "close app", "ok", "dong", "close")
+        )
+        return if (closeBtn != null) clickNodeOrTapBounds(closeBtn) else false
+    }
+
+    /**
+     * Tìm kiếm toàn bộ dòng chữ / nhãn hiển thị trên màn hình khớp với [query] (không dấu, gần đúng).
+     */
+    fun findAndReadMatchingLines(query: String, maxMatches: Int = 5): List<String> {
+        val normQuery = CarAppLauncher.foldVietnamese(query)
+        if (normQuery.length < 2) return emptyList()
+        val root = getTopAppWindowRoot() ?: return emptyList()
+        val allItems = LinkedHashSet<String>()
+        collectReadableTexts(root, allItems, 80)
+        val tokens = normQuery.split(" ").filter { it.length >= 2 }
+        val matches = ArrayList<String>()
+        for (line in allItems) {
+            val folded = CarAppLauncher.foldVietnamese(line)
+            if (folded.contains(normQuery) || (tokens.size >= 2 && tokens.all { folded.contains(it) })) {
+                matches.add(line)
+                if (matches.size >= maxMatches) break
+            }
+        }
+        return matches
+    }
+
+    /**
+     * Sao chép nội dung chữ chính đang hiển thị trên màn hình vào Bộ nhớ tạm (Clipboard).
+     */
+    fun copyVisibleSummaryToClipboard(): String? {
+        val summary = readVisibleScreenSummary(10).trim()
+        if (summary.isBlank()) return null
+        return runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+            cm.setPrimaryClip(ClipData.newPlainText("FadilHUD", summary))
+            summary
+        }.getOrNull()
+    }
+
+    /**
+     * Dán nội dung từ Bộ nhớ tạm (Clipboard) vào ô nhập liệu đang hiện trên màn hình.
+     */
+    fun pasteClipboardIntoVisibleField(): Boolean {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val clipText = cm.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        if (clipText.isBlank()) return false
+        val root = getTopAppWindowRoot() ?: return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && focused.isEditable && focused.isVisibleToUser) {
+            if (focused.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return true
+        }
+        return typeTextIntoVisibleField(clipText)
+    }
+
+    /**
+     * Điều chỉnh thanh trượt (SeekBar / Slider) đang hiển thị trên màn hình theo [stepPercent] (+ hoặc - %).
+     */
+    fun adjustVisibleSlider(stepPercent: Int): String? {
+        val root = getTopAppWindowRoot() ?: return null
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 220) {
+            val cur = q.removeFirst()
+            visited++
+            val cls = cur.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val isSlider = cls.contains("seekbar") || cls.contains("slider") || cur.rangeInfo != null
+            if (isSlider && cur.isVisibleToUser && cur.isEnabled) {
+                val ri = cur.rangeInfo
+                if (ri != null && ri.max > ri.min) {
+                    val span = ri.max - ri.min
+                    val nextVal = (ri.current + span * (stepPercent / 100f)).coerceIn(ri.min, ri.max)
+                    val args = Bundle().apply {
+                        putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, nextVal)
+                    }
+                    if (cur.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)) {
+                        val pct = (((nextVal - ri.min) / span) * 100f).toInt().coerceIn(0, 100)
+                        return "$pct%"
+                    }
+                }
+                val scrollAct = if (stepPercent >= 0) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                } else {
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                }
+                if (cur.performAction(scrollAct)) {
+                    return if (stepPercent >= 0) "đã tăng" else "đã giảm"
+                }
+            }
+            for (i in 0 until cur.childCount) cur.getChild(i)?.let { q.add(it) }
+        }
+        return null
+    }
+
+    /**
+     * Các thao tác mở rộng cho trình phát nhạc/video hoặc trang web/ứng dụng:
+     * SHUFFLE (phát ngẫu nhiên), REPEAT (lặp lại bài), REFRESH (tải lại/làm mới).
+     */
+    fun performMediaOrPageExtraAction(actionType: String): Boolean {
+        val root = getTopAppWindowRoot() ?: return false
+        val keywords = when (actionType) {
+            "SHUFFLE" -> listOf("ngau nhien", "tron bai", "shuffle")
+            "REPEAT" -> listOf("lap lai", "phat lai", "repeat", "loop")
+            "REFRESH" -> listOf("tai lai", "lam moi", "cap nhat lai", "refresh", "reload")
+            else -> return false
+        }
+        val node = findNodeByTextKeywords(root, keywords)
+        if (node != null && clickNodeOrTapBounds(node)) return true
+        if (actionType == "REFRESH") {
+            return performSmartScroll("UP")
+        }
+        return false
+    }
+
+    /**
+     * Đọc nội dung hộp thoại / cảnh báo (AlertDialog / Popup) đang nổi trên màn hình.
+     */
+    fun readActiveDialogDetails(): String {
+        val root = rootInActiveWindow ?: getTopAppWindowRoot() ?: return ""
+        val items = LinkedHashSet<String>()
+        collectReadableTexts(root, items, 10)
+        if (items.isEmpty()) return ""
+        return items.take(6).joinToString(". ")
     }
 
     /**

@@ -1617,6 +1617,62 @@ object LocalVoiceCommandRouter {
             }
         }
 
+        // 6F2-B11. Tìm chữ trên màn hình, Đọc hộp thoại, Sao chép/Dán Clipboard, Kéo thanh trượt, Trộn/Lặp/Tải lại
+        if (lower.startsWith("tìm chữ ") || lower.startsWith("trên màn hình có chữ ") || lower.startsWith("kiểm tra chữ ")) {
+            val qText = extractQuery(text, listOf("trên màn hình có chữ", "kiểm tra chữ", "tìm chữ"))
+            if (qText.length >= 2) {
+                val matches = OxproAccessibilityService.instance?.findAndReadMatchingLines(qText, 4).orEmpty()
+                val reply = if (matches.isNotEmpty()) {
+                    "Em thấy ${matches.size} chỗ có chữ $qText: ${matches.joinToString("; ")}."
+                } else {
+                    "Em không thấy chữ $qText trên màn hình hiện tại ạ."
+                }
+                return CommandResult(true, reply, shouldAutoMinimize = false)
+            }
+        }
+        if (listOf("hộp thoại đang báo gì", "đọc hộp thoại", "thông báo trên màn hình báo gì", "đọc cảnh báo trên màn hình").any { lower.contains(it) }) {
+            val dlg = OxproAccessibilityService.instance?.readActiveDialogDetails().orEmpty()
+            val reply = if (dlg.isNotBlank()) "Trên màn hình đang báo: $dlg." else "Hiện không có hộp thoại hay chữ nào đọc được ạ."
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (listOf("sao chép màn hình", "copy màn hình", "chép chữ trên màn hình").any { lower.contains(it) }) {
+            val copied = OxproAccessibilityService.instance?.copyVisibleSummaryToClipboard()
+            return CommandResult(
+                true,
+                if (copied != null) "Đã sao chép nội dung màn hình vào bộ nhớ tạm rồi ạ!" else "Chưa có nội dung chữ nào trên màn hình để sao chép ạ.",
+                shouldAutoMinimize = copied != null
+            )
+        }
+        if (listOf("dán vào ô nhập", "dán chữ", "paste vào ô nhập", "dán bộ nhớ tạm").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.pasteClipboardIntoVisibleField() == true
+            return CommandResult(
+                true,
+                if (ok) "Đã dán nội dung vào ô nhập rồi ạ!" else "Em chưa thấy ô nhập liệu hoặc bộ nhớ tạm đang trống ạ.",
+                shouldAutoMinimize = ok
+            )
+        }
+        if (listOf("tăng thanh trượt", "kéo thanh trượt lên", "giảm thanh trượt", "kéo thanh trượt xuống").any { lower.contains(it) }) {
+            val step = if (lower.contains("tăng") || lower.contains("lên")) 20 else -20
+            val res = OxproAccessibilityService.instance?.adjustVisibleSlider(step)
+            return CommandResult(
+                true,
+                if (res != null) "Đã chỉnh thanh trượt ($res) rồi ạ!" else "Em chưa thấy thanh trượt nào trên màn hình hiện tại ạ.",
+                shouldAutoMinimize = res != null
+            )
+        }
+        if (listOf("phát ngẫu nhiên", "trộn bài", "bật trộn bài").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.performMediaOrPageExtraAction("SHUFFLE") == true
+            return CommandResult(true, if (ok) "Đã bấm phát ngẫu nhiên rồi ạ!" else "Em chưa thấy nút phát ngẫu nhiên trên màn hình ạ.", shouldAutoMinimize = ok)
+        }
+        if (listOf("lặp lại bài này", "bật lặp lại", "phát lặp lại").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.performMediaOrPageExtraAction("REPEAT") == true
+            return CommandResult(true, if (ok) "Đã bấm lặp lại bài rồi ạ!" else "Em chưa thấy nút lặp lại trên màn hình ạ.", shouldAutoMinimize = ok)
+        }
+        if (listOf("tải lại trang", "làm mới màn hình", "làm mới trang").any { lower.contains(it) }) {
+            val ok = OxproAccessibilityService.instance?.performMediaOrPageExtraAction("REFRESH") == true
+            return CommandResult(true, if (ok) "Đã tải lại màn hình rồi ạ!" else "Em chưa thực hiện tải lại được ạ.", shouldAutoMinimize = ok)
+        }
+
         // 6F2-C. Chọn kết quả / mục theo số thứ tự ("chọn kết quả đầu tiên", "chọn mục thứ 2", "chọn bài số 3")
         val isOrdinalSelect = listOf(
             "chọn kết quả", "bấm kết quả", "mở kết quả",

@@ -1481,8 +1481,8 @@ class TtsAlertEngine(
         // Nếu đang đọc dở và yêu cầu nối tiếp (queueAdd) -> chỉ đưa vào hàng đợi để onDone tự đọc nối, tránh xếp trùng đoạn giống hệt!
         if (queueAdd && isSpeakingNow) {
             synchronized(pendingSegments) {
-                val existingTexts = pendingSegments.map { foldSimple(it.text) }.toSet()
-                val uniqueNew = segments.filter { foldSimple(it.text) !in existingTexts }
+                val existingTexts = pendingSegments.map { foldSimple(it.lines.joinToString(" ")) }.toSet()
+                val uniqueNew = segments.filter { foldSimple(it.lines.joinToString(" ")) !in existingTexts }
                 if (uniqueNew.isEmpty()) return
                 while (pendingSegments.size >= 6) pendingSegments.removeFirst()
                 pendingSegments.addAll(uniqueNew)
