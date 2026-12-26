@@ -236,6 +236,8 @@ object LocalVoiceCommandRouter {
             val reply = when {
                 appUsed == null && isZingIntent -> "Chưa tìm thấy ứng dụng Zing MP3 trên màn hình xe ạ."
                 appUsed == null -> "Chưa tìm thấy ứng dụng nghe nhạc hoặc YouTube trên màn hình xe."
+                appUsed == "Zing MP3" && query.isNotBlank() -> "Dạ em bật Zing MP3 chạy ẩn phát bài $query ngay ạ!"
+                appUsed == "Zing MP3" -> "Dạ em bật Zing MP3 chạy ẩn ngay đây ạ!"
                 query.isNotBlank() -> "Dạ em mở $appUsed bật bài $query ngay ạ!"
                 else -> "Dạ em mở $appUsed ngay đây ạ!"
             }
@@ -1824,29 +1826,31 @@ object LocalVoiceCommandRouter {
         preferSpotify: Boolean = false
     ): String? {
         val zingPkg = findInstalledZingPackage(context)
-        // Khi chủ xe chỉ định rõ Zing MP3 -> TUYỆT ĐỐI KHÔNG tự nhảy sang YouTube!
+        // Riêng Zing MP3: LUÔN phát CHẠY ẨN qua MediaBrowserService/MediaSession — KHÔNG BAO GIỜ mở giao diện đè màn hình!
         if (preferZing) {
             val targetZing = zingPkg ?: "com.zing.mp3"
             if (openMediaAppPlayFromSearch(context, targetZing, query, allowFallbackToYouTube = false)) return "Zing MP3"
-            if (launchAppUiWithMediaPlay(context, targetZing, sendPlayKey = true)) return "Zing MP3"
+            if (isPackageInstalled(context, targetZing)) {
+                sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+                return "Zing MP3"
+            }
             return null
         }
         if (preferSpotify && openMediaAppPlayFromSearch(context, "com.spotify.music", query, allowFallbackToYouTube = false)) return "Spotify"
         if (preferYouTube && openYouTube(context, query)) return "YouTube"
 
-        // Không chỉ định app cụ thể -> ưu tiên mở bài hát tự phát giống Kiki nhất
+        // Yêu cầu mở nhạc / mở video chung -> LUÔN ưu tiên mở đúng YouTube trước!
         if (query.isNotBlank()) {
-            // 1. Nếu có Zing MP3 và gọi "nhạc" -> thử Zing MP3
-            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = true)) {
-                return "Zing MP3"
-            }
-            // 2. Nếu có YouTube / ReVanced / SmartTube -> tìm thẳng videoId và mở tự phát ngay!
+            // 1. YouTube / ReVanced / SmartTube là ưu tiên số 1
             if (openYouTube(context, query)) return "YouTube"
-            // 3. Thử YouTube Music / Spotify / NhacCuaTui
+            // 2. Dự phòng nếu máy chưa cài YouTube: YouTube Music / Spotify / NhacCuaTui / Zing chạy ẩn
             if (openMediaAppPlayFromSearch(context, "com.google.android.apps.youtube.music", query)) return "YouTube Music"
             if (openMediaAppPlayFromSearch(context, "com.spotify.music", query)) return "Spotify"
             if (openMediaAppPlayFromSearch(context, "ht.nct", query)) return "NhacCuaTui"
-            // 4. Fallback hệ thống (mở trình nghe nhạc offline/USB trên đầu OXPRO)
+            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = false)) {
+                return "Zing MP3"
+            }
+            // 3. Fallback hệ thống (mở trình nghe nhạc offline/USB trên đầu OXPRO)
             val genericPlay = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
                 putExtra(SearchManager.QUERY, query)
@@ -1855,10 +1859,10 @@ object LocalVoiceCommandRouter {
             }
             if (tryStartActivity(context, genericPlay)) return "trình phát nhạc"
         } else {
-            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, "", allowFallbackToYouTube = false)) return "Zing MP3"
             if (openYouTube(context, "")) return "YouTube"
             if (openMediaAppPlayFromSearch(context, "com.google.android.apps.youtube.music", "")) return "YouTube Music"
             if (openMediaAppPlayFromSearch(context, "com.spotify.music", "")) return "Spotify"
+            if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, "", allowFallbackToYouTube = false)) return "Zing MP3"
         }
         return null
     }
@@ -1930,7 +1934,7 @@ object LocalVoiceCommandRouter {
                     fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                 }
             }
-            mainHandler.postDelayed(timeoutRunnable, 3_000L)
+            mainHandler.postDelayed(timeoutRunnable, if (pkg.contains("zing", ignoreCase = true)) 6_000L else 3_000L)
 
             val callback = object : MediaBrowser.ConnectionCallback() {
                 override fun onConnected() {
@@ -1977,7 +1981,7 @@ object LocalVoiceCommandRouter {
                             if (!playing) {
                                 fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                             }
-                        }, 4_200L)
+                        }, if (pkg.contains("zing", ignoreCase = true)) 6_500L else 4_200L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
@@ -2020,23 +2024,16 @@ object LocalVoiceCommandRouter {
         allowFallbackToYouTube: Boolean
     ) {
         val isZing = pkg.contains("zing", ignoreCase = true)
+        if (isZing) {
+            // Riêng Zing MP3: LUÔN giữ chạy ẩn, tuyệt đối KHÔNG mở giao diện đè màn hình bản đồ/HUD!
+            sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+            if (allowFallbackToYouTube && cleanQuery.isNotBlank()) {
+                openYouTube(appCtx, cleanQuery)
+            }
+            return
+        }
         if (cleanQuery.isNotBlank()) {
             if (allowFallbackToYouTube && openYouTube(appCtx, cleanQuery)) return
-            if (isZing) {
-                val deepUris = listOf(
-                    Uri.parse("zingmp3://search?q=${Uri.encode(cleanQuery)}"),
-                    Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=${Uri.encode(cleanQuery)}")
-                )
-                for (uri in deepUris) {
-                    val deepIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                        setPackage(pkg)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    if (deepIntent.resolveActivity(appCtx.packageManager) != null && tryStartActivity(appCtx, deepIntent)) {
-                        return
-                    }
-                }
-            }
         }
         if (launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)) return
         if (allowFallbackToYouTube && cleanQuery.isNotBlank()) {
@@ -2059,29 +2056,20 @@ object LocalVoiceCommandRouter {
             return true
         }
 
-        // Nếu app không có MediaBrowserService và không kèm tên bài -> mở app + tự bấm Play
+        // Riêng Zing MP3: nếu không có MediaBrowserService -> chỉ gửi phím PLAY chạy ẩn, tuyệt đối KHÔNG mở giao diện đè màn hình!
+        if (isZing) {
+            sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+            if (allowFallbackToYouTube && cleanQuery.isNotBlank() && openYouTube(context, cleanQuery)) return true
+            return true
+        }
+
+        // Nếu app khác không có MediaBrowserService và không kèm tên bài -> mở app + tự bấm Play
         if (cleanQuery.isBlank()) {
             return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
         }
 
-        // Ưu tiên 2 (Nếu app không hỗ trợ MediaBrowserService):
-        if (isZing) {
-            val deepUris = listOf(
-                Uri.parse("zingmp3://search?q=${Uri.encode(cleanQuery)}"),
-                Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=${Uri.encode(cleanQuery)}")
-            )
-            for (uri in deepUris) {
-                val deepIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    setPackage(pkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (deepIntent.resolveActivity(context.packageManager) != null && tryStartActivity(context, deepIntent)) {
-                    return true
-                }
-            }
-            if (launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)) return true
-            if (allowFallbackToYouTube && openYouTube(context, cleanQuery)) return true
-        } else {
+        // Ưu tiên 2 (Nếu app khác không hỗ trợ MediaBrowserService):
+        if (true) {
             val isGenre = isGenreOrPlaylistQuery(cleanQuery)
             val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 setPackage(pkg)
