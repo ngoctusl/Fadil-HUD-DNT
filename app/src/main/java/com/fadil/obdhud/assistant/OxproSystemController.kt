@@ -147,16 +147,73 @@ object OxproSystemController {
     }
 
     fun requestDeviceAdmin(context: Context) {
-        runCatching {
-            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, OxproDeviceAdminReceiver.componentName(context))
-                putExtra(
-                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Cho phép Fadil HUD tắt màn hình OXPRO tức thì bằng giọng nói khi đi ban đêm."
-                )
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (isDeviceAdminEnabled(context)) {
+            android.widget.Toast.makeText(
+                context,
+                "Quyền Quản trị tắt màn hình đã bật sẵn rồi ạ!",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val addIntent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, OxproDeviceAdminReceiver.componentName(context))
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Cho phép Fadil HUD tắt màn hình OXPRO tức thì bằng giọng nói khi đi ban đêm."
+            )
+        }
+        // Quan trọng: KHÔNG gắn FLAG_ACTIVITY_NEW_TASK khi gọi từ Activity vì DeviceAdminAdd của Android sẽ tự đóng im lặng nếu mất callingPackage!
+        val openedDirect = runCatching {
+            if (addIntent.resolveActivity(context.packageManager) == null) return@runCatching false
+            if (context is android.app.Activity) {
+                context.startActivityForResult(addIntent, 9102)
+            } else {
+                addIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(addIntent)
             }
-            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (openedDirect) return
+
+        // Dự phòng 1: Mở thẳng danh sách Ứng dụng quản trị thiết bị trong Cài đặt Android
+        val openedAdminList = runCatching {
+            val listIntent = Intent().apply {
+                component = android.content.ComponentName(
+                    "com.android.settings",
+                    "com.android.settings.Settings\$DeviceAdminSettingsActivity"
+                )
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (listIntent.resolveActivity(context.packageManager) == null) return@runCatching false
+            context.startActivity(listIntent)
+            android.widget.Toast.makeText(
+                context,
+                "Anh chọn bật "Fadil HUD — Tắt màn hình tức thì" trong danh sách nhé!",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            true
+        }.getOrDefault(false)
+        if (openedAdminList) return
+
+        // Dự phòng 2: Mở mục Bảo mật (trên một số bản ROM OXPRO đã cắt trang Quản trị thiết bị -> dùng Trợ năng tắt màn vẫn được)
+        val openedSec = runCatching {
+            val secIntent = Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(secIntent)
+            android.widget.Toast.makeText(
+                context,
+                "ROM OXPRO ẩn hộp thoại Quản trị thiết bị — anh tìm mục Quản trị thiết bị trong Bảo mật, hoặc bật Trợ năng OXPRO để tắt màn hình ngay!",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            true
+        }.getOrDefault(false)
+        if (!openedSec) {
+            android.widget.Toast.makeText(
+                context,
+                "Bản ROM đầu OXPRO này không hỗ trợ Quản trị thiết bị; anh chỉ cần bật Trợ năng OXPRO là vẫn tắt màn hình được ạ!",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -576,6 +633,9 @@ object OxproSystemController {
         val acc = OxproAccessibilityService.instance
         if (acc != null && acc.clickQuickSettingsTile(listOf("Tắt màn hình", "Screen off"), closeShadeAfter = false)) {
             return ActionOutcome(true, "Dạ em tắt màn hình OXPRO ngay để đỡ chói mắt ạ!")
+        }
+        if (acc != null && acc.performLockScreenAction()) {
+            return ActionOutcome(true, "Dạ em đã tắt màn hình OXPRO ngay lập tức qua Trợ năng rồi ạ!")
         }
         if (isDeviceAdminEnabled(context)) {
             val locked = runCatching {

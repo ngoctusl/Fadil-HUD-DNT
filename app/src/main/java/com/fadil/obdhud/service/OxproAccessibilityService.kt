@@ -490,17 +490,21 @@ class OxproAccessibilityService : AccessibilityService() {
                 if (isHomeBtn && clickNodeOrTapBounds(n)) {
                     return true
                 }
-                if (allowCornerFallback && pkg.contains("systemui") && n.isVisibleToUser && n.isEnabled && n.isClickable) {
+                if (allowCornerFallback && isSysBar && n.isVisibleToUser && n.isEnabled && n.isClickable) {
                     val rect = Rect()
                     n.getBoundsInScreen(rect)
                     val w = rect.width()
                     val h = rect.height()
-                    if (rect.top in 0..maxBarY && rect.bottom <= maxBarY + 24 &&
-                        rect.left in 0..maxLeftX && w in 24..180 && h in 24..110
-                    ) {
+                    val isTopLeftBar = rect.top in 0..maxBarY && rect.bottom <= maxBarY + 32 &&
+                        rect.left in 0..maxLeftX && w in 24..180 && h in 24..120
+                    val isLeftDockTop = rect.left in 0..130 && rect.right <= 160 &&
+                        rect.top in 0..(dm.heightPixels * 0.22f).toInt().coerceAtLeast(120) &&
+                        w in 24..140 && h in 24..140
+                    if (isTopLeftBar || isLeftDockTop) {
+                        val score = rect.left + rect.top
                         val prev = cornerCandidate
-                        if (prev == null || rect.left < prev.first) {
-                            cornerCandidate = rect.left to n
+                        if (prev == null || score < prev.first) {
+                            cornerCandidate = score to n
                         }
                     }
                 }
@@ -537,6 +541,14 @@ class OxproAccessibilityService : AccessibilityService() {
     fun performScreenshotAction(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        } else {
+            false
+        }
+    }
+
+    fun performLockScreenAction(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         } else {
             false
         }
@@ -1947,11 +1959,18 @@ class OxproAccessibilityService : AccessibilityService() {
      * Kiểm tra trên TẤT CẢ các cửa sổ (kể cả overlay hệ thống) xem Camera 360 / AVM có đang hiển thị không.
      */
     fun hasAnyCamera360Window(): Boolean {
+        val dm = resources.displayMetrics
+        val minW = (dm.widthPixels * 0.55f).toInt().coerceAtLeast(360)
+        val minH = (dm.heightPixels * 0.50f).toInt().coerceAtLeast(240)
         return getAllWindowRoots().any { r ->
             val p = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
-            p.contains("avm") || p.contains("cam360") || p.contains("camera360") ||
+            val matchesPkg = p.contains("avm") || p.contains("cam360") || p.contains("camera360") ||
                 p.contains("car360") || p.contains("panoram") || p.contains("backcar") ||
-                (p.contains("360") && !p.contains("security") && !p.contains("qihoo"))
+                (p.contains("360") && !p.contains("security") && !p.contains("qihoo") && !p.contains("launcher") && !p.contains("oxpro"))
+            if (!matchesPkg) return@any false
+            val bounds = Rect()
+            r.getBoundsInScreen(bounds)
+            bounds.width() >= minW && bounds.height() >= minH
         }
     }
 

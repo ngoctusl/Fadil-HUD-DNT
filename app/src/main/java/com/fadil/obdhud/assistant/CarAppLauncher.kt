@@ -458,12 +458,8 @@ object CarAppLauncher {
                 addFlags(flags)
             }
         }
-        // Gửi qua PendingIntent (được miễn chặn BAL trên Android 10–13 khi app có cửa sổ nổi SYSTEM_ALERT_WINDOW)
-        val piSent = runCatching {
-            val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            android.app.PendingIntent.getActivity(appCtx, 9001, targetIntent, piFlags).send()
-            true
-        }.getOrDefault(false)
+        // Gửi qua PendingIntent (kèm opt-in BAL cho Android 14+ và miễn chặn khi có SYSTEM_ALERT_WINDOW)
+        val piSent = sendPendingActivityBalSafe(appCtx, 9001, targetIntent)
         if (startSafe(appCtx, targetIntent) || piSent) return true
         val homePkg = homeComp?.first
         if (!homePkg.isNullOrBlank() && homePkg != "android" && homePkg != appCtx.packageName) {
@@ -498,67 +494,43 @@ object CarAppLauncher {
 
         val beforePkg = acc?.getLiveActiveWindowPackage().orEmpty()
         val beforeLow = beforePkg.lowercase(Locale.ROOT)
-        val cam360Active = (System.currentTimeMillis() - lastCamera360OpenMs < 15 * 60_000L) ||
+        val cam360Active = (System.currentTimeMillis() - lastCamera360OpenMs < 90_000L) ||
             (acc?.hasAnyCamera360Window() == true) ||
             beforeLow.contains("avm") || beforeLow.contains("cam360") || beforeLow.contains("camera360") ||
-            beforeLow.contains("car360") || beforeLow.contains("backcar") || beforeLow.contains("360")
+            beforeLow.contains("car360") || beforeLow.contains("backcar") ||
+            (beforeLow.contains("360") && !beforeLow.contains("launcher") && !beforeLow.contains("oxpro"))
 
         val homeComp = resolveHomeComponentCached(appCtx)
         val homePkg = homeComp?.first
         val homeCls = homeComp?.second
 
-        // Tầng 1: Nếu đang mở Camera 360 trên OXPRO/FYT -> thoát lớp phủ 360 bằng Back + Broadcast đóng AVM + IPC MCU trước khi về Home!
+        // Nếu thực sự đang mở toàn màn hình Camera 360 -> đóng lớp 360 trước rồi vẫn chạy tiếp chuỗi xác minh về Home
         if (cam360Active) {
             FytSyuCanbusBridge.exitCamera360Ipc()
             for (action in listOf(
                 "com.syu.avm.close", "com.syu.avm.exit", "com.syu.camera360.close",
-                "com.syu.camera360.exit", "com.fyt.avm.close", "com.ts.MainUI.BACK",
-                "com.syu.ms.home", "com.fyt.home", "com.ts.MainUI.HOME"
+                "com.syu.camera360.exit", "com.fyt.avm.close", "com.ts.MainUI.BACK"
             )) {
                 runCatching { appCtx.sendBroadcast(Intent(action)) }
             }
+            acc?.clickCamera360ExitButton()
             acc?.performBackAction()
-            mainHandler.postDelayed({
-                if (goHomeSeq.get() != seq) return@postDelayed
-                val curAcc = OxproAccessibilityService.instance
-                curAcc?.performHomeAction()
-                curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
-                launchHomeIntentExplicit(appCtx, homeComp)
-            }, 180L)
-            mainHandler.postDelayed({
-                if (goHomeSeq.get() != seq) return@postDelayed
-                val curAcc = OxproAccessibilityService.instance
-                if (curAcc?.hasAnyCamera360Window() == true) {
-                    if (!curAcc.clickCamera360ExitButton()) {
-                        curAcc.performBackAction()
-                    }
-                    mainHandler.postDelayed({
-                        if (goHomeSeq.get() != seq) return@postDelayed
-                        val a2 = OxproAccessibilityService.instance
-                        a2?.performHomeAction()
-                        a2?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
-                        launchHomeIntentExplicit(appCtx, homeComp)
-                    }, 180L)
-                }
-                lastCamera360OpenMs = 0L
-            }, 560L)
-            return true
+            lastCamera360OpenMs = 0L
         }
 
-        // Tầng 1 (0ms): Thực thi đồng bộ GLOBAL_ACTION_HOME + FYT MCU IPC + ComponentName Launcher trực tiếp + PendingIntent + Broadcast OXPRO!
-        acc?.performHomeAction()
-        FytSyuCanbusBridge.pressHomeKeyIpc()
-        acc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
-        launchHomeIntentExplicit(appCtx, homeComp)
-        for (action in listOf(
-            "com.syu.avm.close", "com.fyt.avm.close",
-            "com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home",
-            "com.ts.MainUI.HOME", "com.xyauto.home"
-        )) {
-            runCatching { appCtx.sendBroadcast(Intent(action)) }
+        // Tầng 1 (0ms): LUÔN ấn nút Home ảo trên thanh trạng thái / dock OXPRO + gọi GLOBAL_ACTION_HOME ngay lập tức!
+        if (acc != null) {
+            acc.clickSystemHomeButton(allowCornerFallback = true)
+            acc.performHomeAction()
+        } else {
+            launchHomeIntentExplicit(appCtx, homeComp)
+            FytSyuCanbusBridge.pressHomeKeyIpc()
+            for (action in listOf("com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home", "com.ts.MainUI.HOME", "com.xyauto.home")) {
+                runCatching { appCtx.sendBroadcast(Intent(action)) }
+            }
         }
 
-        // Tầng 2 (380ms): Kiểm tra cửa sổ ứng dụng thật đang nằm trên cùng; nếu vẫn chưa về Launcher -> bấm thẳng nút Home ảo góc trên-trái thanh OXPRO!
+        // Tầng 2 (280ms): Nếu vẫn chưa về Launcher -> ấn lại nút Home ảo OXPRO + phím Home hệ thống + IPC MCU & Broadcast FYT
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
@@ -566,30 +538,39 @@ object CarAppLauncher {
             if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1)) {
                 curAcc?.clickSystemHomeButton(allowCornerFallback = true)
                 curAcc?.performHomeAction()
-                curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
-                launchHomeIntentExplicit(appCtx, homeComp)
+                FytSyuCanbusBridge.pressHomeKeyIpc()
+                for (action in listOf(
+                    "com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home",
+                    "com.ts.MainUI.HOME", "com.xyauto.home"
+                )) {
+                    runCatching { appCtx.sendBroadcast(Intent(action)) }
+                }
             }
-        }, 380L)
+        }, 280L)
 
-        // Tầng 3 (820ms): Dự phòng mạnh cho app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> kéo hiện thanh trên + bấm Home + Back-Home
+        // Tầng 3 (620ms): Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> vuốt hiện thanh trên rồi bấm nút Home ảo!
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance ?: return@postDelayed
             val live2 = curAcc.getLiveActiveWindowPackage()
             if (live2.isBlank() || !isHomeOrLauncherPkg(appCtx, live2)) {
                 curAcc.revealStatusBarAndPressHome()
-                mainHandler.postDelayed({
-                    if (goHomeSeq.get() != seq) return@postDelayed
-                    val live3 = curAcc.getLiveActiveWindowPackage()
-                    if (live3.isBlank() || !isHomeOrLauncherPkg(appCtx, live3)) {
-                        curAcc.performBackAction()
-                        curAcc.performHomeAction()
-                        curAcc.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
-                        launchHomeIntentExplicit(appCtx, homeComp)
-                    }
-                }, 320L)
             }
-        }, 820L)
+        }, 620L)
+
+        // Tầng 4 (980ms): Dự phòng cuối nếu vẫn kẹt -> Back + ấn nút Home ảo + gọi thẳng Launcher OXPRO
+        mainHandler.postDelayed({
+            if (goHomeSeq.get() != seq) return@postDelayed
+            val curAcc = OxproAccessibilityService.instance
+            val live3 = curAcc?.getLiveActiveWindowPackage().orEmpty()
+            if (live3.isBlank() || !isHomeOrLauncherPkg(appCtx, live3)) {
+                curAcc?.performBackAction()
+                curAcc?.clickSystemHomeButton(allowCornerFallback = true)
+                curAcc?.performHomeAction()
+                curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
+                launchHomeIntentExplicit(appCtx, homeComp)
+            }
+        }, 980L)
 
         return true
     }
@@ -916,18 +897,32 @@ object CarAppLauncher {
         if (acc != null && acc.startActivityFromAccessibility(prepared)) {
             return true
         }
-        // 2. Dự phòng qua PendingIntent (miễn chặn BAL khi app có cửa sổ nổi SYSTEM_ALERT_WINDOW)
+        // 2. Dự phòng qua PendingIntent (kèm BAL opt-in Android 14+ & miễn chặn khi có cửa sổ nổi SYSTEM_ALERT_WINDOW)
         val appCtx = context.applicationContext
-        val piSent = runCatching {
-            val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            val reqCode = ((System.currentTimeMillis() and 0x7FFF).toInt()) + 2000
-            android.app.PendingIntent.getActivity(appCtx, reqCode, prepared, piFlags).send()
-            true
-        }.getOrDefault(false)
+        val reqCode = ((System.currentTimeMillis() and 0x7FFF).toInt()) + 2000
+        val piSent = sendPendingActivityBalSafe(appCtx, reqCode, prepared)
         if (piSent) return true
         // 3. Fallback trực tiếp
         return runCatching {
             context.startActivity(prepared)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun sendPendingActivityBalSafe(appCtx: Context, reqCode: Int, intent: Intent): Boolean {
+        return runCatching {
+            val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            val pi = android.app.PendingIntent.getActivity(appCtx, reqCode, intent, piFlags)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+                pi.send(appCtx, 0, null, null, null, null, opts)
+            } else {
+                pi.send()
+            }
             true
         }.getOrDefault(false)
     }
