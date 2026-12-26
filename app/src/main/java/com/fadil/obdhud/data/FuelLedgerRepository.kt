@@ -155,7 +155,7 @@ class FuelLedgerRepository(context: Context) {
         }.trim()
     }
 
-    private fun formatVnd(amount: Long): String {
+    fun formatVnd(amount: Long): String {
         return String.format(Locale.US, "%,d", amount).replace(',', '.')
     }
 

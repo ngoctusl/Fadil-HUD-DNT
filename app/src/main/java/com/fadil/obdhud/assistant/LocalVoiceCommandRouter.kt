@@ -644,8 +644,8 @@ object LocalVoiceCommandRouter {
             val idxNhac = lower.indexOf("nhắc")
             val rawTask = if (idxNhac >= 0) rawText.substring(idxNhac + 4).trim() else ""
             val cleanTask = rawTask
-                .replace(Regex("^(anh|em|mình|tôi|chú|bác|bạn|nhớ|giúp|hộ|với)\s+", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("^(anh|em|mình|tôi|nhớ)\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("^(anh|em|mình|tôi|chú|bác|bạn|nhớ|giúp|hộ|với)\\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("^(anh|em|mình|tôi|nhớ)\\s+", RegexOption.IGNORE_CASE), "")
                 .trim(' ', '.', ',', '!', '?')
             return if (cleanTask.isBlank()) {
                 CommandResult(true, "Anh muốn lát dừng xe em nhắc việc gì ạ? Cứ nói ví dụ: lát dừng xe nhắc anh lấy đồ trong cốp nhé!", shouldAutoMinimize = false)
