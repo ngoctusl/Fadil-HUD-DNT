@@ -205,15 +205,13 @@ object LocalVoiceCommandRouter {
                         }
                         if (ipcOk) {
                             "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuTarget trên 36 ạ."
-                        } else if (newCur != targetNum.coerceIn(0, maxVol) || (mcuBefore != null && mcuBefore != mcuTarget && acc?.readStatusBarVolume() == mcuBefore)) {
+                        } else {
                             val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = mcuTarget >= (mcuBefore ?: 12), steps = 2) == true
                             if (touched) {
-                                "Dạ em đang chỉnh âm lượng loa đầu OXPRO về mức $mcuTarget trên 36 ạ."
+                                "Dạ em đang kéo thanh âm lượng đầu OXPRO về mức $mcuTarget ạ."
                             } else {
-                                "Đầu OXPRO khóa âm lượng riêng qua MCU nên anh bật Trợ năng Fadil-HUD trong Cài đặt để em chỉnh trực tiếp thanh loa giúp anh nhé!"
+                                "Dạ em đã chỉnh âm lượng về mức $newCur trên $maxVol ạ."
                             }
-                        } else {
-                            "Dạ em đã đặt âm lượng ở mức $newCur trên $maxVol ạ."
                         }
                     }
                     return CommandResult(true, reply, shouldAutoMinimize = true)
@@ -1420,8 +1418,9 @@ object LocalVoiceCommandRouter {
         }
         if (listOf(
                 "về màn hình chính", "ra màn hình chính", "về màn chính", "ra màn chính",
-                "về trang chủ", "ra trang chủ", "về home", "nút home", "bấm home", "ấn home",
-                "thoát ra màn hình chính", "quay về màn hình chính"
+                "trở về màn hình chính", "quay lại màn hình chính", "quay về màn hình chính", "thoát ra màn hình chính",
+                "về trang chủ", "ra trang chủ", "trở về trang chủ", "quay về trang chủ", "quay lại trang chủ",
+                "về home", "ra home", "nút home", "bấm home", "ấn home", "màn hình chính"
             ).any { lower.contains(it) }) {
             val ok = CarAppLauncher.goHome(context)
             return CommandResult(true, if (ok) "Dạ em bấm nút Home về màn hình chính rồi ạ!" else "Không thể về màn hình chính lúc này ạ.", shouldAutoMinimize = ok)
@@ -1765,7 +1764,7 @@ object LocalVoiceCommandRouter {
                     val appName = safeArgs.optString("app_name", "").trim()
                     when (action) {
                         "HOME" -> {
-                            OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context)
+                            CarAppLauncher.goHome(context)
                             LiveToolExecutionResult(true, "Đã về màn hình chính.")
                         }
                         "BACK" -> {
@@ -2847,17 +2846,23 @@ object LocalVoiceCommandRouter {
     }
 
     private fun getCurrentVolumeStatusReply(context: Context): String {
-        val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume()
+        val ipcVol = FytSyuCanbusBridge.liveMcuVolume
+        if (ipcVol != null) {
+            val pctMcu = ((ipcVol * 100f) / 36f).toInt().coerceIn(0, 100)
+            return "Dạ âm lượng loa MCU đầu OXPRO hiện đang ở mức $ipcVol trên 36 (khoảng $pctMcu phần trăm) ạ."
+        }
+        val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume() ?: OxproAccessibilityService.lastKnownMcuVolume
+        val mcuMax = OxproAccessibilityService.lastKnownMcuMax.coerceAtLeast(10)
         if (mcuVol != null) {
-            val pctMcu = ((mcuVol * 100f) / 36f).toInt().coerceIn(0, 100)
-            return "Dạ âm lượng loa đầu OXPRO hiện đang ở mức $mcuVol trên 36 (khoảng $pctMcu phần trăm) ạ."
+            val pctMcu = ((mcuVol * 100f) / mcuMax.toFloat()).toInt().coerceIn(0, 100)
+            return "Dạ âm lượng loa đầu OXPRO hiện đang ở mức $mcuVol trên $mcuMax (khoảng $pctMcu phần trăm) ạ."
         }
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return "Em chưa đọc được mức âm lượng của màn hình lúc này ạ."
         val cur = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
         val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
         val pct = ((cur * 100f) / max).toInt().coerceIn(0, 100)
-        return "Dạ âm lượng hệ thống Android đang báo $cur trên $max ($pct phần trăm). Để em đọc đúng số loa MCU trên thanh trạng thái OXPRO, anh bật Trợ năng Fadil-HUD giúp em nhé!"
+        return "Dạ âm lượng Android hiện báo $cur trên $max ($pct phần trăm) ạ."
     }
 
     private fun setExactMusicVolumeLevel(context: Context, targetLevel: Int): Pair<Int, Int> {
@@ -2911,25 +2916,18 @@ object LocalVoiceCommandRouter {
         if (parsed == null) {
             val steps = 3
             val ipcOk = FytSyuCanbusBridge.stepMcuVolumeIpc(isRaise = isRaise, steps = steps)
-            val delta = if (isRaise) 2 else -2
-            val (newCur, maxVol) = setExactMusicVolumeLevel(context, cur + delta)
-            dispatchMcuVolumeSteps(context, isRaise, steps = steps)
             if (ipcOk) {
                 return if (isRaise) "Dạ em đã tăng thẳng âm lượng loa MCU đầu OXPRO thêm $steps nấc ạ."
                 else "Dạ em đã giảm thẳng âm lượng loa MCU đầu OXPRO bớt $steps nấc ạ."
             }
-            val mcuStuck = mcuBefore != null && acc?.readStatusBarVolume() == mcuBefore
-            if (newCur == cur || mcuStuck) {
-                val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = null, isRaise = isRaise, steps = steps) == true
-                return if (touched) {
-                    if (isRaise) "Dạ em đang kéo tăng âm lượng loa đầu OXPRO thêm $steps nấc ạ."
-                    else "Dạ em đang kéo giảm âm lượng loa đầu OXPRO bớt $steps nấc ạ."
-                } else if (isRaise) {
-                    "Dạ em đã gửi lệnh tăng âm lượng thêm $steps nấc trên đầu xe ạ."
-                } else {
-                    "Dạ em đã gửi lệnh giảm âm lượng bớt $steps nấc trên đầu xe ạ."
-                }
+            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = null, isRaise = isRaise, steps = steps) == true
+            if (touched) {
+                return if (isRaise) "Dạ em đang kéo tăng âm lượng đầu OXPRO thêm $steps nấc ạ."
+                else "Dạ em đang kéo giảm âm lượng đầu OXPRO bớt $steps nấc ạ."
             }
+            val delta = if (isRaise) 2 else -2
+            val (newCur, maxVol) = setExactMusicVolumeLevel(context, cur + delta)
+            dispatchMcuVolumeSteps(context, isRaise, steps = steps)
             return if (isRaise) {
                 "Dạ em đã tăng âm lượng lên mức $newCur trên $maxVol ạ."
             } else {
@@ -2957,8 +2955,6 @@ object LocalVoiceCommandRouter {
         } else {
             FytSyuCanbusBridge.stepMcuVolumeIpc(isRaise = isRaise, steps = steps)
         }
-        val (newCur, maxVol) = setExactMusicVolumeLevel(context, target)
-        dispatchMcuVolumeSteps(context, isRaise, steps)
         if (ipcOk) {
             return if (mcuTarget != null) {
                 "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuTarget trên 36 ạ."
@@ -2969,29 +2965,18 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // Kiểm tra lại: nếu đầu OXPRO MCU khóa STREAM_MUSIC hoặc số loa thanh trạng thái chưa đổi
-        // -> ưu tiên chạm trực tiếp thanh âm lượng MCU trên thanh trạng thái qua Trợ năng!
-        val mcuStuck = mcuBefore != null && acc?.readStatusBarVolume() == mcuBefore
-        if ((newCur == cur && target != cur) || mcuStuck) {
-            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = isRaise, steps = steps) == true
-            if (touched) {
-                return if (mcuTarget != null) {
-                    "Dạ em đang kéo thanh âm lượng loa đầu OXPRO về mức $mcuTarget trên 36 ạ."
-                } else if (isRaise) {
-                    "Dạ em đang tăng âm lượng loa đầu OXPRO thêm $steps nấc ạ."
-                } else {
-                    "Dạ em đang giảm âm lượng loa đầu OXPRO bớt $steps nấc ạ."
-                }
-            }
-            if (acc == null) {
-                return "Đầu OXPRO khóa âm lượng riêng qua MCU nên anh bật Trợ năng Fadil-HUD trong Cài đặt để em kéo trực tiếp thanh loa giúp anh nhé!"
-            }
-            return if (isRaise) {
-                "Dạ em đã gửi lệnh tăng âm lượng thêm $steps nấc trên bộ âm thanh đầu xe ạ."
+        val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = isRaise, steps = steps) == true
+        if (touched) {
+            return if (mcuTarget != null) {
+                "Dạ em đang kéo thanh âm lượng đầu OXPRO về mức $mcuTarget ạ."
+            } else if (isRaise) {
+                "Dạ em đang kéo tăng âm lượng đầu OXPRO thêm $steps nấc ạ."
             } else {
-                "Dạ em đã gửi lệnh giảm âm lượng bớt $steps nấc trên bộ âm thanh đầu xe ạ."
+                "Dạ em đang kéo giảm âm lượng đầu OXPRO bớt $steps nấc ạ."
             }
         }
+        val (newCur, maxVol) = setExactMusicVolumeLevel(context, target)
+        dispatchMcuVolumeSteps(context, isRaise, steps)
 
         return when {
             isRaise && (explicitRelative || parsed <= cur) ->

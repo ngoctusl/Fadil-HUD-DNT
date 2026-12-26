@@ -357,6 +357,58 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
+    /**
+     * Khởi chạy Intent CATEGORY_HOME trực tiếp từ ngữ cảnh AccessibilityService
+     * (được Android 10–14 miễn chặn Background Activity Launch, hoạt động ngay cả khi đang trong YouTube / Cài đặt).
+     */
+    fun launchHomeFromAccessibility(explicitHomePkg: String? = null): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        val ok1 = runCatching { startActivity(homeIntent); true }.getOrDefault(false)
+        if (ok1) return true
+        if (!explicitHomePkg.isNullOrBlank() && explicitHomePkg != "android" && explicitHomePkg != packageName) {
+            val exp = packageManager.getLaunchIntentForPackage(explicitHomePkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+            if (exp != null && runCatching { startActivity(exp); true }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Tìm và bấm trực tiếp nút Home ảo trên thanh điều hướng / thanh bên của đầu OXPRO X360.
+     */
+    fun clickSystemHomeButton(): Boolean {
+        for (r in getAllWindowRoots()) {
+            val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            if (!pkg.contains("systemui") && !pkg.contains("syu") && !pkg.contains("fyt") &&
+                !pkg.contains("ts.") && !pkg.contains("car") && !pkg.contains("launcher")) continue
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(r)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 180) {
+                val n = q.removeFirst()
+                visited++
+                val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val isHomeBtn = (
+                    vid.endsWith(":id/home") || vid.contains("nav_home") || vid.contains("btn_home") ||
+                        vid.contains("ic_home") || vid.contains("home_btn") || vid.contains("key_home") ||
+                        desc == "home" || desc == "trang chủ" || desc == "màn hình chính" || desc.contains("màn hình chính")
+                    ) && n.isVisibleToUser && n.isEnabled
+                if (isHomeBtn && clickNodeOrTapBounds(n)) {
+                    return true
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+        }
+        return false
+    }
     fun performBackAction(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun performRecentsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
     fun performNotificationsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
@@ -560,7 +612,11 @@ class OxproAccessibilityService : AccessibilityService() {
         return swipeDownQuickSettingsShade()
     }
 
-    private fun setSeekNodeProgressAndTap(seekNode: AccessibilityNodeInfo, ratio01: Float): Boolean {
+    private fun setSeekNodeProgressAndTap(
+        seekNode: AccessibilityNodeInfo,
+        ratio01: Float,
+        currentRatio01: Float? = null
+    ): Boolean {
         val clampedRatio = ratio01.coerceIn(0.01f, 0.99f)
         // 1. Thử ACTION_SET_PROGRESS chuẩn Android nếu SeekBar hỗ trợ RangeInfo
         runCatching {
@@ -573,7 +629,7 @@ class OxproAccessibilityService : AccessibilityService() {
                 seekNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
             }
         }
-        // 2. Chạm + kéo nhẹ trên thanh trượt (hỗ trợ CẢ thanh ngang lẫn thanh dọc) để ROM OEM Topway/FYT cập nhật MCU ngay
+        // 2. Kéo dứt khoát từ vị trí nút trượt hiện tại -> vị trí đích (vượt ngưỡng touchSlop trên ROM OXPRO/FYT)
         val rect = Rect()
         seekNode.getBoundsInScreen(rect)
         val isVertical = rect.height() > rect.width()
@@ -583,8 +639,16 @@ class OxproAccessibilityService : AccessibilityService() {
             val usableH = (rect.height() - pad * 2f).coerceAtLeast(10f)
             val targetY = (rect.bottom - pad - usableH * clampedRatio).coerceIn(rect.top + 6f, rect.bottom - 6f)
             val targetX = rect.centerX().toFloat()
-            val startY = (targetY + 18f).coerceIn(rect.top + 4f, rect.bottom - 4f)
-            dispatchDrag(targetX, startY, targetX, targetY, 130L)
+            val startY = if (currentRatio01 != null) {
+                (rect.bottom - pad - usableH * currentRatio01.coerceIn(0.01f, 0.99f)).coerceIn(rect.top + 6f, rect.bottom - 6f)
+            } else {
+                (targetY + 48f).coerceIn(rect.top + 6f, rect.bottom - 6f)
+            }
+            if (kotlin.math.abs(targetY - startY) >= 10f) {
+                dispatchDrag(targetX, startY, targetX, targetY, 220L)
+            } else {
+                dispatchTapAt(targetX, targetY)
+            }
             return true
         }
         if (rect.width() <= 40 || rect.height() <= 6) return false
@@ -592,8 +656,16 @@ class OxproAccessibilityService : AccessibilityService() {
         val usableW = (rect.width() - pad * 2f).coerceAtLeast(10f)
         val targetX = (rect.left + pad + usableW * clampedRatio).coerceIn(rect.left + 6f, rect.right - 6f)
         val targetY = rect.centerY().toFloat()
-        val startX = (targetX - 18f).coerceIn(rect.left + 4f, rect.right - 4f)
-        dispatchDrag(startX, targetY, targetX, targetY, 130L)
+        val startX = if (currentRatio01 != null) {
+            (rect.left + pad + usableW * currentRatio01.coerceIn(0.01f, 0.99f)).coerceIn(rect.left + 6f, rect.right - 6f)
+        } else {
+            (targetX - 48f).coerceIn(rect.left + 6f, rect.right - 6f)
+        }
+        if (kotlin.math.abs(targetX - startX) >= 10f) {
+            dispatchDrag(startX, targetY, targetX, targetY, 220L)
+        } else {
+            dispatchTapAt(targetX, targetY)
+        }
         return true
     }
 
@@ -692,30 +764,6 @@ class OxproAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        // Dự phòng: tìm số nguyên 0..40 nằm góc phải thanh trạng thái (như "12" cạnh biểu tượng loa trên OXPRO X360)
-        for (r in roots) {
-            val pkg = r.packageName?.toString().orEmpty()
-            if (!pkg.contains("systemui", ignoreCase = true) && !pkg.contains("launcher", ignoreCase = true)) continue
-            val q = ArrayDeque<AccessibilityNodeInfo>()
-            q.add(r)
-            var visited = 0
-            while (q.isNotEmpty() && visited < 160) {
-                val n = q.removeFirst()
-                visited++
-                val txt = n.text?.toString()?.trim().orEmpty()
-                val num = txt.toIntOrNull()
-                if (num != null && num in 0..40 && txt.length <= 2) {
-                    val rect = Rect()
-                    n.getBoundsInScreen(rect)
-                    if (rect.top in 0..100 && rect.left >= (w * 0.55f).toInt()) {
-                        return n
-                    }
-                }
-                for (i in 0 until n.childCount) {
-                    n.getChild(i)?.let { q.add(it) }
-                }
-            }
-        }
         return null
     }
 
@@ -723,24 +771,43 @@ class OxproAccessibilityService : AccessibilityService() {
      * Chỉnh âm lượng loa phần cứng MCU trên đầu OXPRO X360 bằng cách chạm biểu tượng loa trên thanh trạng thái
      * rồi kéo thanh trượt âm lượng gốc (hoặc bấm nút +/-) khi Android khóa STREAM_MUSIC.
      */
-    fun setMcuVolumeViaStatusBar(targetLevel: Int?, isRaise: Boolean, steps: Int): Boolean {
-        val volNode = findStatusBarVolumeNode()
-        val currentMcu = readStatusBarVolume() ?: 12
-        val maxMcu = 36
-        val desired = (targetLevel ?: if (isRaise) currentMcu + steps else currentMcu - steps).coerceIn(0, maxMcu)
+    private fun readNumericVolumeNearSeek(seek: AccessibilityNodeInfo): Int? {
+        var container: AccessibilityNodeInfo? = seek.parent
+        var depth = 0
+        while (container != null && depth < 3) {
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(container)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 40) {
+                val n = q.removeFirst()
+                visited++
+                val txt = n.text?.toString()?.trim().orEmpty()
+                val num = txt.toIntOrNull()
+                if (num != null && num in 0..40 && txt.length <= 2) {
+                    return num
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+            }
+            container = container.parent
+            depth++
+        }
+        return null
+    }
 
+    fun setMcuVolumeViaStatusBar(
+        targetLevel: Int?,
+        isRaise: Boolean,
+        steps: Int,
+        targetPercent: Int? = null
+    ): Boolean {
+        val volNode = findStatusBarVolumeNode()
         val openedPopup = if (volNode != null) {
             clickNodeOrTapBounds(volNode)
         } else {
-            // Dự phòng khi app toàn màn hình ẩn thanh trạng thái: bật popup âm lượng toàn cục (adjustVolume) để ROM OXPRO hiện thanh loa MCU
+            // Bật popup thanh kéo âm lượng gốc của màn OXPRO X360
             runCatching {
                 val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
-                val dir = if (targetLevel == null) {
-                    if (isRaise) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
-                } else {
-                    android.media.AudioManager.ADJUST_SAME
-                }
-                am?.adjustVolume(dir, android.media.AudioManager.FLAG_SHOW_UI)
+                am?.adjustVolume(android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI)
                 am != null
             }.getOrDefault(false)
         }
@@ -776,18 +843,42 @@ class OxproAccessibilityService : AccessibilityService() {
 
         fun applySeekOnce(): Boolean {
             val seek = findVolumeSeekBarNode()
-            if (seek != null && setSeekNodeProgressAndTap(seek, desired.toFloat() / maxMcu.toFloat())) {
-                lastKnownMcuVolume = desired
-                return true
+            if (seek != null) {
+                val ri = seek.rangeInfo
+                val hasRange = ri != null && ri.max > ri.min
+                val realMax = if (hasRange) ri!!.max.toInt().coerceIn(5, 100) else lastKnownMcuMax
+                val realMin = if (hasRange) ri!!.min.toInt().coerceAtLeast(0) else 0
+                val textNum = readNumericVolumeNearSeek(seek)
+                val realCur = when {
+                    hasRange -> ri!!.current.toInt().coerceIn(realMin, realMax)
+                    textNum != null -> textNum.coerceIn(realMin, realMax)
+                    else -> (readStatusBarVolume() ?: lastKnownMcuVolume ?: (realMax / 2)).coerceIn(realMin, realMax)
+                }
+                val span = (realMax - realMin).coerceAtLeast(1)
+                val curRatio = ((realCur - realMin).toFloat() / span.toFloat()).coerceIn(0.01f, 0.99f)
+
+                val desired = when {
+                    targetPercent != null -> (realMin + (span * targetPercent.coerceIn(0, 100) / 100)).coerceIn(realMin, realMax)
+                    targetLevel != null -> targetLevel.coerceIn(realMin, realMax)
+                    isRaise -> (realCur + steps.coerceAtLeast(1)).coerceIn(realMin, realMax)
+                    else -> (realCur - steps.coerceAtLeast(1)).coerceIn(realMin, realMax)
+                }
+                val targetRatio = ((desired - realMin).toFloat() / span.toFloat()).coerceIn(0.01f, 0.99f)
+
+                if (setSeekNodeProgressAndTap(seek, targetRatio, currentRatio01 = curRatio)) {
+                    lastKnownMcuMax = realMax
+                    lastKnownMcuVolume = desired
+                    return true
+                }
             }
             return tryTapVolumeStepButton()
         }
 
         mainHandler.postDelayed({
             if (!applySeekOnce()) {
-                mainHandler.postDelayed({ applySeekOnce() }, 380L)
+                mainHandler.postDelayed({ applySeekOnce() }, 360L)
             }
-        }, 380L)
+        }, 360L)
         return true
     }
 
@@ -1134,6 +1225,7 @@ class OxproAccessibilityService : AccessibilityService() {
 
         @Volatile
         var lastKnownMcuVolume: Int? = null
+        var lastKnownMcuMax: Int = 36
             private set
 
         @Volatile

@@ -440,10 +440,7 @@ object CarAppLauncher {
             beforeLow.contains("avm") || beforeLow.contains("cam360") || beforeLow.contains("camera360") ||
             beforeLow.contains("car360") || beforeLow.contains("backcar") || beforeLow.contains("360")
 
-        // Nếu đang ở sẵn màn hình chính và KHÔNG có lớp phủ Camera 360 đè lên -> dừng ngay, không nháy màn hình
-        if (!cam360Active && beforePkg.isNotBlank() && isHomeOrLauncherPkg(appCtx, beforePkg)) {
-            return true
-        }
+        val homePkg = resolveHomePackageCached(appCtx)
 
         // Tầng 1: Nếu đang mở Camera 360 trên OXPRO/FYT -> thoát lớp phủ 360 bằng Back + Broadcast đóng AVM + IPC MCU trước khi về Home!
         if (cam360Active) {
@@ -460,7 +457,9 @@ object CarAppLauncher {
                 if (goHomeSeq.get() != seq) return@postDelayed
                 val curAcc = OxproAccessibilityService.instance
                 curAcc?.performHomeAction()
-                launchHomeIntentExplicit(appCtx)
+                if (curAcc?.launchHomeFromAccessibility(homePkg) != true) {
+                    launchHomeIntentExplicit(appCtx)
+                }
             }, 180L)
             mainHandler.postDelayed({
                 if (goHomeSeq.get() != seq) return@postDelayed
@@ -471,8 +470,11 @@ object CarAppLauncher {
                     }
                     mainHandler.postDelayed({
                         if (goHomeSeq.get() != seq) return@postDelayed
-                        OxproAccessibilityService.instance?.performHomeAction()
-                        launchHomeIntentExplicit(appCtx)
+                        val a2 = OxproAccessibilityService.instance
+                        a2?.performHomeAction()
+                        if (a2?.launchHomeFromAccessibility(homePkg) != true) {
+                            launchHomeIntentExplicit(appCtx)
+                        }
                     }, 180L)
                 }
                 lastCamera360OpenMs = 0L
@@ -480,30 +482,31 @@ object CarAppLauncher {
             return true
         }
 
-        val accHomeOk = acc?.performHomeAction() == true
-        for (action in listOf("com.syu.avm.close", "com.fyt.avm.close")) {
-            runCatching { appCtx.sendBroadcast(Intent(action)) }
-        }
-        if (!accHomeOk) {
-            for (action in listOf("com.syu.ms.home", "com.fyt.home", "com.ts.MainUI.HOME", "com.xyauto.home")) {
-                runCatching { appCtx.sendBroadcast(Intent(action)) }
-            }
+        // Luôn thực thi ĐỒNG THỜI GLOBAL_ACTION_HOME + khởi chạy CATEGORY_HOME trực tiếp từ AccessibilityService (không bị Android 10-14 chặn BAL) + broadcast FYT/OXPRO!
+        acc?.performHomeAction()
+        val accLaunched = acc?.launchHomeFromAccessibility(homePkg) == true
+        if (!accLaunched) {
             launchHomeIntentExplicit(appCtx)
         }
+        for (action in listOf("com.syu.avm.close", "com.fyt.avm.close", "com.syu.ms.home", "com.fyt.home", "com.ts.MainUI.HOME", "com.xyauto.home")) {
+            runCatching { appCtx.sendBroadcast(Intent(action)) }
+        }
 
-        // Tầng 2 (420ms): Đọc trực tiếp cửa sổ hiện tại (live) — CHỈ can thiệp thêm nếu thực sự vẫn đang kẹt trong app cũ!
+        // Tầng 2 (420ms): Nếu vẫn đang kẹt trong YouTube / Cài đặt / app toàn màn hình -> bấm thẳng nút Home ảo trên thanh OXPRO + gọi lại Intent Home
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
-            val live1 = OxproAccessibilityService.instance?.getLiveActiveWindowPackage().orEmpty()
-            if (live1.isNotBlank() && !isHomeOrLauncherPkg(appCtx, live1)) {
-                for (action in listOf("com.syu.ms.home", "com.fyt.home", "com.ts.MainUI.HOME")) {
-                    runCatching { appCtx.sendBroadcast(Intent(action)) }
+            val curAcc = OxproAccessibilityService.instance
+            val live1 = curAcc?.getLiveActiveWindowPackage().orEmpty()
+            if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1)) {
+                curAcc?.clickSystemHomeButton()
+                curAcc?.performHomeAction()
+                if (curAcc?.launchHomeFromAccessibility(homePkg) != true) {
+                    launchHomeIntentExplicit(appCtx)
                 }
-                launchHomeIntentExplicit(appCtx)
             }
         }, 420L)
 
-        // Tầng 3 (920ms): Chỉ dành cho app toàn màn hình cực cứng đầu vẫn giữ chặt màn -> Back 1 nhịp gỡ lớp che rồi Home
+        // Tầng 3 (880ms): Dự phòng cuối nếu app vẫn bám màn -> Back 1 nhịp rồi Home
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance ?: return@postDelayed
@@ -513,9 +516,10 @@ object CarAppLauncher {
                 mainHandler.postDelayed({
                     if (goHomeSeq.get() != seq) return@postDelayed
                     curAcc.performHomeAction()
+                    curAcc.launchHomeFromAccessibility(homePkg)
                 }, 180L)
             }
-        }, 920L)
+        }, 880L)
 
         return true
     }

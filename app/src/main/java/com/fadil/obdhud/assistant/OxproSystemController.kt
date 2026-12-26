@@ -628,17 +628,14 @@ object OxproSystemController {
             return ActionOutcome(true, "Dạ em đã chỉnh thẳng âm lượng loa MCU đầu OXPRO về mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
         }
 
-        val after = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(target)
-        val mcuUnchanged = mcuBefore != null && mcuBefore != mcuVol && acc?.readStatusBarVolume() == mcuBefore
-        if (after != target || mcuUnchanged) {
-            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuVol, isRaise = mcuVol >= (mcuBefore ?: 12), steps = 2) == true
-            if (!touched && acc == null) {
-                return ActionOutcome(
-                    true,
-                    "Đầu OXPRO khóa âm lượng riêng qua MCU nên anh bật Trợ năng Fadil-HUD trong Cài đặt để em chỉnh trực tiếp thanh loa giúp anh nhé!"
-                )
-            }
-            return ActionOutcome(true, "Dạ em đang chỉnh âm lượng loa đầu OXPRO về khoảng mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
+        val touched = acc?.setMcuVolumeViaStatusBar(
+            targetLevel = null,
+            isRaise = clamped >= 50,
+            steps = 2,
+            targetPercent = clamped
+        ) == true
+        if (touched) {
+            return ActionOutcome(true, "Dạ em đang kéo thanh âm lượng đầu OXPRO về mức $clamped phần trăm ạ!")
         }
         return ActionOutcome(true, "Dạ em đã chỉnh âm lượng về mức $clamped phần trăm ạ!")
     }
