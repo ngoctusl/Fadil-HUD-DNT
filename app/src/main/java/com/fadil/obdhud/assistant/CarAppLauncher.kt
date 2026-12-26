@@ -360,10 +360,19 @@ object CarAppLauncher {
         return LaunchOutcome(false, "", suggestions)
     }
 
+    /**
+     * Về màn hình chính giống hệt ấn nút Home vật lý/hệ thống:
+     * Ưu tiên 1: GLOBAL_ACTION_HOME qua OxproAccessibilityService (100% như bấm nút Home trên đầu OXPRO).
+     * Ưu tiên 2: Intent CATEGORY_HOME dự phòng nếu chưa bật Trợ năng.
+     */
     fun goHome(context: Context): Boolean {
+        val acc = OxproAccessibilityService.instance
+        if (acc != null && acc.performHomeAction()) {
+            return true
+        }
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
         return startSafe(context, intent)
     }

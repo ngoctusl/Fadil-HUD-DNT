@@ -1160,12 +1160,14 @@ object LocalVoiceCommandRouter {
             val costPart = if (costK > 0L) " (tầm $costK nghìn đồng)" else ""
             return CommandResult(true, "Chuyến này mình đã lăn bánh được $mins phút$fuelPart$costPart, điểm lái êm đạt $eco trên 100 và sức khỏe xe đạt $health trên 100 ạ!", shouldAutoMinimize = false)
         }
-        if (lower == "quay lại" || lower == "trở lại" || lower == "lùi lại" || lower == "back" || lower.endsWith(" quay lại") || lower.endsWith(" trở lại")) {
+        if (lower == "quay lại" || lower == "trở lại" || lower == "lùi lại" || lower == "back" ||
+            lower.endsWith(" quay lại") || lower.endsWith(" trở lại") ||
+            listOf("bấm quay lại", "ấn quay lại", "nút quay lại", "nút back", "bấm back", "ấn back", "quay lại đi", "trở lại đi", "quay về trang trước", "trở về trang trước", "quay lại trang trước").any { lower.contains(it) }) {
             val ok = OxproAccessibilityService.instance?.performBackAction() == true
             val reply = if (ok) "Dạ đã quay lại." else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để bấm Quay lại bằng giọng nói ạ."
             return CommandResult(true, reply, shouldAutoMinimize = ok)
         }
-        if (lower.contains("mở đa nhiệm") || lower.contains("xem app gần đây") || lower.contains("ứng dụng gần đây")) {
+        if (listOf("đa nhiệm", "xem app gần đây", "ứng dụng gần đây", "các ứng dụng đang mở", "app đang chạy").any { lower.contains(it) }) {
             val ok = OxproAccessibilityService.instance?.performRecentsAction() == true
             val reply = if (ok) "Dạ em mở danh sách ứng dụng gần đây ạ!" else "Cần bật Trợ năng Fadil-HUD trong Cài đặt để mở đa nhiệm bằng giọng nói ạ."
             return CommandResult(true, reply, shouldAutoMinimize = ok)
@@ -1343,9 +1345,13 @@ object LocalVoiceCommandRouter {
         if (listOf("giảm độ sáng", "màn hình tối lại", "tối màn hình bớt", "chỉnh tối lại").any { lower.contains(it) }) {
             return CommandResult(true, CarAppLauncher.adjustScreenBrightness(context, increase = false), shouldAutoMinimize = true)
         }
-        if (listOf("về màn hình chính", "ra màn hình chính", "về trang chủ", "về home").any { lower.contains(it) }) {
+        if (listOf(
+                "về màn hình chính", "ra màn hình chính", "về màn chính", "ra màn chính",
+                "về trang chủ", "ra trang chủ", "về home", "nút home", "bấm home", "ấn home",
+                "thoát ra màn hình chính", "quay về màn hình chính"
+            ).any { lower.contains(it) }) {
             val ok = CarAppLauncher.goHome(context)
-            return CommandResult(true, if (ok) "Đang về màn hình chính." else "Không thể về màn hình chính.", shouldAutoMinimize = ok)
+            return CommandResult(true, if (ok) "Dạ em bấm nút Home về màn hình chính rồi ạ!" else "Không thể về màn hình chính lúc này ạ.", shouldAutoMinimize = ok)
         }
 
         // 10. Gọi nhanh theo số điện thoại trên đầu Bluetooth (mở trình quay số an toàn)
