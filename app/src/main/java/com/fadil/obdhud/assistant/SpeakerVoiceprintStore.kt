@@ -302,18 +302,23 @@ class SpeakerVoiceprintStore(context: Context) {
         val existingIdx = profiles.indexOfFirst { it.name.equals(cleanName, ignoreCase = true) }
         val saved = if (existingIdx >= 0) {
             val old = profiles[existingIdx]
-            val incomingDim = cleanVecs.firstOrNull()?.size ?: EMBEDDING_DIM
-            val keptSame = old.embeddings.filter { it.size == incomingDim }
-            val keptOther = old.embeddings.filter { it.size != incomingDim }
             val maxCap = if (shouldBeOwner || old.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
-            val merged = keptOther + (keptSame + cleanVecs).takeLast(maxCap)
+            val merged = (old.embeddings + cleanVecs)
+                .groupBy { it.size }
+                .values
+                .flatMap { group -> group.takeLast(maxCap) }
+            val mergedPitch = when {
+                old.pitchHz > 40f && pitchHz > 40f -> (old.pitchHz + pitchHz) * 0.5f
+                pitchHz > 40f -> pitchHz
+                else -> old.pitchHz
+            }
             old.copy(
                 name = cleanName,
                 isNamed = true,
                 isOwner = shouldBeOwner || old.isOwner,
                 allowReply = true,
                 embeddings = merged,
-                pitchHz = (old.pitchHz + pitchHz) * 0.5f,
+                pitchHz = mergedPitch,
                 sampleCount = old.sampleCount + cleanVecs.size,
                 lastHeardMs = now
             ).also { profiles[existingIdx] = it }
@@ -324,13 +329,18 @@ class SpeakerVoiceprintStore(context: Context) {
                     ?: 0
                 profiles.removeAt(dropIdx)
             }
+            val maxCap = if (shouldBeOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
+            val groupedVecs = cleanVecs
+                .groupBy { it.size }
+                .values
+                .flatMap { group -> group.takeLast(maxCap) }
             VoiceProfile(
                 id = UUID.randomUUID().toString(),
                 name = cleanName,
                 isNamed = true,
                 isOwner = shouldBeOwner,
                 allowReply = true,
-                embeddings = cleanVecs.takeLast(if (shouldBeOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE),
+                embeddings = groupedVecs,
                 pitchHz = pitchHz,
                 sampleCount = cleanVecs.size,
                 lastHeardMs = now
@@ -355,7 +365,7 @@ class SpeakerVoiceprintStore(context: Context) {
                 val merged = keptOther + (keptSame + listOf(embedding.copyOf())).takeLast(maxCap)
                 p.copy(
                     embeddings = merged,
-                    pitchHz = (p.pitchHz + pitchHz) * 0.5f,
+                    pitchHz = when { p.pitchHz > 40f && pitchHz > 40f -> (p.pitchHz + pitchHz) * 0.5f; pitchHz > 40f -> pitchHz; else -> p.pitchHz },
                     sampleCount = p.sampleCount + 1,
                     lastHeardMs = System.currentTimeMillis()
                 )

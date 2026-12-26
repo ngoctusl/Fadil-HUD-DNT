@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats
 import com.fadil.obdhud.ui.MainActivity
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -235,7 +236,7 @@ class HeadlessVoiceAssistant(
                 val now = System.currentTimeMillis()
                 if (now - lastRmsEmitMs < 50L) return
                 lastRmsEmitMs = now
-                val lvl = ((rmsdB - 1.5f) / 8.5f).coerceIn(0f, 1f)
+                val lvl = ((rmsdB + 0.5f) / 8.5f).coerceIn(0f, 1f)
                 onMicLevelChanged(lvl)
             }
 
@@ -421,6 +422,7 @@ class HeadlessVoiceAssistant(
             telemetry = telemetry,
             onAsyncStatus = { header, body, speakNow ->
                 mainHandler.post {
+                    if (reqId != requestSeq.get()) return@post
                     val dur = (body.length * 65L).coerceIn(5_500L, 10_000L)
                     onVoiceUiUpdate(header, body, false, dur)
                     if (speakNow && body.isNotBlank()) onSpeak(body, false)
@@ -459,6 +461,7 @@ class HeadlessVoiceAssistant(
             val telSnap = telemetry
             val tripSnap = trip
             onVoiceUiUpdate("✨ Fadil AI", "Đang suy nghĩ câu trả lời tự nhiên...", false, 4_500L)
+            scheduleBusyReleaseAndDrain(180)
             Thread {
                 val aiReply = runCatching {
                     HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
@@ -506,12 +509,17 @@ class HeadlessVoiceAssistant(
             return
         }
 
-        val lowForRouting = spoken.lowercase()
-        val isOpenFactualOnlineQuestion = onlineNow && !isDetLocal && listOf(
+        val lowForRouting = spoken.lowercase(Locale("vi", "VN"))
+        val isPersonalOrCarContext = listOf(
+            "em là gì", "em là ai", "em tên gì", "tôi là ai", "anh là ai",
+            "em bao nhiêu tuổi", "đang ở đâu", "mình ở đâu", "xe ở đâu",
+            "chạy bao nhiêu", "đi bao nhiêu", "nhiệt độ máy", "nước mát", "ắc quy", "xăng còn"
+        ).any { lowForRouting.contains(it) }
+        val isOpenFactualOnlineQuestion = onlineNow && !isDetLocal && !isPersonalOrCarContext && listOf(
             "là gì", "là ai", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
             "ai là", "cách làm", "so sánh", "có nên", "giải thích", "kể về", "thông tin về",
             "thời tiết", "giá vàng", "tỷ giá", "tin tức", "lịch sử", "thủ đô", "dân số", "công thức"
-        ).any { lowForRouting.contains(it) } && !listOf("em là gì", "em là ai", "em tên gì", "tôi là ai", "anh là ai").any { lowForRouting.contains(it) }
+        ).any { lowForRouting.contains(it) }
 
         // Tầng 1.5B: Bộ não Tiếng Việt 100% OFFLINE (< 5ms, KHÔNG MỞ TAB!)
         // - Khi hỏi câu kiến thức mở/tra cứu live lúc có mạng -> nhường xuống tầng tra mạng ẩn để lấy thông tin mới nhất.
@@ -539,7 +547,7 @@ class HeadlessVoiceAssistant(
         }
 
         // Nhận diện câu hỏi, câu trò chuyện hoặc yêu cầu tự nhiên dành cho xe để không bị bỏ sót im lặng
-        val lowSpoken = spoken.lowercase()
+        val lowSpoken = spoken.lowercase(Locale("vi", "VN"))
         val wordCount = lowSpoken.split(Regex("""\s+""")).count { it.length >= 2 }
         val looksLikeRealQuestion = (lowSpoken.length >= 5 && wordCount >= 2) && listOf(
             "?", "là gì", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
@@ -579,9 +587,9 @@ class HeadlessVoiceAssistant(
 
         // Tầng 2: Tra cứu online chính xác (luôn có câu yêu cầu đợi -> tra nhanh trên HUD trước, cần chuyên sâu mới mở Gemini)
         if (!isOnline()) {
-            val noNetMsg = "Hiện $selfPronoun chưa có mạng 4G để tra câu này trên mạng. Nhưng $resolvedSpeaker vẫn cứ hỏi tình trạng máy, bảo dưỡng, luật giao thông, tính nhẩm hay trò chuyện với $selfPronoun thoải mái nhé!"
+            val noNetMsg = "${queuePrefix}Hiện $selfPronoun chưa có mạng 4G để tra câu này trên mạng. Nhưng $resolvedSpeaker vẫn cứ hỏi tình trạng máy, bảo dưỡng, luật giao thông, tính nhẩm hay trò chuyện với $selfPronoun thoải mái nhé!"
             onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $noNetMsg", false, 7_500L)
-            onSpeak(noNetMsg, false)
+            onSpeak(noNetMsg, isQueuedFollowUp)
             scheduleBusyReleaseAndDrain(noNetMsg.length)
             return
         }
@@ -593,7 +601,8 @@ class HeadlessVoiceAssistant(
         val spkSnap = currentSpeakerName
         val telSnap = telemetry
         val tripSnap = trip
-        val explicitOpenGeminiUi = listOf("mở gemini", "mở màn hình gemini", "mở tab gemini").any { spoken.lowercase().contains(it) }
+        val explicitOpenGeminiUi = listOf("mở gemini", "mở màn hình gemini", "mở tab gemini").any { spoken.lowercase(Locale("vi", "VN")).contains(it) }
+        scheduleBusyReleaseAndDrain(180)
         Thread {
             // Tra cứu 100% ẨN hoàn toàn ở nền: Web công khai (0 đồng) -> Headless Gemini AI ngầm (nếu có key) -> Bộ não offline; TUYỆT ĐỐI không bật tab đè màn hình!
             val quickAns = if (explicitOpenGeminiUi) null else runCatching {

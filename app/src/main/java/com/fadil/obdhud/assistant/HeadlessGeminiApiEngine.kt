@@ -145,7 +145,31 @@ object HeadlessGeminiApiEngine {
         tripStats: TripStats?
     ): String {
         val cal = Calendar.getInstance()
-        val timeStr = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val timeStr = String.format(Locale.US, "%02d:%02d", hour, cal.get(Calendar.MINUTE))
+        val dayName = when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.SUNDAY -> "Chủ nhật"
+            Calendar.MONDAY -> "thứ Hai"
+            Calendar.TUESDAY -> "thứ Ba"
+            Calendar.WEDNESDAY -> "thứ Tư"
+            Calendar.THURSDAY -> "thứ Năm"
+            Calendar.FRIDAY -> "thứ Sáu"
+            else -> "thứ Bảy"
+        }
+        val periodName = when (hour) {
+            in 5..10 -> "buổi sáng"
+            in 11..13 -> "buổi trưa"
+            in 14..17 -> "buổi chiều"
+            in 18..21 -> "buổi tối"
+            else -> "đêm khuya"
+        }
+        val spd = telemetry?.speedKmh ?: 0
+        val drivingState = when {
+            spd <= 2 -> "xe đang dừng hoặc đỗ"
+            spd < 45 -> "xe đang đi chậm trong phố ($spd km/h)"
+            spd < 75 -> "xe đang chạy đều ($spd km/h)"
+            else -> "xe đang chạy nhanh/cao tốc ($spd km/h)"
+        }
         val mem = CompanionMemoryStore(context)
         val likes = mem.getUserLikes().takeLast(5)
         val notes = mem.getQuickNotes().takeLast(4)
@@ -167,8 +191,9 @@ object HeadlessGeminiApiEngine {
             val selfPronoun = PrefsManager.selfPronounFor(driver)
             append("Bạn xưng '$selfPronoun', LUÔN gọi người đang nói đúng tên là '$driver' (tuyệt đối không gọi nhầm thành 'bạn', 'quý khách' hay đại từ khác). ")
             append("Phong cách: nói chuyện tự nhiên, ấm áp, thông minh, dí dỏm nhẹ nhàng như một người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
+            append("Tránh mở đầu lặp lại bằng 'Dạ...' ở mọi câu — biến hóa tự nhiên giữa 'Ừm', 'À', 'Ồ', 'Nghe hay đấy', 'Chuẩn luôn' hoặc vào thẳng ý chính; bắt nhịp cảm xúc người nói và có thể gợi nhẹ 1 câu tiếp nối ngắn gọn khi đang tán gẫu để giữ mạch trò chuyện. ")
             append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi đọc thơ, ca dao hoặc sáng tác thơ (4 đến 8 câu), LUÔN xuống dòng rõ ràng sau mỗi câu thơ để bộ đọc tự động nhận diện vần nhịp và bật nhạc đệm êm. ")
-            append("Bối cảnh hiện tại: lúc $timeStr. ")
+            append("Bối cảnh hiện tại: $periodName $dayName lúc $timeStr, $drivingState. ")
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
             val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
             if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")
@@ -241,6 +266,7 @@ object HeadlessGeminiApiEngine {
         } else {
             cleaned
                 .replace(Regex("""\n+"""), ". ")
+                .replace(Regex("""([!?.,:;])\s*\."""), "$1")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .take(460)

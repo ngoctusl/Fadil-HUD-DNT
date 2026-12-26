@@ -31,6 +31,7 @@ class VoiceConversationCoordinator(
 
     private data class PendingStranger(
         val embedding: FloatArray,
+        val dspEmbedding: FloatArray? = null,
         val pitchHz: Float,
         val quotedText: String,
         val createdMs: Long,
@@ -175,6 +176,7 @@ class VoiceConversationCoordinator(
                 synchronized(stateLock) {
                     pendingStranger = PendingStranger(
                         embedding = sample.embedding.copyOf(),
+                        dspEmbedding = sample.dspEmbedding?.copyOf(),
                         pitchHz = sample.pitchHz,
                         quotedText = spoken,
                         createdMs = now,
@@ -289,9 +291,11 @@ class VoiceConversationCoordinator(
                 if (pending.embedding.size >= 16 && pending.embedding.any { it != 0f }) {
                     add(pending.embedding)
                 }
+                pending.dspEmbedding?.takeIf { it.size >= 16 && it.any { v -> v != 0f } }?.let { add(it) }
                 if (currentSample.embedding.size >= 16 && currentSample.embedding.any { it != 0f }) {
                     add(currentSample.embedding)
                 }
+                currentSample.dspEmbedding?.takeIf { it.size >= 16 && it.any { v -> v != 0f } }?.let { add(it) }
             }
             if (samplesToLearn.isNotEmpty()) {
                 voiceprintStore.enrollNamedProfile(
@@ -306,9 +310,7 @@ class VoiceConversationCoordinator(
             lastStrangerAskMs = now
             lastAssistantReplyMs = now
             if (isMeaningfulSentence(originalUtterance)) {
-                val shortAck = "À giọng $ownerLabel ạ, em học thêm ngay rồi! Để em trả lời câu vừa nãy luôn nhé."
-                onUiUpdate("👑 Đã học thêm giọng $ownerLabel", "$shortAck\n“$originalUtterance”", 5_500L)
-                onSpeak(shortAck, false)
+                onUiUpdate("👑 Đã học thêm giọng $ownerLabel", "Đang trả lời: “$originalUtterance”", 4_500L)
                 onRouteToAssistant(originalUtterance, ownerLabel, false)
             } else {
                 val msg = "À hóa ra là giọng $ownerLabel ạ, em xin lỗi nhận nhầm nhé! Em vừa học thêm mẫu giọng này của $ownerLabel rồi, lần sau không hỏi lại nữa đâu ạ!"
@@ -318,8 +320,11 @@ class VoiceConversationCoordinator(
             return true
         }
 
-        // 2) Bỏ qua / phim / tivi / thôi -> thoát ngay lập tức, không làm phiền thêm
+        // 2) Bỏ qua / phim / tivi / thôi -> xóa hồ sơ tạm "Giọng nói #N" (nếu có) và thoát ngay lập tức
         if (isSkipPhrase(low)) {
+            pending.unnamedProfileId?.takeIf { it.isNotBlank() }?.let { dupId ->
+                voiceprintStore.deleteProfile(dupId)
+            }
             resetNamingState()
             lastStrangerAskMs = now
             val msg = "Dạ vâng, em bỏ qua luôn ạ!"
@@ -344,9 +349,13 @@ class VoiceConversationCoordinator(
             pending.unnamedProfileId?.takeIf { it.isNotBlank() }?.let { dupId ->
                 voiceprintStore.deleteProfile(dupId)
             }
+            val strangerVecs = buildList {
+                if (pending.embedding.size >= 16 && pending.embedding.any { it != 0f }) add(pending.embedding)
+                pending.dspEmbedding?.takeIf { it.size >= 16 && it.any { v -> v != 0f } }?.let { add(it) }
+            }
             voiceprintStore.enrollNamedProfile(
                 name = extracted,
-                embeddings = listOf(pending.embedding),
+                embeddings = strangerVecs.ifEmpty { listOf(pending.embedding) },
                 pitchHz = pending.pitchHz,
                 makeOwner = false
             )
@@ -374,8 +383,9 @@ class VoiceConversationCoordinator(
     }
 
     private fun isMeaningfulSentence(text: String): Boolean {
-        val words = text.trim().split(Regex("""\s+""")).filter { it.length >= 2 }
-        return words.size >= 2 && text.length >= 6
+        val trimmed = text.trim()
+        val words = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        return words.size >= 2 && trimmed.length >= 4
     }
 
     private fun summarizeNaturally(text: String): String {
@@ -494,19 +504,20 @@ class VoiceConversationCoordinator(
     }
 
     private fun extractSpokenName(raw: String): String? {
-        var s = raw.trim().lowercase()
+        var s = raw.trim().lowercase(Locale("vi", "VN"))
         val prefixes = listOf(
-            "không phải", "sai rồi", "nhầm rồi", "sửa thành", "sửa lại thành",
-            "đổi thành", "gọi là", "gọi người đó là", "gọi vị khách này là",
-            "lưu là", "lưu tên là", "đặt tên là", "tên là", "đó là", "đấy là",
-            "kia là", "người đó là", "là"
+            "gọi vị khách này là", "gọi người đó là", "sửa lại thành",
+            "người đó là", "lưu tên là", "đặt tên là", "không phải",
+            "sửa thành", "đổi thành", "nhầm rồi", "sai rồi",
+            "gọi là", "lưu là", "tên là", "đó là", "đấy là", "kia là", "là"
         )
         for (p in prefixes) {
-            val idx = s.indexOf(p)
-            if (idx >= 0) {
-                val after = s.substring(idx + p.length).trim()
+            val m = Regex("(?i)(?:^|\\s)" + Regex.escape(p) + "\\s+").find(s)
+            if (m != null) {
+                val after = s.substring(m.range.last + 1).trim()
                 if (after.isNotBlank()) {
                     s = after
+                    break
                 }
             }
         }

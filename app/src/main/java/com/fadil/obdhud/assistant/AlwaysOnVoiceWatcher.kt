@@ -472,7 +472,7 @@ class AlwaysOnVoiceWatcher(
                         continue
                     }
 
-                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS + 850ms đuôi vang -> TUYỆT ĐỐI không tự nghe lại mình hay tự cắt tiếng
+                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS + 350ms đuôi vang -> TUYỆT ĐỐI không tự nghe lại mình hay tự cắt tiếng
                     if (inSpeech || preRingFilled > 0 || speechFrames > 0) {
                         resetCapture()
                         sileroVad.resetState()

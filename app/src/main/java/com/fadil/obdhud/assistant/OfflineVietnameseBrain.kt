@@ -1841,13 +1841,35 @@ object OfflineVietnameseBrain {
         }
 
         // 4C. Phản ứng ngạc nhiên / tiếp lời tự nhiên ("ủa / thật á / thế à / vậy hả / ghê vậy / đỉnh thế")
-        if (norm in setOf("ua", "that a", "the a", "vay ha", "vay a", "ghe vay", "ghe the", "dinh the", "dinh qua", "ao that", "kinh the", "o the a")) {
+        if (norm in setOf("ua", "that a", "the a", "vay ha", "vay a", "ghe vay", "ghe the", "dinh the", "dinh qua", "ao that", "kinh the", "o the a", "that khong")) {
             return pickUnique(
                 "casual_react",
                 listOf(
-                    "Thật luôn đó $driver ạ! $driver muốn em kể thêm hay kiểm tra gì nữa không?",
+                    "Thật luôn đó $driver! $driver muốn em kể thêm hay kiểm tra gì nữa không?",
                     "Chuẩn luôn $driver ơi, bất ngờ chưa!",
-                    "Dạ đúng thế đấy $driver ạ, nghe thú vị mà đúng không?"
+                    "Đúng thế đấy $driver ạ, nghe thú vị mà đúng không?"
+                )
+            )
+        }
+
+        // 4C2. Đồng tình / cười vui / gật đầu tự nhiên ("ừ", "chuẩn rồi", "hay đấy", "vui ghê", "cười chết mất")
+        if (norm in setOf("u", "o", "u dung roi", "dung roi", "chuan", "chuan roi", "chuan luon", "ok em", "duoc day", "tot qua", "ngon luon", "hay day", "hay qua", "hop ly")) {
+            return pickUnique(
+                "casual_agree",
+                listOf(
+                    "Chuẩn luôn $driver nhỉ! Có chuyện gì hay kể tiếp em nghe với.",
+                    "Ừm, chốt thế nha $driver!",
+                    "Nghe hợp lý đấy $driver, cứ thế mà triển thôi!"
+                )
+            )
+        }
+        if (containsAny(norm, "vui ghe", "vui qua", "buon cuoi", "cuoi chet mat", "hai huoc", "haha", "hihi")) {
+            return pickUnique(
+                "casual_laugh",
+                listOf(
+                    "Hihi nghe $driver cười vui thế này là chuyến đi nhẹ nhàng hẳn luôn!",
+                    "Cười tươi thế này lái xe mới tỉnh táo $driver ạ, có chuyện gì vui kể thêm đi!",
+                    "Haha công nhận nghe giải trí thật đấy $driver ơi!"
                 )
             )
         }
@@ -1986,7 +2008,7 @@ object OfflineVietnameseBrain {
         }
 
         // 6. Tiếp nối ngắn ("nữa đi", "kể tiếp", "còn gì nữa không")
-        if (containsAny(norm, "nua di", "ke tiep", "noi tiep", "con gi nua khong", "ke them")) {
+        if (containsAny(norm, "nua di", "ke tiep", "noi tiep", "con gi nua khong", "ke them", "roi sao nua", "the roi sao", "ke nua di", "co gi vui khong")) {
             return pickUnique(
                 "casual_more_facts",
                 listOf(
