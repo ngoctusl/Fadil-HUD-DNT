@@ -805,7 +805,7 @@ class HeadlessVoiceAssistant(
         val urgentLocalKeywords = listOf(
             "dừng nhạc", "tạm dừng", "tắt nhạc", "qua bài", "bài tiếp", "bài trước",
             "âm lượng", "tâm lượng", "độ sáng", "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống", "có mạng không", "wifi", "cam 360", "camera 360", "toàn cảnh", "phiên bản", "cập nhật", "bản mới",
-            "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ", "màn hình chính", "về home", "nút home", "bấm home", "ấn home", "quay lại", "đa nhiệm", "bảo vệ mắt", "dọn bộ nhớ", "dọn ram",
+            "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ", "màn hình chính", "về home", "nút home", "bấm home", "ấn home", "quay lại", "đa nhiệm", "bảo vệ mắt", "dọn bộ nhớ", "dọn ram", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng",
             "nhắc dừng xe", "xóa nhắc", "xem nhắc", "chế độ yên lặng", "tắt yên lặng",
             "đổ xăng", "ghi xăng", "nhiệt độ nước", "ắc quy", "áp suất lốp",
             "cứu hộ", "gửi vị trí", "sos"

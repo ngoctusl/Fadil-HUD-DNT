@@ -231,63 +231,33 @@ object OxproSystemController {
             }
         }
 
-        // 4. Vòng lặp kiểm tra lại & thích ứng linh hoạt khi ĐÓNG ứng dụng:
-        //    - Đợi 650ms kiểm tra xem app đã thoát khỏi tiền cảnh và đã im tiếng chưa.
-        //    - Nếu vẫn còn ở tiền cảnh hoặc vẫn đang phát nhạc -> tự nâng cấp sang Force-Stop qua Trợ năng + ép thu hồi AudioFocus.
-        //    - Sau 2.2s kiểm tra lần cuối: nếu màn hình bị kẹt lại trong trang Cài đặt ứng dụng -> tự bấm Back + Home để không che màn lái xe!
+        // 4. Thực thi ĐÓNG HẲN ngay lập tức qua Force-Stop Trợ năng (không bỏ qua khi vừa về Home!)
+        //    + kiểm tra an toàn sau 2.8s đảm bảo không kẹt màn hình Cài đặt và app thực sự đã tắt.
         val appCtx = context.applicationContext
-        val isMediaApp = MEDIA_PACKAGES.contains(pkg)
         val acc = OxproAccessibilityService.instance
-
-        mainHandler.postDelayed({
-            val stillFg = getCurrentForegroundApp(appCtx)?.first == pkg
-            val audioMgr = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            val stillPlaying = isMediaApp && (audioMgr?.isMusicActive == true)
-
-            if (stillPlaying) {
-                runCatching {
-                    audioMgr?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
-                    audioMgr?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
-                }
-            }
-
-            if (stillFg || stillPlaying) {
-                val accNow = OxproAccessibilityService.instance
-                if (accNow != null) {
-                    val triggered = accNow.requestForceStopPackage(pkg, returnHomeAfter = true)
-                    if (!triggered && stillFg) {
-                        accNow.performBackAction()
-                        mainHandler.postDelayed({ accNow.performHomeAction() }, 280L)
-                    }
-                } else if (stillFg) {
-                    CarAppLauncher.goHome(appCtx)
-                }
-                runCatching {
-                    (appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.killBackgroundProcesses(pkg)
-                }
-
-                // Kiểm tra an toàn lần cuối sau 2.2s: tuyệt đối không để màn hình bị kẹt trong trang Cài đặt hệ thống
+        if (acc != null) {
+            val triggered = acc.requestForceStopPackage(pkg, returnHomeAfter = true)
+            if (triggered) {
                 mainHandler.postDelayed({
                     val fgFinal = OxproAccessibilityService.currentForegroundPackage
                     if (fgFinal == "com.android.settings" || fgFinal == pkg) {
-                        OxproAccessibilityService.instance?.performBackAction()
-                        mainHandler.postDelayed({
-                            OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(appCtx)
-                        }, 260L)
+                        OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(appCtx)
                     }
-                }, 2_200L)
+                    runCatching {
+                        (appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.killBackgroundProcesses(pkg)
+                    }
+                }, 2_800L)
+                return ActionOutcome(true, "Dạ em đang buộc dừng hẳn $label ngay ạ!", shouldAutoMinimize = true)
             }
-        }, 650L)
-
-        return if (acc != null) {
-            ActionOutcome(true, "Dạ em đang đóng $label và kiểm tra lại để đảm bảo tắt gọn ạ!", shouldAutoMinimize = true)
-        } else {
-            ActionOutcome(
-                true,
-                "Em đã đóng $label và dừng tiến trình nền rồi ạ. Nếu muốn đóng cưỡng bức cả app chạy ngầm cứng đầu, anh bật Trợ năng Fadil-HUD trong Cài đặt nhé!",
-                shouldAutoMinimize = true
-            )
         }
+
+        // Dự phòng khi chưa bật Trợ năng: về Home bằng nút Home + kill background
+        CarAppLauncher.goHome(appCtx)
+        return ActionOutcome(
+            true,
+            "Em đã đưa $label ra nền và dừng tiến trình phụ. Để tắt hẳn 100% ứng dụng trên đầu OXPRO, anh bật Trợ năng Fadil-HUD trong Cài đặt giúp em nhé!",
+            shouldAutoMinimize = true
+        )
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())

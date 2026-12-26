@@ -153,7 +153,7 @@ class OxproAccessibilityService : AccessibilityService() {
         pendingForceStopPkg = targetPkg
         pendingForceStopStage = 1
         pendingForceStopReturnHome = returnHomeAfter
-        pendingForceStopExpireMs = System.currentTimeMillis() + 5_500L
+        pendingForceStopExpireMs = System.currentTimeMillis() + 6_500L
 
         return runCatching {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -161,8 +161,9 @@ class OxproAccessibilityService : AccessibilityService() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             }
             startActivity(intent)
-            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 450L)
-            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 1_050L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 380L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 850L)
+            mainHandler.postDelayed({ handlePendingForceStopWindow() }, 1_400L)
             true
         }.getOrElse {
             clearForceStopState()
@@ -170,44 +171,86 @@ class OxproAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun getAllWindowRoots(): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let { roots.add(it) }
+        runCatching {
+            windows?.forEach { w ->
+                w.root?.let { r ->
+                    if (roots.none { it == r }) roots.add(r)
+                }
+            }
+        }
+        return roots
+    }
+
+    private fun clickNodeOrTapBounds(node: AccessibilityNodeInfo): Boolean {
+        if (clickNodeOrParent(node)) return true
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (rect.width() > 6 && rect.height() > 6) {
+            dispatchTapAt(rect.centerX().toFloat(), rect.centerY().toFloat())
+            return true
+        }
+        return false
+    }
+
     private fun handlePendingForceStopWindow() {
         val target = pendingForceStopPkg ?: return
         if (System.currentTimeMillis() > pendingForceStopExpireMs) {
+            val goHome = pendingForceStopReturnHome
             clearForceStopState()
+            if (goHome) performGlobalAction(GLOBAL_ACTION_HOME)
             return
         }
-        val root = rootInActiveWindow ?: return
+        val roots = getAllWindowRoots()
+        if (roots.isEmpty()) return
 
         if (pendingForceStopStage == 1) {
-            val stopNode = findNodeByTextKeywords(
-                root,
-                listOf("buộc dừng", "buoc dung", "force stop", "dừng ứng dụng", "tat ung dung", "buộc đóng")
+            val forceStopKeywords = listOf(
+                "buộc dừng", "buoc dung", "dừng bắt buộc", "dung bat buoc",
+                "bắt buộc dừng", "bat buoc dung", "force stop", "dừng ứng dụng",
+                "tat ung dung", "buộc đóng", "强行停止", "強行停止"
             )
+            var stopNode: AccessibilityNodeInfo? = null
+            for (r in roots) {
+                stopNode = findNodeByTextKeywords(r, forceStopKeywords)
+                    ?: r.findAccessibilityNodeInfosByViewId("com.android.settings:id/button3")?.firstOrNull()
+                    ?: r.findAccessibilityNodeInfosByViewId("com.android.settings:id/force_stop_button")?.firstOrNull()
+                if (stopNode != null) break
+            }
             if (stopNode != null) {
-                if (!stopNode.isEnabled) {
-                    // Ứng dụng đã tắt sẵn từ trước
+                val parentEnabled = stopNode.parent?.isEnabled ?: true
+                if (!stopNode.isEnabled && !parentEnabled) {
+                    // Ứng dụng đã tắt sẵn từ trước -> về màn hình chính ngay
                     val goHome = pendingForceStopReturnHome
                     clearForceStopState()
                     if (goHome) {
-                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 160L)
+                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 150L)
                     }
                     return
                 }
-                if (clickNodeOrParent(stopNode)) {
+                if (clickNodeOrTapBounds(stopNode)) {
                     pendingForceStopStage = 2
                     mainHandler.postDelayed({ handlePendingForceStopWindow() }, 320L)
-                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 750L)
+                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 700L)
+                    mainHandler.postDelayed({ handlePendingForceStopWindow() }, 1_150L)
                 }
             }
         } else if (pendingForceStopStage == 2) {
-            // Ưu tiên nút xác nhận dialog (android:id/button1) hoặc chữ OK / Buộc dừng
-            val confirmBtn = root.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
-                ?: findNodeByTextKeywords(
-                    root,
-                    listOf("ok", "buộc dừng", "buoc dung", "force stop", "đồng ý", "dong y", "xác nhận")
-                )
+            // Quét TẤT CẢ cửa sổ (dialog xác nhận trên Android 12/13 nằm ở window riêng!)
+            val confirmKeywords = listOf(
+                "ok", "buộc dừng", "buoc dung", "dừng bắt buộc", "force stop",
+                "đồng ý", "dong y", "xác nhận", "xac nhan", "yes", "确定"
+            )
+            var confirmBtn: AccessibilityNodeInfo? = null
+            for (r in roots) {
+                confirmBtn = r.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
+                    ?: findNodeByTextKeywords(r, confirmKeywords)
+                if (confirmBtn != null) break
+            }
             if (confirmBtn != null && confirmBtn.isEnabled) {
-                if (clickNodeOrParent(confirmBtn)) {
+                if (clickNodeOrTapBounds(confirmBtn)) {
                     val goHome = pendingForceStopReturnHome
                     clearForceStopState()
                     synchronized(recentAppsLock) {
@@ -218,7 +261,7 @@ class OxproAccessibilityService : AccessibilityService() {
                         currentForegroundLabel = ""
                     }
                     if (goHome) {
-                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 240L)
+                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 220L)
                     }
                 }
             }
