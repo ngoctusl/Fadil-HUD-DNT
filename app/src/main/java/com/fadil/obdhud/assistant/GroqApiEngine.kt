@@ -82,13 +82,13 @@ object GroqApiEngine {
 
         val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
         val systemPrompt = buildCarSystemPrompt(context, prefs, driver, telemetry, tripStats)
-        val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm().takeLast(6)
+        val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm().takeLast(8)
 
         val messages = JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", systemPrompt))
-            for ((role, msg) in historyTurns) {
-                val mappedRole = if (role == "model") "assistant" else "user"
-                put(JSONObject().put("role", mappedRole).put("content", msg))
+            for ((u, a) in historyTurns) {
+                if (u.isNotBlank()) put(JSONObject().put("role", "user").put("content", u))
+                if (a.isNotBlank()) put(JSONObject().put("role", "assistant").put("content", a))
             }
             put(JSONObject().put("role", "user").put("content", "[$driver]: $userSpoken"))
         }
@@ -272,7 +272,9 @@ object GroqApiEngine {
         val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
         if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
 
-        return "Bạn là Fadil — trợ lý giọng nói tiếng Việt trên xe VinFast Fadil 2019 màu đỏ (màn hình OXPRO X360). " +
+        val activeCar = CarKnowledgeRepository.getActiveCar(context)
+        return "Bạn là trợ lý giọng nói tiếng Việt trên ô tô ${activeCar.name} (màn hình OXPRO X360). " +
+            "Thông số chuẩn xe hiện tại: ${activeCar.fuelType}, nắp bình xăng ${activeCar.fuelCapSide}, bình ${activeCar.tankLiters}, lốp ${activeCar.tirePressureBar}, dầu ${activeCar.engineOilSpec}, hộp số ${activeCar.transmissionType}. Luôn bám sát dòng xe này trừ khi người lái hỏi xe khác, và nhớ nối mạch hội thoại tự nhiên với các câu trước đó. " +
             "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG dùng markdown, KHÔNG dùng emoji, KHÔNG viết suy luận <think>. " +
             (if (prefs.simpleBeginnerModeEnabled) "Chủ xe không rành kỹ thuật ô tô: dùng tiếng Việt đời thường dễ hiểu, KHÔNG dùng thuật ngữ kỹ thuật như ECT, OBD2, STFT, LTFT, MAP, Mode 03 trừ khi được hỏi kỹ; nếu có sự cố luôn trả lời theo 3 bước ngắn: đi tiếp được không, 1 việc làm ngay, và gợi ý tìm gara hoặc cây xăng. " else "") +
             "Dữ liệu xe hiện tại: ${carParts.joinToString(", ")}. " +

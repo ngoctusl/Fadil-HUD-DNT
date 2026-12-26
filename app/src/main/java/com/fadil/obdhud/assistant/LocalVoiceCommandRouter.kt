@@ -59,7 +59,7 @@ object LocalVoiceCommandRouter {
     private val REGEX_VOICE_FUEL_LITER = Regex("""(\d+(?:[.,]\d+)?)\s*(lít|lit)""")
     private val REGEX_VOICE_DATE = Regex("""(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})""")
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
-    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(zing\s*mp3|zingmp3|zing|zinh|zin|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|chạy\s*nền)(?![\p{L}\p{N}])""")
+    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|chạy\s*nền|chạy\s*ẩn|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
     @Volatile
     private var activeMediaBrowser: MediaBrowser? = null
@@ -69,10 +69,47 @@ object LocalVoiceCommandRouter {
         rawText: String,
         telemetry: TelemetryData? = null,
         onAsyncStatus: ((header: String, body: String, speakNow: Boolean) -> Unit)? = null
+    ): CommandResult = tryHandleLocalCommandInternal(context, rawText, telemetry, onAsyncStatus, allowCompoundSplit = true)
+
+    private fun tryHandleLocalCommandInternal(
+        context: Context,
+        rawText: String,
+        telemetry: TelemetryData? = null,
+        onAsyncStatus: ((header: String, body: String, speakNow: Boolean) -> Unit)? = null,
+        allowCompoundSplit: Boolean = true
     ): CommandResult {
         val text = rawText.trim()
         val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
+
+        // 0A. Tách câu lệnh ghép 2 vế ("đóng ứng dụng youtube và mở zing mp3 bài nhẹ nhàng", "tắt nhạc rồi mở vietmap"...)
+        if (allowCompoundSplit) {
+            val splitMatch = Regex("""(?i)\s+(?:và|rồi|sau đó|xong rồi|xong)\s+(?=(?:mở|bật|phát|đóng|tắt|dừng|tạm dừng|tìm|chỉ đường|dẫn đường|nhắc|gọi|tăng|giảm)\b)""").find(text)
+            if (splitMatch != null) {
+                val part1 = text.substring(0, splitMatch.range.first).trim()
+                val part2 = text.substring(splitMatch.range.last + 1).trim()
+                val p1Low = part1.lowercase(Locale("vi", "VN"))
+                val p1HasAction = listOf(
+                    "đóng", "tắt", "mở", "bật", "phát", "dừng", "tạm dừng",
+                    "tìm", "chỉ đường", "dẫn đường", "tăng", "giảm", "nhắc"
+                ).any { p1Low.contains(it) }
+                if (p1HasAction && part1.length >= 4 && part2.length >= 4) {
+                    val res1 = tryHandleLocalCommandInternal(context, part1, telemetry, onAsyncStatus, allowCompoundSplit = false)
+                    val res2 = tryHandleLocalCommandInternal(context, part2, telemetry, onAsyncStatus, allowCompoundSplit = false)
+                    if (res1.handled && res2.handled) {
+                        val combinedReply = listOf(res1.spokenReply, res2.spokenReply)
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                        return CommandResult(
+                            handled = true,
+                            spokenReply = combinedReply,
+                            shouldAutoMinimize = res1.shouldAutoMinimize || res2.shouldAutoMinimize
+                        )
+                    }
+                }
+            }
+        }
 
         // 0B. Tùy chỉnh chế độ tự hạ nhỏ nhạc khi trợ lý trả lời (bằng giọng nói khi đang lái xe)
         val isDuckMusicContext = (
@@ -189,7 +226,7 @@ object LocalVoiceCommandRouter {
         val isYouTubeIntent = lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video") || lower.contains("xem video")
         val isSpotifyIntent = lower.contains("spotify")
         val isZingIntent = listOf(
-            "zing", "zinh", "mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
+            "zing", "zinh", "mp3", "m p ba", "em m p ba", "em p ba", "mờ p ba", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba", "dinh em", "rinh em",
             "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
             "dinh mp3", "rinh mp3", "zin mp3", "gin mp3",
             "trên dinh", "bằng dinh", "qua dinh", "mở dinh", "bật dinh",
@@ -221,7 +258,7 @@ object LocalVoiceCommandRouter {
                     "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
                     "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
                     "dinh mp3", "rinh mp3", "zin mp3", "gin mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
-                    "zing mp3", "zingmp3", "zing", "zinh", "zin", "mp3",
+                    "dinh em m p ba", "rinh em m p ba", "zing em m p ba", "em m p ba", "m p ba", "em p ba", "mờ p ba", "dinh em", "rinh em", "zing mp3", "zingmp3", "zing", "zinh", "zin", "mp3", "bây giờ", "một bài hát", "một bài", "một bản nhạc",
                     "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
                     "tìm bài", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
                 )
