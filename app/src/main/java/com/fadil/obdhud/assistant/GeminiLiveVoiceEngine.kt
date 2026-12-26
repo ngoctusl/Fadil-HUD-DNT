@@ -77,6 +77,10 @@ class GeminiLiveVoiceEngine(
         Thread(r, "GeminiLiveSched").apply { isDaemon = true }
     }
 
+    private val toolExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "GeminiLiveTools").apply { isDaemon = true }
+    }
+
     private val stateLock = Any()
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var isStarted = false
@@ -141,6 +145,7 @@ class GeminiLiveVoiceEngine(
         runCatching { playbackThread?.interrupt() }
         playbackThread = null
         runCatching { scheduler.shutdownNow() }
+        runCatching { toolExecutor.shutdownNow() }
         runCatching { httpClient.dispatcher.executorService.shutdown() }
     }
 
@@ -379,6 +384,15 @@ class GeminiLiveVoiceEngine(
             scheduleReconnect(delayMs = delayMs, reason = "goAway")
         }
 
+        // 3.5. Gemini Live gọi công cụ điều khiển chức năng trên đầu OXPRO / HUD (Function Calling)
+        root.optJSONObject("toolCall")?.let { tc ->
+            handleToolCallMessage(tc)
+            return
+        }
+        if (root.has("toolCallCancellation")) {
+            return
+        }
+
         // 4. Nội dung phản hồi từ Gemini Live (âm thanh 24kHz PCM + phụ đề tiếng Việt)
         val serverContent = root.optJSONObject("serverContent") ?: return
 
@@ -585,6 +599,156 @@ class GeminiLiveVoiceEngine(
         runCatching { audioManager?.abandonAudioFocusRequest(req) }
     }
 
+    private fun handleToolCallMessage(toolCallObj: JSONObject) {
+        val calls = toolCallObj.optJSONArray("functionCalls") ?: return
+        if (calls.length() == 0) return
+        val speakerSnap = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
+        val wsSnap = webSocket
+        toolExecutor.execute {
+            val responsesArr = JSONArray()
+            val summaryLines = mutableListOf<String>()
+            for (i in 0 until calls.length()) {
+                val fc = calls.optJSONObject(i) ?: continue
+                val callId = fc.optString("id", "").trim()
+                val fnName = fc.optString("name", "").trim()
+                val fnArgs = fc.optJSONObject("args")
+                if (fnName.isBlank()) continue
+
+                val execRes = LocalVoiceCommandRouter.executeLiveToolCall(
+                    context = appContext,
+                    toolName = fnName,
+                    args = fnArgs,
+                    speakerName = speakerSnap
+                )
+                summaryLines.add(execRes.summary)
+
+                val respItem = JSONObject().apply {
+                    if (callId.isNotBlank()) put("id", callId)
+                    put("name", fnName)
+                    put("response", JSONObject().apply {
+                        put("ok", execRes.ok)
+                        put("result", execRes.summary)
+                    })
+                }
+                responsesArr.put(respItem)
+            }
+
+            if (summaryLines.isNotEmpty()) {
+                onTranscriptUpdate(
+                    "⚡ Gemini Live • Điều khiển xe",
+                    summaryLines.joinToString(" • "),
+                    6_000L
+                )
+            }
+
+            if (responsesArr.length() > 0) {
+                val replyPayload = JSONObject().put(
+                    "toolResponse",
+                    JSONObject().put("functionResponses", responsesArr)
+                ).toString()
+                val activeWs = webSocket ?: wsSnap
+                runCatching { activeWs?.send(replyPayload) }
+            }
+        }
+    }
+
+    private fun buildCarToolsJson(): JSONArray {
+        fun prop(type: String, desc: String, enumValues: List<String>? = null): JSONObject {
+            return JSONObject().apply {
+                put("type", type)
+                put("description", desc)
+                if (!enumValues.isNullOrEmpty()) {
+                    put("enum", JSONArray(enumValues))
+                }
+            }
+        }
+
+        fun fnDecl(
+            name: String,
+            desc: String,
+            props: Map<String, JSONObject>,
+            required: List<String> = emptyList()
+        ): JSONObject {
+            val propsObj = JSONObject()
+            props.forEach { (k, v) -> propsObj.put(k, v) }
+            val params = JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", propsObj)
+                if (required.isNotEmpty()) {
+                    put("required", JSONArray(required))
+                }
+            }
+            return JSONObject().apply {
+                put("name", name)
+                put("description", desc)
+                put("parameters", params)
+            }
+        }
+
+        val decls = JSONArray().apply {
+            put(fnDecl(
+                name = "navigate_to",
+                desc = "Mở dẫn đường bằng Vietmap Live (mặc định) hoặc Google Maps tới địa điểm, địa chỉ, hoặc tìm nơi gần nhất (cây xăng, quán ăn, gara...).",
+                props = mapOf(
+                    "destination" to prop("STRING", "Tên địa điểm, địa chỉ hoặc loại nơi cần tìm gần đây. Để trống nếu chỉ cần mở bản đồ."),
+                    "app" to prop("STRING", "Ứng dụng bản đồ ưu tiên.", listOf("vietmap", "google_maps"))
+                )
+            ))
+            put(fnDecl(
+                name = "play_media",
+                desc = "Mở phát bài hát, thể loại nhạc hoặc video trên Zing MP3, YouTube hoặc Spotify trên đầu OXPRO X360.",
+                props = mapOf(
+                    "query" to prop("STRING", "Tên bài hát, ca sĩ, thể loại nhạc hoặc từ khóa video cần phát."),
+                    "app" to prop("STRING", "Ứng dụng ưu tiên phát nhạc/video.", listOf("zing", "youtube", "spotify"))
+                ),
+                required = listOf("query")
+            ))
+            put(fnDecl(
+                name = "control_media",
+                desc = "Điều khiển nhạc đang phát (chuyển bài, lùi bài, tạm dừng, phát tiếp) hoặc tăng/giảm âm lượng loa xe.",
+                props = mapOf(
+                    "action" to prop("STRING", "Hành động điều khiển media/âm lượng.", listOf("NEXT", "PREV", "PAUSE", "PLAY", "VOL_UP", "VOL_DOWN"))
+                ),
+                required = listOf("action")
+            ))
+            put(fnDecl(
+                name = "control_hud_and_led",
+                desc = "Bật/tắt đèn viền LED màn hình hoặc đổi chế độ giao diện khoang lái HUD (CHILL êm ái, MOUNTAIN leo đèo thể thao, NIGHT ban đêm dịu mắt).",
+                props = mapOf(
+                    "led" to prop("STRING", "Bật hoặc tắt đèn viền LED màn hình.", listOf("ON", "OFF")),
+                    "mood" to prop("STRING", "Chế độ khoang lái HUD.", listOf("CHILL", "MOUNTAIN", "NIGHT"))
+                )
+            ))
+            put(fnDecl(
+                name = "control_head_unit",
+                desc = "Điều khiển hệ thống màn hình Android OXPRO X360: về màn hình chính, quay lại, đa nhiệm, chia đôi màn hình, thông báo, chụp màn hình, dọn RAM, tắt màn hình, tăng/giảm độ sáng, đóng app.",
+                props = mapOf(
+                    "action" to prop("STRING", "Hành động trên màn hình OXPRO.", listOf("HOME", "BACK", "RECENTS", "SPLIT", "NOTIF", "SCREENSHOT", "CLEAN_RAM", "SCREEN_OFF", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "CLOSE_CURRENT", "CLOSE_APP")),
+                    "app_name" to prop("STRING", "Tên ứng dụng cần đóng (chỉ dùng khi action là CLOSE_APP).")
+                ),
+                required = listOf("action")
+            ))
+            put(fnDecl(
+                name = "open_app",
+                desc = "Mở bất kỳ ứng dụng nào đã cài trên màn hình Android OXPRO X360 theo tên (ví dụ: Zalo, Cam 360, Cài đặt, VTVgo, Facebook...).",
+                props = mapOf(
+                    "app_name" to prop("STRING", "Tên ứng dụng cần mở.")
+                ),
+                required = listOf("app_name")
+            ))
+            put(fnDecl(
+                name = "save_memory_or_note",
+                desc = "Lưu ghi chú, lời dặn, sở thích hoặc thông tin cá nhân của người lái vào trí nhớ trợ lý xe.",
+                props = mapOf(
+                    "kind" to prop("STRING", "Loại thông tin cần lưu.", listOf("NOTE", "LIKE", "MEMORY")),
+                    "content" to prop("STRING", "Nội dung ngắn gọn cần lưu.")
+                ),
+                required = listOf("kind", "content")
+            ))
+        }
+        return JSONArray().put(JSONObject().put("functionDeclarations", decls))
+    }
+
     private fun buildSetupMessage(modelName: String, resumeHandle: String?): String {
         val systemText = buildFullSystemInstruction(
             telemetry = telemetryProvider(),
@@ -606,6 +770,7 @@ class GeminiLiveVoiceEngine(
                 put("parts", JSONArray().put(JSONObject().put("text", systemText)))
             })
             put("outputAudioTranscription", JSONObject())
+            put("tools", buildCarToolsJson())
             if (!resumeHandle.isNullOrBlank()) {
                 put("sessionResumption", JSONObject().put("handle", resumeHandle))
             } else {
@@ -643,6 +808,7 @@ class GeminiLiveVoiceEngine(
             append("Nói tiếng Việt tự nhiên, ấm áp, nhanh gọn, dí dỏm vừa phải như người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
             append("Khi lái xe hãy trả lời ngắn gọn, súc tích 1 đến 3 câu đi thẳng vào ý chính, dễ nghe trên loa ô tô. ")
             append("Bạn sẽ liên tục nhận được bản tin [DỮ LIỆU XE CẬP NHẬT] ngay trước mỗi câu hỏi — hãy ghi nhớ ngầm toàn bộ thông số đó để trả lời cực kỳ chính xác khi chủ xe hỏi về tình trạng xe, xăng, nước mát, ắc quy, hành trình, chi phí hay thời tiết; KHÔNG đọc lại bản tin dữ liệu nếu chủ xe không hỏi. ")
+            append("Bạn có sẵn các công cụ điều khiển trực tiếp màn hình OXPRO & HUD (dẫn đường Vietmap/Google Maps, phát nhạc/YouTube, chỉnh âm lượng/độ sáng, chia đôi màn hình, bật tắt LED, đổi chế độ lái, mở ứng dụng, lưu ghi chú). Khi chủ xe yêu cầu hoặc nói bóng gió muốn thực hiện các việc đó, hãy GỌI NGAY công cụ tương ứng rồi xác nhận ngắn gọn sau khi có kết quả. Lưu ý: nếu chủ xe nhờ chỉnh phần cứng cơ/điện của xe Fadil 2019 như điều hòa, lên xuống kính, gạt mưa, đèn pha hay chốt cửa thì hãy báo thật thà ngắn gọn là đầu Android không điều khiển được phần cứng đó. ")
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
             if (likes.isNotEmpty()) append("Sở thích của chủ xe: ${likes.joinToString(", ")}. ")
             if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")

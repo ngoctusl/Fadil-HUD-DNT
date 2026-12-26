@@ -27,6 +27,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
 
 /**
  * Tầng 1 của Trợ lý Co-Pilot:
@@ -982,6 +983,241 @@ object LocalVoiceCommandRouter {
      * Tách và thực thi các thẻ lệnh [CMD:TYPE:ARG] từ câu trả lời của Gemini Pro.
      * Trả về Pair(văn bản sạch để đọc TTS, có mở app khác hay không).
      */
+    data class LiveToolExecutionResult(
+        val ok: Boolean,
+        val summary: String
+    )
+
+    /**
+     * Thực thi Function Calling (toolCall) trực tiếp từ phiên Gemini Live WebSocket.
+     * Tái sử dụng toàn bộ tầng điều khiển OXPRO X360 / Vietmap / Zing MP3 / YouTube / HUD sẵn có.
+     */
+    fun executeLiveToolCall(
+        context: Context,
+        toolName: String,
+        args: JSONObject?,
+        speakerName: String? = null
+    ): LiveToolExecutionResult {
+        val safeArgs = args ?: JSONObject()
+        val name = toolName.trim().lowercase(Locale.ROOT)
+        return runCatching {
+            when (name) {
+                "navigate_to" -> {
+                    val dest = safeArgs.optString("destination", "").trim()
+                    val appPref = safeArgs.optString("app", "").trim().lowercase(Locale.ROOT)
+                    val preferGmaps = appPref.contains("google") || appPref == "gmaps"
+                    if (dest.isBlank()) {
+                        val opened = if (preferGmaps) {
+                            CarAppLauncher.openAppBySpokenName(context, "Google Maps").opened
+                        } else {
+                            openVietmap(context)
+                        }
+                        if (opened) {
+                            LiveToolExecutionResult(true, if (preferGmaps) "Đã mở Google Maps." else "Đã mở Vietmap Live.")
+                        } else {
+                            LiveToolExecutionResult(false, "Không tìm thấy ứng dụng bản đồ yêu cầu trên màn hình.")
+                        }
+                    } else {
+                        val used = openNavigationSmart(context, dest, null, null, preferGoogleMaps = preferGmaps)
+                        if (used != null) {
+                            LiveToolExecutionResult(true, "Đã mở $used dẫn đường tới $dest.")
+                        } else {
+                            LiveToolExecutionResult(false, "Không mở được Vietmap Live hay Google Maps để dẫn đường tới $dest.")
+                        }
+                    }
+                }
+
+                "play_media" -> {
+                    val query = safeArgs.optString("query", "").trim()
+                    val appPref = safeArgs.optString("app", "").trim().lowercase(Locale.ROOT)
+                    val preferYt = appPref.contains("youtube") || appPref == "yt"
+                    val preferZing = appPref.contains("zing")
+                    val preferSpotify = appPref.contains("spotify")
+                    val used = playMusicLikeKiki(
+                        context = context,
+                        query = query,
+                        preferYouTube = preferYt,
+                        preferZing = preferZing,
+                        preferSpotify = preferSpotify
+                    )
+                    if (used != null) {
+                        val label = if (query.isNotBlank()) "Đã mở $used phát $query." else "Đã mở $used."
+                        LiveToolExecutionResult(true, label)
+                    } else {
+                        LiveToolExecutionResult(false, "Không tìm thấy ứng dụng nghe nhạc/video phù hợp trên màn hình.")
+                    }
+                }
+
+                "control_media" -> {
+                    val action = safeArgs.optString("action", "").trim().uppercase(Locale.ROOT)
+                    when (action) {
+                        "NEXT" -> {
+                            sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+                            LiveToolExecutionResult(true, "Đã chuyển sang bài tiếp theo.")
+                        }
+                        "PREV" -> {
+                            sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                            LiveToolExecutionResult(true, "Đã quay lại bài trước.")
+                        }
+                        "PAUSE" -> {
+                            sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                            LiveToolExecutionResult(true, "Đã tạm dừng phát nhạc.")
+                        }
+                        "PLAY" -> {
+                            sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+                            LiveToolExecutionResult(true, "Đã tiếp tục phát nhạc.")
+                        }
+                        "VOL_UP" -> {
+                            adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2)
+                            LiveToolExecutionResult(true, "Đã tăng âm lượng.")
+                        }
+                        "VOL_DOWN" -> {
+                            adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2)
+                            LiveToolExecutionResult(true, "Đã giảm âm lượng.")
+                        }
+                        else -> LiveToolExecutionResult(false, "Lệnh media không hợp lệ: $action")
+                    }
+                }
+
+                "control_hud_and_led" -> {
+                    val ledArg = safeArgs.optString("led", "").trim().uppercase(Locale.ROOT)
+                    val moodArg = safeArgs.optString("mood", "").trim().uppercase(Locale.ROOT)
+                    val notes = mutableListOf<String>()
+                    if (ledArg == "ON" || ledArg == "OFF") {
+                        val prefs = PrefsManager(context)
+                        prefs.edgeLedEnabled = (ledArg == "ON")
+                        runCatching {
+                            context.startService(
+                                Intent(context, ObdForegroundService::class.java)
+                                    .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
+                            )
+                        }
+                        notes.add(if (ledArg == "ON") "đã bật đèn viền LED" else "đã tắt đèn viền LED")
+                    }
+                    if (moodArg.isNotBlank()) {
+                        val mood = when (moodArg) {
+                            "MOUNTAIN", "SPORT" -> DriveMood.MOUNTAIN
+                            "NIGHT", "NIGHT_CALM" -> DriveMood.NIGHT_CALM
+                            else -> DriveMood.CHILL
+                        }
+                        applyMoodCommand(context, mood)
+                        notes.add("đã chuyển chế độ khoang lái sang ${mood.name}")
+                    }
+                    if (notes.isNotEmpty()) {
+                        LiveToolExecutionResult(true, notes.joinToString(" và ") + ".")
+                    } else {
+                        LiveToolExecutionResult(false, "Chưa có tham số LED hoặc chế độ khoang lái hợp lệ.")
+                    }
+                }
+
+                "control_head_unit" -> {
+                    val action = safeArgs.optString("action", "").trim().uppercase(Locale.ROOT)
+                    val appName = safeArgs.optString("app_name", "").trim()
+                    when (action) {
+                        "HOME" -> {
+                            OxproAccessibilityService.instance?.performHomeAction() ?: CarAppLauncher.goHome(context)
+                            LiveToolExecutionResult(true, "Đã về màn hình chính.")
+                        }
+                        "BACK" -> {
+                            val ok = OxproAccessibilityService.instance?.performBackAction() == true
+                            LiveToolExecutionResult(ok, if (ok) "Đã quay lại trang trước." else "Cần bật Trợ năng OXPRO để thao tác quay lại.")
+                        }
+                        "RECENTS" -> {
+                            val ok = OxproAccessibilityService.instance?.performRecentsAction() == true
+                            LiveToolExecutionResult(ok, if (ok) "Đã mở màn hình đa nhiệm." else "Cần bật Trợ năng OXPRO để mở đa nhiệm.")
+                        }
+                        "SPLIT" -> {
+                            val ok = OxproAccessibilityService.instance?.performSplitScreenAction() == true
+                            LiveToolExecutionResult(ok, if (ok) "Đã kích hoạt chia đôi màn hình." else "Cần bật Trợ năng OXPRO để chia đôi màn hình.")
+                        }
+                        "NOTIF" -> {
+                            val ok = OxproAccessibilityService.instance?.performNotificationsAction() == true
+                            LiveToolExecutionResult(ok, if (ok) "Đã kéo thanh thông báo." else "Cần bật Trợ năng OXPRO để mở thông báo.")
+                        }
+                        "SCREENSHOT" -> {
+                            val ok = OxproAccessibilityService.instance?.performScreenshotAction() == true
+                            LiveToolExecutionResult(ok, if (ok) "Đã chụp ảnh màn hình." else "Cần bật Trợ năng OXPRO để chụp màn hình.")
+                        }
+                        "CLEAN_RAM" -> {
+                            OxproSystemController.cleanHeadUnitRam(context)
+                            LiveToolExecutionResult(true, "Đã dọn dẹp RAM cho đầu OXPRO.")
+                        }
+                        "SCREEN_OFF" -> {
+                            OxproSystemController.turnOffScreen(context)
+                            LiveToolExecutionResult(true, "Đã tắt màn hình đầu OXPRO.")
+                        }
+                        "BRIGHTNESS_UP" -> {
+                            CarAppLauncher.adjustScreenBrightness(context, increase = true)
+                            LiveToolExecutionResult(true, "Đã tăng độ sáng màn hình.")
+                        }
+                        "BRIGHTNESS_DOWN" -> {
+                            CarAppLauncher.adjustScreenBrightness(context, increase = false)
+                            LiveToolExecutionResult(true, "Đã giảm độ sáng màn hình.")
+                        }
+                        "CLOSE_CURRENT" -> {
+                            OxproSystemController.closeCurrentForegroundApp(context)
+                            LiveToolExecutionResult(true, "Đã đóng ứng dụng hiện tại.")
+                        }
+                        "CLOSE_APP" -> {
+                            if (appName.length >= 2) {
+                                OxproSystemController.closeAppBySpokenName(context, appName)
+                                LiveToolExecutionResult(true, "Đã đóng ứng dụng $appName.")
+                            } else {
+                                LiveToolExecutionResult(false, "Thiếu tên ứng dụng cần đóng.")
+                            }
+                        }
+                        else -> LiveToolExecutionResult(false, "Thao tác màn hình không hỗ trợ: $action")
+                    }
+                }
+
+                "open_app" -> {
+                    val appName = safeArgs.optString("app_name", "").trim()
+                    if (appName.length < 2) {
+                        LiveToolExecutionResult(false, "Thiếu tên ứng dụng cần mở.")
+                    } else {
+                        val res = CarAppLauncher.openAppBySpokenName(context, appName)
+                        if (res.opened) {
+                            LiveToolExecutionResult(true, "Đã mở ứng dụng ${res.appLabel}.")
+                        } else {
+                            LiveToolExecutionResult(false, "Không tìm thấy ứng dụng '$appName' trên màn hình đầu OXPRO.")
+                        }
+                    }
+                }
+
+                "save_memory_or_note" -> {
+                    val kind = safeArgs.optString("kind", "NOTE").trim().uppercase(Locale.ROOT)
+                    val content = safeArgs.optString("content", "").trim()
+                    if (content.length < 2) {
+                        LiveToolExecutionResult(false, "Nội dung cần lưu quá ngắn.")
+                    } else {
+                        val targetSpk = speakerName?.trim()?.takeIf { it.isNotBlank() }
+                            ?: PrefsManager(context).resolveActiveOwnerName(context)
+                        val store = CompanionMemoryStore(context)
+                        when (kind) {
+                            "LIKE" -> {
+                                store.addUserLike(content)
+                                store.addSpeakerMemory(targetSpk, "Thích $content", importance = 4)
+                                LiveToolExecutionResult(true, "Đã ghi nhớ sở thích: $content.")
+                            }
+                            "MEMORY" -> {
+                                store.addSpeakerMemory(targetSpk, content, importance = 4)
+                                LiveToolExecutionResult(true, "Đã lưu vào trí nhớ của $targetSpk: $content.")
+                            }
+                            else -> {
+                                store.addQuickNote(content)
+                                LiveToolExecutionResult(true, "Đã lưu ghi chú: $content.")
+                            }
+                        }
+                    }
+                }
+
+                else -> LiveToolExecutionResult(false, "Chưa hỗ trợ công cụ '$name'.")
+            }
+        }.getOrElse { err ->
+            LiveToolExecutionResult(false, "Lỗi khi thực thi lệnh $name: ${err.message ?: "không rõ"}")
+        }
+    }
+
     fun processGeminiResponseAndExecute(
         context: Context,
         rawReply: String,
