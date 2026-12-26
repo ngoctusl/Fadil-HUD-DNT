@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import com.fadil.obdhud.assistant.SpeakerVoiceprintEngine
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
 import com.fadil.obdhud.assistant.HeadlessGeminiApiEngine
+import com.fadil.obdhud.assistant.GroqApiEngine
 import com.fadil.obdhud.assistant.VoiceModelDownloader
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.OxproSystemController
@@ -261,6 +262,43 @@ class SettingsActivity : AppCompatActivity() {
                     )
                     binding.tvGeminiKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
                     if (ok) prefs.geminiApiKey = rawKey
+                }
+            }.start()
+        }
+        binding.swGroqEnabled.isChecked = prefs.groqEnabled
+        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+        binding.etGroqModel.setText(prefs.groqPrimaryModel)
+        refreshGroqStatusSummary()
+        binding.btnAddGroqKey.setOnClickListener { showAddGroqKeyDialog() }
+        binding.btnManageGroqKeys.setOnClickListener { showManageGroqKeysDialog() }
+        binding.btnTestGroqKeys.setOnClickListener {
+            val raw = binding.etGroqApiKeys.text?.toString().orEmpty()
+            val model = binding.etGroqModel.text?.toString().orEmpty().trim().ifBlank { GroqApiEngine.DEFAULT_MODEL }
+            val parsed = GroqApiEngine.parseKeysFromRaw(raw)
+            if (parsed.isEmpty()) {
+                binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#F87171"))
+                binding.tvGroqKeyStatus.text = "⚠️ Chưa có khóa gsk_... hợp lệ để kiểm tra."
+                return@setOnClickListener
+            }
+            binding.btnTestGroqKeys.isEnabled = false
+            binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+            binding.tvGroqKeyStatus.text = "⏳ Đang kiểm tra ${parsed.size} Groq API Key..."
+            Thread {
+                val (ok, msg) = runCatching { GroqApiEngine.testAllKeys(raw, model) }
+                    .getOrElse { false to "Lỗi kiểm tra: ${it.message ?: "không rõ"}" }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    binding.btnTestGroqKeys.isEnabled = true
+                    binding.tvGroqKeyStatus.setTextColor(
+                        android.graphics.Color.parseColor(if (ok) "#4ADE80" else "#F87171")
+                    )
+                    binding.tvGroqKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
+                    if (ok) {
+                        prefs.setGroqApiKeyList(parsed)
+                        prefs.groqPrimaryModel = model
+                        prefs.groqEnabled = binding.swGroqEnabled.isChecked
+                        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                    }
                 }
             }.start()
         }
@@ -1561,4 +1599,97 @@ class SettingsActivity : AppCompatActivity() {
         }
         return String.format(java.util.Locale.US, "Độ cao giọng: %.2f (%s)", pitch, desc)
     }
+
+    private fun refreshGroqStatusSummary() {
+        val keys = GroqApiEngine.parseKeysFromRaw(binding.etGroqApiKeys.text?.toString().orEmpty())
+        if (keys.isEmpty()) {
+            binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+            binding.tvGroqKeyStatus.text = "Chưa có Groq API Key (dán khóa gsk_... hoặc bấm '+ Thêm key')."
+        } else {
+            val estDaily = keys.size * 300
+            binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
+            binding.tvGroqKeyStatus.text = "✅ Đã nạp ${keys.size} Groq API Key (xoay vòng 3 model ≈ $estDaily lượt/ngày miễn phí)."
+        }
+    }
+
+    private fun showAddGroqKeyDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Dán 1 hoặc nhiều khóa gsk_... (mỗi dòng 1 khóa)"
+            minLines = 2
+            maxLines = 6
+            setTextColor(android.graphics.Color.WHITE)
+            setHintTextColor(android.graphics.Color.parseColor("#94A3B8"))
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Thêm Groq API Key")
+            .setView(input)
+            .setPositiveButton("Thêm") { _, _ ->
+                val newKeys = GroqApiEngine.parseKeysFromRaw(input.text?.toString().orEmpty())
+                if (newKeys.isEmpty()) {
+                    Toast.makeText(this, "Không tìm thấy khóa gsk_... hợp lệ.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val merged = linkedSetOf<String>()
+                merged.addAll(GroqApiEngine.parseKeysFromRaw(binding.etGroqApiKeys.text?.toString().orEmpty()))
+                merged.addAll(newKeys)
+                val list = merged.toList()
+                prefs.setGroqApiKeyList(list)
+                binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                refreshGroqStatusSummary()
+                Toast.makeText(this, "Đã lưu tổng cộng ${list.size} Groq API Key.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun showManageGroqKeysDialog() {
+        val keys = GroqApiEngine.parseKeysFromRaw(binding.etGroqApiKeys.text?.toString().orEmpty()).toMutableList()
+        if (keys.isEmpty()) {
+            Toast.makeText(this, "Chưa có Groq API Key nào để sửa hoặc xóa.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = keys.mapIndexed { idx, k -> "${idx + 1}. ${GroqApiEngine.maskKey(k)}" }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Chọn Groq Key để sửa hoặc xóa (${keys.size})")
+            .setItems(labels) { _, which ->
+                val target = keys[which]
+                val editInput = android.widget.EditText(this).apply {
+                    setText(target)
+                    setSingleLine(true)
+                    setTextColor(android.graphics.Color.WHITE)
+                }
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Sửa hoặc xóa Key #${which + 1}")
+                    .setView(editInput)
+                    .setPositiveButton("Lưu sửa") { _, _ ->
+                        val updated = editInput.text?.toString().orEmpty().trim()
+                        if (!updated.startsWith("gsk_") || updated.length < 20) {
+                            Toast.makeText(this, "Khóa phải bắt đầu bằng gsk_... hợp lệ.", Toast.LENGTH_SHORT).show()
+                            return@setPositiveButton
+                        }
+                        keys[which] = updated
+                        prefs.setGroqApiKeyList(keys)
+                        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                        refreshGroqStatusSummary()
+                    }
+                    .setNeutralButton("Xóa key này") { _, _ ->
+                        keys.removeAt(which)
+                        prefs.setGroqApiKeyList(keys)
+                        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                        refreshGroqStatusSummary()
+                        Toast.makeText(this, "Đã xóa Key #${which + 1}.", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Đóng", null)
+                    .show()
+            }
+            .setNeutralButton("Xóa tất cả") { _, _ ->
+                prefs.setGroqApiKeyList(emptyList())
+                binding.etGroqApiKeys.setText("")
+                refreshGroqStatusSummary()
+                Toast.makeText(this, "Đã xóa toàn bộ Groq API Key.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
 }

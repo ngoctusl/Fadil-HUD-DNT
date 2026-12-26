@@ -372,7 +372,10 @@ class ObdForegroundService : Service() {
             onRouteToAssistant = { spokenText, speakerName, isAutoTriggered ->
                 headlessVoice.processUnifiedUtterance(spokenText, speakerName, isAutoTriggered)
             },
-            isSelfEchoCheck = { heard -> ttsEngine.isLikelySelfEcho(heard) },
+            isSelfEchoCheck = { heard ->
+                ttsEngine.isLikelySelfEcho(heard) ||
+                    (::geminiLiveEngine.isInitialized && geminiLiveEngine.isLikelySelfEcho(heard))
+            },
             isTtsSpeakingCheck = {
                 ttsEngine.isSpeakingNow ||
                     (::geminiLiveEngine.isInitialized && geminiLiveEngine.isSpeakingNow) ||
@@ -394,8 +397,9 @@ class ObdForegroundService : Service() {
             scope = serviceScope,
             onBargeInInterrupt = {
                 FadilMelodyHumEngine.stop()
-                // Dừng TTS đồng bộ & mở ngay cửa sổ hội thoại nối tiếp kiểu Gemini Live
+                // Dừng TTS & Gemini Live đồng bộ, mở ngay cửa sổ hội thoại nối tiếp
                 ttsEngine.stopSpeakingByBargeIn()
+                if (::geminiLiveEngine.isInitialized) geminiLiveEngine.stopSpeaking()
                 voiceCoordinator.notifyBargeInTriggered()
                 mainHandler.post {
                     headlessVoice.onExternalBargeIn()
@@ -525,6 +529,11 @@ class ObdForegroundService : Service() {
             },
             onTurnCompleted = { userText, assistantText, speakerName ->
                 OfflineVietnameseBrain.recordExternalTurn(userText, assistantText, speakerName, applicationContext)
+            },
+            onTurnFallback = { userText, speakerName, _ ->
+                if (::headlessVoice.isInitialized) {
+                    headlessVoice.fallbackFromGeminiLive(userText, speakerName)
+                }
             }
         )
         geminiLiveEngine.startIfEnabled()

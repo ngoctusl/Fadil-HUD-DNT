@@ -369,6 +369,76 @@ class HeadlessVoiceAssistant(
     }
 
     /**
+     * Được gọi tự động khi Gemini Live rớt mạng/1011/quá hạn 6.5 giây giữa lượt trước khi kịp phát âm thanh:
+     * tự lùi êm sang Gemini REST -> Tra cứu ẩn -> Bộ não Offline để người lái không bao giờ bị im lặng.
+     */
+    fun fallbackFromGeminiLive(spoken: String, speakerName: String) {
+        val cleanSpoken = spoken.trim()
+        if (cleanSpoken.isBlank()) return
+        val reqId = requestSeq.incrementAndGet()
+        val appCtxAi = context.applicationContext
+        val telSnap = telemetryProvider()
+        val tripSnap = tripStatsProvider()
+        val resolvedSpeaker = speakerName.trim().ifBlank { PrefsManager(appCtxAi).resolveActiveOwnerName(appCtxAi) }
+        val selfPronoun = PrefsManager.selfPronounFor(resolvedSpeaker)
+
+        mainHandler.post {
+            if (reqId != requestSeq.get()) return@post
+            awaitingAsyncNetworkReply = true
+            isBusyHandlingTurn = true
+            activeTurnSpeaker = resolvedSpeaker
+            onVoiceUiUpdate("✨ Fadil AI • Dự phòng", "Gemini Live chập chờn, đang chuyển nhánh trả lời nhanh...", false, 4_500L)
+        }
+
+        aiNetworkExecutor.execute {
+            val groqReply = if (GroqApiEngine.hasApiKey(appCtxAi) && isOnline()) {
+                runCatching {
+                    GroqApiEngine.generateNaturalReply(appCtxAi, cleanSpoken, telSnap, tripSnap, resolvedSpeaker)
+                }.getOrNull()
+            } else null
+            val aiReply = groqReply ?: if (HeadlessGeminiApiEngine.hasApiKey(appCtxAi) && isOnline()) {
+                runCatching {
+                    HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, cleanSpoken, telSnap, tripSnap, resolvedSpeaker)
+                }.getOrNull()
+            } else null
+            val quickFallback = if (aiReply.isNullOrBlank() && isOnline()) {
+                runCatching { OnlineQuickLookupEngine.quickSearchAnswer(appCtxAi, cleanSpoken) }.getOrNull()
+            } else null
+
+            mainHandler.post {
+                if (reqId != requestSeq.get()) return@post
+                awaitingAsyncNetworkReply = false
+                if (!aiReply.isNullOrBlank()) {
+                    val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply, resolvedSpeaker)
+                    val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
+                    OfflineVietnameseBrain.recordExternalTurn(cleanSpoken, spokenReply, resolvedSpeaker, appCtxAi)
+                    val dur = (spokenReply.length * 72L).coerceIn(5_500L, 22_000L)
+                    onVoiceUiUpdate("✨ Fadil AI • $resolvedSpeaker", "“$cleanSpoken”\n→ $spokenReply", false, dur)
+                    onSpeak(spokenReply, false)
+                    scheduleBusyReleaseAndDrain(spokenReply.length)
+                } else if (!quickFallback.isNullOrBlank()) {
+                    OfflineVietnameseBrain.recordExternalTurn(cleanSpoken, quickFallback, resolvedSpeaker, appCtxAi)
+                    val dur = (quickFallback.length * 72L).coerceIn(6_000L, 22_000L)
+                    onVoiceUiUpdate("🌐 Tra cứu ẩn • $resolvedSpeaker", "“$cleanSpoken”\n→ $quickFallback", false, dur)
+                    onSpeak(quickFallback, false)
+                    scheduleBusyReleaseAndDrain(quickFallback.length)
+                } else {
+                    val offline = OfflineVietnameseBrain.tryReply(appCtxAi, cleanSpoken, telSnap, tripSnap, resolvedSpeaker, requireHighConfidence = false)
+                    val finalMsg = if (!offline.isNullOrBlank()) {
+                        offline
+                    } else {
+                        "Dạ sóng 4G hơi yếu nên $selfPronoun chưa nối kịp Gemini Live, $resolvedSpeaker hỏi lại sau mấy giây nhé!"
+                    }
+                    val dur = (finalMsg.length * 65L).coerceIn(5_500L, 11_000L)
+                    onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$cleanSpoken”\n→ $finalMsg", false, dur)
+                    onSpeak(finalMsg, false)
+                    scheduleBusyReleaseAndDrain(finalMsg.length)
+                }
+            }
+        }
+    }
+
+    /**
      * Được gọi khi TtsAlertEngine vừa đọc xong câu trả lời hiện tại -> giải phóng khóa lượt nói sớm
      * (sau nhịp thở 450ms) để người ngồi cùng trong hàng đợi được trả lời liền mạch thay vì phải chờ timeout cố định.
      */
@@ -466,10 +536,12 @@ class HeadlessVoiceAssistant(
             onlineNow &&
             spoken.trim().length >= 3 &&
             !isLiveWeb
+        val hasGroq = GroqApiEngine.hasApiKey(context)
+        val hasGeminiKey = HeadlessGeminiApiEngine.hasApiKey(context)
         val canUseHeadlessAi = useGeminiLive || (
-            HeadlessGeminiApiEngine.hasApiKey(context) &&
+            (hasGroq || hasGeminiKey) &&
             onlineNow &&
-            spoken.trim().length >= 4 &&
+            spoken.trim().length >= 3 &&
             !isDetLocal &&
             !isLiveWeb
         )
@@ -498,9 +570,17 @@ class HeadlessVoiceAssistant(
                         return@execute
                     }
                 }
-                val aiReply = runCatching {
-                    HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
-                }.getOrNull()
+                // Ưu tiên Groq siêu tốc (xoay vòng nhiều key) nếu có key Groq, sau đó mới rơi sang Gemini REST
+                val groqReply = if (GroqApiEngine.hasApiKey(appCtxAi)) {
+                    runCatching {
+                        GroqApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
+                    }.getOrNull()
+                } else null
+                val aiReply = groqReply ?: if (HeadlessGeminiApiEngine.hasApiKey(appCtxAi)) {
+                    runCatching {
+                        HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
+                    }.getOrNull()
+                } else null
                 // Nếu Gemini AI key lỗi/quá hạn mức -> tự rơi ngay sang tra cứu web ẩn 0 đồng trên cùng luồng nền
                 val quickFallback = if (aiReply.isNullOrBlank()) {
                     runCatching { OnlineQuickLookupEngine.quickSearchAnswer(appCtxAi, spoken) }.getOrNull()

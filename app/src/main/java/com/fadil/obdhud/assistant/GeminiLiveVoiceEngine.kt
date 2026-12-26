@@ -48,20 +48,26 @@ class GeminiLiveVoiceEngine(
     private val onSpeakingChanged: (Boolean) -> Unit = {},
     private val onTranscriptUpdate: (header: String, body: String, durationMs: Long) -> Unit = { _, _, _ -> },
     private val onVisualizerPcm: (pcm: ShortArray, len: Int, rms: Float) -> Unit = { _, _, _ -> },
-    private val onTurnCompleted: (userText: String, assistantTranscript: String, speakerName: String) -> Unit = { _, _, _ -> }
+    private val onTurnCompleted: (userText: String, assistantTranscript: String, speakerName: String) -> Unit = { _, _, _ -> },
+    private val onTurnFallback: (userText: String, speakerName: String, reason: String) -> Unit = { _, _, _ -> }
 ) {
 
     companion object {
         private const val WS_ENDPOINT_BASE =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val OUTPUT_SAMPLE_RATE = 24_000
+        // Ưu tiên gemini-4-live đứng đầu để chạy được cả Free Tier (0đ) lẫn Paid Tier
         private val LIVE_MODELS = listOf(
-            "models/gemini-live-1",
             "models/gemini-4-live",
+            "models/gemini-live-1",
             "models/gemini-2.5-flash-native-audio-preview-12-2025"
         )
         private val POISON_PILL = ByteArray(0)
         private const val MAX_PLAYBACK_QUEUE_CHUNKS = 240
+        private const val TURN_WATCHDOG_MS = 6_500L
+        private const val RESUMPTION_HANDLE_MAX_AGE_MS = 50L * 60_000L
+        private const val SELF_ECHO_WINDOW_MS = 8_500L
+        private val REGEX_ECHO_SPLIT = Regex("""[^\p{L}\p{N}]+""")
     }
 
     private val appContext = context.applicationContext
@@ -87,6 +93,7 @@ class GeminiLiveVoiceEngine(
     @Volatile private var isSetupComplete = false
     @Volatile private var isConnecting = false
     @Volatile private var resumptionHandle: String? = null
+    @Volatile private var resumptionHandleSavedMs = 0L
     @Volatile private var modelIndex = 0
     @Volatile private var reconnectAttempt = 0
     @Volatile private var reconnectFuture: ScheduledFuture<*>? = null
@@ -104,9 +111,79 @@ class GeminiLiveVoiceEngine(
     @Volatile private var activeUserText = ""
     @Volatile private var activeSpeakerName = ""
     private val transcriptBuilder = StringBuilder()
+    @Volatile private var lastCompletedTranscript = ""
+    @Volatile private var lastCompletedTranscriptMs = 0L
+    private val pendingTurnId = AtomicInteger(0)
+    @Volatile private var pendingTurnAwaitingResponse = false
+    @Volatile private var pendingTurnFallbackFuture: ScheduledFuture<*>? = null
 
     val isSpeakingNow: Boolean
         get() = speakingFlag.get()
+
+    /**
+     * Lọc chống tự nghe lại giọng của chính Gemini Live phát ra loa xe OXPRO.
+     */
+    fun isLikelySelfEcho(heard: String): Boolean {
+        val cleanHeard = heard.trim().lowercase(Locale("vi", "VN"))
+        if (cleanHeard.length < 2) return false
+        val now = System.currentTimeMillis()
+        val liveSpoken = synchronized(transcriptBuilder) { transcriptBuilder.toString().trim() }
+        val candidates = mutableListOf<String>()
+        if (liveSpoken.isNotBlank() && (speakingFlag.get() || now - lastCompletedTranscriptMs <= SELF_ECHO_WINDOW_MS)) {
+            candidates.add(liveSpoken.lowercase(Locale("vi", "VN")))
+        }
+        if (lastCompletedTranscript.isNotBlank() && now - lastCompletedTranscriptMs <= SELF_ECHO_WINDOW_MS) {
+            candidates.add(lastCompletedTranscript.lowercase(Locale("vi", "VN")))
+        }
+        if (candidates.isEmpty()) return false
+
+        val heardTokens = REGEX_ECHO_SPLIT.split(cleanHeard).filter { it.length >= 2 }
+        for (spokenText in candidates) {
+            if (cleanHeard.length >= 6 && spokenText.contains(cleanHeard)) return true
+            if (heardTokens.size >= 2) {
+                val spokenSet = REGEX_ECHO_SPLIT.split(spokenText).filter { it.length >= 2 }.toHashSet()
+                if (spokenSet.isNotEmpty()) {
+                    val overlap = heardTokens.count { it in spokenSet }
+                    if (overlap >= 2 && overlap.toFloat() / heardTokens.size.toFloat() >= 0.55f) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun cancelPendingTurnWatchdog() {
+        pendingTurnAwaitingResponse = false
+        synchronized(stateLock) {
+            pendingTurnFallbackFuture?.cancel(false)
+            pendingTurnFallbackFuture = null
+        }
+    }
+
+    private fun markTurnResponseReceived() {
+        if (pendingTurnAwaitingResponse) {
+            cancelPendingTurnWatchdog()
+        }
+    }
+
+    private fun triggerTurnFallbackIfPending(reason: String) {
+        val shouldFallback = synchronized(stateLock) {
+            if (!pendingTurnAwaitingResponse) {
+                false
+            } else {
+                pendingTurnAwaitingResponse = false
+                pendingTurnFallbackFuture?.cancel(false)
+                pendingTurnFallbackFuture = null
+                true
+            }
+        }
+        if (shouldFallback && activeUserText.isNotBlank()) {
+            val uText = activeUserText
+            val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
+            onTurnFallback(uText, spk, reason)
+        }
+    }
 
     fun isEnabledAndReadyToUse(): Boolean {
         return prefs.geminiLiveEnabled &&
@@ -128,6 +205,7 @@ class GeminiLiveVoiceEngine(
 
     fun stop() {
         isStarted = false
+        cancelPendingTurnWatchdog()
         cancelPendingReconnect()
         stopSpeaking()
         synchronized(stateLock) {
@@ -153,6 +231,12 @@ class GeminiLiveVoiceEngine(
      * Dừng phát âm thanh Gemini Live ngay lập tức (khi người lái ra lệnh dừng hoặc đổi ý quan trọng).
      */
     fun stopSpeaking() {
+        cancelPendingTurnWatchdog()
+        val partialSpoken = synchronized(transcriptBuilder) { transcriptBuilder.toString().trim() }
+        if (partialSpoken.isNotBlank()) {
+            lastCompletedTranscript = partialSpoken
+            lastCompletedTranscriptMs = System.currentTimeMillis()
+        }
         audioTurnGen.incrementAndGet()
         audioQueue.clear()
         val trk = activeAudioTrack
@@ -196,41 +280,48 @@ class GeminiLiveVoiceEngine(
         activeUserText = spokenText.trim()
         activeSpeakerName = speakerName.trim().ifBlank { prefs.resolveActiveOwnerName(appContext) }
 
-        // 1. Đẩy toàn bộ dữ liệu sống của xe lên Gemini Live ngay trước khi trả lời
+        // Gộp dữ liệu sống của xe + câu hỏi người lái vào ĐÚNG 1 gói clientContent nguyên tử (tránh lệch nhịp trên 4G)
         val now = System.currentTimeMillis()
+        val partsArr = JSONArray()
         if (now - lastContextPushMs >= 5_000L) {
             val liveSnapshot = buildLiveTelemetrySnapshot(
                 speaker = activeSpeakerName,
                 telemetry = telemetry ?: telemetryProvider(),
                 tripStats = tripStats ?: tripStatsProvider()
             )
-            val ctxMsg = JSONObject().apply {
-                put("clientContent", JSONObject().apply {
-                    put("turns", JSONArray().put(JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray().put(JSONObject().put("text", liveSnapshot)))
-                    }))
-                    put("turnComplete", false)
-                })
-            }.toString()
-            ws.send(ctxMsg)
+            partsArr.put(JSONObject().put("text", liveSnapshot))
             lastContextPushMs = now
         }
+        partsArr.put(JSONObject().put("text", "[$activeSpeakerName]: $activeUserText"))
 
-        // 2. Gửi câu hỏi thực tế của người lái và yêu cầu Gemini Live trả lời ngay
-        val userMsg = JSONObject().apply {
+        val combinedMsg = JSONObject().apply {
             put("clientContent", JSONObject().apply {
                 put("turns", JSONArray().put(JSONObject().apply {
                     put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", "[$activeSpeakerName]: $activeUserText")))
+                    put("parts", partsArr)
                 }))
                 put("turnComplete", true)
             })
         }.toString()
 
-        val sent = ws.send(userMsg)
+        val thisTurnId = pendingTurnId.incrementAndGet()
+        synchronized(stateLock) {
+            pendingTurnAwaitingResponse = true
+            pendingTurnFallbackFuture?.cancel(false)
+            pendingTurnFallbackFuture = runCatching {
+                scheduler.schedule({
+                    if (pendingTurnAwaitingResponse && pendingTurnId.get() == thisTurnId) {
+                        scheduleReconnect(delayMs = 600L, reason = "turn_timeout", forceReconnect = true)
+                        triggerTurnFallbackIfPending("timeout")
+                    }
+                }, TURN_WATCHDOG_MS, TimeUnit.MILLISECONDS)
+            }.getOrNull()
+        }
+
+        val sent = ws.send(combinedMsg)
         if (!sent) {
-            scheduleReconnect(delayMs = 1_000L, reason = "send_failed")
+            cancelPendingTurnWatchdog()
+            scheduleReconnect(delayMs = 1_000L, reason = "send_failed", forceReconnect = true)
             return false
         }
         return true
@@ -273,6 +364,10 @@ class GeminiLiveVoiceEngine(
         val url = "$WS_ENDPOINT_BASE?key=$apiKey"
         val req = Request.Builder().url(url).build()
         val chosenModel = LIVE_MODELS[modelIndex.coerceIn(0, LIVE_MODELS.lastIndex)]
+        val nowMs = System.currentTimeMillis()
+        if (resumptionHandle != null && nowMs - resumptionHandleSavedMs > RESUMPTION_HANDLE_MAX_AGE_MS) {
+            resumptionHandle = null
+        }
         val handleToUse = if (forceFresh) null else resumptionHandle
 
         webSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
@@ -310,8 +405,10 @@ class GeminiLiveVoiceEngine(
             setupLatch?.countDown()
             webSocket = null
         }
-        // Nếu model hiện tại chưa hỗ trợ trên API Key này (code 1008) -> chuyển sang model dự phòng kế tiếp
-        if (code == 1008 && modelIndex < LIVE_MODELS.lastIndex) {
+        // Nếu rớt kết nối/1011 giữa lượt khi chưa nhận được âm thanh nào -> tự lùi ngay về REST/Offline, không để im bặt!
+        triggerTurnFallbackIfPending("closed_$code")
+        // Nếu model hiện tại bị từ chối hoặc lỗi trước khi setup xong (1007/1008/1011/-1) -> xoay vòng sang model dự phòng kế tiếp
+        if ((code == 1007 || code == 1008 || code == 1011 || code == -1) && modelIndex < LIVE_MODELS.lastIndex) {
             modelIndex++
             resumptionHandle = null
             scheduleReconnect(delayMs = 600L, reason = "model_fallback_$code")
@@ -334,13 +431,20 @@ class GeminiLiveVoiceEngine(
         }
     }
 
-    private fun scheduleReconnect(delayMs: Long, reason: String) {
+    private fun scheduleReconnect(delayMs: Long, reason: String, forceReconnect: Boolean = false) {
         if (!isStarted || !prefs.geminiLiveEnabled) return
         synchronized(stateLock) {
             reconnectFuture?.cancel(false)
             reconnectFuture = runCatching {
                 scheduler.schedule({
-                    if (isStarted && prefs.geminiLiveEnabled && !isSetupComplete && !isConnecting) {
+                    if (!isStarted || !prefs.geminiLiveEnabled || isConnecting) return@schedule
+                    if (forceReconnect) {
+                        if (speakingFlag.get()) {
+                            scheduleReconnect(delayMs = 1_500L, reason = "${reason}_wait_speech", forceReconnect = true)
+                        } else {
+                            connectInternal(forceFresh = false)
+                        }
+                    } else if (!isSetupComplete) {
                         connectInternal(forceFresh = false)
                     }
                 }, delayMs, TimeUnit.MILLISECONDS)
@@ -375,17 +479,19 @@ class GeminiLiveVoiceEngine(
             val newHandle = upd.optString("newHandle").trim()
             if (newHandle.isNotBlank()) {
                 resumptionHandle = newHandle
+                resumptionHandleSavedMs = System.currentTimeMillis()
             }
         }
 
-        // 3. Máy chủ báo sắp hết thời gian phiên (goAway) -> chủ động lên lịch tự kết nối lại ngay sau khi nói xong
+        // 3. Máy chủ báo sắp hết thời gian phiên (goAway) -> chủ động nối lại phiên sớm ngay sau khi nói xong
         if (root.has("goAway")) {
-            val delayMs = if (speakingFlag.get()) 3_500L else 800L
-            scheduleReconnect(delayMs = delayMs, reason = "goAway")
+            val delayMs = if (speakingFlag.get()) 3_000L else 600L
+            scheduleReconnect(delayMs = delayMs, reason = "goAway", forceReconnect = true)
         }
 
         // 3.5. Gemini Live gọi công cụ điều khiển chức năng trên đầu OXPRO / HUD (Function Calling)
         root.optJSONObject("toolCall")?.let { tc ->
+            markTurnResponseReceived()
             handleToolCallMessage(tc)
             return
         }
@@ -404,6 +510,7 @@ class GeminiLiveVoiceEngine(
         // Phụ đề tiếng Việt trực tiếp (outputTranscription)
         serverContent.optJSONObject("outputTranscription")?.optString("text")?.let { delta ->
             if (delta.isNotEmpty()) {
+                markTurnResponseReceived()
                 val fullNow = synchronized(transcriptBuilder) {
                     transcriptBuilder.append(delta)
                     transcriptBuilder.toString().trim()
@@ -427,6 +534,7 @@ class GeminiLiveVoiceEngine(
                 if (mime.startsWith("audio/pcm") && b64.isNotBlank()) {
                     val pcmBytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
                     if (pcmBytes != null && pcmBytes.isNotEmpty()) {
+                        markTurnResponseReceived()
                         enqueueAudioChunk(pcmBytes)
                     }
                 }
@@ -435,9 +543,12 @@ class GeminiLiveVoiceEngine(
 
         // Kết thúc lượt trả lời
         if (serverContent.optBoolean("turnComplete", false)) {
+            markTurnResponseReceived()
             audioQueue.offer(POISON_PILL)
             val finalTranscript = synchronized(transcriptBuilder) { transcriptBuilder.toString().trim() }
             if (finalTranscript.isNotBlank()) {
+                lastCompletedTranscript = finalTranscript
+                lastCompletedTranscriptMs = System.currentTimeMillis()
                 // Nếu Gemini Live có kèm thẻ lệnh [CMD:...] trong phụ đề -> thực thi lệnh trên xe
                 val (cleanText, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(
                     appContext,

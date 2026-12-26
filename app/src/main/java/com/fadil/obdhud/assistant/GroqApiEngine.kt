@@ -1,0 +1,282 @@
+package com.fadil.obdhud.assistant
+
+import android.content.Context
+import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripStats
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Động cơ Groq AI siêu tốc (< 0.4s) hỗ trợ xoay vòng nhiều API Key (gsk_...) & nhiều model dự phòng:
+ * - Tự động xoay vòng đều tải qua danh sách key người dùng nhập trong Cài đặt (không hardcode key trong mã nguồn).
+ * - Khi 1 cặp (key, model) gặp 429 (chạm giới hạn phút/ngày) -> tự gắn cooldown thông minh (đọc Retry-After hoặc 6h nếu hết hạn mức ngày)
+ *   và nhảy ngay sang key/model kế tiếp trong cùng 1 lượt hỏi.
+ * - Mang theo đầy đủ thông số sống của xe Fadil 2019 (OBD2, chuyến đi, thời tiết GPS, OXPRO) và hỗ trợ thẻ lệnh [CMD:...].
+ */
+object GroqApiEngine {
+
+    private const val ENDPOINT_CHAT = "https://api.groq.com/openai/v1/chat/completions"
+    const val DEFAULT_MODEL = "qwen/qwen3.8-27b"
+
+    private val FALLBACK_MODELS = listOf(
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b"
+    )
+
+    private val REGEX_THINK_BLOCK = Regex("""(?is)<think>.*?</think>""")
+    private val REGEX_WHITESPACE = Regex("""\s+""")
+
+    // Key: "keyHash|model" -> epochMs hết hạn cooldown
+    private val cooldownUntilMs = ConcurrentHashMap<String, Long>()
+    private val roundRobinCursor = AtomicInteger(0)
+
+    fun hasApiKey(context: Context): Boolean {
+        val prefs = PrefsManager(context)
+        return prefs.groqEnabled && prefs.getGroqApiKeyList().isNotEmpty()
+    }
+
+    fun maskKey(key: String): String {
+        val k = key.trim()
+        return if (k.length <= 12) k else "${k.take(8)}...${k.takeLast(5)}"
+    }
+
+    fun parseKeysFromRaw(raw: String): List<String> {
+        val out = linkedSetOf<String>()
+        raw.split('\n', '\r', ',', ';', ' ', '\t')
+            .map { it.trim().trim('"', '\'') }
+            .filter { it.startsWith("gsk_") && it.length >= 20 }
+            .forEach { out.add(it) }
+        return out.toList()
+    }
+
+    fun generateNaturalReply(
+        context: Context,
+        userSpoken: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?,
+        speakerName: String?
+    ): String? {
+        val prefs = PrefsManager(context)
+        if (!prefs.groqEnabled) return null
+        val keys = prefs.getGroqApiKeyList()
+        if (keys.isEmpty()) return null
+        if (!OnlineQuickLookupEngine.isOnline(context)) return null
+
+        val primaryModel = prefs.groqPrimaryModel.trim().ifBlank { DEFAULT_MODEL }
+        val models = buildList {
+            add(primaryModel)
+            FALLBACK_MODELS.forEach { if (!it.equals(primaryModel, ignoreCase = true)) add(it) }
+        }
+
+        val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
+        val systemPrompt = buildCarSystemPrompt(context, prefs, driver, telemetry, tripStats)
+        val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm().takeLast(6)
+
+        val messages = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", systemPrompt))
+            for ((role, msg) in historyTurns) {
+                val mappedRole = if (role == "model") "assistant" else "user"
+                put(JSONObject().put("role", mappedRole).put("content", msg))
+            }
+            put(JSONObject().put("role", "user").put("content", "[$driver]: $userSpoken"))
+        }
+
+        // Xây danh sách ứng viên xoay vòng đều qua các key trước, sau đó mới đổi model dự phòng
+        val startIdx = Math.floorMod(roundRobinCursor.getAndIncrement(), keys.size)
+        val candidates = mutableListOf<Pair<String, String>>()
+        for (model in models) {
+            for (offset in keys.indices) {
+                val k = keys[(startIdx + offset) % keys.size]
+                candidates.add(k to model)
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        var attempts = 0
+        for ((apiKey, model) in candidates) {
+            val bucketId = "${apiKey.hashCode()}|$model"
+            val blockedUntil = cooldownUntilMs[bucketId] ?: 0L
+            if (now < blockedUntil) continue
+
+            attempts++
+            val res = callChatCompletion(apiKey, model, messages)
+            if (!res.reply.isNullOrBlank()) {
+                return res.reply
+            }
+            when (res.httpCode) {
+                429 -> {
+                    val bodyLow = res.errorBody.lowercase(Locale.ROOT)
+                    val isDailyCap = bodyLow.contains("per day") || bodyLow.contains("daily") ||
+                        bodyLow.contains("rpd") || bodyLow.contains("tpd")
+                    val waitMs = if (isDailyCap) {
+                        6L * 3_600_000L
+                    } else {
+                        ((res.retryAfterSec ?: 65L).coerceIn(15L, 300L)) * 1_000L
+                    }
+                    cooldownUntilMs[bucketId] = System.currentTimeMillis() + waitMs
+                }
+                401, 403 -> {
+                    // Key sai hoặc bị thu hồi -> khóa toàn bộ model trên key này trong 1 giờ
+                    val blockExp = System.currentTimeMillis() + 3_600_000L
+                    for (m in models) {
+                        cooldownUntilMs["${apiKey.hashCode()}|$m"] = blockExp
+                    }
+                }
+                404 -> {
+                    // Model không tồn tại -> bỏ qua model này trong 1 giờ
+                    cooldownUntilMs[bucketId] = System.currentTimeMillis() + 3_600_000L
+                }
+            }
+            if (attempts >= 5) break
+        }
+        return null
+    }
+
+    /**
+     * Kiểm tra toàn bộ danh sách Groq API Key trong Cài đặt.
+     * Trả về Pair(có ít nhất 1 key hoạt động, chuỗi thông báo chi tiết).
+     */
+    fun testAllKeys(rawKeys: String, primaryModel: String): Pair<Boolean, String> {
+        val keys = parseKeysFromRaw(rawKeys)
+        if (keys.isEmpty()) {
+            return false to "Chưa có Groq API Key hợp lệ (bắt đầu bằng gsk_...)."
+        }
+        val model = primaryModel.trim().ifBlank { DEFAULT_MODEL }
+        val pingMessages = JSONArray().apply {
+            put(JSONObject().put("role", "user").put("content", "Trả lời đúng 1 chữ: OK"))
+        }
+
+        var okCount = 0
+        val errNotes = mutableListOf<String>()
+        for ((idx, key) in keys.withIndex()) {
+            val res = callChatCompletion(key, model, pingMessages, maxTokens = 16, timeoutMs = 6_000)
+            if (!res.reply.isNullOrBlank()) {
+                okCount++
+            } else {
+                val reason = when (res.httpCode) {
+                    401, 403 -> "sai/bị khóa"
+                    429 -> "đang chạm hạn mức 429"
+                    404 -> "model không tồn tại"
+                    else -> "lỗi ${res.httpCode}"
+                }
+                errNotes.add("#${idx + 1} (${maskKey(key)}): $reason")
+            }
+        }
+        return if (okCount > 0) {
+            val extra = if (errNotes.isNotEmpty()) " • Lỗi: ${errNotes.joinToString("; ")}" else ""
+            true to "Hoạt động $okCount/${keys.size} key ($model)$extra"
+        } else {
+            false to "0/${keys.size} key kết nối được: ${errNotes.joinToString("; ")}"
+        }
+    }
+
+    private data class CallResult(
+        val httpCode: Int,
+        val reply: String? = null,
+        val errorBody: String = "",
+        val retryAfterSec: Long? = null
+    )
+
+    private fun callChatCompletion(
+        apiKey: String,
+        model: String,
+        messages: JSONArray,
+        maxTokens: Int = 260,
+        timeoutMs: Int = 8_500
+    ): CallResult {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(ENDPOINT_CHAT).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 5_500
+                readTimeout = timeoutMs
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            val payload = JSONObject().apply {
+                put("model", model)
+                put("messages", messages)
+                put("temperature", 0.6)
+                put("max_tokens", maxTokens)
+            }.toString()
+
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
+            val code = conn.responseCode
+            val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            } else ""
+
+            if (code in 200..299) {
+                val root = JSONObject(body)
+                val rawContent = root.optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?.optString("content", "")
+                    .orEmpty()
+                val cleaned = cleanModelText(rawContent)
+                CallResult(code, reply = cleaned.ifBlank { null })
+            } else {
+                CallResult(code, errorBody = body.take(300), retryAfterSec = retryAfter)
+            }
+        } catch (t: Throwable) {
+            CallResult(-1, errorBody = t.message.orEmpty())
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun cleanModelText(raw: String): String {
+        val noThink = REGEX_THINK_BLOCK.replace(raw, " ")
+        return REGEX_WHITESPACE.replace(noThink, " ").trim()
+    }
+
+    private fun buildCarSystemPrompt(
+        context: Context,
+        prefs: PrefsManager,
+        driver: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?
+    ): String {
+        val self = PrefsManager.selfPronounFor(driver)
+        val cal = Calendar.getInstance()
+        val timeStr = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val carParts = mutableListOf("Giờ $timeStr")
+        if (telemetry != null) {
+            telemetry.speedKmh?.let { carParts.add("Tốc độ $it km/h") }
+            telemetry.rpm?.let { carParts.add("RPM $it") }
+            telemetry.coolantTempC?.let { carParts.add("Nước mát $it°C") }
+            telemetry.voltageV?.takeIf { it > 4.0 }?.let { carParts.add(String.format(Locale.US, "Ắc quy %.1fV", it)) }
+            telemetry.fuelLevelPct?.let { carParts.add("Xăng $it%") }
+            telemetry.altitudeM?.let { carParts.add("Cao độ ${it}m") }
+            carParts.add("Sức khỏe xe ${telemetry.vehicleHealthScore}/100")
+        }
+        if (tripStats != null && tripStats.distanceKm > 0.05) {
+            carParts.add(String.format(Locale.US, "Chuyến %.1fkm (%d phút)", tripStats.distanceKm, tripStats.durationSec / 60))
+        }
+        val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
+        if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
+
+        return "Bạn là Fadil — trợ lý giọng nói tiếng Việt trên xe VinFast Fadil 2019 màu đỏ (màn hình OXPRO X360). " +
+            "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG dùng markdown, KHÔNG dùng emoji, KHÔNG viết suy luận <think>. " +
+            "Dữ liệu xe hiện tại: ${carParts.joinToString(", ")}. " +
+            "Nếu người lái muốn mở app hoặc điều khiển trên đầu OXPRO, hãy trả lời ngắn rồi gắn ĐÚNG 1 thẻ cuối câu: " +
+            "[CMD:MAP:địa điểm], [CMD:VIETMAP:], [CMD:ZING:tên bài], [CMD:YT:từ khóa], [CMD:OPEN_APP:tên app], " +
+            "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], " +
+            "[CMD:OXPRO:HOME|BACK|SPLIT|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM]."
+    }
+}

@@ -300,6 +300,36 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_GEMINI_LIVE_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_GEMINI_LIVE_ENABLED, value).apply()
 
+    // Groq AI siêu nhanh: lưu danh sách nhiều API Key (gsk_..., mỗi dòng 1 key) để tự xoay vòng
+    var groqApiKeysRaw: String
+        get() = prefs.getString(KEY_GROQ_API_KEYS, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_GROQ_API_KEYS, value.trim()).apply()
+
+    var groqEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GROQ_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_GROQ_ENABLED, value).apply()
+
+    var groqPrimaryModel: String
+        get() = prefs.getString(KEY_GROQ_PRIMARY_MODEL, "qwen/qwen3.8-27b") ?: "qwen/qwen3.8-27b"
+        set(value) = prefs.edit().putString(KEY_GROQ_PRIMARY_MODEL, value.trim().ifBlank { "qwen/qwen3.8-27b" }).apply()
+
+    fun getGroqApiKeyList(): List<String> {
+        val out = linkedSetOf<String>()
+        groqApiKeysRaw.split('\n', '\r', ',', ';', ' ', '\t')
+            .map { it.trim().trim('"', '\'') }
+            .filter { it.startsWith("gsk_") && it.length >= 20 }
+            .forEach { out.add(it) }
+        return out.toList()
+    }
+
+    fun setGroqApiKeyList(keys: List<String>) {
+        val cleaned = linkedSetOf<String>()
+        keys.map { it.trim().trim('"', '\'') }
+            .filter { it.startsWith("gsk_") && it.length >= 20 }
+            .forEach { cleaned.add(it) }
+        groqApiKeysRaw = cleaned.joinToString("\n")
+    }
+
     fun getActiveWakeWords(): List<String> {
         val rawList = customWakeWordsCsv.split(',', ';', '\n')
             .map { it.trim().lowercase() }
