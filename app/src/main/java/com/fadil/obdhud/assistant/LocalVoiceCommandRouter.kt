@@ -256,10 +256,17 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "", shouldAutoMinimize = false)
         }
 
-        // 3 & 4. Mở bài hát / nhạc / video kiểu Kiki Auto (tự động phát ngay trên Zing MP3 / YouTube / ReVanced / Spotify)
-        val isYouTubeIntent = lower.contains("youtube") || lower.contains("du túp") || lower.contains("mở video") || lower.contains("xem video")
-        val isSpotifyIntent = lower.contains("spotify")
-        val isZingIntent = listOf(
+        // 3 & 4. Mở bài hát / nhạc / video kiểu Kiki Auto (tự động phát ngay trên YouTube / ReVanced / Zing MP3 chạy ẩn / Spotify)
+        // Không bắt nhầm lệnh ĐÓNG / TẮT ứng dụng nhạc (ví dụ "đóng youtube", "tắt zing mp3")!
+        val isClosingMusicApp = listOf("đóng ", "tắt ", "thoát ", "tắt ứng dụng", "đóng ứng dụng", "thoát ứng dụng").any { lower.contains(it) } &&
+            !listOf("mở ", "bật ", "phát ", "nghe ", "xem ").any { lower.contains(it) }
+        val isVideoRequest = listOf("mở video", "xem video", "bật video", "phát video", "mở clip", "xem clip", "mở phim", "xem phim").any { lower.contains(it) }
+        val isYouTubeIntent = !isClosingMusicApp && (
+            isVideoRequest ||
+            listOf("youtube", "du túp", "iu túp", "diu túp", "yu túp", "revanced", "smarttube").any { lower.contains(it) }
+        )
+        val isSpotifyIntent = !isClosingMusicApp && lower.contains("spotify")
+        val isZingIntent = !isClosingMusicApp && listOf(
             "zing", "zinh", "mp3", "m p ba", "em m p ba", "em p ba", "mờ p ba", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba", "dinh em", "rinh em",
             "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
             "dinh mp3", "rinh mp3", "zin mp3", "gin mp3",
@@ -268,23 +275,24 @@ object LocalVoiceCommandRouter {
             "trên zin", "bằng zin", "qua zin", "mở zin", "bật zin",
             "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring"
         ).any { lower.contains(it) }
-        val isSongOrMusicIntent = isZingIntent || isSpotifyIntent || isYouTubeIntent ||
-            listOf(
-                "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
-                "mở bài ", "bật bài ", "phát bài ", "nghe bài ", "cho nghe bài",
-                "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc", "cho nghe nhạc", "mở ca khúc", "bật ca khúc"
-            ).any { lower.contains(it) }
+        val isGenericMusicPhrase = !isClosingMusicApp && listOf(
+            "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
+            "mở bài ", "bật bài ", "phát bài ", "nghe bài ", "cho nghe bài",
+            "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc", "cho nghe nhạc", "mở ca khúc", "bật ca khúc"
+        ).any { lower.contains(it) }
+        val isSongOrMusicIntent = isZingIntent || isSpotifyIntent || isYouTubeIntent || isGenericMusicPhrase
 
         if (isSongOrMusicIntent) {
             val rawMusicQuery = extractQuery(
                 text,
                 listOf(
                     "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp mình", "giúp em", "hãy",
-                    "cho nghe bài hát", "cho nghe bài", "cho nghe nhạc", "cho nghe",
+                    "cho nghe bài hát", "cho nghe bài", "cho nghe nhạc", "cho nghe", "cho xem video", "cho xem clip",
                     "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
                     "mở ca khúc", "bật ca khúc", "mở bài", "bật bài", "phát bài", "nghe bài",
                     "mở nhạc", "bật nhạc", "phát nhạc", "nghe nhạc",
-                    "bằng youtube", "qua youtube", "trên youtube", "mở youtube", "mở video", "xem video", "youtube", "du túp",
+                    "mở video", "xem video", "bật video", "phát video", "mở clip", "xem clip", "mở phim", "xem phim",
+                    "bằng youtube", "qua youtube", "trên youtube", "mở youtube", "bật youtube", "youtube", "du túp", "iu túp", "diu túp", "yu túp", "revanced", "smarttube",
                     "bằng zing mp3", "bằng zingmp3", "bằng zing", "qua zing mp3", "qua zingmp3", "qua zing",
                     "trên zing mp3", "trên zingmp3", "trên zing", "mở zing mp3", "mở zingmp3", "mở zing",
                     "trên dinh", "bằng dinh", "qua dinh", "mở dinh", "trên rinh", "bằng rinh", "qua rinh", "mở rinh",
@@ -294,10 +302,15 @@ object LocalVoiceCommandRouter {
                     "dinh mp3", "rinh mp3", "zin mp3", "gin mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
                     "dinh em m p ba", "rinh em m p ba", "zing em m p ba", "em m p ba", "m p ba", "em p ba", "mờ p ba", "dinh em", "rinh em", "zing mp3", "zingmp3", "zing", "zinh", "zin", "mp3", "bây giờ", "một bài hát", "một bài", "một bản nhạc",
                     "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
-                    "tìm bài", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
+                    "tìm bài", "tìm video", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
                 )
             )
-            val query = normalizeMusicSearchQuery(rawMusicQuery)
+            var query = normalizeMusicSearchQuery(rawMusicQuery)
+            // Nếu chỉ nói chung "mở nhạc" / "nghe nhạc" (không nói tên bài, không phải chỉ mở app YouTube/Zing)
+            // -> tự tìm & phát nhạc nhẹ lái xe trên YouTube ngay để có tiếng thay vì đứng yên ở trang chủ!
+            if (query.isBlank() && isGenericMusicPhrase && !isZingIntent && !isSpotifyIntent && !isVideoRequest) {
+                query = "nhạc nhẹ lái xe"
+            }
             val appUsed = playMusicLikeKiki(
                 context = context,
                 query = query,
@@ -310,6 +323,7 @@ object LocalVoiceCommandRouter {
                 appUsed == null -> "Chưa tìm thấy ứng dụng nghe nhạc hoặc YouTube trên màn hình xe."
                 appUsed == "Zing MP3" && query.isNotBlank() -> "Dạ em bật Zing MP3 chạy ẩn phát bài $query ngay ạ!"
                 appUsed == "Zing MP3" -> "Dạ em bật Zing MP3 chạy ẩn ngay đây ạ!"
+                isVideoRequest && query.isNotBlank() -> "Dạ em mở $appUsed phát video $query ngay ạ!"
                 query.isNotBlank() -> "Dạ em mở $appUsed bật bài $query ngay ạ!"
                 else -> "Dạ em mở $appUsed ngay đây ạ!"
             }
@@ -2223,13 +2237,28 @@ object LocalVoiceCommandRouter {
     private fun openYouTube(context: Context, query: String): Boolean {
         val candidates = listOf(
             "app.revanced.android.youtube",
+            "app.rvx.android.youtube",
             "com.google.android.youtube",
             "com.vanced.android.youtube",
+            "com.vanced.android.apps.youtube",
             "com.liskovsoft.smarttubetv.beta",
+            "com.liskovsoft.smarttubetv.stable",
             "com.teamsmart.videomanager.tv",
-            "com.google.android.youtube.tv"
+            "com.google.android.youtube.tv",
+            "free.tube.premium.advanced.tuber",
+            "org.schabi.newpipe"
         )
         val installedPkg = candidates.firstOrNull { isPackageInstalled(context, it) }
+            ?: runCatching {
+                val pm = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(intent, 0)
+                    .mapNotNull { it.activityInfo?.packageName }
+                    .firstOrNull { p ->
+                        val pl = p.lowercase(Locale.ROOT)
+                        (pl.contains("youtube") && !pl.contains("music")) || pl.contains("revanced") || pl.contains("smarttube")
+                    }
+            }.getOrNull()
 
         if (query.isNotBlank()) {
             // Tìm nhanh videoId đầu tiên ở luồng nền rồi mở thẳng link watch?v=... để TỰ PHÁT NGAY như Kiki
@@ -2293,13 +2322,20 @@ object LocalVoiceCommandRouter {
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
             }
             if (conn.responseCode !in 200..299) return null
-            val html = conn.inputStream.bufferedReader().use { reader ->
-                val buf = CharArray(120_000)
-                val n = reader.read(buf)
-                if (n > 0) String(buf, 0, n) else ""
+            conn.inputStream.bufferedReader().use { reader ->
+                val sb = StringBuilder(65_536)
+                val chunk = CharArray(8_192)
+                while (sb.length < 220_000) {
+                    val n = reader.read(chunk)
+                    if (n <= 0) break
+                    sb.append(chunk, 0, n)
+                    val found = REGEX_YT_VIDEO_ID.find(sb)
+                    if (found != null) {
+                        return found.groupValues.getOrNull(1)
+                    }
+                }
+                REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
             }
-            val match = REGEX_YT_VIDEO_ID.find(html)
-            match?.groupValues?.getOrNull(1)
         } catch (_: Throwable) {
             null
         } finally {
