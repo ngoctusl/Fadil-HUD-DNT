@@ -325,6 +325,21 @@ class AmbientCompanionEngine(
         // NHÓM 2: PHÂN BIỆT RÕ TRẠNG THÁI ĐANG DỪNG / ĐỖ XE / TẮC ĐƯỜNG
         // =========================================================================
 
+        // 2.0. Nhắc trả thẳng lái khi đỗ xe (nếu Canbus báo góc vô lăng lệch >= 90 độ trên 15 giây)
+        val steerDeg = data.steeringAngleDeg
+        if (speed <= 2 && data.steeringSource == "Canbus" && steerDeg != null && kotlin.math.abs(steerDeg) >= 90) {
+            val parkedSec = if (stoppedSinceMs > 0L) (now - stoppedSinceMs) / 1000L else 0L
+            if (parkedSec >= 15L && canSpeakCategory("crooked_wheel_park", now, categoryCooldownMs = 15 * 60_000L, globalCooldownMs = 120_000L)) {
+                val dir = if (steerDeg < 0) "trái" else "phải"
+                emitProactive(
+                    "crooked_wheel_park",
+                    now,
+                    "Nhắc nhỏ $who ơi, vô lăng đang đánh lệch sang $dir khoảng ${kotlin.math.abs(steerDeg)} độ đấy! Nếu đỗ xe lâu $who nhớ trả thẳng lái để giữ bền thước lái và lốp nhé."
+                )
+                return
+            }
+        }
+
         // 2A. Đỗ nổ máy tại chỗ lâu (>= 5 phút) -> nhắc tiết kiệm xăng & mát máy
         if (speed <= 2 && data.idlingDurationSec >= 300L) {
             if (canSpeakCategory("long_idle", now, categoryCooldownMs = 15 * 60_000L, globalCooldownMs = 180_000L)) {

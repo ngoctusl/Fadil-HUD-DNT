@@ -26,6 +26,19 @@ class FytCanbusReverseDetector(
     var isInReverse: Boolean = false
         private set
 
+    @Volatile
+    var lastCanbusSteeringDeg: Int? = null
+        private set
+
+    @Volatile
+    var lastCanbusSteeringMs: Long = 0L
+        private set
+
+    fun getFreshSteeringAngleDeg(maxAgeMs: Long = 10_000L): Int? {
+        val deg = lastCanbusSteeringDeg ?: return null
+        return if (System.currentTimeMillis() - lastCanbusSteeringMs <= maxAgeMs) deg else null
+    }
+
     private val safetyRestoreRunnable = Runnable {
         if (isInReverse) {
             setReverseState(false)
@@ -35,6 +48,10 @@ class FytCanbusReverseDetector(
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
+            parseSteeringIntent(intent)?.let { deg ->
+                lastCanbusSteeringDeg = deg.coerceIn(-540, 540)
+                lastCanbusSteeringMs = System.currentTimeMillis()
+            }
             val detected = parseReverseIntent(action, intent) ?: return
             setReverseState(detected)
         }
@@ -44,6 +61,7 @@ class FytCanbusReverseDetector(
         if (registered) return
         val filter = IntentFilter().apply {
             REVERSE_ACTIONS.forEach { addAction(it) }
+            STEERING_ACTIONS.forEach { addAction(it) }
         }
         runCatching {
             ContextCompat.registerReceiver(
@@ -82,6 +100,26 @@ class FytCanbusReverseDetector(
             mainHandler.postDelayed(safetyRestoreRunnable, SAFETY_TIMEOUT_MS)
         }
         mainHandler.post { onReverseStateChanged(inRev) }
+    }
+
+    private fun parseSteeringIntent(intent: Intent): Int? {
+        val extras = intent.extras ?: return null
+        val keys = listOf("steering_angle", "steeringAngle", "wheel_angle", "track_angle", "turn_angle", "angle", "track")
+        for (k in keys) {
+            if (!extras.containsKey(k)) continue
+            val v = extras.get(k) ?: continue
+            val raw = when (v) {
+                is Int -> v
+                is Float -> v.toInt()
+                is Double -> v.toInt()
+                is Long -> v.toInt()
+                is String -> v.trim().toDoubleOrNull()?.toInt()
+                else -> null
+            } ?: continue
+            // Một số hộp Canbus gửi góc ở thang 0..1080 (tâm 540) hoặc -540..540
+            return if (raw in 541..1080) raw - 540 else raw
+        }
+        return null
     }
 
     private fun parseReverseIntent(action: String, intent: Intent): Boolean? {
@@ -127,6 +165,16 @@ class FytCanbusReverseDetector(
             "android.intent.action.BACKCAR_START",
             "android.intent.action.BACKCAR_STOP",
             "android.intent.action.CAR_REVERSE"
+        )
+        private val STEERING_ACTIONS = listOf(
+            "com.syu.canbus.STEERING",
+            "com.syu.car.steering",
+            "com.syu.ms.action.STEERING",
+            "com.fyt.canbus.steering",
+            "com.fyt.car.steering",
+            "com.ts.canbus.STEERING",
+            "com.microntek.canbus.steering",
+            "com.android.canbus.steering"
         )
     }
 }

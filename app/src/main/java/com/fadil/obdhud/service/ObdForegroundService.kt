@@ -673,6 +673,19 @@ class ObdForegroundService : Service() {
         val gpsAlt = if (prefs.altitudeSlopeEnabled) gpsTracker.currentAltitudeM else null
         val gpsSlope = if (prefs.altitudeSlopeEnabled) gpsTracker.currentSlopePct else null
         val huSnap = if (rawTelemetry.isOxproStandalone) null else sensorHub.getSnapshot()
+        val canbusSteer = reverseDetector.getFreshSteeringAngleDeg()
+        val liveSnap = huSnap ?: sensorHub.getSnapshot()
+        val spdNow = rawTelemetry.speedKmh ?: 0
+        val resolvedSteerDeg: Int? = when {
+            canbusSteer != null -> canbusSteer
+            spdNow >= 3 && liveSnap.steeringImuSource.isNotBlank() -> liveSnap.estimatedSteeringDeg
+            else -> null
+        }
+        val resolvedSteerSrc: String = when {
+            canbusSteer != null -> "Canbus"
+            resolvedSteerDeg != null -> liveSnap.steeringImuSource
+            else -> ""
+        }
         val mergedRaw = if (huSnap != null) {
             rawTelemetry.copy(
                 headingVi = gpsTracker.currentHeadingVi,
@@ -686,9 +699,16 @@ class ObdForegroundService : Service() {
                 isOnline = huSnap.isOnline,
                 hardBrakeEventMs = huSnap.hardBrakeEventMs,
                 sharpCornerEventMs = huSnap.sharpCornerEventMs,
-                roughRoadEventMs = huSnap.roughRoadEventMs
+                roughRoadEventMs = huSnap.roughRoadEventMs,
+                steeringAngleDeg = resolvedSteerDeg,
+                steeringSource = resolvedSteerSrc
             )
-        } else rawTelemetry
+        } else {
+            rawTelemetry.copy(
+                steeringAngleDeg = resolvedSteerDeg,
+                steeringSource = resolvedSteerSrc
+            )
+        }
         val (withTrend, trip) = tripTracker.onSample(
             raw = mergedRaw,
             fuelPriceVndPerLiter = prefs.fuelPriceVndPerLiter,

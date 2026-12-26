@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -456,35 +457,177 @@ class OxproAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun tapBrightnessSeekBar(clamped: Int): Boolean {
-        val seekNode = findSeekBarNode() ?: return false
+    private fun openQuickSettingsPanel(): Boolean {
+        if (performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) return true
+        if (performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)) return true
+        // Dự phòng: vuốt từ mép trên xuống để kéo bảng điều khiển nhanh OXPRO
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+        val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+        return dispatchDrag(w * 0.5f, 4f, w * 0.5f, h * 0.48f, 240L)
+    }
+
+    private fun setSeekNodeProgressAndTap(seekNode: AccessibilityNodeInfo, ratio01: Float): Boolean {
+        val clampedRatio = ratio01.coerceIn(0.02f, 0.99f)
+        // 1. Thử ACTION_SET_PROGRESS chuẩn Android nếu SeekBar hỗ trợ RangeInfo
+        runCatching {
+            val ri = seekNode.rangeInfo
+            if (ri != null && ri.max > ri.min) {
+                val targetVal = ri.min + (ri.max - ri.min) * clampedRatio
+                val args = Bundle().apply {
+                    putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, targetVal)
+                }
+                seekNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
+            }
+        }
+        // 2. Chạm + kéo nhẹ trên thanh trượt để ROM OEM Topway/FYT cập nhật MCU ngay lập tức
         val rect = Rect()
         seekNode.getBoundsInScreen(rect)
-        if (rect.width() <= 40 || rect.height() <= 8) return false
+        if (rect.width() <= 40 || rect.height() <= 6) return false
         val pad = (rect.width() * 0.04f)
         val usableW = (rect.width() - pad * 2f).coerceAtLeast(10f)
-        val targetX = (rect.left + pad + usableW * (clamped / 100f)).coerceIn(rect.left + 4f, rect.right - 4f)
+        val targetX = (rect.left + pad + usableW * clampedRatio).coerceIn(rect.left + 6f, rect.right - 6f)
         val targetY = rect.centerY().toFloat()
-        dispatchTapAt(targetX, targetY)
+        val startX = (targetX - 18f).coerceIn(rect.left + 4f, rect.right - 4f)
+        dispatchDrag(startX, targetY, targetX, targetY, 130L)
         return true
+    }
+
+    private fun tapBrightnessSeekBar(clamped: Int): Boolean {
+        val seekNode = findSeekBarNode()
+        if (seekNode != null && setSeekNodeProgressAndTap(seekNode, clamped / 100f)) {
+            lastAppliedBrightnessPct = clamped
+            return true
+        }
+        // Dự phòng cho ROM OXPRO vẽ thanh độ sáng bằng View tùy chỉnh ngay dưới hàng nút ("Tắt màn hình" / "Dọn bộ nhớ" / "Bảo vệ mắt")
+        val roots = getAllWindowRoots()
+        val tileLabels = listOf("tắt màn hình", "dọn bộ nhớ", "bảo vệ mắt", "chế độ ngủ")
+        for (r in roots) {
+            val tile = findNodeByTextKeywords(r, tileLabels)
+            if (tile != null) {
+                val tRect = Rect()
+                tile.getBoundsInScreen(tRect)
+                val dm = resources.displayMetrics
+                val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
+                val h = dm.heightPixels.toFloat().coerceAtLeast(480f)
+                if (tRect.bottom in 80..(h * 0.75f).toInt()) {
+                    val sliderLeft = w * 0.10f
+                    val sliderRight = w * 0.84f
+                    val targetX = sliderLeft + (sliderRight - sliderLeft) * (clamped / 100f)
+                    val targetY = (tRect.bottom + 52f).coerceAtMost(h - 24f)
+                    val startX = (targetX - 18f).coerceAtLeast(sliderLeft)
+                    dispatchDrag(startX, targetY, targetX, targetY, 130L)
+                    lastAppliedBrightnessPct = clamped
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun setQuickSettingsBrightnessPercent(percent: Int): Boolean {
         val clamped = percent.coerceIn(5, 100)
-        val opened = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        val opened = openQuickSettingsPanel()
         if (!opened) return false
 
         mainHandler.postDelayed({
             if (tapBrightnessSeekBar(clamped)) {
-                mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 420L)
+                mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 450L)
             } else {
                 // Thử lại 1 lần nếu bảng điều khiển nhanh mở hơi trễ trên đầu OXPRO
                 mainHandler.postDelayed({
                     tapBrightnessSeekBar(clamped)
-                    mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 420L)
-                }, 350L)
+                    mainHandler.postDelayed({ dismissNotificationShadeSafely() }, 450L)
+                }, 400L)
             }
         }, 560L)
+        return true
+    }
+
+    /**
+     * Đọc mức âm lượng MCU thực tế đang hiển thị trên thanh trạng thái đầu OXPRO X360 (VD: 🔊 12).
+     */
+    fun readStatusBarVolume(): Int? {
+        val node = findStatusBarVolumeNode() ?: return lastKnownMcuVolume
+        val txt = node.text?.toString()?.trim().orEmpty()
+        val v = txt.toIntOrNull()
+        if (v != null && v in 0..40) {
+            lastKnownMcuVolume = v
+            return v
+        }
+        return lastKnownMcuVolume
+    }
+
+    private fun findStatusBarVolumeNode(): AccessibilityNodeInfo? {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.coerceAtLeast(800)
+        val roots = getAllWindowRoots()
+        // Ưu tiên node có viewId chứa "vol" hoặc "sound" trên thanh trạng thái
+        for (r in roots) {
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(r)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 180) {
+                val n = q.removeFirst()
+                visited++
+                val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val rect = Rect()
+                n.getBoundsInScreen(rect)
+                if (rect.top in 0..120 && rect.bottom in 10..150) {
+                    if (vid.contains("vol") || vid.contains("sound") || vid.contains("audio")) {
+                        return n
+                    }
+                }
+                for (i in 0 until n.childCount) {
+                    n.getChild(i)?.let { q.add(it) }
+                }
+            }
+        }
+        // Dự phòng: tìm số nguyên 0..40 nằm góc phải thanh trạng thái (như "12" cạnh biểu tượng loa trên OXPRO X360)
+        for (r in roots) {
+            val pkg = r.packageName?.toString().orEmpty()
+            if (!pkg.contains("systemui", ignoreCase = true) && !pkg.contains("launcher", ignoreCase = true)) continue
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            q.add(r)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 160) {
+                val n = q.removeFirst()
+                visited++
+                val txt = n.text?.toString()?.trim().orEmpty()
+                val num = txt.toIntOrNull()
+                if (num != null && num in 0..40 && txt.length <= 2) {
+                    val rect = Rect()
+                    n.getBoundsInScreen(rect)
+                    if (rect.top in 0..100 && rect.left >= (w * 0.55f).toInt()) {
+                        return n
+                    }
+                }
+                for (i in 0 until n.childCount) {
+                    n.getChild(i)?.let { q.add(it) }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Chỉnh âm lượng loa phần cứng MCU trên đầu OXPRO X360 bằng cách chạm biểu tượng loa trên thanh trạng thái
+     * rồi kéo thanh trượt âm lượng gốc (hoặc bấm nút +/-) khi Android khóa STREAM_MUSIC.
+     */
+    fun setMcuVolumeViaStatusBar(targetLevel: Int?, isRaise: Boolean, steps: Int): Boolean {
+        val volNode = findStatusBarVolumeNode() ?: return false
+        val currentMcu = readStatusBarVolume() ?: 12
+        val maxMcu = 36
+        val desired = (targetLevel ?: if (isRaise) currentMcu + steps else currentMcu - steps).coerceIn(0, maxMcu)
+
+        if (!clickNodeOrTapBounds(volNode)) return false
+        mainHandler.postDelayed({
+            val seek = findSeekBarNode()
+            if (seek != null) {
+                setSeekNodeProgressAndTap(seek, desired.toFloat() / maxMcu.toFloat())
+                lastKnownMcuVolume = desired
+            }
+        }, 380L)
         return true
     }
 
@@ -526,8 +669,18 @@ class OxproAccessibilityService : AccessibilityService() {
             val node = queue.removeFirst()
             visited++
             val cls = node.className?.toString().orEmpty()
-            if (cls.contains("SeekBar", ignoreCase = true) || cls.contains("Slider", ignoreCase = true)) {
-                return node
+            val vid = node.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+            if (
+                cls.contains("SeekBar", ignoreCase = true) ||
+                cls.contains("Slider", ignoreCase = true) ||
+                cls.contains("ProgressBar", ignoreCase = true) ||
+                vid.contains("brightness_slider") ||
+                vid.contains("seekbar") ||
+                vid.contains("volume_slider")
+            ) {
+                val rCheck = Rect()
+                node.getBoundsInScreen(rCheck)
+                if (rCheck.width() > 60 && rCheck.height() > 6) return node
             }
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { queue.add(it) }
@@ -544,6 +697,19 @@ class OxproAccessibilityService : AccessibilityService() {
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
             dispatchGesture(gesture, null, null)
         }
+    }
+
+    private fun dispatchDrag(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return runCatching {
+            val path = Path().apply {
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(80L, 450L))
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            dispatchGesture(gesture, null, null)
+        }.getOrDefault(false)
     }
 
     companion object {
@@ -587,6 +753,14 @@ class OxproAccessibilityService : AccessibilityService() {
         private var pendingForceStopExpireMs: Long = 0L
         @Volatile
         private var lastForceStopStage1Bounds: Rect? = null
+
+        @Volatile
+        var lastKnownMcuVolume: Int? = null
+            private set
+
+        @Volatile
+        var lastAppliedBrightnessPct: Int? = null
+            private set
 
         private val timeFmtLock = Any()
         private val timeFmtHHmm = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())

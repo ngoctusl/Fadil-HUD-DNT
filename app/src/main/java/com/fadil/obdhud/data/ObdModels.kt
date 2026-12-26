@@ -113,6 +113,8 @@ data class TelemetryData(
     val hardBrakeEventMs: Long = 0L,
     val sharpCornerEventMs: Long = 0L,
     val roughRoadEventMs: Long = 0L,
+    val steeringAngleDeg: Int? = null,
+    val steeringSource: String = "",
     val lastUpdatedMs: Long = 0L
 )
 

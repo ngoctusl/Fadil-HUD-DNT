@@ -64,7 +64,7 @@ object LocalVoiceCommandRouter {
     private val REGEX_VOICE_FUEL_LITER = Regex("""(\d+(?:[.,]\d+)?)\s*(lít|lit)""")
     private val REGEX_VOICE_DATE = Regex("""(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})""")
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
-    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|chạy\s*nền|chạy\s*ẩn|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
+    private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|chạy\s*ẩn\s*dưới\s*nền|chạy\s*dưới\s*nền|ở\s*dưới\s*nền|dưới\s*nền|chạy\s*nền|chạy\s*ẩn|ở\s*nền|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
     private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
@@ -192,7 +192,21 @@ object LocalVoiceCommandRouter {
                         res.spokenReply
                     } else {
                         val (newCur, maxVol) = setExactMusicVolumeLevel(context, targetNum)
-                        "Dạ em đã đặt âm lượng ở mức $newCur trên $maxVol ạ."
+                        if (newCur != targetNum.coerceIn(0, maxVol)) {
+                            val mcuTarget = targetNum.coerceIn(0, 36)
+                            val acc = OxproAccessibilityService.instance
+                            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = true, steps = 0) == true
+                            for (act in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
+                                runCatching { context.sendBroadcast(Intent(act).putExtra("volume", mcuTarget)) }
+                            }
+                            if (touched) {
+                                "Dạ em đang chỉnh âm lượng loa đầu OXPRO về mức $mcuTarget trên 36 ạ."
+                            } else {
+                                "Đầu OXPRO khóa âm lượng riêng qua MCU nên anh bật Trợ năng Fadil-HUD trong Cài đặt để em chỉnh trực tiếp thanh loa giúp anh nhé!"
+                            }
+                        } else {
+                            "Dạ em đã đặt âm lượng ở mức $newCur trên $maxVol ạ."
+                        }
                     }
                     return CommandResult(true, reply, shouldAutoMinimize = true)
                 }
@@ -224,6 +238,21 @@ object LocalVoiceCommandRouter {
         }
         if (listOf("có mạng không", "mạng có ổn không", "wifi có kết nối", "wi-fi có kết nối", "đang dùng mạng gì", "có internet không", "kiểm tra mạng").any { lower.contains(it) }) {
             return CommandResult(true, getCurrentNetworkStatusReply(context), shouldAutoMinimize = false)
+        }
+        if (listOf("góc đánh lái", "độ đánh lái", "góc vô lăng", "vô lăng đang", "bánh lái đang", "thẳng lái chưa", "trả thẳng lái").any { lower.contains(it) }) {
+            val deg = telemetry?.steeringAngleDeg
+            val src = telemetry?.steeringSource.orEmpty()
+            val reply = when {
+                deg == null ->
+                    "Hiện xe đang đứng yên và hộp Canbus chưa gửi gói góc lái sang Android nên em chưa đọc được góc vô lăng lúc đỗ. Khi xe lăn bánh, em sẽ tự ước lượng độ đánh lái qua cảm biến đầu xe ạ!"
+                kotlin.math.abs(deg) <= 8 ->
+                    "Dạ vô lăng hiện đang giữ thẳng lái (khoảng 0 độ${if (src.isNotBlank()) ", nguồn $src" else ""}) ạ."
+                deg < 0 ->
+                    "Dạ vô lăng đang đánh sang trái khoảng ${kotlin.math.abs(deg)} độ${if (src.isNotBlank()) " (theo $src)" else ""} ạ."
+                else ->
+                    "Dạ vô lăng đang đánh sang phải khoảng $deg độ${if (src.isNotBlank()) " (theo $src)" else ""} ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 
         // 1C. Kiểm tra, tải & cài đặt bản cập nhật ứng dụng trực tiếp từ AppUpdater (tránh bị nhầm sang kiểm tra xe hoặc AI đoán mò)
@@ -379,7 +408,8 @@ object LocalVoiceCommandRouter {
             "trên dinh", "bằng dinh", "qua dinh", "mở dinh", "bật dinh",
             "trên rinh", "bằng rinh", "qua rinh", "mở rinh", "bật rinh",
             "trên zin", "bằng zin", "qua zin", "mở zin", "bật zin",
-            "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring"
+            "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
+            "chạy ẩn", "chạy nền", "dưới nền"
         ).any { lower.contains(it) }
         val isGenericMusicPhrase = !isClosingMusicApp && listOf(
             "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
@@ -406,6 +436,7 @@ object LocalVoiceCommandRouter {
                     "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
                     "nhạc dinh", "nhạc rinh", "nhạc zin", "nhạc ring", "nhạc jing",
                     "dinh mp3", "rinh mp3", "zin mp3", "gin mp3", "mờ pê ba", "em pê ba", "pê ba", "bê ba", "mê ba",
+                    "chạy ẩn dưới nền", "chạy dưới nền", "ở dưới nền", "dưới nền", "chạy ẩn", "chạy nền", "ở nền",
                     "dinh em m p ba", "rinh em m p ba", "zing em m p ba", "em m p ba", "m p ba", "em p ba", "mờ p ba", "dinh em", "rinh em", "zing mp3", "zingmp3", "zing", "zinh", "zin", "mp3", "bây giờ", "một bài hát", "một bài", "một bản nhạc",
                     "bằng spotify", "qua spotify", "trên spotify", "mở spotify", "spotify",
                     "tìm bài", "tìm video", "tìm", "bằng", "nhé", "nha", "đi em", "đi"
@@ -2180,15 +2211,17 @@ object LocalVoiceCommandRouter {
             var handled = false
             var browserRef: MediaBrowser? = null
 
+            val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
+                .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
             val timeoutRunnable = Runnable {
                 if (!handled) {
                     handled = true
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
-                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
                 }
             }
-            mainHandler.postDelayed(timeoutRunnable, if (pkg.contains("zing", ignoreCase = true)) 6_000L else 3_000L)
+            mainHandler.postDelayed(timeoutRunnable, if (pkg.contains("zing", ignoreCase = true)) 3_500L else 3_000L)
 
             val callback = object : MediaBrowser.ConnectionCallback() {
                 override fun onConnected() {
@@ -2223,8 +2256,23 @@ object LocalVoiceCommandRouter {
                                 putString(SearchManager.QUERY, cleanQuery)
                             }
                             controller.transportControls.playFromSearch(cleanQuery, extras)
+                            // Nhịp đệm 1.6s: nếu Zing MP3 chưa chịu phát ngay -> gọi thêm prepareFromSearch + play()
+                            if (pkg.contains("zing", ignoreCase = true)) {
+                                mainHandler.postDelayed({
+                                    val stMid = runCatching { controller.playbackState?.state }.getOrNull()
+                                    val midPlaying = stMid == PlaybackState.STATE_PLAYING ||
+                                        stMid == PlaybackState.STATE_BUFFERING ||
+                                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                                    if (!midPlaying) {
+                                        runCatching {
+                                            controller.transportControls.prepareFromSearch(cleanQuery, extras)
+                                            controller.transportControls.play()
+                                        }
+                                    }
+                                }, 1_600L)
+                            }
                         }
-                        // Cho Zing MP3 đủ thời gian khởi động nền & đệm 4G trên đầu OXPRO (4.2s) trước khi xét fallback
+                        // Kiểm tra sau 4.2s: nếu Zing MP3 khởi động nguội chưa phát được qua MediaBrowser -> đánh thức nhanh rồi tự thu nhỏ về nền!
                         mainHandler.postDelayed({
                             val state = runCatching { controller.playbackState?.state }.getOrNull()
                             val playing = state == PlaybackState.STATE_PLAYING ||
@@ -2233,13 +2281,13 @@ object LocalVoiceCommandRouter {
                             runCatching { browser.disconnect() }
                             if (activeMediaBrowser === browser) activeMediaBrowser = null
                             if (!playing) {
-                                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
                             }
-                        }, if (pkg.contains("zing", ignoreCase = true)) 6_500L else 4_200L)
+                        }, 4_200L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
-                        fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                        fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
                     }
                 }
 
@@ -2249,7 +2297,7 @@ object LocalVoiceCommandRouter {
                     mainHandler.removeCallbacks(timeoutRunnable)
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
-                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
                 }
 
                 override fun onConnectionSuspended() {
@@ -2265,25 +2313,62 @@ object LocalVoiceCommandRouter {
                 browser.connect()
             }.onFailure {
                 mainHandler.removeCallbacks(timeoutRunnable)
-                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
             }
         }
         return true
+    }
+
+    private fun wakeZingAndReturnToBackground(
+        appCtx: Context,
+        pkg: String,
+        cleanQuery: String,
+        prevFgPkg: String?
+    ) {
+        // Đánh thức nhanh Zing MP3 đang tắt nguội để hệ thống cấp AudioFocus & phát nhạc, rồi lập tức trả về app cũ / Home để chạy ẩn!
+        val woke = if (cleanQuery.isNotBlank()) {
+            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                setPackage(pkg)
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                putExtra(SearchManager.QUERY, cleanQuery)
+                putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            tryStartActivity(appCtx, searchIntent) || launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+        } else {
+            launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+        }
+        if (woke) {
+            mainHandler.postDelayed({
+                sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+            }, 650L)
+            mainHandler.postDelayed({
+                val returnedToPrev = if (!prevFgPkg.isNullOrBlank()) {
+                    val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
+                    if (prevIntent != null) {
+                        prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                        runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
+                    } else false
+                } else false
+                if (!returnedToPrev) {
+                    CarAppLauncher.goHome(appCtx)
+                }
+            }, 1_550L)
+        } else {
+            sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+        }
     }
 
     private fun fallbackAfterMediaBrowserFailure(
         appCtx: Context,
         pkg: String,
         cleanQuery: String,
-        allowFallbackToYouTube: Boolean
+        allowFallbackToYouTube: Boolean,
+        prevFgPkg: String? = null
     ) {
         val isZing = pkg.contains("zing", ignoreCase = true)
         if (isZing) {
-            // Riêng Zing MP3: LUÔN giữ chạy ẩn, tuyệt đối KHÔNG mở giao diện đè màn hình bản đồ/HUD!
-            sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-            if (allowFallbackToYouTube && cleanQuery.isNotBlank()) {
-                openYouTube(appCtx, cleanQuery)
-            }
+            wakeZingAndReturnToBackground(appCtx, pkg, cleanQuery, prevFgPkg)
             return
         }
         if (cleanQuery.isNotBlank()) {
@@ -2310,10 +2395,11 @@ object LocalVoiceCommandRouter {
             return true
         }
 
-        // Riêng Zing MP3: nếu không có MediaBrowserService -> chỉ gửi phím PLAY chạy ẩn, tuyệt đối KHÔNG mở giao diện đè màn hình!
+        // Riêng Zing MP3: nếu không có MediaBrowserService -> đánh thức nhanh rồi tự thu nhỏ về nền ngay!
         if (isZing) {
-            sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
-            if (allowFallbackToYouTube && cleanQuery.isNotBlank() && openYouTube(context, cleanQuery)) return true
+            val prevFg = OxproAccessibilityService.currentForegroundPackage
+                .takeIf { it.isNotBlank() && it != pkg && it != context.packageName }
+            wakeZingAndReturnToBackground(context.applicationContext, pkg, cleanQuery, prevFg)
             return true
         }
 
@@ -2561,12 +2647,17 @@ object LocalVoiceCommandRouter {
     }
 
     private fun getCurrentVolumeStatusReply(context: Context): String {
+        val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume()
+        if (mcuVol != null) {
+            val pctMcu = ((mcuVol * 100f) / 36f).toInt().coerceIn(0, 100)
+            return "Dạ âm lượng loa đầu OXPRO hiện đang ở mức $mcuVol trên 36 (khoảng $pctMcu phần trăm) ạ."
+        }
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return "Em chưa đọc được mức âm lượng của màn hình lúc này ạ."
         val cur = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
         val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(15).coerceAtLeast(1)
         val pct = ((cur * 100f) / max).toInt().coerceIn(0, 100)
-        return "Dạ âm lượng hiện tại đang ở mức $cur trên $max (khoảng $pct phần trăm) ạ."
+        return "Dạ âm lượng hệ thống Android đang báo $cur trên $max ($pct phần trăm). Để em đọc đúng số loa MCU trên thanh trạng thái OXPRO, anh bật Trợ năng Fadil-HUD giúp em nhé!"
     }
 
     private fun setExactMusicVolumeLevel(context: Context, targetLevel: Int): Pair<Int, Int> {
@@ -2649,10 +2740,25 @@ object LocalVoiceCommandRouter {
         val (newCur, maxVol) = setExactMusicVolumeLevel(context, target)
 
         // Kiểm tra lại: nếu đầu OXPRO MCU khóa STREAM_MUSIC ở mức cố định (vd 25/25) không đổi theo setStreamVolume
-        // -> tự đổi sang gửi bước phím âm lượng MCU (KEYCODE_VOLUME_UP/DOWN + broadcast) và báo đúng sự thật!
+        // -> ưu tiên chạm trực tiếp thanh âm lượng MCU trên thanh trạng thái qua Trợ năng + gửi broadcast MCU!
         if (newCur == cur && target != cur) {
-            val steps = if (explicitRelative) parsed.coerceIn(1, 8) else 3
+            val acc = OxproAccessibilityService.instance
+            val mcuTarget = if (explicitRelative) null else parsed.coerceIn(0, 36)
+            val steps = if (explicitRelative) parsed.coerceIn(1, 10) else 3
+            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuTarget, isRaise = isRaise, steps = steps) == true
             dispatchMcuVolumeSteps(context, isRaise, steps)
+            if (touched) {
+                return if (mcuTarget != null) {
+                    "Dạ em đang kéo thanh âm lượng loa đầu OXPRO về mức $mcuTarget trên 36 ạ."
+                } else if (isRaise) {
+                    "Dạ em đang tăng âm lượng loa đầu OXPRO thêm $steps nấc ạ."
+                } else {
+                    "Dạ em đang giảm âm lượng loa đầu OXPRO bớt $steps nấc ạ."
+                }
+            }
+            if (acc == null) {
+                return "Đầu OXPRO khóa âm lượng riêng qua MCU nên anh bật Trợ năng Fadil-HUD trong Cài đặt để em kéo trực tiếp thanh loa giúp anh nhé!"
+            }
             return if (isRaise) {
                 "Dạ em đã gửi lệnh tăng âm lượng thêm $steps nấc trên bộ âm thanh đầu xe ạ."
             } else {
@@ -2673,12 +2779,16 @@ object LocalVoiceCommandRouter {
     }
 
     private fun getCurrentBrightnessStatusReply(context: Context): String {
+        val synced = OxproAccessibilityService.lastAppliedBrightnessPct
+        if (synced != null) {
+            return "Dạ độ sáng màn hình OXPRO hiện đang ở mức khoảng $synced phần trăm ạ."
+        }
         val raw = runCatching {
             android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
         }.getOrDefault(-1)
         if (raw < 0) return "Em chưa đọc được độ sáng màn hình hiện tại ạ."
         val pct = ((raw * 100f) / 255f).toInt().coerceIn(0, 100)
-        return "Dạ độ sáng màn hình hiện tại đang ở mức khoảng $pct phần trăm ạ."
+        return "Dạ độ sáng màn hình Android đang báo khoảng $pct phần trăm ạ."
     }
 
     private fun getCurrentNetworkStatusReply(context: Context): String {

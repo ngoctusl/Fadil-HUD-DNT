@@ -35,7 +35,9 @@ class HeadUnitSensorHub(context: Context) {
         val peakCornerG: Double = 0.0,
         val hardBrakeEventMs: Long = 0L,
         val sharpCornerEventMs: Long = 0L,
-        val roughRoadEventMs: Long = 0L
+        val roughRoadEventMs: Long = 0L,
+        val estimatedSteeringDeg: Int = 0,
+        val steeringImuSource: String = ""
     )
 
     private val appContext = context.applicationContext
@@ -58,6 +60,9 @@ class HeadUnitSensorHub(context: Context) {
     @Volatile private var lastHardBrakeMs: Long = 0L
     @Volatile private var lastSharpCornerMs: Long = 0L
     @Volatile private var lastRoughRoadMs: Long = 0L
+    @Volatile private var smoothedYawRadPerSec: Double = 0.0
+    @Volatile private var smoothedLatAx: Double = 0.0
+    @Volatile private var hasGyroSample: Boolean = false
 
     private var lastSysPollMs: Long = 0L
     private var cachedThermalTempFile: File? = null
@@ -70,6 +75,13 @@ class HeadUnitSensorHub(context: Context) {
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val now = System.currentTimeMillis()
+            if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                // Trục xoay quanh phương thẳng đứng trên đầu ô tô (Y hoặc Z tùy lắp đặt) -> lấy trục lớn nhất
+                val yaw = if (abs(event.values[1]) > abs(event.values[2])) event.values[1].toDouble() else event.values[2].toDouble()
+                smoothedYawRadPerSec = smoothedYawRadPerSec * 0.72 + yaw * 0.28
+                hasGyroSample = true
+                return
+            }
             val ax: Float
             val ay: Float
             val az: Float
@@ -99,6 +111,7 @@ class HeadUnitSensorHub(context: Context) {
             val gLong = abs(az.toDouble()) / 9.81
             val gVert = abs(ay.toDouble()) / 9.81
 
+            smoothedLatAx = smoothedLatAx * 0.75 + ax.toDouble() * 0.25
             currentG = gTotal
             // Trên màn hình đặt dọc/nghiêng táp-lô: trục ngang là X, trục tiến/lùi là Z hoặc Y
             val brakeProxy = maxOf(gLong, gTotal * 0.85)
@@ -133,6 +146,10 @@ class HeadUnitSensorHub(context: Context) {
                 usingLinearAccel = false
                 runCatching { sm.registerListener(sensorListener, accel, SensorManager.SENSOR_DELAY_NORMAL) }
             }
+        }
+        val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        if (gyro != null) {
+            runCatching { sm.registerListener(sensorListener, gyro, SensorManager.SENSOR_DELAY_NORMAL) }
         }
     }
 
@@ -177,8 +194,26 @@ class HeadUnitSensorHub(context: Context) {
             peakCornerG = peakCornerG,
             hardBrakeEventMs = lastHardBrakeMs,
             sharpCornerEventMs = lastSharpCornerMs,
-            roughRoadEventMs = lastRoughRoadMs
+            roughRoadEventMs = lastRoughRoadMs,
+            estimatedSteeringDeg = estimateSteeringWheelDeg(),
+            steeringImuSource = if (hasGyroSample) "Con quay" else if (hasImuHardware) "Gia tốc" else ""
         )
+    }
+
+    /**
+     * Ước lượng góc đánh lái vô lăng (độ, âm = trái, dương = phải) từ cảm biến Con quay / Gia tốc ngang.
+     */
+    private fun estimateSteeringWheelDeg(): Int {
+        return if (hasGyroSample) {
+            // Tốc độ góc yaw (rad/s) quy đổi sang góc vô lăng xấp xỉ (tỷ số lái ~15.5:1)
+            val deg = (smoothedYawRadPerSec * 240.0).toInt()
+            if (abs(deg) < 6) 0 else deg.coerceIn(-480, 480)
+        } else if (hasImuHardware) {
+            val deg = (smoothedLatAx * 38.0).toInt()
+            if (abs(deg) < 8) 0 else deg.coerceIn(-420, 420)
+        } else {
+            0
+        }
     }
 
     private fun readSocTempC(): Int? {

@@ -462,8 +462,14 @@ object OxproSystemController {
         for (action in listOf("com.ts.MainUI.BACKLIGHT", "com.syu.ms.brightness", "com.fyt.brightness")) {
             runCatching { context.sendBroadcast(Intent(action).putExtra("brightness", clamped)) }
         }
-        acc?.setQuickSettingsBrightnessPercent(clamped)
-        return ActionOutcome(true, "Dạ em đã chỉnh độ sáng màn hình về mức $clamped phần trăm ạ!")
+        if (acc != null) {
+            acc.setQuickSettingsBrightnessPercent(clamped)
+            return ActionOutcome(true, "Dạ em đang kéo thanh độ sáng màn hình OXPRO về mức $clamped phần trăm ạ!")
+        }
+        return ActionOutcome(
+            true,
+            "Em đã gửi lệnh độ sáng $clamped phần trăm cho hệ thống. Nếu màn OXPRO chưa đổi sáng, anh bật Trợ năng Fadil-HUD trong Cài đặt để em kéo trực tiếp thanh độ sáng phần cứng nhé!"
+        )
     }
 
     /**
@@ -512,11 +518,20 @@ object OxproSystemController {
         am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (after != target) {
-            // Đầu OXPRO X360 khóa STREAM_MUSIC theo MCU -> gửi thêm broadcast FYT/SYU đặt mức âm lượng phần cứng
+            // Đầu OXPRO X360 khóa STREAM_MUSIC theo MCU -> kéo thanh âm lượng MCU qua Trợ năng + gửi broadcast FYT/SYU
             val mcuVol = (clamped * 36 / 100).coerceIn(0, 36)
+            val acc = OxproAccessibilityService.instance
+            val touched = acc?.setMcuVolumeViaStatusBar(targetLevel = mcuVol, isRaise = true, steps = 0) == true
             for (action in listOf("com.syu.ms.volume", "com.fyt.volume", "com.ts.MainUI.VOLUME")) {
                 runCatching { context.sendBroadcast(Intent(action).putExtra("volume", mcuVol).putExtra("percent", clamped)) }
             }
+            if (!touched && acc == null) {
+                return ActionOutcome(
+                    true,
+                    "Đầu OXPRO khóa âm lượng riêng qua MCU nên anh bật Trợ năng Fadil-HUD trong Cài đặt để em chỉnh trực tiếp thanh loa giúp anh nhé!"
+                )
+            }
+            return ActionOutcome(true, "Dạ em đang chỉnh âm lượng loa đầu OXPRO về khoảng mức $mcuVol trên 36 ($clamped phần trăm) ạ!")
         }
         return ActionOutcome(true, "Dạ em đã chỉnh âm lượng về mức $clamped phần trăm ạ!")
     }
@@ -565,19 +580,29 @@ object OxproSystemController {
 
         telemetry?.headUnitTempC?.let { parts.add("nhiệt độ chip OXPRO $it độ C") }
 
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        if (audio != null) {
-            val maxV = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val curV = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val volPct = (curV * 100 / maxV).coerceIn(0, 100)
-            parts.add("âm lượng $volPct phần trăm")
+        val mcuVol = OxproAccessibilityService.instance?.readStatusBarVolume()
+        if (mcuVol != null) {
+            parts.add("âm lượng loa đầu xe mức $mcuVol trên 36")
+        } else {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (audio != null) {
+                val maxV = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val curV = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val volPct = (curV * 100 / maxV).coerceIn(0, 100)
+                parts.add("âm lượng $volPct phần trăm")
+            }
         }
 
-        runCatching {
-            val br = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
-            if (br >= 0) {
-                val brPct = (br * 100 / 255).coerceIn(1, 100)
-                parts.add("độ sáng $brPct phần trăm")
+        val syncedBr = OxproAccessibilityService.lastAppliedBrightnessPct
+        if (syncedBr != null) {
+            parts.add("độ sáng $syncedBr phần trăm")
+        } else {
+            runCatching {
+                val br = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+                if (br >= 0) {
+                    val brPct = (br * 100 / 255).coerceIn(1, 100)
+                    parts.add("độ sáng $brPct phần trăm")
+                }
             }
         }
 
