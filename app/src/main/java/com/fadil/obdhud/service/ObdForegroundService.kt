@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.R
@@ -61,6 +62,7 @@ import com.fadil.obdhud.ui.MainActivity
 import com.fadil.obdhud.updater.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +106,10 @@ class ObdForegroundService : Service() {
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
     private var powerReceiverRegistered = false
+    private var pendingGreetingJob: Job? = null
+    @Volatile private var pendingGreetingForceSuspend: Boolean = false
+    @Volatile private var pendingGreetingSleptMs: Long = -1L
+
     private val powerSleepReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
@@ -111,25 +117,37 @@ class ObdForegroundService : Service() {
                 action == Intent.ACTION_POWER_DISCONNECTED ||
                 action == Intent.ACTION_SHUTDOWN ||
                 action == "com.syu.ms.acc_off" ||
+                action == "com.syu.ms.power_off" ||
                 action == "com.fyt.acc.off" ||
+                action == "com.fyt.boot.ACCOFF" ||
+                action == "com.android.fyt.acc.off" ||
                 action == "android.intent.action.ACC_OFF"
             val isWake = action == Intent.ACTION_SCREEN_ON ||
                 action == Intent.ACTION_USER_PRESENT ||
                 action == Intent.ACTION_POWER_CONNECTED ||
                 action == "com.syu.ms.acc_on" ||
+                action == "com.syu.ms.power_on" ||
                 action == "com.fyt.acc.on" ||
+                action == "com.fyt.boot.ACCON" ||
+                action == "com.android.fyt.acc.on" ||
                 action == "android.intent.action.ACC_ON" ||
                 action == "autochips.intent.action.QB_POWERON" ||
                 action == "com.car.acc.on"
 
             if (isSleep) {
-                ttsEngine.onAccSleep()
+                val now = System.currentTimeMillis()
+                // Bỏ qua nháy nguồn/sụt áp tức thời khi đề nổ (< 8s sau lúc mở khóa) để không hủy mất lời chào đang chờ phát
+                val isTransientCrankBlink = (now - lastAccWakeMs) in 1L..8_000L &&
+                    (action == Intent.ACTION_POWER_DISCONNECTED || action == Intent.ACTION_SCREEN_OFF)
+                if (!isTransientCrankBlink) {
+                    ttsEngine.onAccSleep()
+                }
                 val lat = gpsTracker.lastLat
                 val lon = gpsTracker.lastLon
                 if (lat != null && lon != null) {
                     prefs.lastParkedLat = lat
                     prefs.lastParkedLon = lon
-                    prefs.lastParkedTimeMs = System.currentTimeMillis()
+                    prefs.lastParkedTimeMs = now
                 }
                 if (!demoSimulator.isRunning && _tripStats.value.distanceKm >= 0.5 && !tripSavedThisRun) {
                     finalizeAndShowGoodbyeCard(_tripStats.value, minDistanceKm = 0.5)
@@ -140,9 +158,53 @@ class ObdForegroundService : Service() {
         }
     }
 
+    private fun scheduleStartupOrAccGreeting(isAccWake: Boolean, fromSuspendJump: Boolean, sleptMsBeforeWake: Long) {
+        if (fromSuspendJump) pendingGreetingForceSuspend = true
+        if (sleptMsBeforeWake > pendingGreetingSleptMs) pendingGreetingSleptMs = sleptMsBeforeWake
+        if (pendingGreetingJob?.isActive == true) {
+            // Đã có lịch chào đang đếm ngược -> chỉ nâng cấp cờ ngủ sâu (nếu có), không tạo 2 coroutine tranh chấp
+            return
+        }
+        pendingGreetingJob = serviceScope.launch {
+            val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
+            if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)
+            val useForceSuspend = pendingGreetingForceSuspend
+            val capturedSleptMs = pendingGreetingSleptMs
+            pendingGreetingForceSuspend = false
+            pendingGreetingSleptMs = -1L
+            val spoken = if (isAccWake || useForceSuspend) {
+                ttsEngine.onAccWake(
+                    data = _telemetry.value,
+                    forceAfterSuspend = useForceSuspend,
+                    sleptMsBeforeWake = capturedSleptMs
+                )
+            } else {
+                ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
+            }
+            if (spoken && prefs.edgeLedEnabled) {
+                edgeLedController.triggerWelcomeSweep()
+            }
+            kotlinx.coroutines.delay(2_500L)
+            if (prefs.alwaysOnVoiceEnabled && !alwaysOnVoiceWatcher.isRunning()) {
+                promoteForegroundMicIfNeeded()
+                alwaysOnVoiceWatcher.start()
+            }
+        }
+    }
+
     private fun handleAccWakeSequence(fromSuspendJump: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastAccWakeMs < 8_000L) return
+        val sleptSnapshotMs = ttsEngine.peekElapsedSinceAccSleep(now)
+        if (now - lastAccWakeMs < 8_000L) {
+            // Nếu phát hiện ngủ sâu S3 ngay sau ACTION_SCREEN_ON trong vòng 8 giây -> vẫn nâng cấp cờ cho lịch chào đang chờ!
+            if (fromSuspendJump) {
+                pendingGreetingForceSuspend = true
+                if (pendingGreetingJob?.isActive != true) {
+                    scheduleStartupOrAccGreeting(isAccWake = true, fromSuspendJump = true, sleptMsBeforeWake = sleptSnapshotMs)
+                }
+            }
+            return
+        }
         lastAccWakeMs = now
         tripSavedThisRun = false
         if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi) {
@@ -159,13 +221,7 @@ class ObdForegroundService : Service() {
             alwaysOnVoiceWatcher.reloadOnnxModels()
         }
         OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, serviceScope)
-        serviceScope.launch {
-            val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
-            if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)
-            ttsEngine.onAccWake(_telemetry.value, forceAfterSuspend = fromSuspendJump)
-            kotlinx.coroutines.delay(2_500L)
-            if (prefs.alwaysOnVoiceEnabled) alwaysOnVoiceWatcher.start()
-        }
+        scheduleStartupOrAccGreeting(isAccWake = true, fromSuspendJump = fromSuspendJump, sleptMsBeforeWake = sleptSnapshotMs)
     }
     private var lastKnownDtcCount = 0
     private lateinit var tripHistoryRepo: TripHistoryRepository
@@ -315,8 +371,9 @@ class ObdForegroundService : Service() {
             scope = serviceScope,
             onBargeInInterrupt = {
                 FadilMelodyHumEngine.stop()
-                // Dừng TTS đồng bộ ngay lập tức để isLikelySelfEcho KHÔNG chặn câu nói ngắt lời của chủ xe
+                // Dừng TTS đồng bộ & mở ngay cửa sổ hội thoại nối tiếp kiểu Gemini Live
                 ttsEngine.stopSpeakingByBargeIn()
+                voiceCoordinator.notifyBargeInTriggered()
                 mainHandler.post {
                     headlessVoice.onExternalBargeIn()
                     val owner = prefs.resolveActiveOwnerName(this@ObdForegroundService)
@@ -408,13 +465,19 @@ class ObdForegroundService : Service() {
                 addAction(Intent.ACTION_POWER_DISCONNECTED)
                 addAction(Intent.ACTION_SHUTDOWN)
                 addAction("com.syu.ms.acc_off")
+                addAction("com.syu.ms.power_off")
                 addAction("com.fyt.acc.off")
+                addAction("com.fyt.boot.ACCOFF")
+                addAction("com.android.fyt.acc.off")
                 addAction("android.intent.action.ACC_OFF")
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_POWER_CONNECTED)
                 addAction("com.syu.ms.acc_on")
+                addAction("com.syu.ms.power_on")
                 addAction("com.fyt.acc.on")
+                addAction("com.fyt.boot.ACCON")
+                addAction("com.android.fyt.acc.on")
                 addAction("android.intent.action.ACC_ON")
                 addAction("autochips.intent.action.QB_POWERON")
                 addAction("com.car.acc.on")
@@ -438,27 +501,20 @@ class ObdForegroundService : Service() {
             overlayController.updateMicState(AlwaysOnVoiceWatcher.MicVisualState.OFF)
         }
         OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, serviceScope)
-        serviceScope.launch {
-            val greetDelayMs = prefs.startupGreetingDelaySec.coerceIn(0, 30) * 1000L
-            if (greetDelayMs > 0L) kotlinx.coroutines.delay(greetDelayMs)
-            ttsEngine.triggerStandaloneStartupGreetingIfNeeded(_telemetry.value)
-            kotlinx.coroutines.delay(2_500L)
-            if (prefs.alwaysOnVoiceEnabled && !alwaysOnVoiceWatcher.isRunning()) {
-                promoteForegroundMicIfNeeded()
-                alwaysOnVoiceWatcher.start()
-            }
-        }
+        scheduleStartupOrAccGreeting(isAccWake = false, fromSuspendJump = false, sleptMsBeforeWake = -1L)
 
         // Vòng lặp thông minh OXPRO (1 giây/lần) + watchdog chống rớt mic chạy nền + phát hiện tỉnh dậy từ ngủ sâu ACC S3
+        // Dùng SystemClock.elapsedRealtime() thay vì currentTimeMillis() để miễn nhiễm hoàn toàn với nhảy giờ 4G/GPS!
         serviceScope.launch {
-            var lastLoopWallMs = System.currentTimeMillis()
+            var lastLoopElapsedMs = SystemClock.elapsedRealtime()
             var micWatchdogTicks = 0
             while (true) {
                 kotlinx.coroutines.delay(1000L)
                 val tickNow = System.currentTimeMillis()
-                val wallJumpMs = tickNow - lastLoopWallMs
-                lastLoopWallMs = tickNow
-                if (wallJumpMs >= 6_000L) {
+                val elapsedNow = SystemClock.elapsedRealtime()
+                val elapsedJumpMs = elapsedNow - lastLoopElapsedMs
+                lastLoopElapsedMs = elapsedNow
+                if (elapsedJumpMs >= 6_000L) {
                     mainHandler.post { handleAccWakeSequence(fromSuspendJump = true) }
                 }
                 micWatchdogTicks++

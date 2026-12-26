@@ -201,6 +201,7 @@ class TtsAlertEngine(
     private var pendingStandaloneGreeting = false
     private var pendingStandaloneData: TelemetryData? = null
     private var pendingRetrySpeech: String? = null
+    private var ttsInitRetryCount = 0
     private var rolloffReminderSpokenThisTrip = false
     private var lastSeatbeltSpokenMs = 0L
     private var lastDoorSpokenMs = 0L
@@ -235,7 +236,15 @@ class TtsAlertEngine(
     private var coldFogRemindedThisTrip = false
 
     override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) return
+        if (status != TextToSpeech.SUCCESS) {
+            isTtsReady = false
+            if ((pendingStandaloneGreeting || !pendingRetrySpeech.isNullOrBlank()) && ttsInitRetryCount < 3) {
+                ttsInitRetryCount++
+                mainHandler.postDelayed({ reinitTtsEngine() }, 3_000L)
+            }
+            return
+        }
+        ttsInitRetryCount = 0
         val engine = tts ?: return
         val langResult = engine.setLanguage(Locale("vi", "VN"))
         isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
@@ -244,6 +253,7 @@ class TtsAlertEngine(
         applyVoiceSettings()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                if (wasInterruptedByBargeIn) return
                 isSpeakingNow = true
                 lastSpokenStartMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(true)
@@ -377,20 +387,43 @@ class TtsAlertEngine(
      * ngay khi khởi động màn hình xe, kể cả khi chưa cắm hoặc chưa kết nối OBD2.
      */
     fun onAccSleep() {
-        accSleepTimeMs = System.currentTimeMillis()
+        if (accSleepTimeMs == 0L) {
+            accSleepTimeMs = System.currentTimeMillis()
+        }
+    }
+
+    /**
+     * Trả về thời gian đã ngủ ACC tính tới thời điểm mở khóa `wakeEventMs` (ms),
+     * hoặc -1L nếu chưa từng ghi nhận sự kiện tắt khóa trước đó.
+     */
+    fun peekElapsedSinceAccSleep(wakeEventMs: Long = System.currentTimeMillis()): Long {
+        val sleepAt = accSleepTimeMs
+        if (sleepAt <= 0L) return -1L
+        return (wakeEventMs - sleepAt).coerceAtLeast(0L)
     }
 
     /**
      * Gọi khi màn hình OXPRO X360 tỉnh dậy từ chế độ ngủ ACC (mở chìa khóa xe).
-     * Nếu xe vừa tắt khóa >= 15 giây (hoặc vừa khởi động mới) và chưa chào trong 60 giây gần nhất,
-     * tự động reset trạng thái chuyến và phát lời chào ngay mà không cần mở lại app.
+     * Chống nuốt lời chào khi đề nổ sụt áp chớp màn hình & chống chào lặp 2 lần liên tiếp.
+     * @return true nếu lời chào đã được phát (hoặc xếp hàng chờ TTS sẵn sàng).
      */
-    fun onAccWake(data: TelemetryData? = null, forceAfterSuspend: Boolean = false) {
-        if (!prefs.startupGreetingEnabled) return
+    fun onAccWake(
+        data: TelemetryData? = null,
+        forceAfterSuspend: Boolean = false,
+        sleptMsBeforeWake: Long = peekElapsedSinceAccSleep()
+    ): Boolean {
+        if (!prefs.startupGreetingEnabled) return false
         val now = System.currentTimeMillis()
-        val sleptLongEnough = forceAfterSuspend || accSleepTimeMs == 0L || (now - accSleepTimeMs >= 5_000L)
-        if (!sleptLongEnough) return
-        if (now - lastGreetingSpokenMs < 15_000L) return
+        val sleptLongEnough = when {
+            forceAfterSuspend -> true
+            sleptMsBeforeWake >= 5_000L -> true
+            // Nếu chưa từng chào chuyến này (khởi động nguội / mở dịch vụ lần đầu) thì cho phép chào ngay
+            !greetingSpokenThisTrip && sleptMsBeforeWake < 0L -> true
+            else -> false
+        }
+        if (!sleptLongEnough) return false
+        // Chống chào lặp 2 lần trong vòng 30 giây (trừ khi thực sự vừa ngủ sâu S3 trở lại)
+        if (lastGreetingSpokenMs > 0L && now - lastGreetingSpokenMs < 30_000L && !forceAfterSuspend) return false
         accSleepTimeMs = 0L
         greetingSpokenThisTrip = false
         maintenanceWarnedThisTrip = false
@@ -399,17 +432,26 @@ class TtsAlertEngine(
         wasDrivingEngineOn = false
         engineOffStreak = 0
         lastGreetingSpokenMs = 0L
-        triggerStandaloneStartupGreetingIfNeeded(data)
+        return triggerStandaloneStartupGreetingIfNeeded(data)
     }
 
-    fun triggerStandaloneStartupGreetingIfNeeded(data: TelemetryData? = null) {
-        if (!prefs.startupGreetingEnabled) return
+    fun triggerStandaloneStartupGreetingIfNeeded(data: TelemetryData? = null): Boolean {
+        if (!prefs.startupGreetingEnabled) return false
         val now = System.currentTimeMillis()
-        if (greetingSpokenThisTrip || now - lastGreetingSpokenMs < 120_000L) return
-        if (!isTtsReady) {
+        if (greetingSpokenThisTrip || (lastGreetingSpokenMs > 0L && now - lastGreetingSpokenMs < 120_000L)) return false
+        // Không nói đè khi đang nghe điện thoại
+        val audioMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        val btScoActive = runCatching { audioManager.isBluetoothScoOn }.getOrDefault(false)
+        if (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_RINGTONE ||
+            (audioMode == AudioManager.MODE_IN_COMMUNICATION && btScoActive)
+        ) {
+            return false
+        }
+        if (!isTtsReady || tts == null) {
             pendingStandaloneGreeting = true
             pendingStandaloneData = data
-            return
+            if (tts == null) reinitTtsEngine()
+            return false
         }
         greetingSpokenThisTrip = true
         lastGreetingSpokenMs = now
@@ -422,7 +464,10 @@ class TtsAlertEngine(
             ""
         }
         val fullMsg = if (reminderPart.isNotBlank()) "$greeting $reminderPart" else greeting
-        speak(fullMsg)
+        // Dùng force = true vì đã kiểm tra startupGreetingEnabled & cuộc gọi ở trên,
+        // tránh việc tắt ttsEnabled (cảnh báo OBD2) làm mất luôn lời chào mở khóa!
+        speak(fullMsg, force = true)
+        return true
     }
 
     fun evaluateAndAlert(data: TelemetryData): Pair<AlertLevel, String> {
@@ -1412,9 +1457,12 @@ class TtsAlertEngine(
         val spokenSet = lastSpokenNorm.split(' ').filter { it.length >= 2 && it !in stopWords }.toSet()
         val overlap = contentHeard.count { it in spokenSet }
         val ratio = overlap.toFloat() / contentHeard.size.toFloat()
-        val minRatio = if (wasInterruptedByBargeIn) 0.70f else 0.55f
-        return (contentHeard.size >= 2 && ratio >= minRatio) ||
-            (!wasInterruptedByBargeIn && contentHeard.size == 1 && overlap == 1 && elapsedSinceDone < 2_200L && heardWords.size <= 2)
+        if (wasInterruptedByBargeIn) {
+            // Người dùng vừa chủ động ngắt lời kiểu Gemini Live -> chỉ chặn nếu lặp nguyên đoạn dài từ loa (>= 3 từ nội dung & >= 80%)
+            return contentHeard.size >= 3 && ratio >= 0.80f
+        }
+        return (contentHeard.size >= 2 && ratio >= 0.55f) ||
+            (contentHeard.size == 1 && overlap == 1 && elapsedSinceDone < 2_200L && heardWords.size <= 2)
     }
 
     private fun foldSimple(input: String): String {

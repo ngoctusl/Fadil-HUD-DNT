@@ -411,6 +411,7 @@ class HeadlessVoiceAssistant(
 
     private fun handleSpokenText(spoken: String, isQueuedFollowUp: Boolean = false) {
         val reqId = requestSeq.incrementAndGet()
+        awaitingAsyncNetworkReply = false
         val telemetry = telemetryProvider()
         val trip = tripStatsProvider()
         val resolvedSpeaker = currentSpeakerName?.trim()?.takeIf { it.isNotBlank() }

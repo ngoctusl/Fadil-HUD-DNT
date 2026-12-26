@@ -103,6 +103,8 @@ class AlwaysOnVoiceWatcher(
 
     fun setPausedForTts(paused: Boolean) {
         if (paused) {
+            // Chặn callback onStart trễ từ câu TTS vừa bị người dùng ngắt lời (barge-in) làm khóa ngược mic
+            if ((System.currentTimeMillis() - lastBargeInMs) < 1_500L) return
             if (!pausedForTts) ttsStartedAtMs = System.currentTimeMillis()
             pausedForTts = true
             ttsMuteUntilMs = Long.MAX_VALUE
@@ -202,7 +204,8 @@ class AlwaysOnVoiceWatcher(
         var speechFrames = 0
         var silenceFrames = 0
         var bargeInStreak = 0
-        var ttsPeakEchoRms = 1400f
+        var ttsEchoRms = 240f
+        var ttsPauseFrames = 0
         var utterancePos = 0
         var lastVoicedUtterancePos = 0
         var zeroFramesStreak = 0
@@ -429,64 +432,109 @@ class AlwaysOnVoiceWatcher(
                 val inTtsGuard = pausedForTts || nowGuardMs < ttsMuteUntilMs
                 if (inTtsGuard) {
                     val ttsElapsedMs = nowGuardMs - ttsStartedAtMs
-                    // Trong 550ms đầu khi loa xe bắt đầu phát TTS -> đo đỉnh vang loa thật của xe (ttsPeakEchoRms) để phân biệt giọng chủ xe nói chen ngang
-                    if (pausedForTts && ttsElapsedMs < 550L) {
-                        if (ttsElapsedMs < 120L) {
-                            ttsPeakEchoRms = maxOf(650f, rms * 1.12f)
-                        } else if (rms > ttsPeakEchoRms) {
-                            ttsPeakEchoRms = rms
+                    // Trong 320ms đầu khi loa xe vừa phát TTS -> đo nền vang loa thực tế (KHÔNG áp sàn cứng 650 RMS gây điếc giọng thường trên OXPRO X360!)
+                    if (pausedForTts && ttsElapsedMs < 320L) {
+                        val floorRef = (noiseFloor * 1.35f).coerceAtLeast(90f)
+                        if (ttsElapsedMs < 96L) {
+                            ttsEchoRms = maxOf(floorRef, rms)
+                        } else {
+                            ttsEchoRms = (ttsEchoRms * 0.72f + maxOf(floorRef, rms) * 0.28f).coerceIn(floorRef, 3500f)
                         }
+                        ttsPauseFrames = 0
                         bargeInStreak = 0
                     }
 
-                    // Chế độ Chen ngang ngắt lời (bật mặc định): cho phép nói cắt lời ngay khi trợ lý đang đọc
-                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && ttsElapsedMs >= 550L) {
+                    // Chế độ Lắng nghe song công kiểu Gemini Live (bật mặc định): nghe chủ động khi đang trả lời & dừng đọc tức thì (~96-128ms) khi chủ xe cất tiếng
+                    if (pausedForTts && prefs.bargeInPriorityListenEnabled && ttsElapsedMs >= 320L) {
+                        // Khuếch đại mềm AGC trước khi đưa vào Silero VAD & preRing để bắt nhạy cả giọng nói bình thường/nhỏ trên mic OXPRO X360
+                        val bargeGain = when {
+                            farField && rms in 40f..950f -> (1200f / rms).coerceIn(1.0f, 2.6f)
+                            !farField && rms in 60f..950f -> (1100f / rms).coerceIn(1.0f, 2.0f)
+                            else -> 1.0f
+                        }
+                        if (bargeGain > 1.05f) {
+                            for (i in 0 until read) {
+                                val boosted = speechBuf[i].toFloat() * bargeGain
+                                speechBuf[i] = boosted.toInt()
+                                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                            }
+                        }
+
                         System.arraycopy(speechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
                         preRingIdx = (preRingIdx + 1) % preRingCount
                         if (preRingFilled < preRingCount) preRingFilled++
 
                         val bargeProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
-                        // Ngưỡng cắt lời thân thiện giọng nhỏ: vượt đỉnh vang loa TTS (>= 1.35x) & >= 520 RMS trong ~160ms liên tiếp
-                        val bargeRmsThreshold = maxOf(520f, ttsPeakEchoRms * 1.35f, noiseFloor * 2.1f)
-                        val isStrongUserVoice = rms >= bargeRmsThreshold && (bargeProb == null || bargeProb >= 0.56f)
+                        val minBargeRms = if (farField) {
+                            maxOf(130f, noiseFloor * 1.60f)
+                        } else {
+                            maxOf(200f, noiseFloor * 1.80f)
+                        }
+                        val overEchoThreshold = maxOf(minBargeRms, ttsEchoRms * 1.22f)
+                        val inTtsBreathGap = rms < ttsEchoRms * 0.65f
+                        if (inTtsBreathGap) {
+                            ttsPauseFrames = (ttsPauseFrames + 1).coerceAtMost(20)
+                        }
+
+                        val isFastBreathInterrupt = ttsPauseFrames >= 2 &&
+                            rms >= minBargeRms &&
+                            (bargeProb != null && bargeProb >= 0.52f)
+                        val isOverSpeechInterrupt = rms >= overEchoThreshold &&
+                            (bargeProb == null || bargeProb >= 0.48f)
+                        val isStrongUserVoice = isOverSpeechInterrupt || isFastBreathInterrupt
+
                         if (isStrongUserVoice) {
                             bargeInStreak++
                         } else {
-                            if (rms > ttsPeakEchoRms && rms < 4500f) {
-                                ttsPeakEchoRms = ttsPeakEchoRms * 0.90f + rms * 0.10f
+                            // Cập nhật thích nghi biên độ vang loa TTS (cả tăng lẫn giảm mượt khi TTS nghỉ lấy hơi giữa câu)
+                            val floorRef = (noiseFloor * 1.25f).coerceAtLeast(85f)
+                            ttsEchoRms = if (rms > ttsEchoRms && rms < 3800f) {
+                                (ttsEchoRms * 0.90f + rms * 0.10f).coerceIn(floorRef, 3500f)
+                            } else {
+                                (ttsEchoRms * 0.94f + maxOf(floorRef, rms) * 0.06f).coerceIn(floorRef, 3500f)
                             }
+                            if (!inTtsBreathGap) ttsPauseFrames = 0
                             bargeInStreak = (bargeInStreak - 1).coerceAtLeast(0)
                         }
 
-                        if (bargeInStreak >= 5) {
+                        val isVeryClearInterrupt = (bargeProb != null && bargeProb >= 0.68f && rms >= overEchoThreshold * 1.12f) || isFastBreathInterrupt
+                        val requiredFrames = if (isVeryClearInterrupt) 3 else 4 // ~96ms - 128ms phản hồi tức thì kiểu Gemini Live
+                        if (bargeInStreak >= requiredFrames) {
                             lastBargeInMs = nowGuardMs
                             pausedForTts = false
                             ttsMuteUntilMs = 0L
                             bargeInStreak = 0
+                            ttsPauseFrames = 0
                             onBargeInInterrupt()
                             inSpeech = true
                             speechFrames = 4
                             silenceFrames = 0
                             maxSileroProbInUtterance = maxOf(0.80f, bargeProb ?: 0.80f)
                             musicSeenInUtterance = musicActive
-                            utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
+                            // Chỉ lấy 6 khung gần nhất (~192ms) để cắt bỏ phần vang loa TTS cũ ở đầu câu ngắt lời
+                            utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf, maxFrames = 6)
                             lastVoicedUtterancePos = utterancePos
                             preRingFilled = 0
                             reportMicState(MicVisualState.LISTENING)
-                            emitMicLevel(0.8f, force = true)
+                            emitMicLevel(0.85f, force = true)
                             continue
                         }
-                        val liveDuringTts = if (rms > ttsPeakEchoRms * 1.15f) ((rms - ttsPeakEchoRms) / 1500f).coerceIn(0.05f, 0.5f) else 0f
+                        val liveDuringTts = if (rms > ttsEchoRms * 1.05f) {
+                            ((rms - ttsEchoRms) / (ttsEchoRms * 1.2f + 350f)).coerceIn(0.08f, 0.65f)
+                        } else {
+                            0f
+                        }
                         emitMicLevel(liveDuringTts)
                         continue
                     }
 
-                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS + 350ms đuôi vang -> TUYỆT ĐỐI không tự nghe lại mình hay tự cắt tiếng
+                    // Xả sạch bộ đệm vòng & trạng thái VAD trong suốt lúc loa xe đang phát TTS (nếu tắt chen ngang) + 350ms đuôi vang
                     if (inSpeech || preRingFilled > 0 || speechFrames > 0) {
                         resetCapture()
                         sileroVad.resetState()
                     }
                     bargeInStreak = 0
+                    ttsPauseFrames = 0
                     emitMicLevel(0f)
                     continue
                 }
@@ -793,11 +841,14 @@ class AlwaysOnVoiceWatcher(
         ring: Array<ShortArray>,
         ringIdx: Int,
         filled: Int,
-        dst: ShortArray
+        dst: ShortArray,
+        maxFrames: Int = ring.size
     ): Int {
         var pos = 0
-        val start = if (filled < ring.size) 0 else ringIdx
-        for (i in 0 until filled) {
+        val count = filled.coerceAtMost(maxFrames).coerceAtLeast(0)
+        val oldest = if (filled < ring.size) 0 else ringIdx
+        val start = (oldest + (filled - count)) % ring.size
+        for (i in 0 until count) {
             val frame = ring[(start + i) % ring.size]
             val len = frame.size.coerceAtMost(dst.size - pos)
             if (len > 0) {
@@ -847,8 +898,8 @@ class AlwaysOnVoiceWatcher(
     }
 
     companion object {
-        private const val END_OF_SPEECH_SILENCE_FRAMES = 30 // ~0.96s im lặng cho câu ngắn/lệnh tự nhiên -> phản hồi nhạy tức thì
-        private const val END_OF_SPEECH_SILENCE_LONG_FRAMES = 38 // ~1.22s im lặng cho câu kể/hỏi dài -> không cắt ngang khi lấy hơi
+        private const val END_OF_SPEECH_SILENCE_FRAMES = 22 // ~0.70s im lặng cho câu ngắn/lệnh tự nhiên -> phản xạ gọn như Gemini Live
+        private const val END_OF_SPEECH_SILENCE_LONG_FRAMES = 28 // ~0.90s im lặng cho câu kể/hỏi dài -> không cắt ngang khi lấy hơi
         private const val MIN_VOICED_FRAMES = 5             // ~160ms giọng nói tối thiểu -> bắt nhạy từ gọi ngắn ("Fadil", "Con vợ")
         private const val TRIGGER_COOLDOWN_MS = 1_200L
         private const val UNIFIED_COOLDOWN_MS = 350L

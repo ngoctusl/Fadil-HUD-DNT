@@ -46,6 +46,7 @@ class VoiceConversationCoordinator(
     private var lastStrangerAskMs = 0L
     private var lastNonOwnerReminderMs = 0L
     @Volatile private var lastAssistantReplyMs = 0L
+    @Volatile private var lastBargeInMs = 0L
     private var lastUnclearAskMs = 0L
 
     private fun resolveOwnerLabel(owner: SpeakerVoiceprintStore.VoiceProfile? = voiceprintStore.getOwnerProfile()): String {
@@ -57,10 +58,19 @@ class VoiceConversationCoordinator(
      * Gia hạn cửa sổ hội thoại nối tiếp (25s) tính từ thời điểm Fadil VỪA ĐỌC XONG câu trả lời,
      * tránh trường hợp câu trả lời dài 15-20s làm hết thời gian nghe tiếp trước khi chủ xe kịp đáp.
      */
+    fun notifyBargeInTriggered() {
+        synchronized(stateLock) {
+            val now = System.currentTimeMillis()
+            lastBargeInMs = now
+            // Mở ngay cửa sổ hội thoại nối tiếp 25s kể cả khi ngắt lời lúc chào mở khóa hoặc bài đọc dài > 60s
+            lastAssistantReplyMs = now
+        }
+    }
+
     fun notifyAssistantSpeechEnded() {
         synchronized(stateLock) {
             val now = System.currentTimeMillis()
-            if (lastAssistantReplyMs > 0L && (now - lastAssistantReplyMs) <= 60_000L) {
+            if (lastAssistantReplyMs > 0L && (now - lastAssistantReplyMs) <= 120_000L) {
                 lastAssistantReplyMs = now
             }
         }
@@ -268,6 +278,15 @@ class VoiceConversationCoordinator(
             }
         }
 
+        val justBargedIn = (now - lastBargeInMs) <= 8_000L
+        if ((justBargedIn || inFollowUpWindow) && isStopAssistantPhrase(cleanedText)) {
+            // Người dùng vừa ngắt lời để bảo dừng ("Thôi", "Dừng lại", "Đủ rồi", "Im đi") -> giữ im lặng gọn gàng như Gemini Live!
+            lastAssistantReplyMs = 0L
+            lastBargeInMs = 0L
+            onUiUpdate("🤫 Đã dừng đọc", "Dạ em dừng rồi ạ.", 2_000L)
+            return true
+        }
+
         val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
         val isRecognizedOwnerOrSingleDriver = (effectiveProfile?.isOwner == true) || (owner == null)
         // Nếu người dùng vừa gọi tên xe hoặc đang trò chuyện 25s mà câu nghe bị cụt lủn / nhiễu -> hỏi lại tự nhiên
@@ -405,6 +424,12 @@ class VoiceConversationCoordinator(
             candidateName = null
             stateUpdatedMs = 0L
         }
+    }
+
+    private fun isStopAssistantPhrase(text: String): Boolean {
+        val f = foldVi(text)
+        if (f.isBlank()) return false
+        return f in STOP_ASSISTANT_PHRASES
     }
 
     private fun isDirectCarOrMediaCommand(text: String): Boolean {
@@ -584,6 +609,13 @@ class VoiceConversationCoordinator(
         private val REGEX_LEADING_GREETING = Regex("""^(?i)(ơi|này|nhé|nha|ạ|à|ê|alo|a lô|chào|hey|hi)(?![\p{L}\p{N}])[\s,.:;!?]*""")
         private val REGEX_TRAILING_PARTICLE = Regex("""(?i)(?<![\p{L}\p{N}])(ơi|à|ạ)$""")
         private val REGEX_NAME_NOISE = Regex("""(?i)(?<![\p{L}\p{N}])(nhé|nha|nhỉ|đi|ạ|em ơi|fadil|pha điu)(?![\p{L}\p{N}])""")
+        private val STOP_ASSISTANT_PHRASES = setOf(
+            "thoi", "thoi di", "thoi nhe", "thoi nha", "thoi dung", "thoi dung noi", "thoi dung noi nua",
+            "dung", "dung lai", "dung doc", "dung noi", "dung noi nua", "ngung", "ngung noi", "ngung doc",
+            "im", "im di", "im lang", "im nao", "tat tieng", "tat loa",
+            "du roi", "ok du roi", "duoc roi", "ok duoc roi", "thoi duoc roi",
+            "khong can nua", "khong can dau", "thoi khong can", "cam on du roi"
+        )
         private val REGEX_NAME_PUNCT = Regex("""[,.:;!?"]+""")
         private val NAME_PREFIX_REGEXES = listOf(
             "gọi vị khách này là", "gọi người đó là", "sửa lại thành",
