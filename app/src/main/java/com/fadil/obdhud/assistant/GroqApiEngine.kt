@@ -83,7 +83,7 @@ object GroqApiEngine {
         }
 
         val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
-        val systemPrompt = buildCarSystemPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
+        val systemPrompt = buildCarSystemPrompt(context, prefs, driver, telemetry, tripStats)
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm().takeLast(8)
 
         val messages = JSONArray().apply {
@@ -265,117 +265,67 @@ object GroqApiEngine {
         context: Context,
         prefs: PrefsManager,
         driver: String,
-        userSpoken: String,
         telemetry: TelemetryData?,
         tripStats: TripStats?
     ): String {
         val self = PrefsManager.selfPronounFor(driver)
-        val intent = OxproSystemController.classifyAiContextIntent(userSpoken)
         val cal = Calendar.getInstance()
-        val dayName = when (cal.get(Calendar.DAY_OF_WEEK)) {
-            Calendar.SUNDAY -> "Chủ nhật"
-            Calendar.MONDAY -> "Thứ Hai"
-            Calendar.TUESDAY -> "Thứ Ba"
-            Calendar.WEDNESDAY -> "Thứ Tư"
-            Calendar.THURSDAY -> "Thứ Năm"
-            Calendar.FRIDAY -> "Thứ Sáu"
-            else -> "Thứ Bảy"
-        }
-        val dateStr = String.format(
-            Locale.US,
-            "%s %02d/%02d/%04d %02d:%02d",
-            dayName,
-            cal.get(Calendar.DAY_OF_MONTH),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.HOUR_OF_DAY),
-            cal.get(Calendar.MINUTE)
-        )
-        // Gói lõi siêu gọn (luôn có): ngày giờ, GPS, tốc độ, cảnh báo bất thường
-        val carParts = mutableListOf("Thời gian $dateStr")
-        val locCtx = OnlineQuickLookupEngine.getCompactLocationForAi(context)
-        if (locCtx.isNotBlank()) carParts.add("Vị trí xe: $locCtx")
-
-        val hasAbnormalTelemetry = telemetry != null && (
-            (telemetry.coolantTempC ?: 0) >= 103 ||
-            (telemetry.voltageV?.let { it in 4.0..11.8 || it >= 15.0 } == true) ||
-            (telemetry.fuelLevelPct?.let { it in 1..15 } == true) ||
-            telemetry.activeAlertText.isNotBlank()
-        )
+        val timeStr = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val carParts = mutableListOf("Giờ $timeStr")
         if (telemetry != null) {
             telemetry.speedKmh?.let { carParts.add("Tốc độ $it km/h") }
-            if (intent.needsVehicleTech || hasAbnormalTelemetry) {
-                telemetry.rpm?.let { carParts.add("RPM $it") }
-                telemetry.coolantTempC?.let { carParts.add("Nước mát $it°C") }
-                telemetry.voltageV?.takeIf { it > 4.0 }?.let { carParts.add(String.format(Locale.US, "Ắc quy %.1fV", it)) }
-                telemetry.fuelLevelPct?.let { carParts.add("Xăng $it%") }
-                telemetry.altitudeM?.let { carParts.add("Cao độ ${it}m") }
-                carParts.add("Sức khỏe xe ${telemetry.vehicleHealthScore}/100")
-            }
+            telemetry.rpm?.let { carParts.add("RPM $it") }
+            telemetry.coolantTempC?.let { carParts.add("Nước mát $it°C") }
+            telemetry.voltageV?.takeIf { it > 4.0 }?.let { carParts.add(String.format(Locale.US, "Ắc quy %.1fV", it)) }
+            telemetry.fuelLevelPct?.let { carParts.add("Xăng $it%") }
+            telemetry.altitudeM?.let { carParts.add("Cao độ ${it}m") }
+            carParts.add("Sức khỏe xe ${telemetry.vehicleHealthScore}/100")
         }
-        if (intent.needsVehicleTech && tripStats != null && tripStats.distanceKm > 0.05) {
+        if (tripStats != null && tripStats.distanceKm > 0.05) {
             carParts.add(String.format(Locale.US, "Chuyến %.1fkm (%d phút)", tripStats.distanceKm, tripStats.durationSec / 60))
         }
-        if (intent.needsAppControl) {
-            val oxproCtx = runCatching { OxproSystemController.buildCompactContextForAi(context) }.getOrDefault("")
-            if (oxproCtx.isNotBlank()) carParts.add("Đầu OXPRO: $oxproCtx")
-            runCatching {
-                val upSt = com.fadil.obdhud.updater.AppUpdater.state.value
-                val curV = com.fadil.obdhud.BuildConfig.VERSION_NAME
-                val upText = when (upSt.phase) {
-                    com.fadil.obdhud.updater.UpdatePhase.DOWNLOADING -> "App v$curV (đang tải v${upSt.release?.versionName ?: ""} ${upSt.progressPercent}%)"
-                    com.fadil.obdhud.updater.UpdatePhase.READY_TO_INSTALL -> "App v$curV (đã tải xong v${upSt.release?.versionName ?: ""}, sẵn sàng cài đặt)"
-                    com.fadil.obdhud.updater.UpdatePhase.AVAILABLE -> "App v$curV (có bản mới v${upSt.release?.versionName ?: ""})"
-                    else -> "App v$curV"
-                }
-                carParts.add(upText)
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            if (am != null) {
+                val vCur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                val vMax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val vPct = ((vCur * 100f) / vMax).toInt().coerceIn(0, 100)
+                carParts.add("Âm lượng loa $vCur/$vMax ($vPct%)")
             }
-            val installedApps = runCatching { CarAppLauncher.getCompactInstalledAppList(context, 25) }.getOrDefault("")
-            if (installedApps.isNotBlank()) carParts.add("App đang cài: $installedApps")
-        } else {
-            runCatching { OxproSystemController.getCurrentForegroundApp(context) }
-                .getOrNull()?.let { carParts.add("Đang mở ${it.second}") }
-        }
-        val extSnap = runCatching {
-            OxproSystemController.buildExtendedLiveSnapshotForAi(context, prefs, telemetry, intent)
-        }.getOrDefault("")
-        if (extSnap.isNotBlank()) carParts.add(extSnap)
-
-        if (intent.needsLocationOrWeather) {
-            val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
-            if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
-        }
-        if (intent.needsMemory || intent.needsDocsOrReminder || intent.needsLocationOrWeather) {
-            runCatching {
-                val mem = CompanionMemoryStore(context)
-                val likes = mem.getUserLikes().takeLast(5)
-                val notes = mem.getQuickNotes().takeLast(4)
-                val dest = mem.getRecentDestination()
-                if (!dest.isNullOrBlank()) carParts.add("Điểm đến gần đây: $dest")
-                if (likes.isNotEmpty()) carParts.add("Sở thích: ${likes.joinToString(", ")}")
-                if (notes.isNotEmpty()) carParts.add("Lời dặn: ${notes.joinToString("; ")}")
+            val bRaw = android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
+            if (bRaw >= 0) {
+                val bPct = ((bRaw * 100f) / 255f).toInt().coerceIn(0, 100)
+                carParts.add("Độ sáng màn hình $bPct%")
             }
         }
+        runCatching {
+            val upSt = com.fadil.obdhud.updater.AppUpdater.state.value
+            val curV = com.fadil.obdhud.BuildConfig.VERSION_NAME
+            val upText = when (upSt.phase) {
+                com.fadil.obdhud.updater.UpdatePhase.DOWNLOADING -> "App v$curV (đang tải v${upSt.release?.versionName ?: ""} ${upSt.progressPercent}%)"
+                com.fadil.obdhud.updater.UpdatePhase.READY_TO_INSTALL -> "App v$curV (đã tải xong v${upSt.release?.versionName ?: ""}, sẵn sàng cài đặt)"
+                com.fadil.obdhud.updater.UpdatePhase.AVAILABLE -> "App v$curV (có bản mới v${upSt.release?.versionName ?: ""})"
+                else -> "App v$curV"
+            }
+            carParts.add(upText)
+        }
+        val weather = OnlineQuickLookupEngine.getCompactWeatherForAi()
+        if (weather.isNotBlank()) carParts.add("Thời tiết: $weather")
+        val installedApps = runCatching { CarAppLauncher.getCompactInstalledAppList(context, 25) }.getOrDefault("")
+        if (installedApps.isNotBlank()) carParts.add("Các ứng dụng đang cài trên màn hình: $installedApps")
 
         val activeCar = CarKnowledgeRepository.getActiveCar(context)
-        val carSpecLine = if (intent.needsVehicleTech) {
-            "Thông số chuẩn xe: ${activeCar.fuelType}, nắp xăng ${activeCar.fuelCapSide}, bình ${activeCar.tankLiters}, lốp ${activeCar.tirePressureBar}, dầu ${activeCar.engineOilSpec}, hộp số ${activeCar.transmissionType}. "
-        } else ""
-        val cmdGuide = if (intent.needsAppControl || intent.needsLocationOrWeather) {
-            "Nếu người lái muốn mở/đóng app, dẫn đường, nghe nhạc hoặc điều khiển OXPRO, trả lời ngắn rồi gắn 1-2 thẻ lệnh cuối câu (chỉ ghi 2-5 từ khóa gọn, KHÔNG chép cả câu): " +
-                "[CMD:VIETMAP:địa điểm], [CMD:MAP:địa điểm], [CMD:ZING:từ khóa nhạc], [CMD:YT:từ khóa], [CMD:CAM360:], [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], " +
-                "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN|VOL_SET:mức_số], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:OXPRO:HOME|BACK|SPLIT|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM]."
-        } else {
-            "Nếu người lái có ý muốn dẫn đường/nghe nhạc/lưu ghi chú, gắn thẻ cuối câu: [CMD:VIETMAP:địa điểm], [CMD:MAP:địa điểm], [CMD:ZING:nhạc], [CMD:YT:video], [CMD:NOTE:nội dung]."
-        }
-
-        return "Bạn là trợ lý giọng nói tiếng Việt trên ô tô ${activeCar.name} (đầu OXPRO X360). " +
-            carSpecLine +
-            "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG markdown, KHÔNG emoji, KHÔNG <think>. " +
-            (if (prefs.simpleBeginnerModeEnabled) "Chủ xe không rành kỹ thuật: dùng từ đời thường, tránh thuật ngữ OBD2/ECT/STFT trừ khi được hỏi kỹ. " else "") +
-            "Dữ liệu hiện tại: ${carParts.joinToString(", ")}. " +
-            "QUY TẮC BẮT BUỘC: KHÔNG BAO GIỜ hỏi ngược lại chủ xe hoặc nói 'chưa có vị trí / chưa biết thông số' với dữ liệu hệ thống đã có. Khi cần tìm địa điểm gần nhất hay dẫn đường (kể cả ASR nghe nhầm như 'cái xăng' = 'cây xăng'), KHÔNG từ chối — báo đang mở bản đồ ngay và gắn [CMD:VIETMAP:địa điểm] hoặc [CMD:MAP:địa điểm]. " +
-            "Tự hiểu lỗi chính tả ASR ('cái xăng' = cây xăng, 'việt mép' = Vietmap Live, 'rinh mp3' = Zing MP3, 'iu túp' = YouTube). " +
-            cmdGuide
+        return "Bạn là trợ lý giọng nói tiếng Việt trên ô tô ${activeCar.name} (màn hình OXPRO X360). " +
+            "Thông số chuẩn xe hiện tại: ${activeCar.fuelType}, nắp bình xăng ${activeCar.fuelCapSide}, bình ${activeCar.tankLiters}, lốp ${activeCar.tirePressureBar}, dầu ${activeCar.engineOilSpec}, hộp số ${activeCar.transmissionType}. Luôn bám sát dòng xe này trừ khi người lái hỏi xe khác, và nhớ nối mạch hội thoại tự nhiên với các câu trước đó. " +
+            "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG dùng markdown, KHÔNG dùng emoji, KHÔNG viết suy luận <think>. " +
+            (if (prefs.simpleBeginnerModeEnabled) "Chủ xe không rành kỹ thuật ô tô: dùng tiếng Việt đời thường dễ hiểu, KHÔNG dùng thuật ngữ kỹ thuật như ECT, OBD2, STFT, LTFT, MAP, Mode 03 trừ khi được hỏi kỹ; nếu có sự cố luôn trả lời theo 3 bước ngắn: đi tiếp được không, 1 việc làm ngay, và gợi ý tìm gara hoặc cây xăng. " else "") +
+            "Dữ liệu xe hiện tại: ${carParts.joinToString(", ")}. " +
+            "Khi nhận dạng giọng nói có lỗi chính tả tiếng Việt, hãy tự suy luận đúng ý (ví dụ: 'à line', 'việt mép', 'biệt mép' là Vietmap Live; 'dinh em m p ba', 'rinh mp3' là Zing MP3; 'iu túp' là YouTube). " +
+            "Nếu người lái muốn mở app, dẫn đường, nghe nhạc hoặc đóng app trên đầu OXPRO, hãy trả lời tự nhiên ngắn gọn rồi gắn 1 đến 2 thẻ lệnh cuối câu (bên trong thẻ CHỈ ghi tên địa điểm hoặc tên bài/thể loại thật gọn 2-5 từ, TUYỆT ĐỐI KHÔNG chép cả câu nói của người lái vào thẻ!): " +
+            "[CMD:VIETMAP:địa điểm] (dẫn đường bằng Vietmap Live), [CMD:MAP:địa điểm] (dẫn đường bằng Google Maps), " +
+            "[CMD:ZING:từ khóa nhạc] (phát nhạc ẩn trên Zing MP3), [CMD:YT:từ khóa] (mở nhạc/video trên YouTube), " +
+            "[CMD:CAM360:] (mở Camera 360), [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], " +
+            "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN|VOL_SET:mức_số], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], " +
+            "[CMD:OXPRO:HOME|BACK|SPLIT|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM]."
     }
 }

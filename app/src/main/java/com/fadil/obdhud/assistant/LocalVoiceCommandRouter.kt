@@ -526,18 +526,12 @@ object LocalVoiceCommandRouter {
         // 5. Dẫn đường & tìm địa điểm gần đây thông minh (ƯU TIÊN Vietmap Live -> Google Maps)
         val wantsGoogleMapsExplicit = lower.contains("google map") || lower.contains("gú gồ") || lower.contains("gu gồ")
         val wantsVietmapExplicit = lower.contains("vietmap") || lower.contains("việt map")
-        val hasNearbyCue = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) }
-        val isFuelMetaQuestion = listOf("giá xăng", "xăng gì", "xăng nào", "mấy lít", "bao nhiêu lít", "lần đổ", "tiền xăng").any { lower.contains(it) }
-        val isNearbySearch = hasNearbyCue && (
+        val isNearbySearch = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) } &&
             listOf(
                 "quán ăn", "nhà hàng", "quán phở", "quán cơm", "cà phê", "cafe", "trà sữa",
-                "cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil",
-                "trạm sạc", "sạc điện", "gara", "sửa xe", "rửa xe", "vá lốp", "vá vỏ", "lốp",
-                "bệnh viện", "phòng khám", "hiệu thuốc", "nhà thuốc", "tiệm thuốc",
-                "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "trạm dừng", "nhà vệ sinh", "chợ", "siêu thị"
-            ).any { lower.contains(it) } ||
-            (lower.contains("xăng") && !isFuelMetaQuestion)
-        )
+                "cây xăng", "trạm xăng", "đổ xăng", "gara", "sửa xe", "rửa xe", "lốp",
+                "bệnh viện", "hiệu thuốc", "nhà thuốc", "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "chợ", "siêu thị"
+            ).any { lower.contains(it) }
         val isSavedHomeOrWorkShortcut = listOf(
             "về nhà thôi", "dẫn đường về nhà", "chỉ đường về nhà",
             "đi làm thôi", "dẫn đường đến cơ quan", "chỉ đường đến cơ quan", "dẫn đường đến trường"
@@ -552,29 +546,7 @@ object LocalVoiceCommandRouter {
             ).any { lower.contains(it) })
 
         if (isNavIntent) {
-            val canonicalNearbyDest = if (isNearbySearch) when {
-                listOf("cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil").any { lower.contains(it) } ||
-                    (lower.contains("xăng") && !isFuelMetaQuestion) -> "cây xăng"
-                listOf("trạm sạc", "sạc điện").any { lower.contains(it) } -> "trạm sạc xe điện"
-                listOf("vá lốp", "vá vỏ", "lốp").any { lower.contains(it) } -> "vá lốp ô tô"
-                listOf("rửa xe").any { lower.contains(it) } -> "rửa xe ô tô"
-                listOf("gara", "sửa xe").any { lower.contains(it) } -> "gara sửa xe"
-                listOf("quán phở").any { lower.contains(it) } -> "quán phở"
-                listOf("quán cơm").any { lower.contains(it) } -> "quán cơm"
-                listOf("cà phê", "cafe").any { lower.contains(it) } -> "quán cà phê"
-                listOf("trà sữa").any { lower.contains(it) } -> "trà sữa"
-                listOf("quán ăn", "nhà hàng").any { lower.contains(it) } -> "quán ăn"
-                listOf("bệnh viện", "phòng khám").any { lower.contains(it) } -> "bệnh viện"
-                listOf("nhà thuốc", "hiệu thuốc", "tiệm thuốc").any { lower.contains(it) } -> "nhà thuốc"
-                listOf("atm", "ngân hàng").any { lower.contains(it) } -> "cây ATM"
-                listOf("bãi đỗ").any { lower.contains(it) } -> "bãi đỗ xe"
-                listOf("trạm dừng").any { lower.contains(it) } -> "trạm dừng nghỉ"
-                listOf("nhà nghỉ", "khách sạn").any { lower.contains(it) } -> "khách sạn"
-                listOf("siêu thị").any { lower.contains(it) } -> "siêu thị"
-                listOf("chợ").any { lower.contains(it) } -> "chợ"
-                else -> null
-            } else null
-            val dest = canonicalNearbyDest ?: extractQuery(
+            val dest = extractQuery(
                 text,
                 listOf(
                     "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy",

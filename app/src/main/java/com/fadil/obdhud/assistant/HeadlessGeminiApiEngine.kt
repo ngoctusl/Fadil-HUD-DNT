@@ -146,15 +146,7 @@ object HeadlessGeminiApiEngine {
     ): String {
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val timeStr = String.format(
-            Locale.US,
-            "%02d:%02d ngày %02d/%02d/%04d",
-            hour,
-            cal.get(Calendar.MINUTE),
-            cal.get(Calendar.DAY_OF_MONTH),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.YEAR)
-        )
+        val timeStr = String.format(Locale.US, "%02d:%02d", hour, cal.get(Calendar.MINUTE))
         val dayName = when (cal.get(Calendar.DAY_OF_WEEK)) {
             Calendar.SUNDAY -> "Chủ nhật"
             Calendar.MONDAY -> "thứ Hai"
@@ -178,57 +170,35 @@ object HeadlessGeminiApiEngine {
             spd < 75 -> "xe đang chạy đều ($spd km/h)"
             else -> "xe đang chạy nhanh/cao tốc ($spd km/h)"
         }
-        val intent = OxproSystemController.classifyAiContextIntent(currentSpoken)
-        val hasAbnormalTelemetry = telemetry != null && (
-            (telemetry.coolantTempC ?: 0) >= 103 ||
-            (telemetry.voltageV?.let { it in 4.0..11.8 || it >= 15.0 } == true) ||
-            (telemetry.fuelLevelPct?.let { it in 1..15 } == true) ||
-            telemetry.activeAlertText.isNotBlank()
-        )
         val mem = CompanionMemoryStore(context)
-        val includeMem = intent.needsMemory || intent.needsDocsOrReminder || intent.needsLocationOrWeather
-        val likes = if (includeMem) mem.getUserLikes().takeLast(5) else emptyList()
-        val notes = if (includeMem) mem.getQuickNotes().takeLast(4) else emptyList()
-        val dest = if (includeMem) mem.getRecentDestination() else null
+        val likes = mem.getUserLikes().takeLast(5)
+        val notes = mem.getQuickNotes().takeLast(4)
+        val dest = mem.getRecentDestination()
 
         val vitals = buildList {
-            if (intent.needsVehicleTech || hasAbnormalTelemetry) {
-                telemetry?.speedKmh?.let { add("tốc độ $it km/h") }
-                telemetry?.coolantTempC?.let { add("nước làm mát $it°C") }
-                telemetry?.fuelLevelPct?.let { add("xăng còn $it%") }
-                telemetry?.voltageV?.takeIf { it > 5.0 }?.let { add("ắc quy ${String.format(Locale.US, "%.1f", it)}V") }
-                telemetry?.rpm?.takeIf { it > 0 }?.let { add("vòng tua $it rpm") }
-                telemetry?.altitudeM?.let { add("độ cao $it m") }
-                telemetry?.ecoScore?.let { add("điểm Eco $it/100") }
-                tripStats?.distanceKm?.takeIf { it >= 0.3 }?.let { add("đã chạy ${String.format(Locale.US, "%.1f", it)} km") }
-            }
+            telemetry?.speedKmh?.let { add("tốc độ $it km/h") }
+            telemetry?.coolantTempC?.let { add("nước làm mát $it°C") }
+            telemetry?.fuelLevelPct?.let { add("xăng còn $it%") }
+            telemetry?.voltageV?.takeIf { it > 5.0 }?.let { add("ắc quy ${String.format(Locale.US, "%.1f", it)}V") }
+            telemetry?.rpm?.takeIf { it > 0 }?.let { add("vòng tua $it rpm") }
+            telemetry?.altitudeM?.let { add("độ cao $it m") }
+            telemetry?.ecoScore?.let { add("điểm Eco $it/100") }
+            tripStats?.distanceKm?.takeIf { it >= 0.3 }?.let { add("đã chạy ${String.format(Locale.US, "%.1f", it)} km") }
         }
 
         return buildString {
-            val activeCar = com.fadil.obdhud.data.CarKnowledgeRepository.getActiveCar(context)
-            append("Bạn là Fadil — người bạn đồng hành bằng giọng nói trên chiếc ${activeCar.name}. ")
-            if (intent.needsVehicleTech) {
-                append("Thông số chuẩn xe hiện tại: ${activeCar.fuelType}, nắp bình xăng ${activeCar.fuelCapSide}, bình ${activeCar.tankLiters}, lốp ${activeCar.tirePressureBar}, dầu ${activeCar.engineOilSpec}, hộp số ${activeCar.transmissionType}. ")
-            }
+            append("Bạn là Fadil — người bạn đồng hành bằng giọng nói trên chiếc VinFast Fadil 2019 màu đỏ. ")
             val selfPronoun = PrefsManager.selfPronounFor(driver)
             append("Bạn xưng '$selfPronoun', LUÔN gọi người đang nói đúng tên là '$driver' (tuyệt đối không gọi nhầm thành 'bạn', 'quý khách' hay đại từ khác). ")
             append("Phong cách: nói chuyện tự nhiên, ấm áp, thông minh, dí dỏm nhẹ nhàng như một người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
             append("Tránh mở đầu lặp lại bằng 'Dạ...' ở mọi câu — biến hóa tự nhiên giữa 'Ừm', 'À', 'Ồ', 'Nghe hay đấy', 'Chuẩn luôn' hoặc vào thẳng ý chính; bắt nhịp cảm xúc người nói và có thể gợi nhẹ 1 câu tiếp nối ngắn gọn khi đang tán gẫu để giữ mạch trò chuyện. ")
             append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi đọc thơ, ca dao hoặc sáng tác thơ (4 đến 8 câu), LUÔN xuống dòng rõ ràng sau mỗi câu thơ để bộ đọc tự động nhận diện vần nhịp và bật nhạc đệm êm. ")
             append("Bối cảnh hiện tại: $periodName $dayName lúc $timeStr, $drivingState. ")
-            val locCtx = OnlineQuickLookupEngine.getCompactLocationForAi(context)
-            if (locCtx.isNotBlank()) append("Vị trí GPS thực tế của xe: $locCtx. ")
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
-            if (intent.needsAppControl || intent.needsVehicleTech) {
-                val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
-                if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")
-            }
-            val extSnap = OxproSystemController.buildExtendedLiveSnapshotForAi(context, prefs, telemetry, intent)
-            if (extSnap.isNotBlank()) append("Chi tiết xe & lịch nhắc đang lưu: $extSnap. ")
-            if (intent.needsLocationOrWeather) {
-                val weatherCtx = OnlineQuickLookupEngine.getCompactWeatherForAi()
-                if (weatherCtx.isNotBlank()) append("Ngữ cảnh thời tiết thực tế: $weatherCtx. ")
-            }
+            val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
+            if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")
+            val weatherCtx = OnlineQuickLookupEngine.getCompactWeatherForAi()
+            if (weatherCtx.isNotBlank()) append("Ngữ cảnh thời tiết thực tế: $weatherCtx. ")
             if (!dest.isNullOrBlank()) append("Điểm đến gần đây: $dest. ")
             if (likes.isNotEmpty()) append("Sở thích đã biết: ${likes.joinToString(", ")}. ")
             if (notes.isNotEmpty()) append("Lời dặn đang lưu: ${notes.joinToString("; ")}. ")
@@ -240,7 +210,6 @@ object HeadlessGeminiApiEngine {
                 append("Cảnh báo sức khỏe xe gần nhất trong chuyến đi: $symptom. ")
             }
             append("Chỉ nhắc thông số xe khi liên quan đến câu hỏi hoặc có dấu hiệu bất thường. ")
-            append("QUY TẮC BẮT BUỘC: TUYỆT ĐỐI KHÔNG BAO GIỜ hỏi ngược lại chủ xe hoặc nói 'chưa nhận được vị trí / chưa có thông số' đối với thông tin hệ thống đã có sẵn (GPS, vị trí, tốc độ, xăng, nhiệt độ, thời tiết, ứng dụng). Khi chủ xe cần tìm địa điểm gần nhất hoặc dẫn đường (cây xăng, quán ăn, gara, nhà thuốc... kể cả nhận dạng giọng nói méo chữ như 'cái xăng' = 'cây xăng'), KHÔNG ĐƯỢC từ chối hay bảo tự tìm — hãy báo đang mở bản đồ dẫn đường ngay và LUÔN gắn thẻ [CMD:MAP:tên địa điểm] hoặc [CMD:VIETMAP:tên địa điểm]. ")
             append("Nếu người lái muốn thực hiện thao tác thật trên xe (kể cả nói bóng gió tự nhiên như 'chói mắt quá', 'vặn nhỏ nhạc', 'nhớ giúp anh...', 'mở nhạc chill'), hãy trả lời tự nhiên rồi gắn ĐÚNG 1 thẻ lệnh ở cuối câu: ")
             append("[CMD:ZING:tên bài/thể loại], [CMD:YT:từ khóa], [CMD:VIETMAP:], [CMD:MAP:địa điểm], [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], [CMD:CLOSE_CURRENT:], [CMD:OXPRO:HOME|BACK|RECENTS|SPLIT|NOTIF|SCREENSHOT|CLEAN_RAM|SCREEN_OFF|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLICK:tên nút], [CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung cần nhớ], [CMD:LIKE:sở thích], [CMD:MEM:chuyện vui/thông tin quan trọng của người đang nói], [CMD:HUM:TAY_BAC|CHILL|HAPPY|câu thơ cần phổ nhạc]. Nếu người nói vừa kể chuyện vui hoặc chi tiết cá nhân đáng nhớ, hãy âm thầm gắn [CMD:MEM:...] ở cuối câu. Không giải thích về thẻ lệnh.")
         }
