@@ -1,10 +1,14 @@
 package com.fadil.obdhud.obd
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -40,24 +44,50 @@ class BluetoothSppTransport(
     @SuppressLint("MissingPermission")
     override fun connect() {
         close()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            throw IOException("Chưa cấp quyền Bluetooth — vui lòng cấp quyền trong Cài đặt")
+        }
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter: BluetoothAdapter = btManager?.adapter
             ?: throw IOException("Thiết bị không hỗ trợ Bluetooth")
         if (!adapter.isEnabled) {
             throw IOException("Bluetooth đang tắt")
         }
-        val device = adapter.getRemoteDevice(macAddress)
+        val normalizedMac = macAddress.trim().uppercase()
+        if (!BluetoothAdapter.checkBluetoothAddress(normalizedMac)) {
+            throw IOException("Địa chỉ Bluetooth không hợp lệ: $macAddress")
+        }
+        val device = try {
+            adapter.getRemoteDevice(normalizedMac)
+        } catch (se: SecurityException) {
+            throw IOException("Thiếu quyền Bluetooth — vui lòng cấp quyền trong Cài đặt", se)
+        }
         runCatching { adapter.cancelDiscovery() }
 
+        var secure: BluetoothSocket? = null
         val connectedSocket = try {
-            val secure = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            secure = device.createRfcommSocketToServiceRecord(SPP_UUID)
             secure.connect()
             secure
+        } catch (firstErr: SecurityException) {
+            runCatching { secure?.close() }
+            throw IOException("Thiếu quyền Bluetooth — vui lòng cấp quyền trong Cài đặt", firstErr)
         } catch (firstErr: IOException) {
-            // Fallback cho một số đầu Android ô tô FYT/UIS7862 không chấp nhận secure RFCOMM với ELM327
-            val insecure = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-            insecure.connect()
-            insecure
+            // Đóng sạch secure socket thất bại trước khi fallback để tránh rò rỉ file descriptor RFCOMM
+            runCatching { secure?.close() }
+            var insecure: BluetoothSocket? = null
+            try {
+                // Fallback cho một số đầu Android ô tô FYT/UIS7862 không chấp nhận secure RFCOMM với ELM327
+                insecure = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+                insecure.connect()
+                insecure
+            } catch (secondErr: Exception) {
+                runCatching { insecure?.close() }
+                if (secondErr is IOException) throw secondErr
+                throw IOException("Không kết nối được Bluetooth ELM327", secondErr)
+            }
         }
 
         socket = connectedSocket
@@ -112,11 +142,17 @@ class WifiTcpTransport(
     override fun connect() {
         close()
         val s = Socket()
-        s.connect(InetSocketAddress(host, port), 4000)
-        s.soTimeout = 2500
-        socket = s
-        input = s.getInputStream()
-        output = s.getOutputStream()
+        try {
+            s.connect(InetSocketAddress(host, port), 4000)
+            s.soTimeout = 2500
+            socket = s
+            input = s.getInputStream()
+            output = s.getOutputStream()
+        } catch (e: Exception) {
+            runCatching { s.close() }
+            if (e is IOException) throw e
+            throw IOException("Không kết nối được Wi-Fi ELM327", e)
+        }
     }
 
     override fun sendCommand(command: String, timeoutMs: Long): String {

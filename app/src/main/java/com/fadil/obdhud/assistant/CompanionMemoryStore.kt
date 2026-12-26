@@ -222,7 +222,7 @@ class CompanionMemoryStore(context: Context) {
      */
     fun pickBoredomBreaker(distanceKm: Double, ecoScore: Int, altitudeM: Int?, driverName: String = "anh"): String {
         val kmInt = distanceKm.toInt().coerceAtLeast(1)
-        val who = driverName.ifBlank { "anh" }
+        val who = driverName.ifBlank { "ông chủ" }
         val candidates = mutableListOf(
             "bore_music_1" to "Trong xe im ắng quá $who nhỉ, có muốn em mở chút nhạc Zing MP3 cho vui tai không?",
             "bore_music_2" to "Đường chạy êm ghê $who ơi! Nếu hơi buồn miệng thì cứ gọi em tám chuyện hoặc bảo em kể chuyện cười nha.",
@@ -271,7 +271,7 @@ class CompanionMemoryStore(context: Context) {
 
     fun buildMemorySummaryReply(driverName: String = "anh"): String {
         val st = load()
-        val who = driverName.ifBlank { "anh" }
+        val who = driverName.ifBlank { "ông chủ" }
         return if (st.lastTripKm >= 0.5) {
             "Chuyến gần nhất $who chạy ${String.format(Locale.US, "%.1f", st.lastTripKm).replace(".", " phẩy ")} cây với điểm lái êm ${st.lastTripEco} trên 100, mượt lắm luôn!"
         } else {

@@ -99,6 +99,7 @@ class ObdForegroundService : Service() {
     private lateinit var voiceprintStore: SpeakerVoiceprintStore
     private lateinit var voiceCoordinator: VoiceConversationCoordinator
     private lateinit var alwaysOnVoiceWatcher: AlwaysOnVoiceWatcher
+    @Volatile private var showingPassiveListenCard = false
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
     private var powerReceiverRegistered = false
@@ -182,6 +183,10 @@ class ObdForegroundService : Service() {
         get() = elmManager.statusDetail
 
     private var lastNotificationUpdateMs = 0L
+    private var lastNotificationText: String = ""
+    private val notificationLargeIcon by lazy {
+        runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_fadil_brand_logo) }.getOrNull()
+    }
     private var lastNightMoodCheckMs = 0L
 
     override fun onCreate() {
@@ -189,7 +194,12 @@ class ObdForegroundService : Service() {
         isRunning = true
         prefs = PrefsManager(this)
         ttsEngine = TtsAlertEngine(this, prefs)
-        overlayController = FloatingOverlayController(this, prefs)
+        overlayController = FloatingOverlayController(this, prefs).apply {
+            onStopSpeakingRequested = {
+                ttsEngine.stopSpeaking()
+                if (::headlessVoice.isInitialized) headlessVoice.onExternalBargeIn()
+            }
+        }
         headlessVoice = HeadlessVoiceAssistant(
             context = this,
             telemetryProvider = { _telemetry.value },
@@ -230,7 +240,6 @@ class ObdForegroundService : Service() {
         csvLogger = TripCsvLogger(this)
         tripHistoryRepo = TripHistoryRepository(this)
         if (prefs.csvLoggingEnabled) csvLogger.startNewTrip()
-        val dtcRepo = DtcOfflineRepository(this)
         elmManager = Elm327Manager(
             context = this,
             prefs = prefs,
@@ -305,24 +314,27 @@ class ObdForegroundService : Service() {
             scope = serviceScope,
             onBargeInInterrupt = {
                 FadilMelodyHumEngine.stop()
+                // Dừng TTS đồng bộ ngay lập tức để isLikelySelfEcho KHÔNG chặn câu nói ngắt lời của chủ xe
+                ttsEngine.stopSpeakingByBargeIn()
                 mainHandler.post {
-                    ttsEngine.stopSpeaking()
                     headlessVoice.onExternalBargeIn()
                     val owner = prefs.resolveActiveOwnerName(this@ObdForegroundService)
                     val self = PrefsManager.selfPronounFor(owner)
+                    showingPassiveListenCard = true
                     overlayController.showVoiceCard("🎤 Đang nghe $owner...", "Dạ $self dừng đọc rồi, $owner nói tiếp đi ạ!", true, 12_000L)
                 }
             },
             onUnifiedUtterance = { spokenText, sample, match ->
-                val heardClean = spokenText.trim()
-                if (heardClean.length >= 2) {
-                    mainHandler.post {
-                        overlayController.showVoiceCard("🗣️ Em vừa nghe được", "“$heardClean”", false, 4_500L)
-                    }
+                val handled = voiceCoordinator.onUnifiedUtterance(spokenText, sample, match)
+                if (handled) {
+                    showingPassiveListenCard = false
+                } else if (showingPassiveListenCard) {
+                    showingPassiveListenCard = false
+                    mainHandler.post { overlayController.clearVoiceCard() }
                 }
-                voiceCoordinator.onUnifiedUtterance(spokenText, sample, match)
             },
             onLegacySpeakerDetected = { speakerName, newlyEnrolledName ->
+                showingPassiveListenCard = false
                 headlessVoice.startAutoDetectedListen(speakerName, newlyEnrolledName)
             },
             onMicStateChanged = { micState ->
@@ -331,10 +343,25 @@ class ObdForegroundService : Service() {
                     val owner = prefs.resolveActiveOwnerName(this@ObdForegroundService)
                     val self = PrefsManager.selfPronounFor(owner)
                     when (micState) {
-                        AlwaysOnVoiceWatcher.MicVisualState.LISTENING ->
-                            overlayController.showVoiceCard("🎤 Đang nghe $owner...", "$owner cứ nói tự nhiên, $self đang lắng nghe...", true, 12_000L)
-                        AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC ->
-                            overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của $owner...", true, 8_000L)
+                        AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> {
+                            if (!overlayController.hasActiveReplyCard()) {
+                                showingPassiveListenCard = true
+                                overlayController.showVoiceCard("🎤 Đang nghe $owner...", "$owner cứ nói tự nhiên, $self đang lắng nghe...", true, 12_000L)
+                            }
+                        }
+                        AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> {
+                            if (!overlayController.hasActiveReplyCard()) {
+                                showingPassiveListenCard = true
+                                overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của $owner...", true, 8_000L)
+                            }
+                        }
+                        AlwaysOnVoiceWatcher.MicVisualState.STANDBY,
+                        AlwaysOnVoiceWatcher.MicVisualState.DISCONNECTED -> {
+                            if (showingPassiveListenCard) {
+                                showingPassiveListenCard = false
+                                overlayController.clearVoiceCard()
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -355,6 +382,10 @@ class ObdForegroundService : Service() {
         ttsEngine.onTtsSpeakingChanged = { speaking ->
             ambientCompanion.setPausedForVoice(speaking || prefs.alwaysOnVoiceEnabled)
             alwaysOnVoiceWatcher.setPausedForTts(speaking || FadilMelodyHumEngine.isHumming)
+            if (!speaking) {
+                voiceCoordinator.notifyAssistantSpeechEnded()
+                headlessVoice.onTtsSpeechFinished()
+            }
         }
         FadilMelodyHumEngine.onHummingStateChanged = { humming ->
             alwaysOnVoiceWatcher.setPausedForTts(humming || ttsEngine.isSpeakingNow)
@@ -598,7 +629,7 @@ class ObdForegroundService : Service() {
             }
             ACTION_TEST_TTS -> {
                 ttsEngine.applyVoiceSettings()
-                val name = prefs.driverName
+                val name = prefs.resolveActiveOwnerName(this)
                 ttsEngine.speak("$name ơi, em đang thử giọng đây nè. Nhiệt độ nước làm mát đang êm ru ở 89 độ C, điện áp 14 phẩy 1 vôn, nghe giọng em có mềm và êm tai hơn chưa ạ?", force = true)
             }
             ACTION_ACC_WAKE -> {
@@ -615,7 +646,12 @@ class ObdForegroundService : Service() {
                 ambientCompanion.setPausedForVoice(prefs.alwaysOnVoiceEnabled)
             }
             ACTION_VOICE_LISTEN -> {
-                ttsEngine.stopSpeaking()
+                if (ttsEngine.isSpeakingNow) {
+                    ttsEngine.stopSpeakingByBargeIn()
+                    headlessVoice.onExternalBargeIn()
+                } else {
+                    ttsEngine.stopSpeaking()
+                }
                 headlessVoice.toggleListen()
             }
             ACTION_PAUSE_VOICE_WATCH -> {
@@ -907,9 +943,16 @@ class ObdForegroundService : Service() {
     private fun updateNotificationNow(state: ConnectionState, data: TelemetryData) {
         val ect = data.coolantTempC?.let { "${it}°C" } ?: "--"
         val volt = data.voltageV?.let { String.format(Locale.US, "%.1fV", it) } ?: "--"
-        val text = "${state.labelVi} | Nước: $ect | Áp: $volt"
+        val alertPrefix = if (data.alertLevel != AlertLevel.NORMAL && data.activeAlertText.isNotBlank()) {
+            "⚠️ ${data.activeAlertText} | "
+        } else {
+            ""
+        }
+        val text = "$alertPrefix${state.labelVi} | Nước: $ect | Áp: $volt"
+        if (text == lastNotificationText) return
+        lastNotificationText = text
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, buildNotification(text))
+        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(text)) }
     }
 
     private fun buildNotification(contentText: String): Notification {
@@ -928,7 +971,7 @@ class ObdForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_obd_notification)
-            .setLargeIcon(runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_fadil_brand_logo) }.getOrNull())
+            .setLargeIcon(notificationLargeIcon)
             .setContentTitle("Fadil HUD - DNT")
             .setContentText(contentText)
             .setOngoing(true)

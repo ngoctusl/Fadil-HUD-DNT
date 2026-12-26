@@ -229,7 +229,11 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggleOverlay.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Vui lòng cấp quyền hiển thị trên ứng dụng khác", Toast.LENGTH_LONG).show()
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    Toast.makeText(this, "Đầu Android không mở được mục Cấp quyền hiển thị nổi, vui lòng bật thủ công trong Cài đặt.", Toast.LENGTH_LONG).show()
+                }
                 return@setOnClickListener
             }
             val svc = obdService ?: run { startAndBindObdService(); return@setOnClickListener }

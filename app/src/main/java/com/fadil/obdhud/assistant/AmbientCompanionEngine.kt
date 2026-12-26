@@ -37,6 +37,7 @@ class AmbientCompanionEngine(
     @Volatile private var currentCabinRms = 0.0
     @Volatile private var lastLoudVoiceMs = System.currentTimeMillis()
     @Volatile private var lastSuddenSpikeMs = 0L
+    @Volatile private var lastExternalRmsMs = 0L
 
     private var monitorThread: Thread? = null
     private var quietCruiseStartMs = 0L
@@ -73,6 +74,7 @@ class AmbientCompanionEngine(
         if (!prefs.companionModeEnabled) return
         currentCabinRms = currentCabinRms * 0.75 + rms * 0.25
         val now = System.currentTimeMillis()
+        lastExternalRmsMs = now
         if (rms >= 950.0) {
             lastLoudVoiceMs = now
         }
@@ -101,6 +103,14 @@ class AmbientCompanionEngine(
     fun onTelemetryTick(data: TelemetryData, stats: TripStats) {
         if (!prefs.companionModeEnabled) return
         val now = System.currentTimeMillis()
+        val audioMode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
+        val inPhoneCall = audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+            audioMode == AudioManager.MODE_RINGTONE
+        if (inPhoneCall) {
+            quietCruiseStartMs = 0L
+            return
+        }
         val speed = data.speedKmh ?: 0
         val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
 
@@ -114,7 +124,8 @@ class AmbientCompanionEngine(
         }
 
         // 2. Phát hiện không khí yên ắng / nhàm chán kéo dài khi đang chạy đều
-        val cabinQuiet = !running || (now - lastLoudVoiceMs >= 3 * 60_000L && currentCabinRms < 650.0)
+        val hasLiveMicFeed = running || (lastExternalRmsMs > 0L && (now - lastExternalRmsMs) <= 10_000L)
+        val cabinQuiet = !hasLiveMicFeed || (now - lastLoudVoiceMs >= 3 * 60_000L && currentCabinRms < 650.0)
         val isCruisingQuietly = speed >= 22 && !musicActive && cabinQuiet && !pausedForVoice
 
         if (isCruisingQuietly) {
@@ -125,7 +136,7 @@ class AmbientCompanionEngine(
                 lastBoredomSpokenMs = now
                 quietCruiseStartMs = now
                 boredomCountThisTrip++
-                val msg = memoryStore.pickBoredomBreaker(stats.distanceKm, data.ecoScore, data.altitudeM, prefs.driverName)
+                val msg = memoryStore.pickBoredomBreaker(stats.distanceKm, data.ecoScore, data.altitudeM, prefs.resolveActiveOwnerName(appContext))
                 onSpeakCompanionMessage(msg)
             }
         } else {

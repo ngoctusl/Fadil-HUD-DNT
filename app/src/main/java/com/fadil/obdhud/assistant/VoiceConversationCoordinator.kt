@@ -36,32 +36,53 @@ class VoiceConversationCoordinator(
         val createdMs: Long
     )
 
-    private var namingState = NamingState.IDLE
+    private val stateLock = Any()
+    @Volatile private var namingState = NamingState.IDLE
     private var pendingStranger: PendingStranger? = null
     private var candidateName: String? = null
-    private var stateUpdatedMs = 0L
+    @Volatile private var stateUpdatedMs = 0L
     private var lastStrangerAskMs = 0L
     private var lastNonOwnerReminderMs = 0L
-    private var lastAssistantReplyMs = 0L
+    @Volatile private var lastAssistantReplyMs = 0L
     private var lastUnclearAskMs = 0L
+
+    private fun resolveOwnerLabel(owner: SpeakerVoiceprintStore.VoiceProfile? = voiceprintStore.getOwnerProfile()): String {
+        return owner?.name?.trim()?.takeIf { it.isNotBlank() }
+            ?: prefs.driverName.trim().ifBlank { "ông chủ" }
+    }
+
+    /**
+     * Gia hạn cửa sổ hội thoại nối tiếp (25s) tính từ thời điểm Fadil VỪA ĐỌC XONG câu trả lời,
+     * tránh trường hợp câu trả lời dài 15-20s làm hết thời gian nghe tiếp trước khi chủ xe kịp đáp.
+     */
+    fun notifyAssistantSpeechEnded() {
+        synchronized(stateLock) {
+            val now = System.currentTimeMillis()
+            if (lastAssistantReplyMs > 0L && (now - lastAssistantReplyMs) <= 60_000L) {
+                lastAssistantReplyMs = now
+            }
+        }
+    }
 
     /**
      * Chủ động hỏi lại một cách tự nhiên khi mic bắt được tiếng người nhưng bị lẫn ồn/nghe chưa rõ
      * (chỉ kích hoạt khi đang trong mạch trò chuyện 25s hoặc đang chờ đặt tên để không làm phiền khi im lặng).
      */
     fun onUnclearUtterance(rawFragment: String, voicedFrames: Int) {
-        val now = System.currentTimeMillis()
-        val inActiveDialog = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS || namingState != NamingState.IDLE
-        if (!inActiveDialog) return
-        if (now - lastUnclearAskMs < UNCLEAR_ASK_COOLDOWN_MS) return
-        if (voicedFrames < 6 && rawFragment.isBlank()) return
-        askToRepeatNaturally(voiceprintStore.getOwnerProfile()?.name ?: prefs.driverName, now)
+        synchronized(stateLock) {
+            val now = System.currentTimeMillis()
+            val inActiveDialog = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS || namingState != NamingState.IDLE
+            if (!inActiveDialog) return
+            if (now - lastUnclearAskMs < UNCLEAR_ASK_COOLDOWN_MS) return
+            if (voicedFrames < 6 && rawFragment.isBlank()) return
+            askToRepeatNaturally(resolveOwnerLabel(), now)
+        }
     }
 
     private fun askToRepeatNaturally(who: String, now: Long) {
         lastUnclearAskMs = now
         lastAssistantReplyMs = now
-        val target = who.ifBlank { "anh" }
+        val target = who.ifBlank { "ông chủ" }
         val reply = listOf(
             "Ơ vừa rồi hơi lẫn tiếng ồn nên em chưa nghe rõ, $target nói lại giúp em nhé!",
             "Dạ đoạn vừa rồi em bắt chưa kịp, $target nhắc lại gọn giúp em một câu nhé!",
@@ -81,15 +102,18 @@ class VoiceConversationCoordinator(
         return words.size == 1 && folded.length <= 2
     }
 
+    /**
+     * @return true nếu câu nói đã được xử lý/hiển thị thẻ phản hồi; false nếu bỏ qua im lặng (tự vọng hoặc tiếng nói nền).
+     */
     fun onUnifiedUtterance(
         spokenRaw: String,
         sample: SpeakerVoiceprintEngine.VoiceprintSample,
         match: SpeakerVoiceprintStore.MatchResult
-    ) {
+    ): Boolean {
         val spoken = spokenRaw.trim()
-        if (spoken.length < 2) return
+        if (spoken.length < 2) return false
         // Chặn tuyệt đối giọng vang lại từ chính loa TTS của Fadil
-        if (isSelfEchoCheck(spoken)) return
+        if (isSelfEchoCheck(spoken)) return false
         val now = System.currentTimeMillis()
 
         // Tự hủy phiên hỏi tên nếu quá 50 giây không ai phản hồi
@@ -99,12 +123,12 @@ class VoiceConversationCoordinator(
 
         val profile = match.profile
         val owner = voiceprintStore.getOwnerProfile()
-        val ownerLabel = owner?.name ?: prefs.driverName
+        val ownerLabel = resolveOwnerLabel(owner)
 
         // 1. Đang trong phiên chờ Chủ xe đặt tên người lạ (nếu người dùng chuyển sang nói chuyện khác -> tự thoát và trả lời bình thường)
         if (namingState != NamingState.IDLE && pendingStranger != null) {
             val handled = handleOwnerNamingTurn(spoken, sample, profile, ownerLabel, now)
-            if (handled) return
+            if (handled) return true
         }
 
         // 2. Phát hiện giọng LẠ (chưa khớp ai hoặc chưa đặt tên)
@@ -146,19 +170,19 @@ class VoiceConversationCoordinator(
                 onUiUpdate("🤔 Fadil hỏi nhanh", ask, 9_500L)
                 onSpeak(ask, false)
                 lastAssistantReplyMs = now
-                return
+                return true
             }
 
             // Nếu bật "Chỉ trả lời giọng đã đặt tên" -> chỉ lọc câu nói nền, vẫn LUÔN trả lời nếu gọi tên xe hoặc đang trò chuyện
             val directCallOrFollowUp = containsWakeWord(spoken) || (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS
             if (prefs.onlyReplyNamedVoices && voiceprintStore.hasAnyNamedProfile() && !directCallOrFollowUp) {
-                return
+                return false
             }
         }
 
         // 3. Kiểm tra quyền trả lời của hồ sơ giọng nói này
         if (effectiveProfile != null && !effectiveProfile.allowReply) {
-            return
+            return false
         }
 
         // 4. Chế độ chỉ trả lời khi gọi tên vs Rảnh tay tự nhiên (hỗ trợ khớp phát âm mờ & bỏ dấu Tiếng Việt)
@@ -167,13 +191,13 @@ class VoiceConversationCoordinator(
         val hasWake = containsWakeWord(spoken)
 
         if (prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow) {
-            return
+            return false
         }
 
         if (hasWake) {
             cleanedText = stripWakeWord(spoken)
             if (cleanedText.isBlank()) {
-                val who = profile?.takeIf { it.isNamed }?.name ?: prefs.driverName
+                val who = profile?.takeIf { it.isNamed }?.name?.trim()?.takeIf { it.isNotBlank() } ?: ownerLabel
                 val folded = foldVi(spoken)
                 val ack = when {
                     folded.contains("con vo") || folded.contains("vo oi") -> listOf(
@@ -194,24 +218,24 @@ class VoiceConversationCoordinator(
                 onUiUpdate("🎙️ Fadil đang nghe", ack, 5_500L)
                 onSpeak(ack, false)
                 lastAssistantReplyMs = now
-                return
+                return true
             }
         }
 
         val speakerName = effectiveProfile?.takeIf { it.isNamed }?.name
         // Nếu người dùng vừa gọi tên xe hoặc đang trò chuyện 25s mà câu nghe bị cụt lủn / nhiễu -> hỏi lại tự nhiên
         if ((hasWake || inFollowUpWindow) && isGarbledFragment(cleanedText) && (now - lastUnclearAskMs) >= UNCLEAR_ASK_COOLDOWN_MS) {
-            askToRepeatNaturally(speakerName ?: prefs.driverName, now)
-            return
+            askToRepeatNaturally(speakerName ?: ownerLabel, now)
+            return true
         }
         lastAssistantReplyMs = now
-        // Hiện nhanh câu vừa nghe được trên HUD để người lái biết xe đã bắt chuẩn tiếng
-        if (hasWake || inFollowUpWindow) {
-            onUiUpdate("🎙️ Đã nghe", "“$cleanedText”", 2_500L)
-        }
+        // Luôn hiện câu vừa nghe được trên cùng widget trả lời (chỉ sau khi đã lọc tự vọng TTS & quyền trả lời)
+        val heardLabel = speakerName ?: ownerLabel
+        onUiUpdate("🗣️ Đã nghe $heardLabel", "“$cleanedText”", 3_500L)
         // Nếu đã gọi tên hoặc đang trong mạch trò chuyện 25s -> luôn trả lời trực tiếp, không bị lọc bỏ im lặng
         val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow
         onRouteToAssistant(cleanedText, speakerName, treatAsAutoAmbient)
+        return true
     }
 
     private fun handleOwnerNamingTurn(
@@ -298,10 +322,12 @@ class VoiceConversationCoordinator(
     }
 
     fun resetNamingState() {
-        namingState = NamingState.IDLE
-        pendingStranger = null
-        candidateName = null
-        stateUpdatedMs = 0L
+        synchronized(stateLock) {
+            namingState = NamingState.IDLE
+            pendingStranger = null
+            candidateName = null
+            stateUpdatedMs = 0L
+        }
     }
 
     private fun isMeaningfulSentence(text: String): Boolean {

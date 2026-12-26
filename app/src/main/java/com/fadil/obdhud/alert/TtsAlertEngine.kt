@@ -50,6 +50,7 @@ class TtsAlertEngine(
     @Volatile private var lastSpokenNorm: String = ""
     @Volatile private var lastSpokenEndMs: Long = 0L
     @Volatile private var lastSpokenStartMs: Long = 0L
+    @Volatile private var wasInterruptedByBargeIn: Boolean = false
     @Volatile private var finalUtteranceId: String = ""
 
     private data class SpeechSegment(val isPoetry: Boolean, val lines: List<String>)
@@ -57,6 +58,31 @@ class TtsAlertEngine(
 
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ttsStuckWatchdogRunnable = Runnable {
+        if (!isSpeakingNow) return@Runnable
+        val engineActuallySpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+        if (engineActuallySpeaking) {
+            scheduleTtsStuckWatchdog(8_000L)
+            return@Runnable
+        }
+        val hasNext = synchronized(pendingSegments) { pendingSegments.isNotEmpty() }
+        if (hasNext) {
+            speakNextSegment(TextToSpeech.QUEUE_FLUSH)
+            return@Runnable
+        }
+        FadilMelodyHumEngine.stopSoftPoetryPad()
+        isSpeakingNow = false
+        lastSpokenEndMs = System.currentTimeMillis()
+        onTtsSpeakingChanged?.invoke(false)
+        abandonFocus()
+    }
+    private fun scheduleTtsStuckWatchdog(timeoutMs: Long) {
+        mainHandler.removeCallbacks(ttsStuckWatchdogRunnable)
+        mainHandler.postDelayed(ttsStuckWatchdogRunnable, timeoutMs.coerceIn(8_000L, 45_000L))
+    }
+    private fun cancelTtsStuckWatchdog() {
+        mainHandler.removeCallbacks(ttsStuckWatchdogRunnable)
+    }
     @Volatile private var isExternalNavSpeaking: Boolean = false
     @Volatile private var lastExternalNavAudioMs: Long = 0L
     private data class DeferredSpeech(val message: String, val queueAdd: Boolean, val expiresAtMs: Long)
@@ -215,6 +241,7 @@ class TtsAlertEngine(
                     mainHandler.post { speakNextSegment(TextToSpeech.QUEUE_FLUSH) }
                     return
                 }
+                cancelTtsStuckWatchdog()
                 FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
                 lastSpokenEndMs = System.currentTimeMillis()
@@ -224,6 +251,7 @@ class TtsAlertEngine(
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) return
+                cancelTtsStuckWatchdog()
                 synchronized(pendingSegments) { pendingSegments.clear() }
                 FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
@@ -233,6 +261,7 @@ class TtsAlertEngine(
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) return
+                cancelTtsStuckWatchdog()
                 synchronized(pendingSegments) { pendingSegments.clear() }
                 FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
@@ -254,6 +283,8 @@ class TtsAlertEngine(
         }
     }
 
+    private fun activeOwnerName(): String = prefs.resolveActiveOwnerName(appContext)
+
     fun buildGreetingMessage(data: TelemetryData? = null): String {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val period = when (hour) {
@@ -262,7 +293,7 @@ class TtsAlertEngine(
             in 14..17 -> "buổi chiều"
             else -> "buổi tối"
         }
-        val name = prefs.driverName
+        val name = activeOwnerName()
         val healthPart = buildString {
             val v = data?.voltageV
             val ect = data?.coolantTempC
@@ -404,7 +435,7 @@ class TtsAlertEngine(
                     title = "Tụt điện ắc quy khi tắt máy ($vStr vôn)",
                     technicalDetail = "Điện áp ắc quy sau khi tắt máy tụt xuống $vStr vôn (mức khỏe chuẩn từ 12 phẩy 4 đến 12 phẩy 7 vôn). Có thể còn quên tắt đèn pha, đèn trần, cam hành trình rút điện hoặc bình DIN45 đã yếu rồi ạ."
                 )
-                speak("${prefs.driverName} ơi, tắt máy rồi mà điện em tụt xuống $vStr vôn nè, xem giúp em có quên tắt đèn xe hay thiết bị nào không nhé!")
+                speak("${activeOwnerName()} ơi, tắt máy rồi mà điện em tụt xuống $vStr vôn nè, xem giúp em có quên tắt đèn xe hay thiết bị nào không nhé!")
             }
         } else {
             engineStoppedSinceMs = 0L
@@ -424,7 +455,7 @@ class TtsAlertEngine(
             overallLevel = AlertLevel.DANGER
             activeMessages.add("Cửa đóng chưa chặt!")
             if (now - lastDoorSpokenMs >= 15_000L) {
-                speak("${prefs.driverName} ơi có cửa xe đóng chưa chặt kìa, tấp lề đóng lại cho an toàn ngay nhé!")
+                speak("${activeOwnerName()} ơi có cửa xe đóng chưa chặt kìa, tấp lề đóng lại cho an toàn ngay nhé!", urgent = true)
                 lastDoorSpokenMs = now
             }
         }
@@ -434,14 +465,14 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Chưa thắt dây an toàn")
             if (now - lastSeatbeltSpokenMs >= 25_000L) {
-                speak("${prefs.driverName} ơi quên thắt dây an toàn rồi kìa, cài dây vào cho yên tâm nhé!")
+                speak("${activeOwnerName()} ơi quên thắt dây an toàn rồi kìa, cài dây vào cho yên tâm nhé!")
                 lastSeatbeltSpokenMs = now
             }
         } else if (prefs.rolloffReminderEnabled && !rolloffReminderSpokenThisTrip && speed >= 5 && data.seatbeltUnbuckled == null) {
             // Dự phòng thông minh khi adapter không có SW-CAN: nhắc nhẹ 1 lần duy nhất lúc xe vừa lăn bánh
             rolloffReminderSpokenThisTrip = true
             if (!prefs.startupGreetingEnabled) {
-                speak("Lăn bánh thôi ${prefs.driverName} ơi! Nhớ thắt dây an toàn và kiểm tra cửa đóng chặt rồi nhé!")
+                speak("Lăn bánh thôi ${activeOwnerName()} ơi! Nhớ thắt dây an toàn và kiểm tra cửa đóng chặt rồi nhé!")
             }
         }
 
@@ -457,9 +488,9 @@ class TtsAlertEngine(
                 activeMessages.add("Ắc quy đề yếu ${String.format(Locale.US, "%.1f", crankV)}V")
                 OfflineVietnameseBrain.recordCarHealthSymptom(
                     title = "Tụt huyết áp lúc đề nổ (Ắc quy yếu)",
-                    technicalDetail = "Điện áp ắc quy lúc đề nổ vừa tụt xuống $cStr vôn (mức khỏe chuẩn từ 10 phẩy 2 vôn trở lên). Anh nên kiểm tra bình DIN45 12V-45Ah, siết lại cọc bình và đo dòng sạc máy phát sớm kẻo khó đề giữa đường ạ."
+                    technicalDetail = "Điện áp ắc quy lúc đề nổ vừa tụt xuống $cStr vôn (mức khỏe chuẩn từ 10 phẩy 2 vôn trở lên). ${activeOwnerName()} nên kiểm tra bình DIN45 12V-45Ah, siết lại cọc bình và đo dòng sạc máy phát sớm kẻo khó đề giữa đường ạ."
                 )
-                speak("${prefs.driverName} ơi, sáng nay lúc đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh anh cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
+                speak("${activeOwnerName()} ơi, lúc vừa đề máy huyết áp em hơi tụt xuống $cStr vôn. Hôm nào rảnh ${activeOwnerName()} cho em đi khám bình ắc quy sớm cho yên tâm nhé!")
             }
         }
 
@@ -476,25 +507,25 @@ class TtsAlertEngine(
                 val cvtDue = prefs.totalOdoKm - prefs.lastCvtChangeKm
                 when {
                     oilDue >= prefs.oilIntervalKm -> {
-                        val rem = "${prefs.driverName} ơi, em đến lịch đi khám định kỳ rồi — em đã chạy quá ${prefs.oilIntervalKm} cây từ lần thay nhớt gần nhất, cho em đi thay nhớt 5W-30 nhé!"
+                        val rem = "${activeOwnerName()} ơi, em đến lịch đi khám định kỳ rồi — em đã chạy quá ${prefs.oilIntervalKm} cây từ lần thay nhớt gần nhất, cho em đi thay nhớt 5W-30 nhé!"
                         reminders.add(rem)
                         OfflineVietnameseBrain.recordCarHealthSymptom(
                             title = "Đến lịch đi khám thay dầu máy",
-                            technicalDetail = "Em đã chạy quá mốc ${prefs.oilIntervalKm} km từ lần thay nhớt gần nhất. Anh cho em thay nhớt chuẩn 5W-30 đạt tiêu chuẩn Dexos 1 (khoảng 3 phẩy 5 lít, thay cả lọc nhớt là 3 phẩy 7 lít) để máy chạy êm và mát nhất ạ."
+                            technicalDetail = "Em đã chạy quá mốc ${prefs.oilIntervalKm} km từ lần thay nhớt gần nhất. ${activeOwnerName()} cho em thay nhớt chuẩn 5W-30 đạt tiêu chuẩn Dexos 1 (khoảng 3 phẩy 5 lít, thay cả lọc nhớt là 3 phẩy 7 lít) để máy chạy êm và mát nhất ạ."
                         )
                     }
                     cvtDue >= prefs.cvtIntervalKm -> {
-                        val rem = "${prefs.driverName} ơi, hộp số của em tới lịch khám định kỳ rồi, anh cho em đi kiểm tra và thay dầu hộp số CVT nhé!"
+                        val rem = "${activeOwnerName()} ơi, hộp số của em tới lịch khám định kỳ rồi, ${activeOwnerName()} cho em đi kiểm tra và thay dầu hộp số CVT nhé!"
                         reminders.add(rem)
                         OfflineVietnameseBrain.recordCarHealthSymptom(
                             title = "Đến lịch thay dầu hộp số CVT",
-                            technicalDetail = "Đã đến mốc bảo dưỡng dầu hộp số CVT Jatco JF015E (mỗi 4 vạn km). Anh nhớ thay đúng loại dầu chuẩn CVT (NS-3 hoặc J4) và vệ sinh lọc tinh hộp số để chuyển số mượt ạ."
+                            technicalDetail = "Đã đến mốc bảo dưỡng dầu hộp số CVT Jatco JF015E (mỗi 4 vạn km). ${activeOwnerName()} nhớ thay đúng loại dầu chuẩn CVT (NS-3 hoặc J4) và vệ sinh lọc tinh hộp số để chuyển số mượt ạ."
                         )
                     }
                 }
             }
             if (reminders.isNotEmpty()) {
-                speak(reminders.joinToString(" "))
+                speak(reminders.joinToString(" "), queueAdd = true)
             }
         }
 
@@ -510,23 +541,23 @@ class TtsAlertEngine(
                     activeMessages.add("Đói xăng! Còn $fuelPct%")
                     OfflineVietnameseBrain.recordCarHealthSymptom(
                         title = "Đói xăng khẩn cấp ($fuelPct%)",
-                        technicalDetail = "Bình xăng 32 lít của em chỉ còn $fuelPct phần trăm (khoảng $litersStr lít, ước chừng chạy được tầm $estKm cây nữa). Để bình cạn dưới 10 phần trăm dễ làm nóng và giảm tuổi thọ bơm xăng, anh ghé cây xăng gần nhất đổ RON 95 giúp em ngay nhé."
+                        technicalDetail = "Bình xăng 32 lít của em chỉ còn $fuelPct phần trăm (khoảng $litersStr lít, ước chừng chạy được tầm $estKm cây nữa). Để bình cạn dưới 10 phần trăm dễ làm nóng và giảm tuổi thọ bơm xăng, ${activeOwnerName()} ghé cây xăng gần nhất đổ RON 95 giúp em ngay nhé."
                     )
                     if (!criticalFuelWarnedThisTrip || now - lastLowFuelWarnMs >= 300_000L) {
                         criticalFuelWarnedThisTrip = true
                         lastLowFuelWarnMs = now
-                        speak("${prefs.driverName} ơi em đói lả rồi, bình xăng chỉ còn $fuelPct phần trăm thôi! Mình ghé cây xăng gần nhất cho em uống chút RON 95 ngay kẻo hại bơm xăng ạ!")
+                        speak("${activeOwnerName()} ơi em đói lả rồi, bình xăng chỉ còn $fuelPct phần trăm thôi! Mình ghé cây xăng gần nhất cho em uống chút RON 95 ngay kẻo hại bơm xăng ạ!")
                     }
                 }
                 fuelPct <= 15 -> {
                     activeMessages.add("Sắp hết xăng ($fuelPct%)")
                     OfflineVietnameseBrain.recordCarHealthSymptom(
                         title = "Bắt đầu đói xăng ($fuelPct%)",
-                        technicalDetail = "Bình xăng 32 lít của em hiện còn $fuelPct phần trăm (khoảng $litersStr lít, đi thêm được tầm $estKm cây). Tiện đường anh cho em ghé cây xăng nạp RON 95 nhé."
+                        technicalDetail = "Bình xăng 32 lít của em hiện còn $fuelPct phần trăm (khoảng $litersStr lít, đi thêm được tầm $estKm cây). Tiện đường ${activeOwnerName()} cho em ghé cây xăng nạp RON 95 nhé."
                     )
                     if (now - lastLowFuelWarnMs >= 600_000L) {
                         lastLowFuelWarnMs = now
-                        speak("${prefs.driverName} ơi em hơi đói bụng rồi, xăng chỉ còn $fuelPct phần trăm thôi, ước chừng chạy được tầm $estKm cây nữa. Tiện đường cho em ghé uống chút xăng 95 nhé!")
+                        speak("${activeOwnerName()} ơi em hơi đói bụng rồi, xăng chỉ còn $fuelPct phần trăm thôi, ước chừng chạy được tầm $estKm cây nữa. Tiện đường cho em ghé uống chút xăng 95 nhé!")
                     }
                 }
                 fuelPct >= 22 -> {
@@ -540,7 +571,7 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Đổ đèo dài - cân nhắc số L")
             if (now - lastDownhillSpokenMs >= cooldownMs * 2) {
-                speak("${prefs.driverName} ơi mình đang đổ dốc dài đấy, chuyển về số L ghìm máy giúp em để đỡ rà phanh nóng má phanh nhé!")
+                speak("${activeOwnerName()} ơi mình đang đổ dốc dài đấy, chuyển về số L ghìm máy giúp em để đỡ rà phanh nóng má phanh nhé!")
                 lastDownhillSpokenMs = now
             }
         }
@@ -551,7 +582,7 @@ class TtsAlertEngine(
             if (ect < 50) startedCold = true
             if (prefs.warmupAlertEnabled && startedCold && !warmupAnnounced && ect >= 65 && isEngineRunning) {
                 warmupAnnounced = true
-                speak("Máy em ấm ngon rồi ${prefs.driverName} ơi, giờ đạp ga chạy thoải mái được rồi ạ!")
+                speak("Máy em ấm ngon rồi ${activeOwnerName()} ơi, giờ đạp ga chạy thoải mái được rồi ạ!", queueAdd = true)
             }
 
             val warnC = prefs.ectWarnTempC
@@ -580,10 +611,10 @@ class TtsAlertEngine(
                         technicalDetail = "Nước làm mát đang lên tới $ect độ C (mức chuẩn 85 đến 98 độ). Cách xử lý ngay: tắt điều hòa AC, bật sưởi cabin nóng hết cỡ để tản nhiệt tạm, tấp lề an toàn cho máy nghỉ và tuyệt đối không mở nắp két nước khi còn nóng. Sau khi nguội hẳn cần kiểm tra mực nước cam Dex-Cool, giắc quạt két nước và van hằng nhiệt ạ."
                     )
                     if (prefs.overheatGuideEnabled && now - lastOverheatGuideMs >= cooldownMs * 2) {
-                        speak("${prefs.driverName} ơi nguy cấp, em sốt cao $ect độ C rồi! Tắt điều hòa, bật sưởi hết cỡ để tản nhiệt tạm rồi tấp lề cho em nghỉ ngay, tuyệt đối đừng mở nắp két nước lúc máy đang nóng nhé!")
+                        speak("${activeOwnerName()} ơi nguy cấp, em sốt cao $ect độ C rồi! Tắt điều hòa, bật sưởi hết cỡ để tản nhiệt tạm rồi tấp lề cho em nghỉ ngay, tuyệt đối đừng mở nắp két nước lúc máy đang nóng nhé!", urgent = true)
                         lastOverheatGuideMs = now
                     } else {
-                        speak("${prefs.driverName} ơi em đang sốt cao $ect độ C, giảm tải rồi tấp lề an toàn cho em hạ nhiệt ngay nhé!")
+                        speak("${activeOwnerName()} ơi em đang sốt cao $ect độ C, giảm tải rồi tấp lề an toàn cho em hạ nhiệt ngay nhé!", urgent = true)
                     }
                     lastEctSpokenMs = now
                 }
@@ -592,10 +623,10 @@ class TtsAlertEngine(
                 activeMessages.add("Nước cao ${ect}°C")
                 OfflineVietnameseBrain.recordCarHealthSymptom(
                     title = "Hơi sốt — nước làm mát cao ($ect°C)",
-                    technicalDetail = "Nước làm mát đang ở mức $ect độ C (ngưỡng an toàn 85 đến 98 độ). Nếu đang leo dốc dài, ${prefs.driverName} nới nhẹ chân ga hoặc giảm điều hòa một chút; nếu chạy đường bằng mà vẫn nóng thì nên kiểm tra quạt két nước và mực nước làm mát Dex-Cool ạ."
+                    technicalDetail = "Nước làm mát đang ở mức $ect độ C (ngưỡng an toàn 85 đến 98 độ). Nếu đang leo dốc dài, ${activeOwnerName()} nới nhẹ chân ga hoặc giảm điều hòa một chút; nếu chạy đường bằng mà vẫn nóng thì nên kiểm tra quạt két nước và mực nước làm mát Dex-Cool ạ."
                 )
                 if (prevState == AlertLevel.NORMAL || now - lastEctSpokenMs >= cooldownMs) {
-                    speak("${prefs.driverName} ơi em bắt đầu hơi nóng rồi, nước làm mát lên $ect độ C. Chạy nhẹ chân ga một chút và để ý giúp em nhé!")
+                    speak("${activeOwnerName()} ơi em bắt đầu hơi nóng rồi, nước làm mát lên $ect độ C. Chạy nhẹ chân ga một chút và để ý giúp em nhé!")
                     lastEctSpokenMs = now
                 }
             } else if (prefs.rapidHeatAlertEnabled && ect >= 93 && data.ectRiseRatePerMin >= 6.0) {
@@ -606,7 +637,7 @@ class TtsAlertEngine(
                     technicalDetail = "Nhiệt độ nước làm mát đang tăng tốc nhanh lên $ect độ C (trên 6 độ mỗi phút). Nguyên nhân thường do tải nặng leo dốc, thiếu nước làm mát hoặc quạt két nước chạy yếu ạ."
                 )
                 if (now - lastRapidHeatSpokenMs >= cooldownMs * 2) {
-                    speak("${prefs.driverName} ơi thân nhiệt em đang tăng khá nhanh, lên $ect độ C rồi, để ý giúp em một chút nhé!")
+                    speak("${activeOwnerName()} ơi thân nhiệt em đang tăng khá nhanh, lên $ect độ C rồi, để ý giúp em một chút nhé!")
                     lastRapidHeatSpokenMs = now
                 }
             }
@@ -630,10 +661,10 @@ class TtsAlertEngine(
                     activeMessages.add("Quá áp ${String.format(Locale.US, "%.1f", volt)}V")
                     OfflineVietnameseBrain.recordCarHealthSymptom(
                         title = "Quá áp sạc ($voltStr vôn)",
-                        technicalDetail = "Điện áp sạc lúc nổ máy đang vọt lên $voltStr vôn (chuẩn 13 phẩy 8 đến 14 phẩy 5 vôn). Khả năng cao bộ tiết chế máy phát đang lỗi, dễ làm phồng ắc quy và hại hộp ECU — ${prefs.driverName} nên cho em ghé gara điện kiểm tra sớm ạ."
+                        technicalDetail = "Điện áp sạc lúc nổ máy đang vọt lên $voltStr vôn (chuẩn 13 phẩy 8 đến 14 phẩy 5 vôn). Khả năng cao bộ tiết chế máy phát đang lỗi, dễ làm phồng ắc quy và hại hộp ECU — ${activeOwnerName()} nên cho em ghé gara điện kiểm tra sớm ạ."
                     )
                     if (newlyOver || now - lastVoltSpokenMs >= cooldownMs) {
-                        speak("${prefs.driverName} ơi điện sạc em đang vọt lên $voltStr vôn hơi cao quá, nghi lỗi tiết chế máy phát rồi, cho em đi khám điện sớm nhé!")
+                        speak("${activeOwnerName()} ơi điện sạc em đang vọt lên $voltStr vôn hơi cao quá, nghi lỗi tiết chế máy phát rồi, cho em đi khám điện sớm nhé!")
                         lastVoltSpokenMs = now
                     }
                 } else if (voltOverActive && volt <= maxRun - hystV) {
@@ -649,10 +680,10 @@ class TtsAlertEngine(
                         activeMessages.add("Sạc yếu ${String.format(Locale.US, "%.1f", volt)}V")
                         OfflineVietnameseBrain.recordCarHealthSymptom(
                             title = "Máy phát sạc yếu ($voltStr vôn)",
-                            technicalDetail = "Đang nổ máy nhưng điện áp chỉ còn $voltStr vôn (chuẩn phải 13 phẩy 8 đến 14 phẩy 5 vôn). Nghi ngờ máy phát sạc yếu, dây curoa tổng chùng hoặc lỏng cọc bình — ${prefs.driverName} tắt bớt phụ tải điện không cần thiết và ghé gara kiểm tra sớm nhé."
+                            technicalDetail = "Đang nổ máy nhưng điện áp chỉ còn $voltStr vôn (chuẩn phải 13 phẩy 8 đến 14 phẩy 5 vôn). Nghi ngờ máy phát sạc yếu, dây curoa tổng chùng hoặc lỏng cọc bình — ${activeOwnerName()} tắt bớt phụ tải điện không cần thiết và ghé gara kiểm tra sớm nhé."
                         )
                         if (newlyLow || now - lastVoltSpokenMs >= cooldownMs) {
-                            speak("${prefs.driverName} ơi đang nổ máy mà điện em tụt còn $voltStr vôn thôi, nghi máy phát sạc yếu rồi. Tắt bớt đồ điện không cần thiết và cho em đi khám sớm nhé!")
+                            speak("${activeOwnerName()} ơi đang nổ máy mà điện em tụt còn $voltStr vôn thôi, nghi máy phát sạc yếu rồi. Tắt bớt đồ điện không cần thiết và cho em đi khám sớm nhé!")
                             lastVoltSpokenMs = now
                         }
                     }
@@ -678,10 +709,10 @@ class TtsAlertEngine(
                         activeMessages.add("Bình yếu ${String.format(Locale.US, "%.1f", volt)}V")
                         OfflineVietnameseBrain.recordCarHealthSymptom(
                             title = "Ắc quy yếu khi chờ ACC ($voltStr vôn)",
-                            technicalDetail = "Điện áp bình DIN45 lúc tắt máy chỉ còn $voltStr vôn (dưới ngưỡng khỏe 12 phẩy 4 vôn). ${prefs.driverName} nên nổ máy sớm để nạp lại điện, đừng bật màn hình hay đèn lâu kẻo hết bình không đề được ạ."
+                            technicalDetail = "Điện áp bình DIN45 lúc tắt máy chỉ còn $voltStr vôn (dưới ngưỡng khỏe 12 phẩy 4 vôn). ${activeOwnerName()} nên nổ máy sớm để nạp lại điện, đừng bật màn hình hay đèn lâu kẻo hết bình không đề được ạ."
                         )
                         if (newlyLow || now - lastVoltSpokenMs >= cooldownMs) {
-                            speak("${prefs.driverName} ơi bình điện em hơi yếu rồi, chỉ còn $voltStr vôn thôi. Đừng mở điện lâu kẻo lát nữa em không đề nổi nhé!")
+                            speak("${activeOwnerName()} ơi bình điện em hơi yếu rồi, chỉ còn $voltStr vôn thôi. Đừng mở điện lâu kẻo lát nữa em không đề nổi nhé!")
                             lastVoltSpokenMs = now
                         }
                     }
@@ -705,7 +736,7 @@ class TtsAlertEngine(
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                 activeMessages.add("Vòng tua cao $rpm")
                 if (now - lastHighRpmSpokenMs >= cooldownMs) {
-                    speak("${prefs.driverName} ơi vòng tua em đang kéo hơi cao, tận $rpm vòng một phút đấy, nới nhẹ ga cho êm máy nhé!")
+                    speak("${activeOwnerName()} ơi vòng tua em đang kéo hơi cao, tận $rpm vòng một phút đấy, nới nhẹ ga cho êm máy nhé!")
                     lastHighRpmSpokenMs = now
                 }
             }
@@ -725,7 +756,7 @@ class TtsAlertEngine(
                     if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                     activeMessages.add("Quá tốc độ $liveSpd/$spdLimit km/h")
                     if (newlyOver || now - lastOverspeedSpokenMs >= maxOf(cooldownMs, 60_000L)) {
-                        speak("${prefs.driverName} ơi tốc độ đang là $liveSpd cây một giờ, vượt mức $spdLimit rồi — mình nới nhẹ chân ga cho an toàn nhé!")
+                        speak("${activeOwnerName()} ơi tốc độ đang là $liveSpd cây một giờ, vượt mức $spdLimit rồi — mình nới nhẹ chân ga cho an toàn nhé!")
                         lastOverspeedSpokenMs = now
                     }
                 }
@@ -749,9 +780,9 @@ class TtsAlertEngine(
                     activeMessages.add("Nghi lỗi quạt két nước!")
                     OfflineVietnameseBrain.recordCarHealthSymptom(
                         title = "Nghi lỗi quạt két nước ($ect°C)",
-                        technicalDetail = "Xe chạy chậm dưới 15 cây một giờ mà nước làm mát cứ tăng qua 102 độ không chịu hạ. Bệnh hay gặp trên Fadil là lỏng giắc quạt két nước, cháy rơ-le hoặc yếu mô-tơ quạt — ${prefs.driverName} tấp lề mở capo kiểm tra xem quạt có quay không nhé."
+                        technicalDetail = "Xe chạy chậm dưới 15 cây một giờ mà nước làm mát cứ tăng qua 102 độ không chịu hạ. Bệnh hay gặp trên Fadil là lỏng giắc quạt két nước, cháy rơ-le hoặc yếu mô-tơ quạt — ${activeOwnerName()} tấp lề mở capo kiểm tra xem quạt có quay không nhé."
                     )
-                    speak("${prefs.driverName} ơi mình đi chậm mà thân nhiệt em cứ tăng qua 102 độ không hạ, nghi quạt két nước không quay hoặc lỏng giắc rồi! Kiểm tra giúp em sớm nhé!")
+                    speak("${activeOwnerName()} ơi mình đi chậm mà thân nhiệt em cứ tăng qua 102 độ không hạ, nghi quạt két nước không quay hoặc lỏng giắc rồi! Kiểm tra giúp em sớm nhé!", urgent = true)
                     lastFanWarnMs = now
                 }
             } else {
@@ -763,9 +794,9 @@ class TtsAlertEngine(
                 activeMessages.add("Nghi kẹt mở van hằng nhiệt")
                 OfflineVietnameseBrain.recordCarHealthSymptom(
                     title = "Nghi kẹt mở van hằng nhiệt ($ect°C)",
-                    technicalDetail = "Em chạy hơn 12 phút rồi mà nước làm mát vẫn chỉ $ect độ C (dưới 75 độ). Rất có thể van hằng nhiệt đang bị kẹt mở khiến máy lâu đạt nhiệt chuẩn và tốn xăng hơn — hôm nào tiện ${prefs.driverName} cho gara kiểm tra van hằng nhiệt nhé."
+                    technicalDetail = "Em chạy hơn 12 phút rồi mà nước làm mát vẫn chỉ $ect độ C (dưới 75 độ). Rất có thể van hằng nhiệt đang bị kẹt mở khiến máy lâu đạt nhiệt chuẩn và tốn xăng hơn — hôm nào tiện ${activeOwnerName()} cho gara kiểm tra van hằng nhiệt nhé."
                 )
-                speak("${prefs.driverName} ơi mình chạy hơn 12 phút rồi mà người em vẫn lạnh dưới 75 độ, nghi van hằng nhiệt bị kẹt mở rồi. Hôm nào rảnh cho em đi kiểm tra cho đỡ tốn xăng nhé!")
+                speak("${activeOwnerName()} ơi mình chạy hơn 12 phút rồi mà người em vẫn lạnh dưới 75 độ, nghi van hằng nhiệt bị kẹt mở rồi. Hôm nào rảnh cho em đi kiểm tra cho đỡ tốn xăng nhé!")
             }
         }
 
@@ -775,10 +806,10 @@ class TtsAlertEngine(
             activeMessages.add("Tải nhiệt đèo cao (${ect}°C)")
             OfflineVietnameseBrain.recordCarHealthSymptom(
                 title = "Tải nhiệt cao khi leo dốc ($ect°C)",
-                technicalDetail = "Động cơ đang kéo tải trên 80 phần trăm, nước làm mát $ect độ và tăng nhanh. Nếu tiếp tục căng tải, ECU có thể tự ngắt lốc điều hòa để bảo vệ máy — ${prefs.driverName} giảm nhẹ điều hòa hoặc tăng nhiệt độ cabin chút để em leo dốc khỏe hơn nhé."
+                technicalDetail = "Động cơ đang kéo tải trên 80 phần trăm, nước làm mát $ect độ và tăng nhanh. Nếu tiếp tục căng tải, ECU có thể tự ngắt lốc điều hòa để bảo vệ máy — ${activeOwnerName()} giảm nhẹ điều hòa hoặc tăng nhiệt độ cabin chút để em leo dốc khỏe hơn nhé."
             )
             if (now - lastAcWarnMs >= cooldownMs * 2) {
-                speak("${prefs.driverName} ơi leo dốc này hơi nặng đô, máy em lên $ect độ rồi. Giảm nhẹ điều hòa một chút giúp em thở cho khỏe nhé!")
+                speak("${activeOwnerName()} ơi leo dốc này hơi nặng đô, máy em lên $ect độ rồi. Giảm nhẹ điều hòa một chút giúp em thở cho khỏe nhé!")
                 lastAcWarnMs = now
             }
         }
@@ -797,10 +828,10 @@ class TtsAlertEngine(
                     val trimStr = String.format(Locale.US, "%+.0f", totalTrim)
                     OfflineVietnameseBrain.recordCarHealthSymptom(
                         title = "Lệch hòa khí Fuel Trim ($trimStr%)",
-                        technicalDetail = "Tổng chỉ số hòa khí STFT cộng LTFT đang lệch $trimStr phần trăm (chuẩn trong khoảng cộng trừ 10 phần trăm), nghi ngờ $stateVi. Hôm nào về gara ${prefs.driverName} nhớ bảo thợ kiểm tra lọc gió, ống gió nạp, cảm biến oxy và vệ sinh họng ga, kim phun cho em nhé."
+                        technicalDetail = "Tổng chỉ số hòa khí STFT cộng LTFT đang lệch $trimStr phần trăm (chuẩn trong khoảng cộng trừ 10 phần trăm), nghi ngờ $stateVi. Hôm nào về gara ${activeOwnerName()} nhớ bảo thợ kiểm tra lọc gió, ống gió nạp, cảm biến oxy và vệ sinh họng ga, kim phun cho em nhé."
                     )
                     if (now - lastFuelTrimWarnMs >= cooldownMs * 4) {
-                        speak("${prefs.driverName} ơi em thấy bụng hơi khó tiêu, chỉ số hòa khí lệch $trimStr phần trăm nghi $stateVi. Hôm nào rảnh cho em ghé gara kiểm tra lọc gió với kim phun nhé!")
+                        speak("${activeOwnerName()} ơi em thấy bụng hơi khó tiêu, chỉ số hòa khí lệch $trimStr phần trăm nghi $stateVi. Hôm nào rảnh cho em ghé gara kiểm tra lọc gió với kim phun nhé!")
                         lastFuelTrimWarnMs = now
                     }
                 }
@@ -816,7 +847,7 @@ class TtsAlertEngine(
         if (prefs.fatigueReminderEnabled && data.tripDurationSec >= fatigueThresholdSec && speed >= 10 && now - lastFatigueWarnMs >= 30 * 60_000L) {
             lastFatigueWarnMs = now
             val mins = data.tripDurationSec / 60L
-            speak("${prefs.driverName} ơi mình chạy liên tục $mins phút rồi đấy! Tiện trạm nghỉ tấp vào vươn vai uống ngụm nước mấy phút cho tỉnh táo, em cũng được thở chút nhé!")
+            speak("${activeOwnerName()} ơi mình chạy liên tục $mins phút rồi đấy! Tiện trạm nghỉ tấp vào vươn vai uống ngụm nước mấy phút cho tỉnh táo, em cũng được thở chút nhé!")
         }
 
         // 8. Nhắc giải nhiệt trước khi tắt máy sau khi vừa leo dốc nóng (Cooldown Assist)
@@ -825,7 +856,7 @@ class TtsAlertEngine(
             val ectNow = data.coolantTempC ?: 96
             activeMessages.add("Chờ hạ nhiệt 30-60s (${ectNow}°C)")
             if (now - lastCooldownAssistMs >= 180_000L) {
-                speak("${prefs.driverName} ơi em vừa leo tải hơi nóng $ectNow độ, để em nổ cầm chừng tầm 30 đến 60 giây cho quạt hạ nhiệt rồi hẵng tắt máy nhé!")
+                speak("${activeOwnerName()} ơi em vừa leo tải hơi nóng $ectNow độ, để em nổ cầm chừng tầm 30 đến 60 giây cho quạt hạ nhiệt rồi hẵng tắt máy nhé!")
                 lastCooldownAssistMs = now
             }
         }
@@ -837,7 +868,7 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Nổ máy chờ ${idleMins} phút")
             if (now - lastIdlingAlertMs >= 300_000L) {
-                speak("${prefs.driverName} ơi mình nổ máy đứng yên hơn $idleMins phút rồi đó, nếu còn chờ lâu thì tắt máy cho em nghỉ đỡ tốn xăng nha!")
+                speak("${activeOwnerName()} ơi mình nổ máy đứng yên hơn $idleMins phút rồi đó, nếu còn chờ lâu thì tắt máy cho em nghỉ đỡ tốn xăng nha!")
                 lastIdlingAlertMs = now
             }
         }
@@ -848,10 +879,10 @@ class TtsAlertEngine(
             val isDarkEvening = curHour >= 18 || curHour < 5 || (curHour == 5 && Calendar.getInstance().get(Calendar.MINUTE) <= 30)
             if (poorVis != null) {
                 headlightRemindedThisTrip = true
-                speak("${prefs.driverName} ơi ngoài trời đang có $poorVis, mình nhớ kiểm tra bật đèn chiếu gần và đèn sương mù cho xe đối diện dễ thấy nhé!")
+                speak("${activeOwnerName()} ơi ngoài trời đang có $poorVis, mình nhớ kiểm tra bật đèn chiếu gần và đèn sương mù cho xe đối diện dễ thấy nhé!")
             } else if (isDarkEvening) {
                 headlightRemindedThisTrip = true
-                speak("${prefs.driverName} ơi trời đang tối rồi, mình nhớ kiểm tra bật đèn chiếu gần nhé!")
+                speak("${activeOwnerName()} ơi trời đang tối rồi, mình nhớ kiểm tra bật đèn chiếu gần nhé!")
             }
         }
 
@@ -869,7 +900,7 @@ class TtsAlertEngine(
                     prefs.lastParkedLon = lon
                     prefs.lastParkedTimeMs = now
                 }
-                speak("Tới nơi rồi ${prefs.driverName} ơi! Em đã tự ghim vị trí đỗ xe giúp anh, nhớ kéo phanh tay, tắt đèn và kiểm tra điện thoại, đồ đạc ghế sau trước khi xuống xe nhé!")
+                speak("Tới nơi rồi ${activeOwnerName()} ơi! Em đã tự ghim vị trí đỗ xe giúp ${activeOwnerName()}, nhớ kéo phanh tay, tắt đèn và kiểm tra điện thoại, đồ đạc ghế sau trước khi xuống xe nhé!")
             }
         }
 
@@ -889,10 +920,10 @@ class TtsAlertEngine(
                 activeMessages.add("Nghi trượt đai CVT (RPM cao)")
                 OfflineVietnameseBrain.recordCarHealthSymptom(
                     title = "Nghi trượt dây đai hoặc nóng hộp số CVT",
-                    technicalDetail = "Vòng tua máy đang cao bất thường ($rpmNow vòng một phút ở tốc độ $speed cây một giờ), dấu hiệu dầu hộp số CVT Jatco JF015E bị nóng hoặc trượt dây đai thép. ${prefs.driverName} nhả nhẹ ga chạy êm cho dịu hộp số, và kiểm tra lịch thay dầu CVT chuẩn NS-3 mỗi 4 vạn cây nhé."
+                    technicalDetail = "Vòng tua máy đang cao bất thường ($rpmNow vòng một phút ở tốc độ $speed cây một giờ), dấu hiệu dầu hộp số CVT Jatco JF015E bị nóng hoặc trượt dây đai thép. ${activeOwnerName()} nhả nhẹ ga chạy êm cho dịu hộp số, và kiểm tra lịch thay dầu CVT chuẩn NS-3 mỗi 4 vạn cây nhé."
                 )
                 if (now - lastCvtSlipWarnMs >= 180_000L) {
-                    speak("${prefs.driverName} ơi vòng tua em đang vọt cao bất thường so với tốc độ, nghi hộp số CVT bị nóng hoặc trượt đai rồi! Nhả nhẹ ga chạy dịu lại giúp em nhé!")
+                    speak("${activeOwnerName()} ơi vòng tua em đang vọt cao bất thường so với tốc độ, nghi hộp số CVT bị nóng hoặc trượt đai rồi! Nhả nhẹ ga chạy dịu lại giúp em nhé!")
                     lastCvtSlipWarnMs = now
                 }
             }
@@ -904,7 +935,7 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Máy còn nguội (${ect}°C)")
             if (now - lastColdRpmWarnMs >= 120_000L) {
-                speak("${prefs.driverName} ơi máy em mới $ect độ còn hơi lạnh, đi nhẹ chân ga dưới 2500 vòng một lát cho nhớt bơm đều đã nhé!")
+                speak("${activeOwnerName()} ơi máy em mới $ect độ còn hơi lạnh, đi nhẹ chân ga dưới 2500 vòng một lát cho nhớt bơm đều đã nhé!")
                 lastColdRpmWarnMs = now
             }
         }
@@ -919,7 +950,7 @@ class TtsAlertEngine(
                 activeMessages.add(String.format(Locale.US, "Đổ dốc %.1f%% (Về số L)", slopeNow))
                 if (now - lastGpsDownhillWarnMs >= 180_000L) {
                     val pctInt = kotlin.math.abs(slopeNow).toInt()
-                    speak("${prefs.driverName} ơi đoạn này đổ dốc dài khoảng $pctInt phần trăm đấy, giữ khoảng cách với xe trước và về số L ghìm máy cho đỡ nóng phanh nhé!")
+                    speak("${activeOwnerName()} ơi đoạn này đổ dốc dài khoảng $pctInt phần trăm đấy, giữ khoảng cách với xe trước và về số L ghìm máy cho đỡ nóng phanh nhé!")
                     lastGpsDownhillWarnMs = now
                 }
             }
@@ -932,11 +963,11 @@ class TtsAlertEngine(
             if (data.hardBrakeEventMs > 0L && now - data.hardBrakeEventMs <= 2000L) {
                 lastImuCoachMs = now
                 activeMessages.add("Phanh gấp (${String.format(Locale.US, "%.2fg", data.gForce)})")
-                speak("Úi vừa phanh hơi gấp ${prefs.driverName} ơi! Mình giữ khoảng cách thoáng hơn chút cho êm xe và an toàn nha!")
+                speak("Úi vừa phanh hơi gấp ${activeOwnerName()} ơi! Mình giữ khoảng cách thoáng hơn chút cho êm xe và an toàn nha!")
             } else if (data.sharpCornerEventMs > 0L && now - data.sharpCornerEventMs <= 2000L) {
                 lastImuCoachMs = now
                 activeMessages.add("Cua gắt (${String.format(Locale.US, "%.2fg", data.gForce)})")
-                speak("Khúc cua vừa rồi hơi gắt ${prefs.driverName} nhỉ! Vào cua sau mình giảm nhẹ tốc độ trước một chút cho bám đường thật êm nhé!")
+                speak("Khúc cua vừa rồi hơi gắt ${activeOwnerName()} nhỉ! Vào cua sau mình giảm nhẹ tốc độ trước một chút cho bám đường thật êm nhé!")
             }
         }
 
@@ -955,19 +986,19 @@ class TtsAlertEngine(
             if (hotSignalC != null) {
                 hotCabinRemindedThisTrip = true
                 val detail = if (ambC != null) "nhiệt độ ngoài trời đang khoảng $ambC độ C" else "táp-lô và khoang xe đang khá nóng"
-                speak("${prefs.driverName} ơi $detail, mình hé nhẹ kính tầm một phút xả khí nóng trong cabin rồi bật điều hòa cho nhanh mát và đỡ tốn xăng nhé!")
+                speak("${activeOwnerName()} ơi $detail, mình hé nhẹ kính tầm một phút xả khí nóng trong cabin rồi bật điều hòa cho nhanh mát và đỡ tốn xăng nhé!", queueAdd = true)
             }
         }
         // (b) Nhắc sấy kính / lấy gió ngoài khi trời lạnh dễ hấp hơi kính lái
         if (isEngineRunning && !coldFogRemindedThisTrip && data.tripDurationSec in 30L..240L && ambC != null && ambC <= 16) {
             coldFogRemindedThisTrip = true
-            speak("${prefs.driverName} ơi ngoài trời đang hơi lạnh tầm $ambC độ C, nếu kính lái có dấu hiệu mờ hơi nước thì bật sấy kính hoặc lấy gió ngoài một chút cho thật rõ đường nhé!")
+            speak("${activeOwnerName()} ơi ngoài trời đang hơi lạnh tầm $ambC độ C, nếu kính lái có dấu hiệu mờ hơi nước thì bật sấy kính hoặc lấy gió ngoài một chút cho thật rõ đường nhé!", queueAdd = true)
         }
         // (c) Nhắc lấy gió ngoài chống bí cabin & tích CO2 gây buồn ngủ khi đóng kín chạy liên tục >= 50 phút
         if (isEngineRunning && speed >= 15 && data.tripDurationSec >= 3000L && (lastFreshAirWarnMs == 0L || now - lastFreshAirWarnMs >= 55 * 60_000L)) {
             lastFreshAirWarnMs = now
             val mins = data.tripDurationSec / 60L
-            speak("${prefs.driverName} ơi mình chạy kín cửa được khoảng $mins phút rồi đấy, chuyển sang lấy gió ngoài tầm 2 đến 3 phút hoặc hé nhẹ kính cho không khí trong xe thật thoáng, đỡ buồn ngủ nhé!")
+            speak("${activeOwnerName()} ơi mình chạy kín cửa được khoảng $mins phút rồi đấy, chuyển sang lấy gió ngoài tầm 2 đến 3 phút hoặc hé nhẹ kính cho không khí trong xe thật thoáng, đỡ buồn ngủ nhé!")
         }
 
         // 12C. Bảo vệ màn hình OXPRO X360 chống quá nhiệt SoC mùa hè (>= 80°C)
@@ -977,11 +1008,11 @@ class TtsAlertEngine(
             activeMessages.add("Màn OXPRO nóng ${huTemp}°C")
             OfflineVietnameseBrain.recordCarHealthSymptom(
                 title = "Màn hình OXPRO bị nóng ($huTemp°C)",
-                technicalDetail = "Chip màn hình Android OXPRO X360 đang ở mức $huTemp độ C (ngưỡng mát dưới 75 độ). ${prefs.driverName} hướng nhẹ cửa gió điều hòa lên táp lô hoặc giảm độ sáng màn hình để tránh đơ lag và bảo vệ chip nhé."
+                technicalDetail = "Chip màn hình Android OXPRO X360 đang ở mức $huTemp độ C (ngưỡng mát dưới 75 độ). ${activeOwnerName()} hướng nhẹ cửa gió điều hòa lên táp lô hoặc giảm độ sáng màn hình để tránh đơ lag và bảo vệ chip nhé."
             )
             if (now - lastHeadUnitOverheatMs >= 600_000L) {
                 lastHeadUnitOverheatMs = now
-                speak("${prefs.driverName} ơi đầu màn hình OXPRO đang nóng $huTemp độ C rồi, xoay nhẹ cửa gió điều hòa lên táp lô thổi mát cho em nó đỡ lag nhé!")
+                speak("${activeOwnerName()} ơi đầu màn hình OXPRO đang nóng $huTemp độ C rồi, xoay nhẹ cửa gió điều hòa lên táp lô thổi mát cho em nó đỡ lag nhé!")
             }
         }
 
@@ -1170,6 +1201,15 @@ class TtsAlertEngine(
 
     private fun normalizeForVietnameseTts(raw: String): String {
         return raw
+            .replace(Regex("""[*`#_~]+"""), " ")
+            .replace(Regex("""\b(\d+)\.(\d{1,2})\b"""), "$1 phẩy $2")
+            .replace(Regex("""(?i)\b(usd)\b"""), "đô la Mỹ")
+            .replace(Regex("""(?i)\b(eur)\b"""), "ơ rô")
+            .replace(Regex("""(?i)\b(jpy)\b"""), "yên Nhật")
+            .replace(Regex("""(?i)\b(btc)\b"""), "bít coi")
+            .replace(Regex("""(?i)\b(eth)\b"""), "ê thê ri um")
+            .replace(Regex("""(?i)\b(vn[dđ])\b"""), "đồng")
+            .replace(Regex("""(?i)°\s*c\b"""), " độ xê")
             .replace(Regex("""(?i)vin\s*fast\s+fadil"""), "Vin phát Pha điu")
             .replace(Regex("""(?i)\bfadil\b"""), "Pha điu")
             .replace(Regex("""(?i)\bvin\s*fast\b"""), "Vin phát")
@@ -1208,13 +1248,13 @@ class TtsAlertEngine(
             }
     }
 
-    fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false) {
+    fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false) {
         if (!force && !prefs.ttsEnabled) return
         val audioMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
-        if (!force && (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_IN_COMMUNICATION || audioMode == AudioManager.MODE_RINGTONE)) return
-        // Nhường đường cho cảnh báo giao thông Vietmap Live / bản đồ dẫn đường: không nói đè, đợi xong + 1.8s mới nhắc
+        if (!force && !urgent && (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_IN_COMMUNICATION || audioMode == AudioManager.MODE_RINGTONE)) return
+        // Nhường đường cho cảnh báo giao thông Vietmap Live / bản đồ dẫn đường: không nói đè, đợi xong + 1.8s mới nhắc (riêng cảnh báo khẩn cấp DANGER luôn ưu tiên đọc ngay!)
         val now = System.currentTimeMillis()
-        if (!force && isExternalNavBusy(now)) {
+        if (!force && !urgent && isExternalNavBusy(now)) {
             deferredAfterNav = DeferredSpeech(message, queueAdd, now + 12_000L)
             mainHandler.removeCallbacks(deferredNavRunnable)
             mainHandler.postDelayed(deferredNavRunnable, 600L)
@@ -1228,25 +1268,34 @@ class TtsAlertEngine(
             reinitTtsEngine()
             return
         }
-        runCatching { audioManager.requestAudioFocus(focusRequest) }
-        val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        val segments = splitProseAndPoetrySegments(message)
+        // Nếu đang đọc dở và yêu cầu nối tiếp (queueAdd) -> chỉ đưa vào hàng đợi để onDone tự đọc nối, không cắt ngang prosody/nhạc đệm đang phát!
+        if (queueAdd && isSpeakingNow) {
+            synchronized(pendingSegments) {
+                while (pendingSegments.size >= 6) pendingSegments.removeFirst()
+                pendingSegments.addAll(segments)
+            }
+            val appendedNorm = (lastSpokenNorm + " " + foldSimple(message) + " " + foldSimple(spoken)).trim()
+            lastSpokenNorm = if (appendedNorm.length > 900) appendedNorm.takeLast(900) else appendedNorm
+            return
         }
+        runCatching { audioManager.requestAudioFocus(focusRequest) }
         val mode = if (queueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
         // Khóa mic NGAY LẬP TỨC trước khi phát tiếng để không bao giờ lọt âm tiết đầu tiên của chính mình
         isSpeakingNow = true
+        wasInterruptedByBargeIn = false
         lastSpokenStartMs = System.currentTimeMillis()
         lastSpokenNorm = foldSimple(message) + " " + foldSimple(spoken)
         onTtsSpeakingChanged?.invoke(true)
 
         // Tự động tách văn xuôi <-> vần thơ (lục bát / 4-5-7-8 chữ / ca dao) để tự bật nhịp ngâm thơ & nhạc đệm êm đúng đoạn
-        val segments = splitProseAndPoetrySegments(message)
         synchronized(pendingSegments) {
             if (!queueAdd) pendingSegments.clear()
             pendingSegments.addAll(segments)
         }
         val res = speakNextSegment(mode)
         if (res != TextToSpeech.SUCCESS) {
+            cancelTtsStuckWatchdog()
             synchronized(pendingSegments) { pendingSegments.clear() }
             FadilMelodyHumEngine.stopSoftPoetryPad()
             isSpeakingNow = false
@@ -1301,6 +1350,10 @@ class TtsAlertEngine(
                     }
                 }
             }
+            if (res == TextToSpeech.SUCCESS) {
+                val totalChars = playable.sumOf { it.length }
+                scheduleTtsStuckWatchdog(totalChars * 165L + 8_000L)
+            }
             return res
         } else {
             // Văn xuôi hội thoại tự nhiên -> tắt êm nhạc đệm thơ (nếu vừa đọc xong thơ) và đọc nhịp hội thoại
@@ -1313,7 +1366,11 @@ class TtsAlertEngine(
             // -> Tránh lỗi đứt tiếng / nuốt câu đầu do playSilentUtterance liên tiếp trên đầu Android ô tô FYT/OXPRO!
             val uid = "PROSE_${UUID.randomUUID()}"
             finalUtteranceId = uid
-            return runCatching { tts?.speak(spoken, firstMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
+            val res = runCatching { tts?.speak(spoken, firstMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
+            if (res == TextToSpeech.SUCCESS) {
+                scheduleTtsStuckWatchdog(spoken.length * 140L + 6_000L)
+            }
+            return res
         }
     }
 
@@ -1323,9 +1380,10 @@ class TtsAlertEngine(
      */
     fun isLikelySelfEcho(heardRaw: String): Boolean {
         val now = System.currentTimeMillis()
-        if (isSpeakingNow) return true
+        if (isSpeakingNow && !wasInterruptedByBargeIn) return true
         val elapsedSinceDone = now - lastSpokenEndMs
-        if (elapsedSinceDone < 900L) return true
+        // Nếu vừa bị chủ xe ngắt lời (barge-in) -> KHÔNG chặn mù 900ms, chỉ chặn khi chữ nghe được trùng thật sự với câu TTS vừa đọc!
+        if (!wasInterruptedByBargeIn && elapsedSinceDone < 900L) return true
         if (elapsedSinceDone > 7_000L || lastSpokenNorm.isBlank()) return false
 
         val heardNorm = foldSimple(heardRaw)
@@ -1348,7 +1406,8 @@ class TtsAlertEngine(
         val spokenSet = lastSpokenNorm.split(' ').filter { it.length >= 2 }.toSet()
         val overlap = heardWords.count { it in spokenSet }
         val ratio = overlap.toFloat() / heardWords.size.toFloat()
-        return (heardWords.size >= 2 && ratio >= 0.45f) || (heardWords.size == 1 && overlap == 1 && elapsedSinceDone < 3_000L)
+        val minRatio = if (wasInterruptedByBargeIn) 0.68f else 0.45f
+        return (heardWords.size >= 2 && ratio >= minRatio) || (!wasInterruptedByBargeIn && heardWords.size == 1 && overlap == 1 && elapsedSinceDone < 3_000L)
     }
 
     private fun foldSimple(input: String): String {
@@ -1447,7 +1506,13 @@ class TtsAlertEngine(
         tts = createTtsEngine()
     }
 
+    fun stopSpeakingByBargeIn() {
+        wasInterruptedByBargeIn = true
+        stopSpeaking()
+    }
+
     fun stopSpeaking() {
+        cancelTtsStuckWatchdog()
         synchronized(pendingSegments) { pendingSegments.clear() }
         FadilMelodyHumEngine.stopSoftPoetryPad()
         isSpeakingNow = false
@@ -1481,6 +1546,7 @@ class TtsAlertEngine(
     }
 
     fun shutdown() {
+        cancelTtsStuckWatchdog()
         deferredAfterNav = null
         mainHandler.removeCallbacks(deferredNavRunnable)
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }

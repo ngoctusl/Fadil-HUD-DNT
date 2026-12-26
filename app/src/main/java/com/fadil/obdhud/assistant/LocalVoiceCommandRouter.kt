@@ -193,11 +193,18 @@ object LocalVoiceCommandRouter {
                 "cây xăng", "trạm xăng", "đổ xăng", "gara", "sửa xe", "rửa xe", "lốp",
                 "bệnh viện", "hiệu thuốc", "nhà thuốc", "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "chợ", "siêu thị"
             ).any { lower.contains(it) }
-        val isNavIntent = isNearbySearch ||
+        val isSavedHomeOrWorkShortcut = listOf(
+            "về nhà thôi", "dẫn đường về nhà", "chỉ đường về nhà",
+            "đi làm thôi", "dẫn đường đến cơ quan", "chỉ đường đến cơ quan", "dẫn đường đến trường"
+        ).any { lower.contains(it) } && run {
+            val p = PrefsManager(context)
+            (!p.savedHomeLat.isNaN() && !p.savedHomeLon.isNaN()) || (!p.savedWorkLat.isNaN() && !p.savedWorkLon.isNaN())
+        }
+        val isNavIntent = !isSavedHomeOrWorkShortcut && (isNearbySearch ||
             listOf(
                 "dẫn đường", "chỉ đường", "đưa anh đến", "đưa em đến", "đưa mình đến",
                 "đưa anh tới", "đưa em tới", "đưa mình tới", "đi đến ", "đi tới ", "tìm đường"
-            ).any { lower.contains(it) }
+            ).any { lower.contains(it) })
 
         if (isNavIntent) {
             val dest = extractQuery(
@@ -543,7 +550,8 @@ object LocalVoiceCommandRouter {
                 val prefs = PrefsManager(context)
                 prefs.savedHomeLat = coords.first
                 prefs.savedHomeLon = coords.second
-                CommandResult(true, "Dạ em đã lưu tọa độ GPS hiện tại làm Nhà riêng rồi ạ! Từ sau anh chỉ cần nói «Về nhà thôi» là em dẫn đường ngay.", shouldAutoMinimize = false)
+                val driver = prefs.resolveActiveOwnerName(context)
+                CommandResult(true, "Dạ em đã lưu tọa độ GPS hiện tại làm Nhà riêng rồi ạ! Từ sau $driver chỉ cần nói «Về nhà thôi» là em dẫn đường ngay.", shouldAutoMinimize = false)
             } else {
                 CommandResult(true, "Chưa bắt được tín hiệu GPS hiện tại nên chưa lưu được tọa độ Nhà riêng ạ.", shouldAutoMinimize = false)
             }
@@ -556,7 +564,8 @@ object LocalVoiceCommandRouter {
                 val prefs = PrefsManager(context)
                 prefs.savedWorkLat = coords.first
                 prefs.savedWorkLon = coords.second
-                CommandResult(true, "Dạ em đã lưu tọa độ GPS hiện tại làm Cơ quan rồi ạ! Từ sau anh chỉ cần nói «Đi làm thôi» là em dẫn đường ngay.", shouldAutoMinimize = false)
+                val driver = prefs.resolveActiveOwnerName(context)
+                CommandResult(true, "Dạ em đã lưu tọa độ GPS hiện tại làm Cơ quan rồi ạ! Từ sau $driver chỉ cần nói «Đi làm thôi» là em dẫn đường ngay.", shouldAutoMinimize = false)
             } else {
                 CommandResult(true, "Chưa bắt được tín hiệu GPS hiện tại nên chưa lưu được tọa độ Cơ quan ạ.", shouldAutoMinimize = false)
             }
@@ -566,7 +575,8 @@ object LocalVoiceCommandRouter {
             if (!prefs.savedHomeLat.isNaN() && !prefs.savedHomeLon.isNaN()) {
                 val openedNav = openNavigationSmart(context, "Nhà riêng", prefs.savedHomeLat, prefs.savedHomeLon)
                 val ok = !openedNav.isNullOrBlank()
-                return CommandResult(true, if (ok) "Dạ em mở $openedNav dẫn đường về Nhà riêng ngay ạ, chúc anh về nhà thật bình an!" else "Chưa mở được bản đồ dẫn đường về nhà ạ.", shouldAutoMinimize = ok)
+                val driver = prefs.resolveActiveOwnerName(context)
+                return CommandResult(true, if (ok) "Dạ em mở $openedNav dẫn đường về Nhà riêng ngay ạ, chúc $driver về nhà thật bình an!" else "Chưa mở được bản đồ dẫn đường về nhà ạ.", shouldAutoMinimize = ok)
             }
         }
         if (lower.contains("đi làm thôi") || lower.contains("dẫn đường đến cơ quan") || lower.contains("chỉ đường đến cơ quan") || lower.contains("dẫn đường đến trường")) {
@@ -574,7 +584,8 @@ object LocalVoiceCommandRouter {
             if (!prefs.savedWorkLat.isNaN() && !prefs.savedWorkLon.isNaN()) {
                 val openedNav = openNavigationSmart(context, "Cơ quan", prefs.savedWorkLat, prefs.savedWorkLon)
                 val ok = !openedNav.isNullOrBlank()
-                return CommandResult(true, if (ok) "Dạ em mở $openedNav dẫn đường đến Cơ quan ngay ạ, chúc anh một ngày làm việc thật hiệu quả!" else "Chưa mở được bản đồ dẫn đường ạ.", shouldAutoMinimize = ok)
+                val driver = prefs.resolveActiveOwnerName(context)
+                return CommandResult(true, if (ok) "Dạ em mở $openedNav dẫn đường đến Cơ quan ngay ạ, chúc $driver một ngày làm việc thật hiệu quả!" else "Chưa mở được bản đồ dẫn đường ạ.", shouldAutoMinimize = ok)
             }
         }
         if ((lower.contains("bao xa") || lower.contains("mấy cây")) && (lower.contains("về nhà") || lower.contains("tới nhà") || lower.contains("cơ quan") || lower.contains("đến trường"))) {
@@ -599,7 +610,8 @@ object LocalVoiceCommandRouter {
         if (lower.contains("đọc thông báo") || lower.contains("có tin nhắn gì") || lower.contains("đọc tin nhắn") || lower.contains("thông báo mới")) {
             val list = OxproAccessibilityService.getRecentNotifications(3)
             return if (list.isEmpty()) {
-                val hint = if (OxproAccessibilityService.isConnected) "" else " Anh nhớ bật Trợ năng Fadil-HUD trong Cài đặt để em đọc được thông báo đến nhé!"
+                val driver = PrefsManager(context).resolveActiveOwnerName(context)
+                val hint = if (OxproAccessibilityService.isConnected) "" else " $driver nhớ bật Trợ năng Fadil-HUD trong Cài đặt để em đọc được thông báo đến nhé!"
                 CommandResult(true, "Hiện chưa có thông báo hay tin nhắn mới nào trên đầu OXPRO ạ.$hint", shouldAutoMinimize = false)
             } else {
                 val spoken = list.joinToString(". ") { n -> "Từ ${n.appLabel} lúc ${n.timeStr}: ${n.content}" }
@@ -958,10 +970,12 @@ object LocalVoiceCommandRouter {
                 "LED" -> {
                     val prefs = PrefsManager(context)
                     prefs.edgeLedEnabled = arg.equals("ON", ignoreCase = true)
-                    context.startService(
-                        Intent(context, ObdForegroundService::class.java)
-                            .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
-                    )
+                    runCatching {
+                        context.startService(
+                            Intent(context, ObdForegroundService::class.java)
+                                .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
+                        )
+                    }
                 }
                 "NOTE" -> {
                     if (arg.length >= 2) {

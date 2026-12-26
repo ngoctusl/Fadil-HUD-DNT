@@ -436,9 +436,13 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.btnGrantOverlay.setOnClickListener {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            }.onFailure {
+                Toast.makeText(this, "Không mở được màn hình quyền hiển thị nổi trên đầu xe này.", Toast.LENGTH_LONG).show()
+            }
         }
 
         binding.btnGrantAudio.setOnClickListener {
@@ -496,7 +500,11 @@ class SettingsActivity : AppCompatActivity() {
                     )
                 )
             }.onFailure {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.onFailure {
+                    Toast.makeText(this, "Không mở được mục Tối ưu pin trên đầu xe này.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 

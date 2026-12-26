@@ -53,9 +53,24 @@ class SpeedAutoVolumeController(
         // Chờ ổn định 5 giây trước khi đổi nấc âm lượng (chống nhấp nháy)
         if (now - pendingSinceMs < 5000L) return
 
+        val audioMode = runCatching { am.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        if (audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+            audioMode == AudioManager.MODE_RINGTONE
+        ) {
+            return
+        }
         val currentVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        if (maxVol <= 0 || currentVol == 0) return
+        if (maxVol <= 0) return
+        if (currentVol == 0) {
+            if (desiredBoost == 0) {
+                appliedBoostSteps = 0
+                pendingTargetBoost = 0
+                pendingSinceMs = 0L
+            }
+            return
+        }
 
         val delta = desiredBoost - appliedBoostSteps
         val targetVol = (currentVol + delta).coerceIn(1, maxVol)

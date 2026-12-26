@@ -125,7 +125,7 @@ object CarAppLauncher {
         listOf("gmail", "thu dien tu", "mail") to listOf("com.google.android.gm"),
         listOf("google maps", "google map", "ban do google") to listOf("com.google.android.apps.maps"),
         listOf("vietmap", "vietmap live", "viet map") to listOf("vn.vietmap.live", "vn.vietmap.s2", "vn.vietmap.s1"),
-        listOf("zing mp3", "zing") to listOf("com.zing.mp3"),
+        listOf("zing mp3", "zing", "dinh mp3", "rinh mp3", "zinh mp3") to listOf("com.zing.mp3", "com.vng.zingmp3", "vn.zing.mp3"),
         listOf("spotify") to listOf("com.spotify.music"),
         listOf("youtube", "du tup") to listOf(
             "app.revanced.android.youtube",

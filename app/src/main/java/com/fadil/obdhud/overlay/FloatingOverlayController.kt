@@ -82,7 +82,25 @@ class FloatingOverlayController(
     private var voiceIsListening: Boolean = false
     private var voiceUntilMs: Long = 0L
 
+    var onStopSpeakingRequested: (() -> Unit)? = null
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val voiceCardExpireRunnable = Runnable {
+        if (voiceBodyText != null && System.currentTimeMillis() >= voiceUntilMs) {
+            voiceHeaderText = null
+            voiceBodyText = null
+            voiceIsListening = false
+            voiceUntilMs = 0L
+            if (rootView != null) applyStyleAndRender()
+        }
+    }
+    private val goodbyeCardExpireRunnable = Runnable {
+        if (goodbyeCardText != null && System.currentTimeMillis() >= goodbyeUntilMs) {
+            goodbyeCardText = null
+            goodbyeUntilMs = 0L
+            if (rootView != null) applyStyleAndRender()
+        }
+    }
     private var expandedBgDrawable: HudGlowBorderDrawable? = null
     private var bubbleBgDrawable: HudGlowBorderDrawable? = null
     @Volatile private var musicEnergy: Float = 0f
@@ -213,6 +231,8 @@ class FloatingOverlayController(
 
     fun hide() {
         stopHudFxLoop()
+        mainHandler.removeCallbacks(voiceCardExpireRunnable)
+        mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
         rootView?.let { v -> runCatching { windowManager.removeView(v) } }
         rootView = null
         layoutParams = null
@@ -309,20 +329,31 @@ class FloatingOverlayController(
     }
 
     fun showTripGoodbyeCard(summaryText: String, durationMs: Long = 8000L) {
+        val safeDur = durationMs.coerceAtLeast(1_500L)
         goodbyeCardText = summaryText
-        goodbyeUntilMs = System.currentTimeMillis() + durationMs
+        goodbyeUntilMs = System.currentTimeMillis() + safeDur
+        mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
+        mainHandler.postDelayed(goodbyeCardExpireRunnable, safeDur + 60L)
         if (rootView != null) applyStyleAndRender()
     }
 
     fun showVoiceCard(header: String, body: String, isListening: Boolean, durationMs: Long = 7000L) {
+        val safeDur = durationMs.coerceAtLeast(1_500L)
         voiceHeaderText = header
         voiceBodyText = body
         voiceIsListening = isListening
-        voiceUntilMs = System.currentTimeMillis() + durationMs
+        voiceUntilMs = System.currentTimeMillis() + safeDur
+        mainHandler.removeCallbacks(voiceCardExpireRunnable)
+        mainHandler.postDelayed(voiceCardExpireRunnable, safeDur + 60L)
         if (rootView == null) show() else applyStyleAndRender()
     }
 
+    fun hasActiveReplyCard(): Boolean {
+        return voiceBodyText != null && !voiceIsListening && System.currentTimeMillis() < voiceUntilMs
+    }
+
     fun clearVoiceCard() {
+        mainHandler.removeCallbacks(voiceCardExpireRunnable)
         voiceHeaderText = null
         voiceBodyText = null
         voiceIsListening = false
@@ -406,6 +437,7 @@ class FloatingOverlayController(
                                     runCatching { context.startActivity(intent) }
                                 } else if (voiceBodyText != null && !voiceIsListening) {
                                     clearVoiceCard()
+                                    onStopSpeakingRequested?.invoke()
                                 } else {
                                     isCollapsed = !isCollapsed
                                     userManuallyExpanded = !isCollapsed
@@ -511,7 +543,13 @@ class FloatingOverlayController(
             tvMetricsBody?.maxLines = 4
             tvMetricsBody?.ellipsize = TextUtils.TruncateAt.END
             tvMetricsBody?.text = voiceBodyText ?: ""
-            tvAlertBanner?.visibility = View.GONE
+            // Cảnh báo NGUY HIỂM (quá nhiệt, mở cửa, lỗi quạt...) luôn phải nổi bật kể cả khi đang hiện thẻ hội thoại
+            if (lastData.alertLevel == AlertLevel.DANGER && lastData.activeAlertText.isNotBlank()) {
+                tvAlertBanner?.visibility = View.VISIBLE
+                tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}"
+            } else {
+                tvAlertBanner?.visibility = View.GONE
+            }
             return
         }
 
@@ -527,6 +565,9 @@ class FloatingOverlayController(
             expandedBgDrawable?.setVisualMode(HudGlowBorderDrawable.VisualMode.GOODBYE)
             tvHeaderStatus?.visibility = View.VISIBLE
             tvHeaderStatus?.text = "◆ TỔNG KẾT CHUYẾN ĐI (Tự ẩn sau 8s)"
+            tvMetricsBody?.maxWidth = Int.MAX_VALUE
+            tvMetricsBody?.maxLines = 5
+            tvMetricsBody?.ellipsize = null
             tvMetricsBody?.text = goodbyeCardText ?: ""
             tvAlertBanner?.visibility = View.GONE
             return

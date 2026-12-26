@@ -285,10 +285,11 @@ object OfflineKnowledgeFtsEngine {
                 }
             }
 
+            var sharedBigrams = 0
             var bigramBonus = 0.0
             if (queryBigrams.isNotEmpty()) {
                 val docBigrams = extractBigrams(doc.triggersNorm)
-                val sharedBigrams = queryBigrams.count { it in docBigrams }
+                sharedBigrams = queryBigrams.count { it in docBigrams }
                 bigramBonus = sharedBigrams * 2.2
             }
 
@@ -303,7 +304,7 @@ object OfflineKnowledgeFtsEngine {
                 bestDirectHits = directHits
                 bestHasExactPhrase = exactPhrase
                 bestCoverage = coverage
-                bestSharedBigrams = if (queryBigrams.isNotEmpty()) queryBigrams.count { it in extractBigrams(doc.triggersNorm) } else 0
+                bestSharedBigrams = sharedBigrams
             }
         }
 
@@ -565,11 +566,13 @@ object OfflineKnowledgeFtsEngine {
     private fun pickUnique(docId: String, options: List<String>): String {
         if (options.size <= 1) return options.firstOrNull().orEmpty()
         val indexed = options.mapIndexed { idx, text -> "${docId}_$idx" to text }
-        val fresh = indexed.filterNot { it.first in recentReplyKeys }.ifEmpty { indexed }
-        val chosen = fresh.random()
-        recentReplyKeys.addLast(chosen.first)
-        while (recentReplyKeys.size > 30) recentReplyKeys.removeFirst()
-        return chosen.second
+        synchronized(recentReplyKeys) {
+            val fresh = indexed.filterNot { it.first in recentReplyKeys }.ifEmpty { indexed }
+            val chosen = fresh.random()
+            recentReplyKeys.addLast(chosen.first)
+            while (recentReplyKeys.size > 30) recentReplyKeys.removeFirst()
+            return chosen.second
+        }
     }
 
     private fun tokenizeMeaningful(norm: String): List<String> {

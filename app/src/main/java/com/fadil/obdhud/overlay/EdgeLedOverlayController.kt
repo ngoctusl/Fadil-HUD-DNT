@@ -42,7 +42,7 @@ class EdgeLedOverlayController(
 
     var onAudioPulse: ((energy: Float, beat: Float) -> Unit)? = null
 
-    private var ledView: EdgeLedView? = null
+    @Volatile private var ledView: EdgeLedView? = null
     private var visualizer: Visualizer? = null
     private var lastData: TelemetryData = TelemetryData()
 
@@ -76,6 +76,7 @@ class EdgeLedOverlayController(
     private val voiceLogEdges = DoubleArray(musicalNoteCount + 1) { n ->
         110.0 * exp(ln(3600.0 / 110.0) * (n / musicalNoteCount.toDouble()))
     }
+    private val voiceNoteEnergies = FloatArray(musicalNoteCount)
     private val voiceBands32 = FloatArray(noteBandCount)
     private val voiceWave64 = FloatArray(64)
     private var voiceAgcPeak: Float = 1800f
@@ -556,12 +557,12 @@ class EdgeLedOverlayController(
             val tilt = 1.0f + (n / 47f) * 1.25f
             val scaled = ((bandMag * tilt) / normDiv).coerceAtLeast(0f)
             val curved = ((ln(1.0 + scaled * 4.8) / ln(5.8)).toFloat() * envGain).coerceIn(0f, 1f)
-            noteEnergies[n] = curved
+            voiceNoteEnergies[n] = curved
         }
         for (n in 0 until musicalNoteCount) {
-            val leftN = if (n > 0) noteEnergies[n - 1] else noteEnergies[n]
-            val rightN = if (n < musicalNoteCount - 1) noteEnergies[n + 1] else noteEnergies[n]
-            val target = (noteEnergies[n] * 0.84f + (leftN + rightN) * 0.08f).coerceIn(0f, 1f)
+            val leftN = if (n > 0) voiceNoteEnergies[n - 1] else voiceNoteEnergies[n]
+            val rightN = if (n < musicalNoteCount - 1) voiceNoteEnergies[n + 1] else voiceNoteEnergies[n]
+            val target = (voiceNoteEnergies[n] * 0.84f + (leftN + rightN) * 0.08f).coerceIn(0f, 1f)
             val col = n * 2
             val prev = voiceBands32[col]
             val smoothed = prev + (target - prev) * (if (target > prev) 0.58f else 0.32f)

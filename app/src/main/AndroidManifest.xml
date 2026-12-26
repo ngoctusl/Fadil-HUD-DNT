@@ -58,10 +58,6 @@
         <package android:name="com.zing.mp3" />
         <package android:name="com.vng.zingmp3" />
         <package android:name="vn.zing.mp3" />
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="com.spotify.music" />
         <package android:name="ht.nct" />

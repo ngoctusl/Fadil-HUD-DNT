@@ -314,8 +314,10 @@ object OfflineVietnameseBrain {
             norm,
             "thoi tiet", "du bao thoi tiet", "troi co mua", "hom nay co mua", "ngay mai co mua",
             "nhiet do ngoai troi", "nhiet do o ", "nhiet do tai ",
-            "gia vang", "vang sjc", "ty gia", "do la my", "gia xang hom nay",
-            "tin tuc hom nay", "ket qua bong da", "ty so bong da", "chung khoan", "gia bitcoin",
+            "gia vang", "vang sjc", "ty gia", "ti gia", "do la", "usd", "euro", "yen nhat", "nhan dan te", "won han", "bang anh",
+            "gia xang", "gia dau", "tin tuc", "thoi su", "co tin gi", "tin moi", "tin nong", "doc bao", "diem tin",
+            "ket qua bong da", "ty so", "ti so", "chung khoan", "vnindex", "xo so",
+            "bitcoin", "btc", "ethereum", "eth", "tien ao",
             "mo gemini", "hoi gemini", "tra mang"
         )
     }
@@ -476,7 +478,7 @@ object OfflineVietnameseBrain {
         val rawReply = tryReplyCore(context, rawText, telemetry, tripStats, speakerOverride, requireHighConfidence)
             ?: return null
         val prefs = PrefsManager(context)
-        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
+        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
         currentTurnSpeaker = driver
         return humanizeVietnameseReply(rawReply, driver)
     }
@@ -558,7 +560,7 @@ object OfflineVietnameseBrain {
         }
 
         val prefs = PrefsManager(context)
-        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "anh" }
+        val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
         val now = System.currentTimeMillis()
         val isRecentContext = lastFollowUpTopic != "none" && (now - lastTurnTimeMs) <= 120_000L
 

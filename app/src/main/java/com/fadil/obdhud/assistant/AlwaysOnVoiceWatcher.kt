@@ -151,11 +151,15 @@ class AlwaysOnVoiceWatcher(
     }
 
     fun stop() {
-        watchJob?.cancel()
+        val prevJob = watchJob
         watchJob = null
-        sileroVad.close()
-        camPlus.close()
-        zipformerAsr.close()
+        if (prevJob != null && prevJob.isActive) {
+            prevJob.cancel()
+        } else {
+            runCatching { sileroVad.close() }
+            runCatching { camPlus.close() }
+            runCatching { zipformerAsr.close() }
+        }
         emitMicLevel(0f, force = true)
         reportMicState(MicVisualState.OFF)
     }
@@ -539,7 +543,11 @@ class AlwaysOnVoiceWatcher(
                     } else {
                         rms >= minRmsGate
                     }
-                    sileroProb >= vadThresh && passesEnergy
+                    val detected = sileroProb >= vadThresh && passesEnergy
+                    if (!detected && !inSpeech && !musicActive) {
+                        noiseFloor = (noiseFloor * 0.96f + rms * 0.04f).coerceIn(110f, 1600f)
+                    }
+                    detected
                 } else {
                     val fa = SpeakerVoiceprintEngine.analyzeFrame(speechBuf, 0, read, noiseFloor, musicActive)
                     if (!fa.isHumanVoice) {
@@ -556,7 +564,8 @@ class AlwaysOnVoiceWatcher(
 
                     if (isHumanVoice) {
                         speechFrames++
-                        if (speechFrames >= 3) { // ~96ms tiếng người -> bắt nhạy cả từ gọi ngắn như "Fadil", "Xe ơi"
+                        val minStartFrames = if (musicActive) 4 else 3
+                        if (speechFrames >= minStartFrames) { // ~96-128ms tiếng người -> bắt nhạy từ gọi ngắn nhưng không nháy widget vì tiếng trống nhạc
                             inSpeech = true
                             silenceFrames = 0
                             utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
@@ -699,6 +708,11 @@ class AlwaysOnVoiceWatcher(
             }
         } finally {
             releaseRecorder()
+            if (watchJob == null) {
+                runCatching { sileroVad.close() }
+                runCatching { camPlus.close() }
+                runCatching { zipformerAsr.close() }
+            }
         }
     }
 

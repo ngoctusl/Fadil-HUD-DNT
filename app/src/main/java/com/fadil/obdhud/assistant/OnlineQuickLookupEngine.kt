@@ -280,7 +280,7 @@ object OnlineQuickLookupEngine {
         }
 
         // 3. Tỷ giá ngoại tệ trực tiếp (100% miễn phí, không cần API key - open.er-api.com)
-        if (listOf("tỷ giá", "tỉ giá", "đô la", "usd", "euro", "yên nhật", "nhân dân tệ", "won hàn", "bảng anh", "baht").any { low.contains(it) }) {
+        if (listOf("tỷ giá", "tỉ giá", "đô la", "usd", "euro", "yên nhật", "nhân dân tệ", "won hàn", "bảng anh", "baht", "bạt thái", "thb").any { low.contains(it) }) {
             fetchFreeExchangeRateAnswer(low)?.let { return it }
         }
 
@@ -344,6 +344,11 @@ object OnlineQuickLookupEngine {
                     if (gbp.isNaN() || gbp <= 0.0) return null
                     "Tỷ giá hiện tại 1 Bảng Anh khoảng ${fmtVnd(vndPerUsd / gbp)} đồng Việt Nam ạ."
                 }
+                lowQuery.contains("baht") || lowQuery.contains("bạt") || lowQuery.contains("thb") -> {
+                    val thb = rates.optDouble("THB", Double.NaN)
+                    if (thb.isNaN() || thb <= 0.0) return null
+                    "Tỷ giá hiện tại 1 Baht Thái khoảng ${fmtVnd(vndPerUsd / thb)} đồng Việt Nam ạ."
+                }
                 else -> {
                     val eur = rates.optDouble("EUR", Double.NaN)
                     val eurPart = if (!eur.isNaN() && eur > 0.0) ", 1 Euro khoảng ${fmtVnd(vndPerUsd / eur)} đồng" else ""
@@ -369,9 +374,9 @@ object OnlineQuickLookupEngine {
             val vndPart = if (!vnd.isNaN() && vnd > 0.0) {
                 val trieu = vnd / 1_000_000.0
                 if (trieu >= 1000.0) {
-                    " (tương đương khoảng ${String.format(Locale.US, "%.2f", trieu / 1000.0).replace('.', ' ')} tỷ đồng)"
+                    " (tương đương khoảng ${String.format(Locale.US, "%.2f", trieu / 1000.0).replace(".", " phẩy ")} tỷ đồng)"
                 } else {
-                    " (tương đương khoảng ${String.format(Locale.US, "%.1f", trieu).replace('.', ' ')} triệu đồng)"
+                    " (tương đương khoảng ${String.format(Locale.US, "%.1f", trieu).replace(".", " phẩy ")} triệu đồng)"
                 }
             } else ""
             "Giá $coinLabel hiện tại khoảng $usdStr đô la Mỹ$vndPart ạ."
@@ -397,7 +402,7 @@ object OnlineQuickLookupEngine {
 
     private fun fetchGoogleNewsRssAnswer(rawQuery: String, isGeneralHeadlines: Boolean): String? {
         val cleanQ = rawQuery.lowercase(Locale.ROOT)
-            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|ông chủ)\s+(biết|xem|hỏi)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)"""), "")
+            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(biết|xem|hỏi|nghe)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+|đọc\s+)"""), "")
             .replace(Regex("""\b(nhé|nha|ạ|đi em|đi)\b"""), "")
             .replace(Regex("""[?!.,]+"""), " ")
             .replace(Regex("""\s+"""), " ")
@@ -411,13 +416,7 @@ object OnlineQuickLookupEngine {
         val itemRegex = Regex("""<item>[\s\S]*?<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>""", RegexOption.IGNORE_CASE)
         val titles = itemRegex.findAll(xml)
             .map { m ->
-                val rawTitle = m.groupValues[1]
-                    .replace("&amp;", "&")
-                    .replace("&quot;", "\"")
-                    .replace("&#39;", "'")
-                    .replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .trim()
+                val rawTitle = decodeHtmlEntities(m.groupValues[1]).trim()
                 // Bỏ đuôi " - Tên báo" để đọc giọng nói tự nhiên hơn
                 val dashIdx = rawTitle.lastIndexOf(" - ")
                 if (dashIdx > 12) rawTitle.substring(0, dashIdx).trim() else rawTitle
@@ -500,7 +499,7 @@ object OnlineQuickLookupEngine {
 
     private fun fetchVietnameseWikiSummary(rawQuery: String): String? {
         val topic = rawQuery.lowercase(Locale.ROOT)
-            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình)\s+hỏi\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+hiểu\s+về\s+)"""), "")
+            .replace(Regex("""^(hãy\s+|cho\s+(anh|em|mình|tôi|ông chủ)\s+(hỏi|biết)\s+|hỏi\s+|tra\s+mạng\s+|tìm\s+hiểu\s+về\s+|kể\s+về\s+|giải\s+thích\s+)"""), "")
             .replace(Regex("""\b(là gì|là ai|ở đâu|như thế nào|có nghĩa là gì|bao nhiêu|nhé|nha|ạ)\b"""), "")
             .replace(Regex("""[?!.,]+"""), " ")
             .replace(Regex("""\s+"""), " ")
@@ -570,6 +569,27 @@ object OnlineQuickLookupEngine {
             cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
             sin(dLon / 2) * sin(dLon / 2)
         return 2.0 * r * atan2(sqrt(a), sqrt(1.0 - a))
+    }
+
+    private fun decodeHtmlEntities(input: String): String {
+        val named = input
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&nbsp;", " ")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&ndash;", "-")
+            .replace("&mdash;", "-")
+            .replace("&lsquo;", "'")
+            .replace("&rsquo;", "'")
+            .replace("&ldquo;", "\"")
+            .replace("&rdquo;", "\"")
+        return Regex("""&#(\d+);""").replace(named) { m ->
+            val code = m.groupValues[1].toIntOrNull()
+            if (code != null && code in 32..65535) code.toChar().toString() else " "
+        }.replace(Regex("""\s+"""), " ")
     }
 
     private fun httpGetText(urlStr: String, timeoutMs: Int): String? {

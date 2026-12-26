@@ -60,6 +60,8 @@ class HeadUnitSensorHub(context: Context) {
     @Volatile private var lastRoughRoadMs: Long = 0L
 
     private var lastSysPollMs: Long = 0L
+    private var cachedThermalTempFile: File? = null
+    private var thermalScanDone: Boolean = false
     private var cachedTempC: Int? = null
     private var cachedFreeRamPct: Int? = null
     private var cachedWifiLevel: Int = -1
@@ -181,10 +183,23 @@ class HeadUnitSensorHub(context: Context) {
 
     private fun readSocTempC(): Int? {
         return runCatching {
+            cachedThermalTempFile?.let { cachedFile ->
+                if (cachedFile.canRead()) {
+                    val raw = cachedFile.readText().trim().toDoubleOrNull()
+                    if (raw != null) {
+                        val tempC = if (raw > 200.0) (raw / 1000.0).toInt() else raw.toInt()
+                        if (tempC in 20..115) return tempC
+                    }
+                }
+                cachedThermalTempFile = null
+            }
+            if (thermalScanDone) return null
+            thermalScanDone = true
             val dir = File("/sys/class/thermal")
             if (!dir.exists() || !dir.isDirectory) return null
             val zones = dir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: return null
             var bestTemp: Int? = null
+            var bestFile: File? = null
             for (z in zones) {
                 val tempFile = File(z, "temp")
                 if (!tempFile.canRead()) continue
@@ -193,13 +208,16 @@ class HeadUnitSensorHub(context: Context) {
                 if (tempC in 20..115) {
                     val typeName = runCatching { File(z, "type").readText().trim().lowercase() }.getOrDefault("")
                     if (typeName.contains("cpu") || typeName.contains("soc") || typeName.contains("tsens") || typeName.contains("thm")) {
+                        cachedThermalTempFile = tempFile
                         return tempC
                     }
                     if (bestTemp == null || tempC > bestTemp) {
                         bestTemp = tempC
+                        bestFile = tempFile
                     }
                 }
             }
+            if (bestFile != null) cachedThermalTempFile = bestFile
             bestTemp
         }.getOrNull()
     }

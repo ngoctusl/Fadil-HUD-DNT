@@ -248,21 +248,23 @@ object AppUpdater {
             ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(permIntent)
+            runCatching { context.startActivity(permIntent) }
             return false
         }
 
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(installIntent)
-        return true
+        return runCatching {
+            val apkUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(installIntent)
+            true
+        }.getOrDefault(false)
     }
 
     /**
@@ -295,21 +297,25 @@ object AppUpdater {
                 }
             }
 
-            when (conn.responseCode) {
-                HttpURLConnection.HTTP_OK -> {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    conn.getHeaderField("ETag")?.let { prefs.updateEtag = it }
-                    prefs.updateCachedJson = body
-                    parseReleaseJson(body)
+            try {
+                when (conn.responseCode) {
+                    HttpURLConnection.HTTP_OK -> {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        conn.getHeaderField("ETag")?.let { prefs.updateEtag = it }
+                        prefs.updateCachedJson = body
+                        parseReleaseJson(body)
+                    }
+                    HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                        val cached = prefs.updateCachedJson
+                        if (cached.isNotBlank()) parseReleaseJson(cached) else null
+                    }
+                    HttpURLConnection.HTTP_FORBIDDEN, 429 -> {
+                        fetchReleaseViaRedirectFallback()
+                    }
+                    else -> null
                 }
-                HttpURLConnection.HTTP_NOT_MODIFIED -> {
-                    val cached = prefs.updateCachedJson
-                    if (cached.isNotBlank()) parseReleaseJson(cached) else null
-                }
-                HttpURLConnection.HTTP_FORBIDDEN, 429 -> {
-                    fetchReleaseViaRedirectFallback()
-                }
-                else -> null
+            } finally {
+                runCatching { conn.disconnect() }
             }
         }.getOrNull()
 
@@ -328,7 +334,11 @@ object AppUpdater {
             readTimeout = 10000
             setRequestProperty("User-Agent", "Fadil-HUD-DNT/${BuildConfig.VERSION_NAME}")
         }
-        val location = conn.getHeaderField("Location") ?: return null
+        val location = try {
+            conn.getHeaderField("Location")
+        } finally {
+            runCatching { conn.disconnect() }
+        } ?: return null
         val tag = location.substringAfterLast("/releases/tag/", "").substringBefore("?").trim()
         if (tag.isBlank()) return null
 
@@ -345,7 +355,11 @@ object AppUpdater {
                 readTimeout = 10000
                 setRequestProperty("User-Agent", "Fadil-HUD-DNT/${BuildConfig.VERSION_NAME}")
             }
-            if (headConn.responseCode in 200..299) headConn.contentLengthLong else -1L
+            try {
+                if (headConn.responseCode in 200..299) headConn.contentLengthLong else -1L
+            } finally {
+                runCatching { headConn.disconnect() }
+            }
         }.getOrDefault(-1L)
 
         return ReleaseInfo(
@@ -537,8 +551,9 @@ object AppUpdater {
         var downloaded = existingBytes
         var lastNotifMs = 0L
 
-        conn.inputStream.use { input ->
-            FileOutputStream(partFile, appendMode).use { output ->
+        try {
+            conn.inputStream.use { input ->
+                FileOutputStream(partFile, appendMode).use { output ->
                 var needMagicCheck = !appendMode
                 while (true) {
                     val read = input.read(buffer)
@@ -576,8 +591,11 @@ object AppUpdater {
                         showSilentProgressNotification(context, release, pct)
                     }
                 }
-                output.fd.sync()
+                    output.fd.sync()
+                }
             }
+        } finally {
+            runCatching { conn.disconnect() }
         }
 
         // Kiểm định streaming SHA-256 trước khi kiểm tra cấu trúc APK
@@ -682,9 +700,13 @@ object AppUpdater {
             readTimeout = 8000
             setRequestProperty("User-Agent", "Fadil-HUD-DNT/${BuildConfig.VERSION_NAME}")
         }
-        if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
-        val text = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-        Regex("([a-fA-F0-9]{64})").find(text)?.groupValues?.get(1)
+        try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
+            val text = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+            Regex("([a-fA-F0-9]{64})").find(text)?.groupValues?.get(1)
+        } finally {
+            runCatching { conn.disconnect() }
+        }
     }.getOrNull()
 
     private fun computeFileSha256(file: File): String {
@@ -753,39 +775,43 @@ object AppUpdater {
             .setOngoing(true)
             .setSilent(true)
             .build()
-        nm.notify(NOTIF_PROGRESS_ID, notif)
+        runCatching { nm.notify(NOTIF_PROGRESS_ID, notif) }
     }
 
     private fun cancelProgressNotification(context: Context) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(NOTIF_PROGRESS_ID)
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_PROGRESS_ID)
+        }
     }
 
     private fun showInstallReadyNotification(context: Context, release: ReleaseInfo, apkFile: File) {
-        ensureChannels(context)
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching {
+            ensureChannels(context)
+            val apkUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val pi = PendingIntent.getActivity(
+                context,
+                2002,
+                installIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notif = NotificationCompat.Builder(context, CHANNEL_READY)
+                .setSmallIcon(R.drawable.ic_obd_notification)
+                .setContentTitle("Đã tải xong bản cập nhật v${release.versionName}")
+                .setContentText("Chạm để cài đặt ngay")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NOTIF_READY_ID, notif)
         }
-        val pi = PendingIntent.getActivity(
-            context,
-            2002,
-            installIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notif = NotificationCompat.Builder(context, CHANNEL_READY)
-            .setSmallIcon(R.drawable.ic_obd_notification)
-            .setContentTitle("Đã tải xong bản cập nhật v${release.versionName}")
-            .setContentText("Chạm để cài đặt ngay")
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(NOTIF_READY_ID, notif)
     }
 }
