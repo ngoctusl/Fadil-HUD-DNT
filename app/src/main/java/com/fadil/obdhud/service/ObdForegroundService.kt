@@ -28,6 +28,7 @@ import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.HeadlessVoiceAssistant
 import com.fadil.obdhud.assistant.FadilMelodyHumEngine
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
+import com.fadil.obdhud.assistant.SpeakerVoiceprintEngine
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
 import com.fadil.obdhud.assistant.VoiceConversationCoordinator
 import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
