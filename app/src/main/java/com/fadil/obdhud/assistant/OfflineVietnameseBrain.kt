@@ -290,7 +290,7 @@ object OfflineVietnameseBrain {
         return containsAny(
             norm,
             "may gio", "hom nay thu may", "ngay bao nhieu", "may ngay nua",
-            "xang con", "con xang", "nuoc lam mat", "nhiet do nuoc", "nuoc nong",
+            "xang con", "con xang", "nuoc lam mat", "nhiet do nuoc", "nhiet do xe", "nhiet do may", "nhiet do dong co", "xe bao nhieu do", "may bao nhieu do", "nuoc nong",
             "ac quy", "dien ap", "toc do", "vong tua", "do cao", "do doc",
             "tinh trang xe", "tinh trang may", "tinh trang dong co", "kiem tra xe", "kiem tra may", "kiem tra dong co",
             "may moc", "may khoe khong", "may on khong", "may co sao khong", "may the nao", "thong so may", "thong so xe",
@@ -324,7 +324,7 @@ object OfflineVietnameseBrain {
 
     private fun detectAndTrackEntity(norm: String) {
         val entity = when {
-            containsAny(norm, "nuoc lam mat", "nuoc mat", "nhiet do nuoc", "nhiet do may", "ket nuoc") -> "coolant"
+            containsAny(norm, "nuoc lam mat", "nuoc mat", "nhiet do nuoc", "nhiet do may", "nhiet do xe", "nhiet do dong co", "ket nuoc") -> "coolant"
             containsAny(norm, "ac quy", "binh dien", "dien ap", "cau binh", "kich binh") -> "battery"
             containsAny(norm, "xang", "binh xang", "ron 95", "ron 92") -> "fuel"
             containsAny(norm, "hop so", "cvt", "dau so", "so l") -> "cvt"
@@ -1257,13 +1257,13 @@ object OfflineVietnameseBrain {
                 else -> "Chưa khóa đủ tín hiệu GPS để đo độ cao, $driver đợi thêm vài giây nhé."
             }
         }
-        if (containsAny(norm, "di duoc bao nhieu cay", "di may cay roi", "quang duong hom nay", "chuyen nay di may km")) {
+        if (containsAny(norm, "di duoc bao nhieu cay", "chay duoc bao nhieu", "di duoc bao nhieu km", "di may cay roi", "quang duong hom nay", "chuyen nay di may km")) {
             val km = trip?.distanceKm ?: 0.0
             val kmStr = String.format(Locale.US, "%.1f", km).replace(".", " phẩy ")
             return if (km >= 0.1) "Chuyến đi hiện tại đã lăn bánh được $kmStr ki-lô-mét, điểm lái êm Eco đạt ${telemetry?.ecoScore ?: 100} điểm ạ."
             else "Chuyến đi mới bắt đầu, quãng đường hiện tại chưa tới 100 mét ạ."
         }
-        if (containsAny(norm, "nuoc nong khong", "nuoc co nong khong", "may nong khong", "may co nong khong", "nhiet do nuoc", "nhiet do may", "the con nuoc", "con nuoc mat")) {
+        if (containsAny(norm, "nuoc nong khong", "nuoc co nong khong", "may nong khong", "may co nong khong", "xe nong khong", "xe co nong khong", "dong co nong khong", "nhiet do nuoc", "nhiet do may", "nhiet do xe", "nhiet do dong co", "xe bao nhieu do", "may bao nhieu do", "nuoc bao nhieu do", "the con nuoc", "con nuoc mat")) {
             val ect = telemetry?.coolantTempC
             return if (ect != null) {
                 val status = when {

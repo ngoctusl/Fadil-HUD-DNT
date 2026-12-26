@@ -40,7 +40,10 @@ object OfflineKnowledgeFtsEngine {
         "chi", "toi", "minh", "ban", "di", "duoc", "khong", "co", "nay", "kia", "do", "roi",
         "qua", "lam", "nua", "nao", "gi", "sao", "the", "vay", "nhi", "he", "luon", "xem",
         "thu", "mot", "nhung", "cac", "trong", "ngoai", "tren", "duoi", "khi", "luc", "ve",
-        "hoi", "noi", "biet", "nghe", "thay", "can", "muon", "hay", "hoac", "rat", "cung"
+        "hoi", "noi", "biet", "nghe", "thay", "can", "muon", "hay", "hoac", "rat", "cung",
+        "bao", "nhieu", "bay", "gio", "hien", "tai", "dang", "may", "dau", "nhu", "cach",
+        "du", "hom", "ngay", "da", "se", "van", "chua", "phai", "nen", "de", "bi", "vua",
+        "moi", "hon", "nhat", "tu", "den", "ra", "vao", "len", "xuong", "ai", "tieng"
     )
 
     private val QUESTION_HINTS = listOf(
@@ -169,7 +172,7 @@ object OfflineKnowledgeFtsEngine {
 
                 val kbRaw = readAssetSafe(appCtx, "offline_kb_vi.json")
                 val chatRaw = readAssetSafe(appCtx, "offline_chat_vi.json")
-                val signature = "v1:${kbRaw.length}:${chatRaw.length}"
+                val signature = "v2:${kbRaw.length}:${chatRaw.length}"
 
                 val savedSig = readMeta(db, "asset_sig")
                 if (savedSig != signature) {
@@ -238,6 +241,7 @@ object OfflineKnowledgeFtsEngine {
         var bestDirectHits = 0
         var bestHasExactPhrase = false
         var bestCoverage = 0.0
+        var bestTrigCoverage = 0.0
         var bestSharedBigrams = 0
 
         for (doc in candidates) {
@@ -264,21 +268,28 @@ object OfflineKnowledgeFtsEngine {
                 bm25 += weight * idf * (num / den)
             }
 
-            // Thưởng khớp nguyên cụm trigger & khớp bigram
+            // Thưởng khớp nguyên cụm trigger & tính độ phủ chủ đề gốc của từng trigger (chống "râu ông nọ cắm cằm bà kia" do trùng từ hỏi như "bao nhiêu")
             var exactPhrase = false
             var phraseBonus = 0.0
+            var trigCoverage = 0.0
+            val rawSet = rawTokens.toSet()
             for (trig in doc.triggersList) {
                 if (trig.isBlank()) continue
+                val trigCore = tokenizeMeaningful(trig)
+                if (trigCore.isNotEmpty()) {
+                    val coreHit = trigCore.count { it in rawSet }
+                    trigCoverage = maxOf(trigCoverage, coreHit.toDouble() / trigCore.size.toDouble())
+                }
                 when {
                     normQuery == trig -> {
                         exactPhrase = true
                         phraseBonus = maxOf(phraseBonus, 14.0)
                     }
-                    containsWholePhrase(normQuery, trig) -> {
+                    trigCore.isNotEmpty() && containsWholePhrase(normQuery, trig) -> {
                         exactPhrase = true
                         phraseBonus = maxOf(phraseBonus, 8.5)
                     }
-                    trig.length >= 6 && containsWholePhrase(trig, normQuery) && rawTokens.size >= 2 -> {
+                    trigCore.isNotEmpty() && trig.length >= 6 && containsWholePhrase(trig, normQuery) && rawTokens.size >= 2 -> {
                         exactPhrase = true
                         phraseBonus = maxOf(phraseBonus, 6.0)
                     }
@@ -304,15 +315,16 @@ object OfflineKnowledgeFtsEngine {
                 bestDirectHits = directHits
                 bestHasExactPhrase = exactPhrase
                 bestCoverage = coverage
+                bestTrigCoverage = trigCoverage
                 bestSharedBigrams = sharedBigrams
             }
         }
 
         val chosen = bestDoc ?: return null
-        val minScore = if (requireHighConfidence) 11.2 else 9.4
+        val minScore = if (requireHighConfidence) 11.8 else 10.2
         val enoughEvidence = bestHasExactPhrase ||
-            (bestDirectHits >= 2 && bestCoverage >= 0.62 && (bestSharedBigrams >= 1 || bestDirectHits >= 3)) ||
-            (rawTokens.size == 1 && bestDirectHits == 1 && bestScore >= 12.0)
+            (bestTrigCoverage >= 0.60 && bestDirectHits >= 2 && bestCoverage >= 0.55 && (bestSharedBigrams >= 1 || bestDirectHits >= 3)) ||
+            (rawTokens.size == 1 && bestDirectHits == 1 && bestTrigCoverage >= 1.0 && bestScore >= 12.5)
         if (bestScore < minScore || !enoughEvidence) {
             return null
         }
@@ -586,7 +598,10 @@ object OfflineKnowledgeFtsEngine {
         if (words.size < 2) return emptySet()
         val out = HashSet<String>(words.size)
         for (i in 0 until words.size - 1) {
-            out.add("${words[i]} ${words[i + 1]}")
+            val w1 = words[i]
+            val w2 = words[i + 1]
+            if (w1 in STOP_WORDS && w2 in STOP_WORDS) continue
+            out.add("$w1 $w2")
         }
         return out
     }

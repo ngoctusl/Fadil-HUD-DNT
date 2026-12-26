@@ -513,7 +513,7 @@ class HeadlessVoiceAssistant(
         val isPersonalOrCarContext = listOf(
             "em là gì", "em là ai", "em tên gì", "tôi là ai", "anh là ai",
             "em bao nhiêu tuổi", "đang ở đâu", "mình ở đâu", "xe ở đâu",
-            "chạy bao nhiêu", "đi bao nhiêu", "nhiệt độ máy", "nước mát", "ắc quy", "xăng còn"
+            "chạy bao nhiêu", "đi bao nhiêu", "nhiệt độ máy", "nhiệt độ xe", "nhiệt độ động cơ", "nước mát", "ắc quy", "xăng còn"
         ).any { lowForRouting.contains(it) }
         val isOpenFactualOnlineQuestion = onlineNow && !isDetLocal && !isPersonalOrCarContext && listOf(
             "là gì", "là ai", "tại sao", "vì sao", "như thế nào", "bao nhiêu", "ở đâu", "khi nào",
