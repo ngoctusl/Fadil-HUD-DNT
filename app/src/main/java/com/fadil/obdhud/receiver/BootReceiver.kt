@@ -29,8 +29,10 @@ class BootReceiver : BroadcastReceiver() {
         )
         if (action !in validActions) return
 
-        val prefs = PrefsManager(context)
-        if (!prefs.autoStartOnBoot) return
+        // Trên Android Direct Boot (ACTION_LOCKED_BOOT_COMPLETED trước khi mở khóa),
+        // SharedPreferences mã hóa CE chưa sẵn sàng và sẽ ném IllegalStateException.
+        val autoStart = runCatching { PrefsManager(context).autoStartOnBoot }.getOrElse { return }
+        if (!autoStart) return
 
         val serviceIntent = Intent(context, ObdForegroundService::class.java).apply {
             this.action = ObdForegroundService.ACTION_ACC_WAKE

@@ -67,10 +67,12 @@ object HeadlessGeminiApiEngine {
 
         for (model in MODELS) {
             val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 340)
-            val reply = callGeminiEndpoint(model, apiKey, payload).first
+            val (reply, code) = callGeminiEndpoint(model, apiKey, payload)
             if (!reply.isNullOrBlank()) {
                 return sanitizeForSpokenTts(reply)
             }
+            // Key không hợp lệ / bị chặn quyền -> dừng sớm để rơi về chế độ tra cứu nhanh, tránh gọi thừa model thứ 2
+            if (code == 400 || code == 401 || code == 403) break
         }
         return null
     }

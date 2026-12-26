@@ -7,10 +7,12 @@ import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.dtc.DtcParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +66,9 @@ class Elm327Manager(
                     connectAndInit()
                     reconnectDelayMs = 2000L
                     runPollingLoop()
+                } catch (ce: CancellationException) {
+                    closeTransportQuietly()
+                    throw ce
                 } catch (e: Exception) {
                     closeTransportQuietly()
                     if (!isActive) break
@@ -111,7 +116,12 @@ class Elm327Manager(
         }
 
         ioMutex.withLock {
-            newTransport.connect()
+            try {
+                newTransport.connect()
+            } catch (e: Throwable) {
+                runCatching { newTransport.close() }
+                throw e
+            }
             transport = newTransport
             _connectionState.value = ConnectionState.INITIALIZING
             _statusDetail.value = "Khởi tạo ELM327..."
@@ -132,6 +142,8 @@ class Elm327Manager(
         controlModuleVoltUnsupported = false
         fuelLevelUnsupported = false
         fuelLevelFailCount = 0
+        ambientTempUnsupported = false
+        ambientTempFailCount = 0
         bodySensorUnsupported = false
         bodyProbeFailCount = 0
         pollCycleCount = 0
@@ -143,7 +155,7 @@ class Elm327Manager(
         var consecutiveNoData = 0
         var lastReportedDtcSet: Set<String> = emptySet()
         var lastMilOnState = false
-        while (scope.isActive && transport?.isConnected == true) {
+        while (currentCoroutineContext().isActive && transport?.isConnected == true) {
             val stepDelay = prefs.pollDelayMs
             pollCycleCount++
 

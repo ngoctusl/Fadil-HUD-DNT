@@ -46,6 +46,7 @@ class GpsElevationTracker(context: Context) {
     private var smoothedAltM: Double? = null
     private var smoothedSlopePct: Double? = null
     private var lastAnchorLoc: Location? = null
+    private var lastAnchorAltM: Double? = null
     private var isListening = false
 
     private val listener = object : LocationListener {
@@ -77,19 +78,23 @@ class GpsElevationTracker(context: Context) {
             currentAltitudeM = alt.toInt()
 
             val prev = lastAnchorLoc
-            if (prev == null) {
+            val prevAlt = lastAnchorAltM
+            if (prev == null || prevAlt == null) {
                 lastAnchorLoc = location
+                lastAnchorAltM = alt
                 return
             }
 
             val distM = prev.distanceTo(location).toDouble()
             if (distM >= 18.0) {
-                val dAlt = alt - prev.altitude
+                // Dùng hiệu độ cao đã lọc EMA giữa 2 điểm neo để tránh nhiễu nhảy dốc ảo
+                val dAlt = alt - prevAlt
                 val rawGrade = (dAlt / distM * 100.0).coerceIn(-25.0, 25.0)
                 val grade = smoothedSlopePct?.let { it * 0.65 + rawGrade * 0.35 } ?: rawGrade
                 smoothedSlopePct = grade
                 currentSlopePct = grade
                 lastAnchorLoc = location
+                lastAnchorAltM = alt
             }
         }
 
@@ -123,7 +128,7 @@ class GpsElevationTracker(context: Context) {
                     if (loc.hasAltitude()) currentAltitudeM = loc.altitude.toInt()
                 }
             }
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     1000L,
@@ -145,6 +150,8 @@ class GpsElevationTracker(context: Context) {
 
     fun reset() {
         lastAnchorLoc = null
+        lastAnchorAltM = null
+        smoothedAltM = null
         smoothedSlopePct = null
         currentSlopePct = null
     }

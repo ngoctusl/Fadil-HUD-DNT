@@ -306,7 +306,7 @@ object VoiceModelDownloader {
                 }
             }
 
-            if (downloaded < minBytes) {
+            if (downloaded < minBytes || (totalLen > 0L && downloaded < totalLen)) {
                 part.delete()
                 return false
             }

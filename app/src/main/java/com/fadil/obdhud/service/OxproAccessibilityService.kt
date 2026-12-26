@@ -25,6 +25,7 @@ import java.util.Locale
 class OxproAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { PrefsManager(this) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -33,6 +34,7 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         if (instance === this) {
             instance = null
         }
@@ -85,7 +87,7 @@ class OxproAccessibilityService : AccessibilityService() {
         // 1B. Tự động bấm "Bỏ qua quảng cáo" YouTube rảnh tay khi lái xe (rate-limit 1.1s, siêu nhẹ)
         if (YOUTUBE_PACKAGES.contains(pkg) && now - lastAutoSkipCheckMs >= 1_100L) {
             lastAutoSkipCheckMs = now
-            if (PrefsManager(this).autoSkipYouTubeAdsEnabled) {
+            if (prefs.autoSkipYouTubeAdsEnabled) {
                 tryAutoSkipYouTubeAd()
             }
         }
@@ -300,16 +302,23 @@ class OxproAccessibilityService : AccessibilityService() {
         return items.joinToString(", ")
     }
 
-    private fun collectReadableTexts(node: AccessibilityNodeInfo?, out: LinkedHashSet<String>, maxItems: Int) {
-        if (node == null || out.size >= maxItems) return
+    private fun collectReadableTexts(
+        node: AccessibilityNodeInfo?,
+        out: LinkedHashSet<String>,
+        maxItems: Int,
+        depth: Int = 0,
+        visited: IntArray = intArrayOf(0)
+    ) {
+        if (node == null || out.size >= maxItems || depth > 24 || visited[0] >= 260) return
+        visited[0]++
         val txt = node.text?.toString()?.trim().orEmpty()
         if (txt.length in 2..48 && !txt.all { it.isDigit() || it == ':' || it == '/' || it == '.' }) {
             out.add(txt)
         }
         if (out.size >= maxItems) return
         for (i in 0 until node.childCount) {
-            collectReadableTexts(node.getChild(i), out, maxItems)
-            if (out.size >= maxItems) break
+            collectReadableTexts(node.getChild(i), out, maxItems, depth + 1, visited)
+            if (out.size >= maxItems || visited[0] >= 260) break
         }
     }
 
@@ -318,11 +327,22 @@ class OxproAccessibilityService : AccessibilityService() {
         keywords: List<String>
     ): AccessibilityNodeInfo? {
         if (node == null) return null
+        val foldedKeywords = keywords.map { CarAppLauncher.foldVietnamese(it) }.filter { it.isNotBlank() }
+        if (foldedKeywords.isEmpty()) return null
+        return findNodeByFoldedKeywords(node, foldedKeywords, 0, intArrayOf(0))
+    }
+
+    private fun findNodeByFoldedKeywords(
+        node: AccessibilityNodeInfo?,
+        foldedKeywords: List<String>,
+        depth: Int,
+        visited: IntArray
+    ): AccessibilityNodeInfo? {
+        if (node == null || depth > 24 || visited[0] >= 260) return null
+        visited[0]++
         val textNorm = CarAppLauncher.foldVietnamese(node.text?.toString().orEmpty())
         val descNorm = CarAppLauncher.foldVietnamese(node.contentDescription?.toString().orEmpty())
-        for (kw in keywords) {
-            val kwNorm = CarAppLauncher.foldVietnamese(kw)
-            if (kwNorm.isBlank()) continue
+        for (kwNorm in foldedKeywords) {
             if (textNorm == kwNorm || descNorm == kwNorm ||
                 (kwNorm.length >= 4 && (textNorm.contains(kwNorm) || descNorm.contains(kwNorm)))
             ) {
@@ -330,8 +350,9 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }
         for (i in 0 until node.childCount) {
-            val found = findNodeByTextKeywords(node.getChild(i), keywords)
+            val found = findNodeByFoldedKeywords(node.getChild(i), foldedKeywords, depth + 1, visited)
             if (found != null) return found
+            if (visited[0] >= 260) break
         }
         return null
     }
