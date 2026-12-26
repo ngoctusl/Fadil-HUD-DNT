@@ -348,10 +348,14 @@ class HeadlessVoiceAssistant(
     }
 
     fun onExternalBargeIn() {
-        busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
-        busyReleaseRunnable = null
-        isBusyHandlingTurn = false
-        activeTurnSpeaker = null
+        // Barge-in gọi từ luồng thu âm nền -> đồng bộ về mainHandler & hủy yêu cầu mạng cũ đang treo để không nói đè câu mới
+        requestSeq.incrementAndGet()
+        mainHandler.post {
+            busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+            busyReleaseRunnable = null
+            isBusyHandlingTurn = false
+            activeTurnSpeaker = null
+        }
     }
 
     /**
@@ -459,6 +463,10 @@ class HeadlessVoiceAssistant(
                 val aiReply = runCatching {
                     HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
                 }.getOrNull()
+                // Nếu Gemini AI key lỗi/quá hạn mức -> tự rơi ngay sang tra cứu web ẩn 0 đồng trên cùng luồng nền
+                val quickFallback = if (aiReply.isNullOrBlank()) {
+                    runCatching { OnlineQuickLookupEngine.quickSearchAnswer(appCtxAi, spoken) }.getOrNull()
+                } else null
                 mainHandler.post {
                     if (reqId != requestSeq.get()) return@post
                     if (!aiReply.isNullOrBlank()) {
@@ -471,16 +479,26 @@ class HeadlessVoiceAssistant(
                         onVoiceUiUpdate("✨ Fadil AI$spkBadge", "“$spoken”\n→ $finalReply", false, dur)
                         onSpeak(finalReply, isQueuedFollowUp)
                         scheduleBusyReleaseAndDrain(finalReply.length)
+                    } else if (!quickFallback.isNullOrBlank()) {
+                        val finalQuick = "$queuePrefix$quickFallback"
+                        OfflineVietnameseBrain.recordExternalTurn(spoken, quickFallback, resolvedSpeaker, appCtxAi)
+                        val dur = (finalQuick.length * 72L).coerceIn(6_000L, 22_000L)
+                        onVoiceUiUpdate("🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalQuick", false, dur)
+                        onSpeak(finalQuick, isQueuedFollowUp)
+                        scheduleBusyReleaseAndDrain(finalQuick.length)
                     } else {
                         val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
                         if (!fallback.isNullOrBlank()) {
                             val finalFallback = "$queuePrefix$fallback"
                             val dur = (finalFallback.length * 65L).coerceIn(5_500L, 11_000L)
-                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", finalFallback, false, dur)
+                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $finalFallback", false, dur)
                             onSpeak(finalFallback, isQueuedFollowUp)
                             scheduleBusyReleaseAndDrain(finalFallback.length)
                         } else {
-                            scheduleBusyReleaseAndDrain(10)
+                            onVoiceUiClear()
+                            isBusyHandlingTurn = false
+                            activeTurnSpeaker = null
+                            drainNextQueuedSpeaker()
                         }
                     }
                 }

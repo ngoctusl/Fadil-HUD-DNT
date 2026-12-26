@@ -40,7 +40,8 @@ object SpeakerVoiceprintEngine {
         val pitchHz: Float,
         val voicedFrames: Int,
         val isNeural: Boolean = false,
-        val previewPcm: ShortArray? = null
+        val previewPcm: ShortArray? = null,
+        val dspEmbedding: FloatArray? = null
     )
 
     // 16 tần số tâm theo thang Mel phủ trọn dải formant giọng người Việt (120Hz -> 3900Hz)
@@ -144,7 +145,8 @@ object SpeakerVoiceprintEngine {
                     pitchHz = dsp?.pitchHz ?: estimateQuickPitch(pcm, totalSamples),
                     voicedFrames = dsp?.voicedFrames ?: (totalSamples / HOP_SIZE),
                     isNeural = true,
-                    previewPcm = copyPreviewClip(pcm, totalSamples)
+                    previewPcm = copyPreviewClip(pcm, totalSamples),
+                    dspEmbedding = dsp?.embedding
                 )
             }
         }

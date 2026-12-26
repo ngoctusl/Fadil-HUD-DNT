@@ -33,7 +33,8 @@ class VoiceConversationCoordinator(
         val embedding: FloatArray,
         val pitchHz: Float,
         val quotedText: String,
-        val createdMs: Long
+        val createdMs: Long,
+        val unnamedProfileId: String? = null
     )
 
     private val stateLock = Any()
@@ -117,8 +118,14 @@ class VoiceConversationCoordinator(
         val now = System.currentTimeMillis()
 
         // Tự hủy phiên hỏi tên nếu quá 50 giây không ai phản hồi
-        if (namingState != NamingState.IDLE && now - stateUpdatedMs > NAMING_TIMEOUT_MS) {
-            resetNamingState()
+        val activeNaming = synchronized(stateLock) {
+            if (namingState != NamingState.IDLE && now - stateUpdatedMs > NAMING_TIMEOUT_MS) {
+                namingState = NamingState.IDLE
+                pendingStranger = null
+                candidateName = null
+                stateUpdatedMs = 0L
+            }
+            namingState != NamingState.IDLE && pendingStranger != null
         }
 
         val profile = match.profile
@@ -126,7 +133,7 @@ class VoiceConversationCoordinator(
         val ownerLabel = resolveOwnerLabel(owner)
 
         // 1. Đang trong phiên chờ Chủ xe đặt tên người lạ (nếu người dùng chuyển sang nói chuyện khác -> tự thoát và trả lời bình thường)
-        if (namingState != NamingState.IDLE && pendingStranger != null) {
+        if (activeNaming) {
             val handled = handleOwnerNamingTurn(spoken, sample, profile, ownerLabel, now)
             if (handled) return true
         }
@@ -137,33 +144,47 @@ class VoiceConversationCoordinator(
             (profile == null || !profile.isNamed) &&
             match.ownerScore >= (if (sample.isNeural) 0.35f else 0.54f)
         val effectiveProfile = if (likelyOwnerVoiceShift) owner else profile
+
+        // Cập nhật mẫu thoại chữ & clip nghe lại SAU khi đã loại tự vọng TTS
+        effectiveProfile?.let { matchedProfile ->
+            voiceprintStore.updateProfileSampleMedia(
+                id = matchedProfile.id,
+                transcript = spoken,
+                pcm = sample.previewPcm
+            )
+        }
+
         val isUnknownOrUnnamed = effectiveProfile == null || !effectiveProfile.isNamed
         if (isUnknownOrUnnamed) {
             // Lưu ngay giọng lạ kèm đoạn thoại chữ dài + ghi âm ngắn để Chủ xe luôn có thể vào Cài đặt nghe lại & xác nhận tên
-            if (effectiveProfile == null && !likelyOwnerVoiceShift && isMeaningfulSentence(spoken)) {
+            val recordedUnnamed = if (effectiveProfile == null && !likelyOwnerVoiceShift && isMeaningfulSentence(spoken)) {
                 voiceprintStore.recordPendingUnnamedVoice(
                     embedding = sample.embedding,
                     pitchHz = sample.pitchHz,
                     transcript = spoken,
                     pcm = sample.previewPcm
                 )
-            }
+            } else null
+            val unnamedIdForPending = recordedUnnamed?.id ?: effectiveProfile?.takeIf { !it.isNamed }?.id
             if (prefs.curiousStrangerNamingEnabled &&
                 owner != null &&
                 !likelyOwnerVoiceShift &&
                 now - lastStrangerAskMs >= STRANGER_ASK_COOLDOWN_MS &&
                 isMeaningfulSentence(spoken)
             ) {
-                pendingStranger = PendingStranger(
-                    embedding = sample.embedding.copyOf(),
-                    pitchHz = sample.pitchHz,
-                    quotedText = spoken,
-                    createdMs = now
-                )
-                candidateName = null
-                namingState = NamingState.AWAITING_NAME_FROM_OWNER
-                stateUpdatedMs = now
-                lastStrangerAskMs = now
+                synchronized(stateLock) {
+                    pendingStranger = PendingStranger(
+                        embedding = sample.embedding.copyOf(),
+                        pitchHz = sample.pitchHz,
+                        quotedText = spoken,
+                        createdMs = now,
+                        unnamedProfileId = unnamedIdForPending
+                    )
+                    candidateName = null
+                    namingState = NamingState.AWAITING_NAME_FROM_OWNER
+                    stateUpdatedMs = now
+                    lastStrangerAskMs = now
+                }
 
                 val quotedSummary = summarizeNaturally(spoken)
                 val ask = "Ơ, ai vừa nói “$quotedSummary” thế $ownerLabel? Nếu là giọng $ownerLabel thì bảo “giọng tôi” để em học thêm, còn không cứ nói tên hoặc “thôi” nhé!"
@@ -197,7 +218,7 @@ class VoiceConversationCoordinator(
         if (hasWake) {
             cleanedText = stripWakeWord(spoken)
             if (cleanedText.isBlank()) {
-                val who = profile?.takeIf { it.isNamed }?.name?.trim()?.takeIf { it.isNotBlank() } ?: ownerLabel
+                val who = effectiveProfile?.takeIf { it.isNamed }?.name?.trim()?.takeIf { it.isNotBlank() } ?: ownerLabel
                 val folded = foldVi(spoken)
                 val ack = when {
                     folded.contains("con vo") || folded.contains("vo oi") -> listOf(
@@ -260,6 +281,10 @@ class VoiceConversationCoordinator(
 
         // 1) Chủ xe xác nhận đó là giọng của chính mình (hoạt động KỂ CẢ khi CAM++ chưa khớp chủ xe do ồn/xa mic!)
         if (isSelfOwnerClaim(low)) {
+            // Xóa ngay hồ sơ tạm "Giọng nói #N" vừa tạo nhầm cho câu nói này để không tranh chấp với Chủ xe về sau!
+            pending.unnamedProfileId?.takeIf { it.isNotBlank() }?.let { dupId ->
+                voiceprintStore.deleteProfile(dupId)
+            }
             val samplesToLearn = buildList {
                 if (pending.embedding.size >= 16 && pending.embedding.any { it != 0f }) {
                     add(pending.embedding)
@@ -276,12 +301,20 @@ class VoiceConversationCoordinator(
                     makeOwner = true
                 )
             }
+            val originalUtterance = pending.quotedText.trim()
             resetNamingState()
             lastStrangerAskMs = now
-            val msg = "À hóa ra là giọng $ownerLabel ạ, em xin lỗi nhận nhầm nhé! Em vừa học thêm mẫu giọng này của $ownerLabel rồi, lần sau không hỏi lại nữa đâu ạ!"
-            onUiUpdate("👑 Đã học thêm giọng $ownerLabel", msg, 6_500L)
-            onSpeak(msg, false)
             lastAssistantReplyMs = now
+            if (isMeaningfulSentence(originalUtterance)) {
+                val shortAck = "À giọng $ownerLabel ạ, em học thêm ngay rồi! Để em trả lời câu vừa nãy luôn nhé."
+                onUiUpdate("👑 Đã học thêm giọng $ownerLabel", "$shortAck\n“$originalUtterance”", 5_500L)
+                onSpeak(shortAck, false)
+                onRouteToAssistant(originalUtterance, ownerLabel, false)
+            } else {
+                val msg = "À hóa ra là giọng $ownerLabel ạ, em xin lỗi nhận nhầm nhé! Em vừa học thêm mẫu giọng này của $ownerLabel rồi, lần sau không hỏi lại nữa đâu ạ!"
+                onUiUpdate("👑 Đã học thêm giọng $ownerLabel", msg, 6_500L)
+                onSpeak(msg, false)
+            }
             return true
         }
 
@@ -307,6 +340,10 @@ class VoiceConversationCoordinator(
         val isOwnerOrExplicit = (speaker?.isOwner == true) || hasExplicitNamingCue
         val extracted = extractSpokenName(spoken)
         if (isOwnerOrExplicit && !extracted.isNullOrBlank()) {
+            // Xóa bản ghi tạm "Giọng nói #N" trước khi lưu hồ sơ chính thức có tên để không bị trùng hồ sơ
+            pending.unnamedProfileId?.takeIf { it.isNotBlank() }?.let { dupId ->
+                voiceprintStore.deleteProfile(dupId)
+            }
             voiceprintStore.enrollNamedProfile(
                 name = extracted,
                 embeddings = listOf(pending.embedding),
@@ -373,8 +410,9 @@ class VoiceConversationCoordinator(
     private fun containsWakeWord(text: String): Boolean {
         val folded = foldVi(text)
         if (folded.isBlank()) return false
+        val padded = " $folded "
         return expandedWakeAliases().any { alias ->
-            alias.isNotBlank() && (folded == alias || folded.contains(alias))
+            alias.isNotBlank() && padded.contains(" $alias ")
         }
     }
 

@@ -1024,15 +1024,20 @@ class SettingsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val samples = mutableListOf<SpeakerVoiceprintEngine.VoiceprintSample>()
-            for (step in prompts.indices) {
-                progressDialog.setMessage("${prompts[step]}\n\n(Đang thu âm 3 giây...)")
-                val s = withContext(Dispatchers.IO) {
-                    SpeakerVoiceprintEngine.recordSampleBlocking(this@SettingsActivity, 2800L)
+            try {
+                for (step in prompts.indices) {
+                    progressDialog.setMessage("${prompts[step]}\n\n(Đang thu âm 3 giây...)")
+                    val s = withContext(Dispatchers.IO) {
+                        SpeakerVoiceprintEngine.recordSampleBlocking(this@SettingsActivity, 2800L)
+                    }
+                    if (s != null) samples.add(s)
                 }
-                if (s != null) samples.add(s)
+            } finally {
+                runCatching { progressDialog.dismiss() }
+                runCatching {
+                    startService(Intent(this@SettingsActivity, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_RESUME_VOICE_WATCH))
+                }
             }
-            runCatching { progressDialog.dismiss() }
-            startService(Intent(this@SettingsActivity, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_RESUME_VOICE_WATCH))
 
             if (samples.isEmpty()) {
                 Toast.makeText(this@SettingsActivity, "Chưa thu được giọng nói rõ ràng, hãy nói to hơn một chút và thử lại nhé.", Toast.LENGTH_LONG).show()
@@ -1060,12 +1065,23 @@ class SettingsActivity : AppCompatActivity() {
                 .setView(input)
                 .setPositiveButton("Lưu mẫu giọng") { _, _ ->
                     val name = input.text.toString().trim().ifBlank { "Ông chủ" }
+                    val primaryVecs = samples.map { it.embedding }
                     val savedProfile = store.enrollNamedProfile(
                         name = name,
-                        embeddings = samples.map { it.embedding },
+                        embeddings = primaryVecs,
                         pitchHz = avgPitch,
                         makeOwner = willBeOwner
                     )
+                    // Bổ sung thêm vector DSP 24D song song (nếu mẫu chính là Neural 192D) để luôn nhận diện được cả khi chưa tải/lỗi ONNX
+                    val dspVecs = samples.mapNotNull { it.dspEmbedding }.filter { v ->
+                        primaryVecs.none { it.size == v.size }
+                    }
+                    for (dv in dspVecs) {
+                        store.addSampleToProfile(savedProfile.id, dv, avgPitch)
+                    }
+                    if (savedProfile.isOwner && (prefs.driverName.isBlank() || prefs.driverName.equals("quý khách", ignoreCase = true) || prefs.driverName.equals("ông chủ", ignoreCase = true))) {
+                        prefs.driverName = name
+                    }
                     val bestClip = samples.mapNotNull { it.previewPcm }.maxByOrNull { it.size }
                     store.updateProfileSampleMedia(
                         id = savedProfile.id,

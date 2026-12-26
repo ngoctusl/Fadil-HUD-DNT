@@ -1382,8 +1382,8 @@ class TtsAlertEngine(
         val now = System.currentTimeMillis()
         if (isSpeakingNow && !wasInterruptedByBargeIn) return true
         val elapsedSinceDone = now - lastSpokenEndMs
-        // Nếu vừa bị chủ xe ngắt lời (barge-in) -> KHÔNG chặn mù 900ms, chỉ chặn khi chữ nghe được trùng thật sự với câu TTS vừa đọc!
-        if (!wasInterruptedByBargeIn && elapsedSinceDone < 900L) return true
+        // Đuôi vang âm học trong khoang xe chỉ ~350ms; hạ từ 900ms -> 350ms để chủ xe đáp nhanh ngay sau khi Fadil dứt lời không bị nuốt câu!
+        if (!wasInterruptedByBargeIn && elapsedSinceDone < 350L) return true
         if (elapsedSinceDone > 7_000L || lastSpokenNorm.isBlank()) return false
 
         val heardNorm = foldSimple(heardRaw)
@@ -1400,14 +1400,24 @@ class TtsAlertEngine(
         )
         if (selfSignatures.any { heardNorm.contains(it) }) return true
 
-        // Tính tỷ lệ từ trùng nhau giữa câu nghe được và câu Fadil vừa đọc
+        // Tính tỷ lệ từ nội dung trùng nhau (loại từ đệm thông dụng để câu đáp ngắn như "Ừ đi thôi / Không cần đâu" không bị chặn nhầm là tự vọng)
+        val stopWords = setOf(
+            "em", "anh", "chi", "toi", "minh", "co", "khong", "duoc", "roi",
+            "nha", "nhe", "day", "nay", "cho", "voi", "cua", "la", "thi", "ma", "di", "oi", "da", "vang", "thoi", "dau"
+        )
         val heardWords = heardNorm.split(' ').filter { it.length >= 2 }
         if (heardWords.isEmpty()) return false
-        val spokenSet = lastSpokenNorm.split(' ').filter { it.length >= 2 }.toSet()
-        val overlap = heardWords.count { it in spokenSet }
-        val ratio = overlap.toFloat() / heardWords.size.toFloat()
-        val minRatio = if (wasInterruptedByBargeIn) 0.68f else 0.45f
-        return (heardWords.size >= 2 && ratio >= minRatio) || (!wasInterruptedByBargeIn && heardWords.size == 1 && overlap == 1 && elapsedSinceDone < 3_000L)
+        val contentHeard = heardWords.filterNot { it in stopWords }
+        if (contentHeard.isEmpty()) {
+            // Câu chỉ toàn từ đệm ngắn (vd: "không cần", "ừ đi thôi") -> chỉ coi là tự vọng nếu xảy ra cực sát lúc dứt loa (< 1.2s) và nằm nguyên cụm trong câu vừa đọc
+            return !wasInterruptedByBargeIn && elapsedSinceDone < 1_200L && lastSpokenNorm.contains(heardNorm)
+        }
+        val spokenSet = lastSpokenNorm.split(' ').filter { it.length >= 2 && it !in stopWords }.toSet()
+        val overlap = contentHeard.count { it in spokenSet }
+        val ratio = overlap.toFloat() / contentHeard.size.toFloat()
+        val minRatio = if (wasInterruptedByBargeIn) 0.70f else 0.55f
+        return (contentHeard.size >= 2 && ratio >= minRatio) ||
+            (!wasInterruptedByBargeIn && contentHeard.size == 1 && overlap == 1 && elapsedSinceDone < 2_200L && heardWords.size <= 2)
     }
 
     private fun foldSimple(input: String): String {

@@ -612,7 +612,8 @@ class AlwaysOnVoiceWatcher(
                             voiceprintStore.matchOrAutoEnroll(
                                 embedding = sample.embedding,
                                 pitchHz = sample.pitchHz,
-                                autoLearnNewVoices = prefs.autoLearnNewVoices
+                                autoLearnNewVoices = prefs.autoLearnNewVoices,
+                                dspEmbedding = sample.dspEmbedding
                             )
                         } else null
                         val profile = match?.profile
@@ -700,21 +701,14 @@ class AlwaysOnVoiceWatcher(
                         voiceprintStore.matchOrAutoEnroll(
                             embedding = extractedSample.embedding,
                             pitchHz = extractedSample.pitchHz,
-                            autoLearnNewVoices = shouldAutoCreateUnnamed
+                            autoLearnNewVoices = shouldAutoCreateUnnamed,
+                            dspEmbedding = extractedSample.dspEmbedding
                         )
                     } else {
                         SpeakerVoiceprintStore.MatchResult(
                             profile = voiceprintStore.getOwnerProfile(),
                             score = 0f,
                             newlyAutoEnrolled = false
-                        )
-                    }
-
-                    match.profile?.let { matchedProfile ->
-                        voiceprintStore.updateProfileSampleMedia(
-                            id = matchedProfile.id,
-                            transcript = spokenText,
-                            pcm = effectiveSample.previewPcm
                         )
                     }
                     lastTriggerMs = now

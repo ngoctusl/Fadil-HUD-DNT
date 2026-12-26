@@ -39,6 +39,7 @@ class CompanionMemoryStore(context: Context) {
     private val speakerMemoryFile = File(context.applicationContext.filesDir, "companion_speaker_memories.json")
     private val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
+    @Synchronized
     fun load(): State {
         if (!file.exists()) return State()
         return runCatching {
@@ -76,6 +77,7 @@ class CompanionMemoryStore(context: Context) {
         }.getOrDefault(State())
     }
 
+    @Synchronized
     private fun save(st: State) {
         runCatching {
             val arr = JSONArray()
@@ -95,7 +97,12 @@ class CompanionMemoryStore(context: Context) {
                 put("currentDestination", st.currentDestination)
                 put("currentDestinationMs", st.currentDestinationMs)
             }
-            file.writeText(o.toString(2), Charsets.UTF_8)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(o.toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(o.toString(2), Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
         }
     }
 
@@ -512,6 +519,7 @@ class CompanionMemoryStore(context: Context) {
         val cleanName = speakerName.trim()
         val spoken = spokenRaw.trim()
         if (cleanName.length < 2 || spoken.length < 4) return
+        if (cleanName.startsWith("Giọng nói #", ignoreCase = true)) return
         val now = System.currentTimeMillis()
         val key = speakerKey(cleanName)
         val map = loadAllSpeakerMemories()

@@ -521,17 +521,13 @@ object OfflineVietnameseBrain {
             lastReplyStartedWithDa = startsDa
         }
 
-        // Giảm lặp tên người gọi nếu câu ngắn (< 130 ký tự) bị nhắc tên tới 3 lần
+        // Giảm lặp tên người gọi nếu câu ngắn (< 140 ký tự) bị nhắc nguyên từ tới 3 lần (dùng ranh giới từ để không cắt nhầm "anh" trong "nhanh", "xanh", "bánh"!)
         if (driver.length >= 2 && s.length < 140) {
-            val firstIdx = s.indexOf(driver)
-            if (firstIdx >= 0) {
-                val secondIdx = s.indexOf(driver, firstIdx + driver.length)
-                if (secondIdx >= 0) {
-                    val thirdIdx = s.indexOf(driver, secondIdx + driver.length)
-                    if (thirdIdx >= 0) {
-                        s = s.substring(0, thirdIdx) + s.substring(thirdIdx + driver.length)
-                    }
-                }
+            val driverRegex = Regex("""(?i)(?<!\p{L})""" + Regex.escape(driver) + """(?!\p{L})""")
+            val matches = driverRegex.findAll(s).toList()
+            if (matches.size >= 3) {
+                val third = matches[2].range
+                s = s.substring(0, third.first) + s.substring(third.last + 1)
             }
         }
 
@@ -608,7 +604,8 @@ object OfflineVietnameseBrain {
         if (containsAny(norm, "vua nay noi gi", "vua noi gi", "nhac lai cuoc tro chuyen", "nho cuoc tro chuyen", "vua hoi gi", "lich su tro chuyen")) {
             val last = synchronized(recentTurns) { recentTurns.lastOrNull() }
             val reply = if (last != null) {
-                "Dạ em vẫn nhớ mà $driver! Vừa nãy $driver có nói “${last.userRaw.take(80)}”, và em đã trả lời: ${last.reply.take(120)}"
+                val whoSaid = last.speakerName.trim().ifBlank { driver }
+                "Dạ em vẫn nhớ mà $driver! Vừa nãy $whoSaid có nói “${last.userRaw.take(80)}”, và em đã trả lời: ${last.reply.take(120)}"
             } else {
                 "Dạ $driver ơi, mình mới bắt đầu trò chuyện thôi, cứ nói chuyện thoải mái để em ghi nhớ cùng $driver nhé!"
             }

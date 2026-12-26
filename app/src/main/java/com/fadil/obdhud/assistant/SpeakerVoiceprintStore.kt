@@ -106,7 +106,8 @@ class SpeakerVoiceprintStore(context: Context) {
     fun matchOrAutoEnroll(
         embedding: FloatArray,
         pitchHz: Float,
-        autoLearnNewVoices: Boolean
+        autoLearnNewVoices: Boolean,
+        dspEmbedding: FloatArray? = null
     ): MatchResult {
         val profiles = loadProfiles().toMutableList()
         val now = System.currentTimeMillis()
@@ -122,31 +123,75 @@ class SpeakerVoiceprintStore(context: Context) {
 
         var bestIdx = -1
         var bestScore = -1f
+        var bestCentroidIdx = -1
+        var bestMatchedViaDspFallback = false
         var secondBestIdx = -1
         var secondBestScore = -1f
         var ownerIdx = -1
         var ownerBestScore = 0f
+        var ownerBestCentroidIdx = -1
+        var ownerMatchedViaDspFallback = false
         var comparableCount = 0
 
         for (i in profiles.indices) {
             val p = profiles[i]
-            val sameDimVecs = p.embeddings.filter { it.size == embedding.size }
-            if (sameDimVecs.isEmpty()) continue
-            comparableCount++
             var maxForProfile = -1f
-            for (v in sameDimVecs) {
-                val s = computeSimilarity(embedding, pitchHz, v, p.pitchHz)
-                if (s > maxForProfile) maxForProfile = s
+            var maxCentroidForProfile = -1
+            var usedDspFallback = false
+
+            var hasSameDim = false
+            for (cIdx in p.embeddings.indices) {
+                val v = p.embeddings[cIdx]
+                if (v.size == embedding.size) {
+                    hasSameDim = true
+                    val s = computeSimilarity(embedding, pitchHz, v, p.pitchHz)
+                    if (s > maxForProfile) {
+                        maxForProfile = s
+                        maxCentroidForProfile = cIdx
+                    }
+                }
             }
+
+            // Nếu hồ sơ (đặc biệt Chủ xe) đăng ký trước khi tải xong ONNX (chỉ có mẫu DSP 24D)
+            // -> tự động so bằng dspEmbedding để không mất nhận diện và nâng cấp liền lên 192D!
+            if (!hasSameDim && isNeural && dspEmbedding != null && dspEmbedding.size >= 16) {
+                for (cIdx in p.embeddings.indices) {
+                    val v = p.embeddings[cIdx]
+                    if (v.size == dspEmbedding.size) {
+                        hasSameDim = true
+                        usedDspFallback = true
+                        val sDsp = computeSimilarity(dspEmbedding, pitchHz, v, p.pitchHz)
+                        // Quy đổi điểm DSP về thang Neural để so sánh công bằng với ngưỡng Neural
+                        val mappedScore = if (p.isOwner && sDsp >= DSP_OWNER_MATCH_THRESHOLD) {
+                            (NEURAL_OWNER_MATCH_THRESHOLD + (sDsp - DSP_OWNER_MATCH_THRESHOLD) * 0.9f).coerceIn(0f, 0.95f)
+                        } else if (!p.isOwner && sDsp >= DSP_MATCH_THRESHOLD) {
+                            (NEURAL_MATCH_THRESHOLD + (sDsp - DSP_MATCH_THRESHOLD) * 0.9f).coerceIn(0f, 0.95f)
+                        } else {
+                            (sDsp * 0.55f).coerceIn(0f, 0.40f)
+                        }
+                        if (mappedScore > maxForProfile) {
+                            maxForProfile = mappedScore
+                            maxCentroidForProfile = cIdx
+                        }
+                    }
+                }
+            }
+
+            if (!hasSameDim) continue
+            comparableCount++
             if (p.isOwner && maxForProfile > ownerBestScore) {
                 ownerBestScore = maxForProfile
                 ownerIdx = i
+                ownerBestCentroidIdx = maxCentroidForProfile
+                ownerMatchedViaDspFallback = usedDspFallback
             }
             if (maxForProfile > bestScore) {
                 secondBestScore = bestScore
                 secondBestIdx = bestIdx
                 bestScore = maxForProfile
                 bestIdx = i
+                bestCentroidIdx = maxCentroidForProfile
+                bestMatchedViaDspFallback = usedDspFallback
             } else if (maxForProfile > secondBestScore) {
                 secondBestScore = maxForProfile
                 secondBestIdx = i
@@ -157,6 +202,8 @@ class SpeakerVoiceprintStore(context: Context) {
         if (bestIdx >= 0 && !profiles[bestIdx].isNamed && ownerIdx >= 0 && ownerBestScore >= ownerMatchThreshold && (bestScore - ownerBestScore) <= 0.08f) {
             bestIdx = ownerIdx
             bestScore = ownerBestScore
+            bestCentroidIdx = ownerBestCentroidIdx
+            bestMatchedViaDspFallback = ownerMatchedViaDspFallback
         }
 
         val bestIsOwner = bestIdx >= 0 && profiles[bestIdx].isOwner
@@ -169,27 +216,29 @@ class SpeakerVoiceprintStore(context: Context) {
         if (bestIdx >= 0 && bestScore >= effectiveThreshold && marginOk) {
             val matched = profiles[bestIdx]
             val maxCentroids = if (matched.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
-            val sameDimCount = matched.embeddings.count { it.size == embedding.size }
+            val sameDimVecs = matched.embeddings.filter { it.size == embedding.size }
+            val otherDimVecs = matched.embeddings.filter { it.size != embedding.size }
+            val shouldUpgradeToNeural = bestMatchedViaDspFallback && sameDimVecs.isEmpty()
             val shouldAppendDiverse = matched.isOwner &&
-                sameDimCount < maxCentroids &&
+                sameDimVecs.size < maxCentroids &&
                 bestScore in diversityMin..diversityMax
 
             val updated = when {
-                shouldAppendDiverse -> {
-                    // Tự động bổ sung mẫu sắc thái giọng mới cho Chủ xe (nói to/nhỏ/hát/cười) tới tối đa 16 mẫu
-                    val kept = matched.embeddings.filter { it.size == embedding.size }
-                    val merged = (kept + listOf(embedding.copyOf())).takeLast(maxCentroids)
+                shouldUpgradeToNeural || shouldAppendDiverse -> {
+                    // Tự động bổ sung mẫu sắc thái giọng mới cho Chủ xe hoặc nâng cấp liền từ DSP -> Neural 192D mà vẫn giữ nguyên mẫu chiều kia
+                    val mergedSame = (sameDimVecs + listOf(embedding.copyOf())).takeLast(maxCentroids)
                     matched.copy(
-                        embeddings = merged,
+                        embeddings = otherDimVecs + mergedSame,
                         pitchHz = matched.pitchHz * 0.90f + pitchHz * 0.10f,
                         sampleCount = matched.sampleCount + 1,
                         lastHeardMs = now
                     )
                 }
-                bestScore >= adaptThreshold -> {
+                bestScore >= adaptThreshold && bestCentroidIdx in matched.embeddings.indices && matched.embeddings[bestCentroidIdx].size == embedding.size -> {
+                    // Chỉ tinh chỉnh đúng centroid khớp gần nhất để không làm nhòe mẫu gốc ban đầu
                     val alpha = 0.12f
                     val updatedVecs = matched.embeddings.mapIndexed { idx, v ->
-                        if (idx == 0 && v.size == embedding.size) {
+                        if (idx == bestCentroidIdx) {
                             FloatArray(embedding.size) { k -> v[k] * (1f - alpha) + embedding[k] * alpha }.also { normalizeL2(it) }
                         } else v
                     }
@@ -254,9 +303,10 @@ class SpeakerVoiceprintStore(context: Context) {
         val saved = if (existingIdx >= 0) {
             val old = profiles[existingIdx]
             val incomingDim = cleanVecs.firstOrNull()?.size ?: EMBEDDING_DIM
-            val keptOld = old.embeddings.filter { it.size == incomingDim }
+            val keptSame = old.embeddings.filter { it.size == incomingDim }
+            val keptOther = old.embeddings.filter { it.size != incomingDim }
             val maxCap = if (shouldBeOwner || old.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
-            val merged = (keptOld + cleanVecs).takeLast(maxCap)
+            val merged = keptOther + (keptSame + cleanVecs).takeLast(maxCap)
             old.copy(
                 name = cleanName,
                 isNamed = true,
@@ -299,9 +349,10 @@ class SpeakerVoiceprintStore(context: Context) {
     fun addSampleToProfile(id: String, embedding: FloatArray, pitchHz: Float) {
         val profiles = loadProfiles().map { p ->
             if (p.id != id) p else {
-                val kept = p.embeddings.filter { it.size == embedding.size }
+                val keptSame = p.embeddings.filter { it.size == embedding.size }
+                val keptOther = p.embeddings.filter { it.size != embedding.size }
                 val maxCap = if (p.isOwner) MAX_OWNER_CENTROIDS else MAX_CENTROIDS_PER_PROFILE
-                val merged = (kept + listOf(embedding.copyOf())).takeLast(maxCap)
+                val merged = keptOther + (keptSame + listOf(embedding.copyOf())).takeLast(maxCap)
                 p.copy(
                     embeddings = merged,
                     pitchHz = (p.pitchHz + pitchHz) * 0.5f,
