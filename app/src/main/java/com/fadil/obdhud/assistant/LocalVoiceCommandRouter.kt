@@ -55,7 +55,7 @@ object LocalVoiceCommandRouter {
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val CMD_REGEX = Regex("\\[CMD\\s*:\\s*([A-Za-z0-9_]+)(?:\\s*:\\s*([^\\]]*))?\\]", RegexOption.IGNORE_CASE)
+    private val CMD_REGEX = Regex("\\[CMD[\\s:_]+([A-Za-z0-9_]+)(?:\\s*:\\s*([^\\]]*))?\\]", RegexOption.IGNORE_CASE)
     private val REGEX_DUCK_PCT = Regex("""(?<!\d)(\d{1,3})\s*(%|phần trăm)?(?![\p{L}\p{N}])""")
     private val REGEX_SPLIT_TWO = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""")
     private val REGEX_SPLIT_APP1_CLEAN = Regex("""(?i)(?<![\p{L}\p{N}])(?:màn hình|ứng dụng|app)(?![\p{L}\p{N}])""")
@@ -2569,16 +2569,17 @@ object LocalVoiceCommandRouter {
         speakerName: String? = null
     ): Pair<String, Boolean> {
         var executedExternalApp = false
+        var executedAnyAction = false
         val matches = CMD_REGEX.findAll(rawReply).toList()
         for (m in matches) {
             val cmdType = m.groupValues[1].trim().uppercase(Locale.ROOT)
             val arg = m.groupValues[2].trim()
             when (cmdType) {
-                "ZING", "MUSIC" -> {
-                    if (openZingMp3(context, arg)) executedExternalApp = true
+                "ZING", "ZING_MP3", "MUSIC" -> {
+                    if (openZingMp3(context, arg)) { executedExternalApp = true; executedAnyAction = true }
                 }
-                "YT", "YOUTUBE" -> {
-                    if (openYouTube(context, arg)) executedExternalApp = true
+                "YT", "YOUTUBE", "YOUTUBE_SEARCH" -> {
+                    if (openYouTube(context, arg)) { executedExternalApp = true; executedAnyAction = true }
                 }
                 "VIETMAP" -> {
                     val ok = if (arg.isNotBlank()) {
@@ -2586,35 +2587,46 @@ object LocalVoiceCommandRouter {
                     } else {
                         openVietmap(context)
                     }
-                    if (ok) executedExternalApp = true
+                    if (ok) { executedExternalApp = true; executedAnyAction = true }
                 }
-                "MAP" -> {
+                "MAP", "MAPS", "GOOGLE_MAPS" -> {
                     val ok = if (arg.isNotBlank()) {
                         openNavigationSmart(context, arg, null, null, preferGoogleMaps = true) != null
                     } else {
                         CarAppLauncher.openAppBySpokenName(context, "google maps").opened
                     }
-                    if (ok) executedExternalApp = true
+                    if (ok) { executedExternalApp = true; executedAnyAction = true }
                 }
-                "NAV" -> {
-                    if (arg.isNotBlank() && openNavigation(context, arg)) executedExternalApp = true
+                "NAV", "NAVIGATION" -> {
+                    if (arg.isNotBlank() && openNavigation(context, arg)) { executedExternalApp = true; executedAnyAction = true }
                 }
-                "MEDIA" -> {
-                    when (arg.uppercase(Locale.ROOT)) {
-                        "NEXT" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
-                        "PREV" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                        "PAUSE" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
-                        "PLAY" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
-                        "VOL_UP" -> adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2)
-                        "VOL_DOWN" -> adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2)
-                        else -> {
-                            val upArg = arg.uppercase(Locale.ROOT)
-                            if (upArg.startsWith("VOL_SET:")) {
-                                val target = upArg.substringAfter(":").trim().toIntOrNull()
-                                if (target != null) setExactMusicVolumeLevel(context, target)
-                            }
+                "MEDIA", "VOLUME" -> {
+                    val upArg = arg.uppercase(Locale.ROOT)
+                    when {
+                        upArg == "NEXT" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT); executedAnyAction = true }
+                        upArg == "PREV" || upArg == "PREVIOUS" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS); executedAnyAction = true }
+                        upArg == "PAUSE" || upArg == "STOP" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE); executedAnyAction = true }
+                        upArg == "PLAY" || upArg == "RESUME" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY); executedAnyAction = true }
+                        upArg == "VOL_UP" || upArg == "UP" -> { adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2); executedAnyAction = true }
+                        upArg == "VOL_DOWN" || upArg == "DOWN" -> { adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2); executedAnyAction = true }
+                        upArg.startsWith("VOL_SET:") -> {
+                            val target = upArg.substringAfter(":").trim().toIntOrNull()
+                            if (target != null) { setExactMusicVolumeLevel(context, target); executedAnyAction = true }
+                        }
+                        upArg.toIntOrNull() != null -> {
+                            setExactMusicVolumeLevel(context, upArg.toInt()); executedAnyAction = true
                         }
                     }
+                }
+                "NEXT" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT); executedAnyAction = true }
+                "PREV", "PREVIOUS" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS); executedAnyAction = true }
+                "PAUSE" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE); executedAnyAction = true }
+                "PLAY" -> { sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY); executedAnyAction = true }
+                "VOL_UP" -> { adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2); executedAnyAction = true }
+                "VOL_DOWN" -> { adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2); executedAnyAction = true }
+                "VOL_SET" -> {
+                    val target = arg.trim().toIntOrNull()
+                    if (target != null) { setExactMusicVolumeLevel(context, target); executedAnyAction = true }
                 }
                 "MOOD" -> {
                     val mood = when (arg.uppercase(Locale.ROOT)) {
@@ -2623,6 +2635,7 @@ object LocalVoiceCommandRouter {
                         else -> DriveMood.CHILL
                     }
                     applyMoodCommand(context, mood)
+                    executedAnyAction = true
                 }
                 "LED" -> {
                     val prefs = PrefsManager(context)
@@ -2633,6 +2646,7 @@ object LocalVoiceCommandRouter {
                                 .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
                         )
                     }
+                    executedAnyAction = true
                 }
                 "NOTE" -> {
                     if (arg.length >= 2) {
@@ -2652,24 +2666,41 @@ object LocalVoiceCommandRouter {
                         CompanionMemoryStore(context).addSpeakerMemory(targetSpk, arg, importance = 4)
                     }
                 }
-                "CLOSE_APP" -> {
+                "CLOSE_APP", "CLOSE" -> {
                     if (arg.length >= 2) {
                         OxproSystemController.closeAppBySpokenName(context, arg)
                         executedExternalApp = true
+                        executedAnyAction = true
                     }
                 }
                 "CLOSE_CURRENT" -> {
                     OxproSystemController.closeCurrentForegroundApp(context)
                     executedExternalApp = true
+                    executedAnyAction = true
                 }
-                "HOME" -> {
+                "HOME", "GO_HOME" -> {
                     CarAppLauncher.goHome(context)
                     executedExternalApp = true
+                    executedAnyAction = true
                 }
-                "CAM360" -> {
-                    if (CarAppLauncher.openCamera360(context).opened) executedExternalApp = true
+                "BACK" -> {
+                    OxproAccessibilityService.instance?.performBackAction()
+                    executedExternalApp = true
+                    executedAnyAction = true
                 }
-                "OPEN_APP" -> {
+                "SCREEN_OFF" -> {
+                    OxproSystemController.turnOffScreen(context)
+                    executedExternalApp = true
+                    executedAnyAction = true
+                }
+                "CLEAN_RAM" -> {
+                    OxproSystemController.cleanHeadUnitRam(context)
+                    executedAnyAction = true
+                }
+                "CAM360", "CAMERA360" -> {
+                    if (CarAppLauncher.openCamera360(context).opened) { executedExternalApp = true; executedAnyAction = true }
+                }
+                "OPEN_APP", "OPEN", "APP" -> {
                     val argLow = arg.lowercase(Locale("vi", "VN"))
                     val opened = if (argLow.contains("360") || argLow.contains("avm") || argLow.contains("toàn cảnh")) {
                         CarAppLauncher.openCamera360(context).opened
@@ -2678,24 +2709,24 @@ object LocalVoiceCommandRouter {
                     } else if (arg.length >= 2) {
                         CarAppLauncher.openAppBySpokenName(context, arg).opened
                     } else false
-                    if (opened) executedExternalApp = true
+                    if (opened) { executedExternalApp = true; executedAnyAction = true }
                 }
                 "OXPRO" -> {
                     val up = arg.uppercase(Locale.ROOT)
                     when {
-                        up == "HOME" -> { CarAppLauncher.goHome(context); executedExternalApp = true }
-                        up == "BACK" -> { OxproAccessibilityService.instance?.performBackAction(); executedExternalApp = true }
-                        up == "RECENTS" -> { OxproAccessibilityService.instance?.performRecentsAction(); executedExternalApp = true }
-                        up == "SPLIT" -> { OxproAccessibilityService.instance?.performSplitScreenAction(); executedExternalApp = true }
-                        up == "NOTIF" -> { OxproAccessibilityService.instance?.performNotificationsAction(); executedExternalApp = true }
-                        up == "SCREENSHOT" -> { OxproAccessibilityService.instance?.performScreenshotAction() }
-                        up == "CLEAN_RAM" -> { OxproSystemController.cleanHeadUnitRam(context) }
-                        up == "SCREEN_OFF" -> { OxproSystemController.turnOffScreen(context); executedExternalApp = true }
-                        up == "BRIGHTNESS_UP" -> { CarAppLauncher.adjustScreenBrightness(context, increase = true) }
-                        up == "BRIGHTNESS_DOWN" -> { CarAppLauncher.adjustScreenBrightness(context, increase = false) }
+                        up == "HOME" -> { CarAppLauncher.goHome(context); executedExternalApp = true; executedAnyAction = true }
+                        up == "BACK" -> { OxproAccessibilityService.instance?.performBackAction(); executedExternalApp = true; executedAnyAction = true }
+                        up == "RECENTS" -> { OxproAccessibilityService.instance?.performRecentsAction(); executedExternalApp = true; executedAnyAction = true }
+                        up == "SPLIT" -> { OxproAccessibilityService.instance?.performSplitScreenAction(); executedExternalApp = true; executedAnyAction = true }
+                        up == "NOTIF" -> { OxproAccessibilityService.instance?.performNotificationsAction(); executedExternalApp = true; executedAnyAction = true }
+                        up == "SCREENSHOT" -> { OxproAccessibilityService.instance?.performScreenshotAction(); executedAnyAction = true }
+                        up == "CLEAN_RAM" -> { OxproSystemController.cleanHeadUnitRam(context); executedAnyAction = true }
+                        up == "SCREEN_OFF" -> { OxproSystemController.turnOffScreen(context); executedExternalApp = true; executedAnyAction = true }
+                        up == "BRIGHTNESS_UP" -> { CarAppLauncher.adjustScreenBrightness(context, increase = true); executedAnyAction = true }
+                        up == "BRIGHTNESS_DOWN" -> { CarAppLauncher.adjustScreenBrightness(context, increase = false); executedAnyAction = true }
                         up.startsWith("CLICK:") -> {
                             val btn = arg.substringAfter(":").trim()
-                            if (btn.isNotBlank()) OxproAccessibilityService.instance?.clickNodeBySpokenText(btn)
+                            if (btn.isNotBlank()) { OxproAccessibilityService.instance?.clickNodeBySpokenText(btn); executedAnyAction = true }
                         }
                     }
                 }
@@ -2716,6 +2747,7 @@ object LocalVoiceCommandRouter {
                         customLyric = if (style == FadilMelodyHumEngine.HumStyle.CUSTOM_TEXT) arg else null,
                         startDelayMs = delayMs
                     )
+                    executedAnyAction = true
                 }
             }
         }
@@ -2724,9 +2756,10 @@ object LocalVoiceCommandRouter {
             .replace(REGEX_MD_CHARS, "")
             .replace(REGEX_WHITESPACE, " ")
             .trim()
-        // Lưới an toàn: nếu AI hiểu đúng ý (kể cả khi mic thu sai chữ) và trả lời xác nhận đang làm
-        // nhưng QUÊN gắn thẻ [CMD:...], tự đọc lại chính câu trả lời sạch của AI để thực thi thao tác thật!
-        if (matches.isEmpty() && cleanText.isNotBlank()) {
+        // v3.55.24: Lưới an toàn toàn diện — nếu CHƯA có thao tác xe/app/nhạc nào thực sự chạy
+        // (kể cả khi AI quên thẻ [CMD:...], chỉ gắn [CMD:MEM:...], hoặc dùng Gemini Live Native Audio),
+        // tự đọc lại chính câu trả lời sạch của AI và thực thi thật (kèm fallback qua bộ 2.400 dòng tryHandleLocalCommand)!
+        if (!executedAnyAction && cleanText.isNotBlank()) {
             if (inferAndExecuteFromAiReply(context, cleanText)) {
                 executedExternalApp = true
             }
@@ -2740,33 +2773,42 @@ object LocalVoiceCommandRouter {
      */
     private fun inferAndExecuteFromAiReply(context: Context, aiReply: String): Boolean {
         val trimmed = aiReply.trim()
-        if (trimmed.length < 6 || trimmed.endsWith("?")) return false
+        if (trimmed.length < 4 || trimmed.endsWith("?")) return false
         val low = trimmed.lowercase(Locale("vi", "VN"))
-        // Bỏ qua nếu AI đang từ chối / báo lỗi / giải thích không làm được
-        val refusalTokens = listOf(
+        // Bỏ qua nếu AI đang từ chối / báo lỗi / hỏi lại chủ xe
+        val refusalOrQuestionTokens = listOf(
             "không thể", "chưa thể", "không hỗ trợ", "không tìm thấy", "không mở được",
-            "xin lỗi", "rất tiếc", "anh thử tự", "bạn thử tự", "chưa có quyền"
+            "xin lỗi", "rất tiếc", "anh thử tự", "bạn thử tự", "chưa có quyền", "không có quyền",
+            "chưa cài", "anh có muốn", "chị có muốn", "bạn có muốn", "muốn em ", "không ạ", "nào ạ", "gì ạ"
         )
-        if (refusalTokens.any { low.contains(it) }) return false
+        if (refusalOrQuestionTokens.any { low.contains(it) }) return false
 
-        // Chỉ thực thi khi câu AI thực sự mang ngữ điệu đang/sẽ thực hiện hành động ngay
+        // Chấp nhận mọi sắc thái xác nhận thực hiện tự nhiên của AI (Dạ, Vâng, Ok, Được ạ, Rồi, Em mở/bật/tắt/chuyển..., cho anh...)
         val actionConfirmCues = listOf(
-            "ngay", "đây ạ", "nhé", "luôn", "đang ", "đã ", "em sẽ ", "mình sẽ ", "tôi sẽ ",
-            "em mở", "em tắt", "em bật", "em đưa", "em quay", "em chuyển", "em đổi",
-            "em tăng", "em giảm", "em đóng", "em dọn", "em phát", "em tạm dừng", "em dừng"
+            "dạ", "vâng", "ok", "được ạ", "rồi ạ", "rồi anh", "rồi chị", "ngay", "đây ạ",
+            "nhé", "nha", "luôn", "đang ", "đã ", "vừa ", "sẽ ", "thực hiện",
+            "em mở", "em bật", "em tắt", "em đưa", "em về", "em quay", "em lùi",
+            "em chuyển", "em đổi", "em tăng", "em giảm", "em chỉnh", "em đặt", "em hạ",
+            "em đóng", "em thoát", "em dọn", "em phát", "em chơi", "em dừng", "em tạm dừng",
+            "em dẫn", "em chỉ đường", "em tìm", "em bấm", "em chụp", "em chia đôi",
+            "cho anh", "cho chị", "cho bạn", "cho bác"
         )
         if (actionConfirmCues.none { low.contains(it) }) return false
 
-        return when {
-            low.contains("màn hình chính") || low.contains("về trang chủ") || low.contains("về home") -> {
+        // Tầng A: Bắt trực tiếp các thao tác hay gặp nhất từ câu xác nhận của AI
+        val directHandled = when {
+            low.contains("màn hình chính") || low.contains("màn chính") || low.contains("về trang chủ") || low.contains("về home") -> {
                 CarAppLauncher.goHome(context)
                 true
             }
             low.contains("cam 360") || low.contains("camera 360") || low.contains("cam toàn cảnh") -> {
                 CarAppLauncher.openCamera360(context).opened
             }
-            low.contains("dẫn đường") && (low.contains("đến ") || low.contains("tới ") || low.contains("đi ")) -> {
-                val dest = extractActionQuery(trimmed, listOf("dẫn đường đến ", "dẫn đường tới ", "dẫn đường đi "))
+            low.contains("dẫn đường") || low.contains("chỉ đường") || low.contains("dẫn anh ") || low.contains("dẫn chị ") || low.contains("dẫn bạn ") -> {
+                val dest = extractActionQuery(
+                    trimmed,
+                    listOf("dẫn đường đến ", "dẫn đường tới ", "dẫn đường đi ", "dẫn đường ra ", "dẫn anh đến ", "dẫn anh tới ", "dẫn anh ra ", "dẫn chị đến ", "dẫn chị tới ", "dẫn chị ra ", "dẫn bạn đến ", "dẫn bạn tới ", "chỉ đường đến ", "chỉ đường tới ", "chỉ đường đi ")
+                )
                 val preferGmaps = low.contains("google map")
                 if (dest.length >= 2) {
                     openNavigationSmart(context, dest, null, null, preferGoogleMaps = preferGmaps) != null
@@ -2776,8 +2818,8 @@ object LocalVoiceCommandRouter {
                     openVietmap(context)
                 }
             }
-            low.contains("mở youtube") || low.contains("bật youtube") -> {
-                val q = extractActionQuery(trimmed, listOf("youtube phát ", "youtube tìm ", "youtube bài ", "youtube xem ", "youtube "))
+            low.contains("mở youtube") || low.contains("bật youtube") || low.contains("trên youtube") -> {
+                val q = extractActionQuery(trimmed, listOf("youtube phát ", "youtube tìm ", "youtube bài ", "youtube xem ", "youtube nghe ", "youtube "))
                 openYouTube(context, q)
             }
             low.contains("mở vietmap") || low.contains("bật vietmap") -> {
@@ -2796,10 +2838,10 @@ object LocalVoiceCommandRouter {
                     CarAppLauncher.openAppBySpokenName(context, "google maps").opened
                 }
             }
-            low.contains("quay lại trang trước") || low.contains("lùi lại màn hình trước") -> {
+            low.contains("quay lại") || low.contains("lùi lại") -> {
                 OxproAccessibilityService.instance?.performBackAction() == true
             }
-            low.contains("chuyển bài") || low.contains("đổi bài") || low.contains("qua bài") || low.contains("bài tiếp theo") -> {
+            low.contains("chuyển bài") || low.contains("đổi bài") || low.contains("qua bài") || low.contains("bài tiếp theo") || low.contains("bài kế tiếp") || low.contains("sang bài khác") || low.contains("sang bài mới") || low.contains("bài khác") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
                 true
             }
@@ -2807,34 +2849,35 @@ object LocalVoiceCommandRouter {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 true
             }
-            low.contains("tạm dừng nhạc") || low.contains("tắt nhạc") || low.contains("dừng nhạc") -> {
+            low.contains("tạm dừng nhạc") || low.contains("tắt nhạc") || low.contains("dừng nhạc") || low.contains("ngưng nhạc") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
                 true
             }
-            low.contains("tiếp tục phát") || low.contains("phát lại nhạc") || low.contains("mở lại nhạc") -> {
+            low.contains("tiếp tục phát") || low.contains("phát tiếp") || low.contains("phát lại nhạc") || low.contains("mở lại nhạc") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
                 true
             }
-            low.contains("mở zing") || low.contains("phát nhạc trên zing") -> {
-                openZingMp3(context, "")
+            low.contains("mở zing") || low.contains("trên zing") || low.contains("bật nhạc") || low.contains("mở nhạc") || low.contains("phát nhạc") || low.contains("mở bài ") || low.contains("phát bài ") -> {
+                val q = extractActionQuery(trimmed, listOf("phát bài ", "mở bài ", "bật bài ", "phát nhạc ", "mở nhạc ", "bật nhạc ", "zing mp3 ", "zing "))
+                openZingMp3(context, q)
             }
-            low.contains("tăng âm lượng") || low.contains("vặn to") || low.contains("mở to nhạc") -> {
+            (!Regex("\\d+").containsMatchIn(low)) && (low.contains("tăng âm lượng") || low.contains("vặn to") || low.contains("mở to nhạc") || low.contains("cho to nhạc") || low.contains("cho to tiếng")) -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2)
                 true
             }
-            low.contains("giảm âm lượng") || low.contains("vặn nhỏ") || low.contains("hạ nhỏ nhạc") -> {
+            (!Regex("\\d+").containsMatchIn(low)) && (low.contains("giảm âm lượng") || low.contains("hạ âm lượng") || low.contains("vặn nhỏ") || low.contains("hạ nhỏ nhạc") || low.contains("cho nhỏ nhạc") || low.contains("cho nhỏ tiếng")) -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2)
                 true
             }
-            low.contains("tăng độ sáng") -> {
+            low.contains("tăng độ sáng") || low.contains("sáng màn hình lên") -> {
                 CarAppLauncher.adjustScreenBrightness(context, increase = true)
                 true
             }
-            low.contains("giảm độ sáng") -> {
+            low.contains("giảm độ sáng") || low.contains("hạ độ sáng") || low.contains("tối màn hình xuống") -> {
                 CarAppLauncher.adjustScreenBrightness(context, increase = false)
                 true
             }
-            low.contains("dọn ram") || low.contains("giải phóng bộ nhớ") -> {
+            low.contains("dọn ram") || low.contains("giải phóng bộ nhớ") || low.contains("dọn bộ nhớ") -> {
                 OxproSystemController.cleanHeadUnitRam(context)
                 true
             }
@@ -2848,6 +2891,13 @@ object LocalVoiceCommandRouter {
             low.contains("đóng ứng dụng hiện tại") || low.contains("tắt ứng dụng hiện tại") -> {
                 OxproSystemController.closeCurrentForegroundApp(context)
                 true
+            }
+            low.contains("đóng ứng dụng ") || low.contains("tắt ứng dụng ") || low.contains("đóng app ") || low.contains("tắt app ") -> {
+                val appName = extractActionQuery(trimmed, listOf("đóng ứng dụng ", "tắt ứng dụng ", "đóng app ", "tắt app "))
+                if (appName.length >= 2) {
+                    OxproSystemController.closeAppBySpokenName(context, appName)
+                    true
+                } else false
             }
             low.contains("bật đèn viền") || low.contains("mở đèn viền") -> {
                 PrefsManager(context).edgeLedEnabled = true
@@ -2869,17 +2919,47 @@ object LocalVoiceCommandRouter {
                 }
                 true
             }
-            low.contains("mở cài đặt") -> {
-                CarAppLauncher.openAppBySpokenName(context, "cài đặt").opened
-            }
-            low.contains("mở zalo") -> {
-                CarAppLauncher.openAppBySpokenName(context, "zalo").opened
-            }
-            low.contains("mở spotify") -> {
-                CarAppLauncher.openAppBySpokenName(context, "spotify").opened
-            }
             else -> false
         }
+        if (directHandled) return true
+
+        // Tầng B (v3.55.24): Tự đọc lại chính câu trả lời của AI rồi đưa thẳng qua bộ 2.400 dòng tryHandleLocalCommandInternal!
+        // Chỉ chạy cho câu ngắn/vừa (<= 160 ký tự) sau khi tách bỏ phần xã giao đầu câu ("Dạ, em đang..."),
+        // đảm bảo mệnh lệnh sau tách bắt đầu bằng động từ hành động thật để không kích hoạt nhầm trên câu trò chuyện thông thường.
+        if (trimmed.length <= 160) {
+            val candidateCmd = extractImperativeCommandFromAiReply(trimmed)
+            if (candidateCmd.length >= 4) {
+                val fallbackRes = tryHandleLocalCommandInternal(
+                    context = context,
+                    rawText = candidateCmd,
+                    telemetry = null,
+                    onAsyncStatus = null,
+                    allowCompoundSplit = true
+                )
+                if (fallbackRes.handled) return true
+            }
+        }
+        return false
+    }
+
+    private val REGEX_AI_REPLY_ACTION_ANCHOR = Regex(
+        "(?i)\\b(mở|bật|tắt|đóng|thoát|chuyển|đổi|qua|tăng|giảm|chỉnh|đặt|vặn|hạ|cho to|cho nhỏ|về|ra|quay lại|lùi lại|dẫn đường|chỉ đường|phát|tạm dừng|dừng|tiếp tục|dọn|chia đôi|chụp|bấm|nhấn|chạm|phóng to|thu nhỏ|zoom|tua|trộn|lặp lại)\\b"
+    )
+
+    private fun extractImperativeCommandFromAiReply(reply: String): String {
+        val m = REGEX_AI_REPLY_ACTION_ANCHOR.find(reply) ?: return ""
+        // Bỏ qua nếu động từ là lời khuyên dành cho tài xế ("anh nhớ về số thấp", "anh chuyển làn", "anh nhớ mở cửa kính")
+        val beforeLow = reply.substring(0, m.range.first).lowercase(Locale("vi", "VN")).trimEnd()
+        val driverAdviceSuffixes = listOf("anh", "chị", "bạn", "bác", "anh nhớ", "chị nhớ", "bạn nhớ", "anh nên", "chị nên", "bạn nên", "đừng", "nhớ", "nên", "hãy")
+        if (driverAdviceSuffixes.any { beforeLow.endsWith(" $it") || beforeLow == it }) return ""
+        var cmd = reply.substring(m.range.first).trim()
+        // Cắt đuôi xã giao ("cho anh ngay ạ!", "nhé!", "đây ạ.")
+        for (stop in listOf(" cho anh", " cho chị", " cho bạn", " cho bác", " ngay ạ", " ngay nhé", " ngay đây", " đây ạ", " ạ.", " ạ!", " nhé.", " nhé!", " nha.", " nha!")) {
+            val idx = cmd.lowercase(Locale("vi", "VN")).indexOf(stop)
+            if (idx >= 4) cmd = cmd.substring(0, idx).trim()
+        }
+        cmd = cmd.trimEnd('.', '!', ',', ';', ' ')
+        return if (cmd.length in 4..100) cmd else ""
     }
 
     private fun extractActionQuery(reply: String, prefixes: List<String>): String {
