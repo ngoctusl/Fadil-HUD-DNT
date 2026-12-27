@@ -693,13 +693,21 @@ class AlwaysOnVoiceWatcher(
                     else -> 1.04f
                 }
                 val signalAboveFloor = inSpeech || rms >= (if (musicActive) musicNoiseFloor * agcFloorMult else noiseFloor * agcFloorMult)
+                // Khi người dùng kéo Độ nhạy Mic xuống thấp (<100%), KHÔNG cho AGC tự khuếch đại ngược lại làm mất tác dụng thanh trượt!
+                val agcAllowed = sensMult >= 0.90f
+                val agcMaxScale = when {
+                    sensMult < 0.90f -> 1.0f
+                    sensMult < 1.15f -> 0.85f
+                    sensMult >= 2.0f -> 1.25f
+                    else -> 1.0f
+                }
                 val targetGain = when {
-                    !signalAboveFloor -> 1.0f
-                    isDriving && !musicActive && rms >= 12f -> (1350f / rms).coerceIn(1.0f, if (farField) 2.6f else 2.1f)
-                    farField && !musicActive && rms >= 10f -> (1400f / rms).coerceIn(1.0f, 3.2f)
-                    farField && musicActive && rms in 20f..1200f -> (1400f / rms).coerceIn(1.0f, 2.4f)
-                    !musicActive && rms in 16f..900f -> (1250f / rms).coerceIn(1.0f, 2.4f)
-                    musicActive && rms in 30f..1000f -> (1250f / rms).coerceIn(1.0f, 2.0f)
+                    !agcAllowed || !signalAboveFloor -> 1.0f
+                    isDriving && !musicActive && rms >= 12f -> (1350f / rms).coerceIn(1.0f, (if (farField) 2.6f else 2.1f) * agcMaxScale)
+                    farField && !musicActive && rms >= 10f -> (1400f / rms).coerceIn(1.0f, 3.2f * agcMaxScale)
+                    farField && musicActive && rms in 20f..1200f -> (1400f / rms).coerceIn(1.0f, 2.4f * agcMaxScale)
+                    !musicActive && rms in 16f..900f -> (1250f / rms).coerceIn(1.0f, 2.4f * agcMaxScale)
+                    musicActive && rms in 30f..1000f -> (1250f / rms).coerceIn(1.0f, 2.0f * agcMaxScale)
                     else -> 1.0f
                 }
                 val agcCoeff = if (targetGain < smoothAgcGain) 0.38f else 0.28f
@@ -739,38 +747,53 @@ class AlwaysOnVoiceWatcher(
                         farField -> 0.27f
                         else -> 0.29f
                     }
+                    // Độ nhạy Mic (50%..350%) tác động TRỰC TIẾP và RÕ RỆT lên cả 3 cửa: ngưỡng Silero VAD, ngưỡng năng lượng tối thiểu, và độ vượt nền ồn!
                     val sensVadDelta = when {
-                        sensMult >= 2.2f -> -0.07f
-                        sensMult >= 1.5f -> -0.04f
-                        sensMult <= 0.7f -> 0.09f
-                        sensMult < 0.95f -> 0.05f
+                        sensMult >= 2.6f -> -0.11f
+                        sensMult >= 2.0f -> -0.08f
+                        sensMult >= 1.4f -> -0.04f
+                        sensMult <= 0.60f -> 0.24f
+                        sensMult <= 0.75f -> 0.16f
+                        sensMult < 0.95f -> 0.08f
                         else -> 0f
                     }
-                    val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.18f, 0.65f)
-                    val minRmsGate = when {
-                        musicActive -> if (farField) 28f else 52f
-                        farField -> 10f
-                        else -> 24f
+                    val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.16f, 0.78f)
+                    // Ngưỡng RMS tối thiểu nghịch đảo theo độ nhạy (50% đòi hỏi tiếng to hơn ~3 lần, 250-350% bắt cả giọng rất nhỏ/xa)
+                    val sensRmsScale = (1.0f / (sensMult * sensMult)).coerceIn(0.22f, 3.8f)
+                    val baseMinRms = when {
+                        musicActive -> if (farField) 34f else 60f
+                        farField -> 14f
+                        else -> 30f
                     }
-                    // Khi xe đang chạy trên đường ồn (noiseFloor cao 400-1200): giọng người ngồi ghế lái chỉ cộng thêm ~5-15% RMS tổng,
-                    // nên khi Silero neural VAD đã tự tin cao (>= 0.48 lúc chạy / >= 0.56 khi có nhạc) -> tin Silero trực tiếp thay vì bị nền ồn lốp chặn mất!
+                    val minRmsGate = (baseMinRms * sensRmsScale).coerceIn(6f, 380f)
+                    // Hệ số vượt nền ồn cũng thay đổi theo độ nhạy để noiseFloor không triệt tiêu thanh trượt
+                    val floorMarginAdd = when {
+                        sensMult <= 0.60f -> 0.55f
+                        sensMult <= 0.75f -> 0.32f
+                        sensMult < 0.95f -> 0.14f
+                        sensMult >= 2.2f -> -0.05f
+                        else -> 0f
+                    }
+                    val confProbMusic = (0.54f + sensVadDelta).coerceIn(0.38f, 0.85f)
+                    val confProbQuiet = (0.42f + sensVadDelta).coerceIn(0.26f, 0.82f)
+                    val softProbMusic = (0.48f + sensVadDelta).coerceIn(0.34f, 0.82f)
+                    val softProbDrive = (0.35f + sensVadDelta).coerceIn(0.22f, 0.78f)
                     val neuralVoiceConfident = if (musicActive) {
-                        sileroProb >= 0.54f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
+                        sileroProb >= confProbMusic && rms >= maxOf(minRmsGate, musicNoiseFloor * (1.08f + floorMarginAdd))
                     } else {
-                        sileroProb >= 0.42f && rms >= 8f
+                        sileroProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
                     }
                     val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
-                        sileroProb >= 0.48f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.04f)
+                        sileroProb >= softProbMusic && rms >= maxOf(minRmsGate, musicNoiseFloor * (1.04f + floorMarginAdd))
                     } else if (isDriving) {
-                        // Khi xe đang chạy, giọng nói bình thường trên nền ù lốp chỉ tăng RMS tổng ~4-10% -> tin Silero >= 0.35f
-                        sileroProb >= 0.35f && rms >= maxOf(8f, noiseFloor * 1.02f)
+                        sileroProb >= softProbDrive && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
                     } else {
-                        sileroProb >= 0.42f && rms >= maxOf(8f, noiseFloor * 1.02f)
+                        sileroProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
                     }
                     val passesEnergy = highConfSoftVoice || if (musicActive) {
-                        rms >= maxOf(minRmsGate, musicNoiseFloor * 1.18f)
+                        rms >= maxOf(minRmsGate, musicNoiseFloor * (1.18f + floorMarginAdd))
                     } else {
-                        rms >= maxOf(minRmsGate, noiseFloor * (if (isDriving) 1.16f else 1.10f))
+                        rms >= maxOf(minRmsGate, noiseFloor * ((if (isDriving) 1.16f else 1.10f) + floorMarginAdd))
                     }
                     val detected = sileroProb >= vadThresh && passesEnergy
                     if ((!detected || sileroProb < 0.34f) && !inSpeech && !musicActive) {

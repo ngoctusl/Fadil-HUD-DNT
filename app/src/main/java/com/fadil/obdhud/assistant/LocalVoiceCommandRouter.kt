@@ -1314,8 +1314,8 @@ object LocalVoiceCommandRouter {
             val pctNum = REGEX_NUM_2_3.find(lower)?.value?.toIntOrNull()
             val nextPct = when {
                 pctNum != null -> pctNum.coerceIn(50, 300)
-                lower.contains("tăng") || lower.contains("cao") || lower.contains("nhạy hơn") -> (prefs.micSensitivityPercent + 20).coerceIn(50, 300)
-                lower.contains("giảm") || lower.contains("thấp") || lower.contains("bớt") -> (prefs.micSensitivityPercent - 20).coerceIn(50, 300)
+                lower.contains("tăng") || lower.contains("cao") || lower.contains("nhạy hơn") -> (prefs.micSensitivityPercent + 20).coerceIn(50, 350)
+                lower.contains("giảm") || lower.contains("thấp") || lower.contains("bớt") -> (prefs.micSensitivityPercent - 20).coerceIn(50, 350)
                 else -> prefs.micSensitivityPercent
             }
             prefs.micSensitivityPercent = nextPct
