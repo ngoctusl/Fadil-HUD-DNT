@@ -268,6 +268,22 @@
                             android:layout_height="wrap_content"
                             android:max="20" />
                     </LinearLayout>
+                    <Switch
+                        android:id="@+id/swTwoChannelMusicAec"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Khử nhạc 2 kênh thực sự (AEC + thu âm tham chiếu)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+                    <TextView
+                        android:id="@+id/tvTwoChannelMusicAecStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Chưa kích hoạt — bật để cấp quyền thu luồng nhạc tham chiếu (Android 10+)"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <!-- Tùy chỉnh phong cách, tốc độ, cao độ & nhịp thở giọng đọc TTS -->

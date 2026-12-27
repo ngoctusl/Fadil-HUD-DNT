@@ -1,8 +1,10 @@
 package com.fadil.obdhud.service
 
 import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -34,6 +36,7 @@ import com.fadil.obdhud.assistant.GeminiLiveVoiceEngine
 import com.fadil.obdhud.assistant.OfflineVietnameseBrain
 import com.fadil.obdhud.assistant.SpeakerVoiceprintEngine
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
+import com.fadil.obdhud.assistant.SystemAudioRefCapturer
 import com.fadil.obdhud.assistant.VoiceConversationCoordinator
 import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
 import com.fadil.obdhud.assistant.VoiceModelDownloader
@@ -108,6 +111,8 @@ class ObdForegroundService : Service() {
     private lateinit var voiceCoordinator: VoiceConversationCoordinator
     private lateinit var alwaysOnVoiceWatcher: AlwaysOnVoiceWatcher
     private lateinit var geminiLiveEngine: GeminiLiveVoiceEngine
+    private var audioRefCapturer: SystemAudioRefCapturer? = null
+    @Volatile private var hasActiveMediaProjection: Boolean = false
     @Volatile private var showingPassiveListenCard = false
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
@@ -799,6 +804,7 @@ class ObdForegroundService : Service() {
                 demoSimulator.stop()
                 overlayController.hide()
                 edgeLedController.hide()
+                stopMusicAecCapture()
                 elmManager.stop()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -846,6 +852,19 @@ class ObdForegroundService : Service() {
                 if (::alwaysOnVoiceWatcher.isInitialized) {
                     alwaysOnVoiceWatcher.reloadOnnxModels()
                 }
+            }
+            ACTION_START_MUSIC_AEC_CAPTURE -> {
+                val resCode = intent.getIntExtra(EXTRA_PROJECTION_RESULT_CODE, Activity.RESULT_CANCELED)
+                @Suppress("DEPRECATION")
+                val dataIntent: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
+                } else {
+                    intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
+                }
+                startMusicAecCapture(resCode, dataIntent)
+            }
+            ACTION_STOP_MUSIC_AEC_CAPTURE -> {
+                stopMusicAecCapture()
             }
             ACTION_TEST_TTS -> {
                 ttsEngine.applyVoiceSettings()
@@ -918,6 +937,7 @@ class ObdForegroundService : Service() {
         FadilMelodyHumEngine.stop()
         SpeakerVoiceprintEngine.stopPreviewPlayback()
         speedAutoVol.restoreBaseline()
+        stopMusicAecCapture()
         if (::geminiLiveEngine.isInitialized) geminiLiveEngine.release()
         alwaysOnVoiceWatcher.stop()
         headlessVoice.shutdown()
@@ -1103,6 +1123,54 @@ class ObdForegroundService : Service() {
         }
     }
 
+    private fun startMusicAecCapture(resultCode: Int, data: Intent?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (resultCode != Activity.RESULT_OK || data == null) return
+        stopMusicAecCapture()
+        // Android 14 (API 34) bắt buộc gọi startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) TRƯỚC getMediaProjection()
+        hasActiveMediaProjection = true
+        startForegroundSafe(buildNotification("${_effectiveConnState.value.labelVi} | Khử nhạc 2 kênh (AEC)"))
+        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        val projection = runCatching { mgr?.getMediaProjection(resultCode, data) }.getOrNull()
+        if (projection == null) {
+            stopMusicAecCapture()
+            return
+        }
+        val capturer = SystemAudioRefCapturer(projection) {
+            mainHandler.post { stopMusicAecCapture() }
+        }
+        if (capturer.start()) {
+            audioRefCapturer = capturer
+            isMusicAecCaptureActive = true
+            if (::alwaysOnVoiceWatcher.isInitialized) {
+                alwaysOnVoiceWatcher.attachAudioRefCapturer(capturer)
+                liveAecTelemetryProvider = { alwaysOnVoiceWatcher.getMusicAecTelemetry() }
+            }
+        } else {
+            capturer.stop(notifyExternal = false)
+            stopMusicAecCapture()
+        }
+    }
+
+    private fun stopMusicAecCapture() {
+        val cap = audioRefCapturer
+        audioRefCapturer = null
+        if (::alwaysOnVoiceWatcher.isInitialized) {
+            alwaysOnVoiceWatcher.attachAudioRefCapturer(null)
+        }
+        liveAecTelemetryProvider = null
+        isMusicAecCaptureActive = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { cap?.stop(notifyExternal = false) }
+        }
+        if (hasActiveMediaProjection) {
+            hasActiveMediaProjection = false
+            runCatching {
+                startForegroundSafe(buildNotification("${_effectiveConnState.value.labelVi} | Mic rảnh tay sẵn sàng"))
+            }
+        }
+    }
+
     private fun promoteForegroundMicIfNeeded() {
         val hasMicPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (hasMicPerm) {
@@ -1126,8 +1194,13 @@ class ObdForegroundService : Service() {
             } else {
                 baseType
             }
+            val fullType = if (hasActiveMediaProjection) {
+                withMicType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            } else {
+                withMicType
+            }
             runCatching {
-                startForeground(NOTIFICATION_ID, notification, withMicType)
+                startForeground(NOTIFICATION_ID, notification, fullType)
             }.onFailure {
                 runCatching {
                     val dataWithMic = if (hasMicPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1238,6 +1311,25 @@ class ObdForegroundService : Service() {
         const val ACTION_APPLY_MOOD = "com.fadil.obdhud.ACTION_APPLY_MOOD"
         const val ACTION_SNOOZE_OVERLAY = "com.fadil.obdhud.ACTION_SNOOZE_OVERLAY"
         const val ACTION_PAUSE_AMBIENT_MIC = "com.fadil.obdhud.ACTION_PAUSE_AMBIENT_MIC"
-        const val ACTION_RESUME_AMBIENT_MIC = "com.fadil.obdhud.ACTION_RESUME_AMBIENT_MIC" 
+        const val ACTION_RESUME_AMBIENT_MIC = "com.fadil.obdhud.ACTION_RESUME_AMBIENT_MIC"
+        const val ACTION_START_MUSIC_AEC_CAPTURE = "com.fadil.obdhud.ACTION_START_MUSIC_AEC_CAPTURE"
+        const val ACTION_STOP_MUSIC_AEC_CAPTURE = "com.fadil.obdhud.ACTION_STOP_MUSIC_AEC_CAPTURE"
+        const val EXTRA_PROJECTION_RESULT_CODE = "extra_projection_result_code"
+        const val EXTRA_PROJECTION_DATA = "extra_projection_data"
+        @Volatile var isMusicAecCaptureActive: Boolean = false
+        @Volatile var liveAecTelemetryProvider: (() -> com.fadil.obdhud.assistant.TwoChannelMusicAecEngine.AecTelemetry)? = null
+
+        fun getMusicAecStatusSummary(): String {
+            if (!isMusicAecCaptureActive) {
+                return "Chưa kích hoạt — bật để cấp quyền thu luồng nhạc tham chiếu (Android 10+)"
+            }
+            val t = liveAecTelemetryProvider?.invoke()
+            return if (t != null && t.active) {
+                val erle = String.format(java.util.Locale.US, "%.1f", t.erleDb.coerceAtLeast(0f))
+                "✅ Đang khử nhạc 2 kênh (Trễ EQ/Loa: ~${t.estimatedDelayMs}ms | Triệt vọng: -${erle} dB)"
+            } else {
+                "✅ Đã nối luồng nhạc tham chiếu — tự động trừ nhạc ngay khi phát Zing/YouTube"
+            }
+        }
     }
 }

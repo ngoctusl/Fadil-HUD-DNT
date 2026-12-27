@@ -2,6 +2,8 @@ package com.fadil.obdhud.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.media.projection.MediaProjectionManager
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
@@ -63,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var prefs: PrefsManager
     private var ttsSpinnerInitialized = false
     private var manualCheckRequested = false
+    private var suppressMusicAecSwitchCallback = false
     private val keyTestExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "Fadil-KeyTest").apply { isDaemon = true }
     }
@@ -72,6 +75,32 @@ class SettingsActivity : AppCompatActivity() {
     ) {
         updatePermissionStatusTexts()
         startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
+    }
+
+    private val musicAecProjectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+            prefs.twoChannelMusicAecEnabled = true
+            val svcIntent = Intent(this, ObdForegroundService::class.java).apply {
+                action = ObdForegroundService.ACTION_START_MUSIC_AEC_CAPTURE
+                putExtra(ObdForegroundService.EXTRA_PROJECTION_RESULT_CODE, res.resultCode)
+                putExtra(ObdForegroundService.EXTRA_PROJECTION_DATA, res.data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svcIntent)
+            } else {
+                startService(svcIntent)
+            }
+            Toast.makeText(this, "Đã bật Khử nhạc 2 kênh (AEC + AudioPlaybackCapture)", Toast.LENGTH_SHORT).show()
+            binding.tvTwoChannelMusicAecStatus.postDelayed({ updateMusicAecStatusUi() }, 550L)
+        } else {
+            suppressMusicAecSwitchCallback = true
+            binding.swTwoChannelMusicAec.isChecked = ObdForegroundService.isMusicAecCaptureActive
+            suppressMusicAecSwitchCallback = false
+            updateMusicAecStatusUi()
+            Toast.makeText(this, "Chưa cấp quyền thu âm tham chiếu — đang dùng lọc mic 1 kênh", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,6 +129,7 @@ class SettingsActivity : AppCompatActivity() {
         updatePermissionStatusTexts()
         updateOxproPermissionCard()
         renderVoiceAiModelStatus(VoiceModelDownloader.refreshStatus(this))
+        updateMusicAecStatusUi()
         OnlineQuickLookupEngine.prefetchWeatherContextAsync(this, lifecycleScope)
     }
 
@@ -239,6 +269,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbVoiceDuckMusic.progress = voiceDuckStep
         binding.tvVoiceDuckMusicLabel.text = formatVoiceDuckLabel(voiceDuckStep * 5)
         updateVoiceDuckSliderState(prefs.voiceDuckMusicEnabled)
+        suppressMusicAecSwitchCallback = true
+        binding.swTwoChannelMusicAec.isChecked = prefs.twoChannelMusicAecEnabled && ObdForegroundService.isMusicAecCaptureActive
+        suppressMusicAecSwitchCallback = false
+        updateMusicAecStatusUi()
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
@@ -602,6 +636,43 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+
+        binding.swTwoChannelMusicAec.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressMusicAecSwitchCallback) return@setOnCheckedChangeListener
+            if (isChecked) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    suppressMusicAecSwitchCallback = true
+                    binding.swTwoChannelMusicAec.isChecked = false
+                    suppressMusicAecSwitchCallback = false
+                    Toast.makeText(this, "Khử nhạc 2 kênh yêu cầu Android 10 trở lên", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                if (ObdForegroundService.isMusicAecCaptureActive) {
+                    prefs.twoChannelMusicAecEnabled = true
+                    updateMusicAecStatusUi()
+                } else {
+                    val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                    if (mpm != null) {
+                        runCatching {
+                            musicAecProjectionLauncher.launch(mpm.createScreenCaptureIntent())
+                        }.onFailure {
+                            suppressMusicAecSwitchCallback = true
+                            binding.swTwoChannelMusicAec.isChecked = false
+                            suppressMusicAecSwitchCallback = false
+                            Toast.makeText(this, "Không mở được hộp thoại cấp quyền thu âm hệ thống", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        suppressMusicAecSwitchCallback = true
+                        binding.swTwoChannelMusicAec.isChecked = false
+                        suppressMusicAecSwitchCallback = false
+                    }
+                }
+            } else {
+                prefs.twoChannelMusicAecEnabled = false
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_STOP_MUSIC_AEC_CAPTURE))
+                binding.tvTwoChannelMusicAecStatus.postDelayed({ updateMusicAecStatusUi() }, 250L)
+            }
+        }
 
         binding.btnTestTts.setOnClickListener {
             persistTtsControls()
@@ -1573,6 +1644,18 @@ class SettingsActivity : AppCompatActivity() {
     private fun updateTtsDuckSliderState(enabled: Boolean) {
         binding.sbTtsDuckMusic.isEnabled = enabled
         binding.llTtsDuckPercentContainer.alpha = if (enabled) 1.0f else 0.45f
+    }
+
+    private fun updateMusicAecStatusUi() {
+        val active = ObdForegroundService.isMusicAecCaptureActive && prefs.twoChannelMusicAecEnabled
+        suppressMusicAecSwitchCallback = true
+        binding.swTwoChannelMusicAec.isChecked = active
+        suppressMusicAecSwitchCallback = false
+        binding.tvTwoChannelMusicAecStatus.text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            "Không hỗ trợ (yêu cầu Android 10 trở lên)"
+        } else {
+            ObdForegroundService.getMusicAecStatusSummary()
+        }
     }
 
     private fun updateVoiceDuckSliderState(enabled: Boolean) {

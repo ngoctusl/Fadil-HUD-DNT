@@ -612,6 +612,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt("voice_duck_music_percent", 25).coerceIn(0, 100)
         set(value) = prefs.edit().putInt("voice_duck_music_percent", value.coerceIn(0, 100)).apply()
 
+    /** Bật/tắt bộ Khử nhạc 2 kênh thực sự (AudioPlaybackCapture + PBFDAF AEC, Android 10+). */
+    var twoChannelMusicAecEnabled: Boolean
+        get() = prefs.getBoolean("two_channel_music_aec_enabled", true)
+        set(value) = prefs.edit().putBoolean("two_channel_music_aec_enabled", value).apply()
+
     /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
     var replyWhileMusicPlayingEnabled: Boolean
         get() = prefs.getBoolean("reply_while_music_playing", true)

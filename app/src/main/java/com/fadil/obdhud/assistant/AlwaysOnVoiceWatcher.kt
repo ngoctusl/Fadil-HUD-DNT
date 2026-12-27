@@ -12,6 +12,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.obd.FytSyuCanbusBridge
@@ -114,6 +115,16 @@ class AlwaysOnVoiceWatcher(
         currentSpeedKmh = (speedKmh ?: 0).coerceAtLeast(0)
     }
 
+    @Volatile private var audioRefCapturer: SystemAudioRefCapturer? = null
+    private val musicAecEngine = TwoChannelMusicAecEngine()
+
+    fun attachAudioRefCapturer(capturer: SystemAudioRefCapturer?) {
+        audioRefCapturer = capturer
+        musicAecEngine.reset()
+    }
+
+    fun getMusicAecTelemetry(): TwoChannelMusicAecEngine.AecTelemetry = musicAecEngine.getTelemetry()
+
     private val sileroVad = SileroVadOnnx(VoiceModelDownloader.sileroFile(context))
     private val gtcrnEnhancer = GtcrnSpeechEnhancerOnnx(VoiceModelDownloader.gtcrnFile(context))
     private val camPlus = CamPlusSpeakerOnnx(VoiceModelDownloader.camPlusFile(context))
@@ -208,6 +219,7 @@ class AlwaysOnVoiceWatcher(
         ).coerceAtLeast(chunkSamples * 4)
 
         val frameBuf = ShortArray(chunkSamples)
+        val aecOutBuf = ShortArray(chunkSamples)
         val speechBuf = ShortArray(chunkSamples)
         val cleanSpeechBuf = ShortArray(chunkSamples)
         // Bộ đệm vòng 10 khung (~320ms) giữ nguyên âm tiết đầu tiên trước khi VAD kịp bật
@@ -430,7 +442,10 @@ class AlwaysOnVoiceWatcher(
                 val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuMuted || FytSyuCanbusBridge.liveMcuVolume == 0
                 val nowMediaMs = System.currentTimeMillis()
                 // Tín hiệu số trực tiếp từ Audio Output Mix (Visualizer(0)): nhận đúng nhạc đang phát kể cả khi đi qua app EQ/DSP lọc âm Android, và = false khi EQ chạy ngầm lúc tạm dừng!
-                val directDigitalMixPlaying = com.fadil.obdhud.overlay.EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
+                val activeRefCap = audioRefCapturer
+                val refMusicAudible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    activeRefCap?.isDigitalMusicAudible(1_200L) == true
+                val directDigitalMixPlaying = com.fadil.obdhud.overlay.EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L) || refMusicAudible
                 if (nowMediaMs - lastAmPollMs >= 400L) {
                     lastAmPollMs = nowMediaMs
                     cachedStreamMutedOrZero = runCatching {
@@ -497,8 +512,14 @@ class AlwaysOnVoiceWatcher(
                 val lpfB2 = if (isDriving) 0.304489f else 0.340448f
                 val lpfA1 = if (isDriving) 0.046010f else 0.184214f
                 val lpfA2 = if (isDriving) 0.171947f else 0.177578f
+                val aecApplied = if (prefs.twoChannelMusicAecEnabled && refMusicAudible && read == chunkSamples) {
+                    musicAecEngine.processFrame(frameBuf, activeRefCap, aecOutBuf)
+                } else {
+                    false
+                }
+                val procSrc = if (aecApplied) aecOutBuf else frameBuf
                 for (i in 0 until read) {
-                    val x = frameBuf[i].toFloat()
+                    val x = procSrc[i].toFloat()
                     val y1 = alpha1 * (hpPrevOut + x - hpPrevIn)
                     hpPrevIn = x
                     hpPrevOut = y1
