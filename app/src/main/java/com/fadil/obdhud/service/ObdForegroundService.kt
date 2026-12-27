@@ -505,7 +505,8 @@ class ObdForegroundService : Service() {
             },
             onUnclearUtterance = { rawFragment, voicedFrames ->
                 voiceCoordinator.onUnclearUtterance(rawFragment, voicedFrames)
-            }
+            },
+            onEarlyVoiceOnset = { smoothMusicDuckController.onEarlyVoiceOnset() }
         )
         ttsEngine.onTtsSpeakingChanged = { speaking ->
             ambientCompanion.setPausedForVoice(speaking || prefs.alwaysOnVoiceEnabled)

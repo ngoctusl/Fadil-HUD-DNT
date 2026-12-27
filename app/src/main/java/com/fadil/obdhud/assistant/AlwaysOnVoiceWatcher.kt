@@ -55,7 +55,8 @@ class AlwaysOnVoiceWatcher(
     private val onMicLevelChanged: (Float) -> Unit = {},
     private val onVoicePcmFrame: (pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) -> Unit = { _, _, _, _ -> },
     private val onCabinRmsSample: (Double) -> Unit = {},
-    private val onUnclearUtterance: (rawFragment: String, voicedFrames: Int) -> Unit = { _, _ -> }
+    private val onUnclearUtterance: (rawFragment: String, voicedFrames: Int) -> Unit = { _, _ -> },
+    private val onEarlyVoiceOnset: () -> Unit = {}
 ) {
     enum class MicVisualState {
         OFF,          // Chủ động tắt mic rảnh tay trong Cài đặt
@@ -645,6 +646,7 @@ class AlwaysOnVoiceWatcher(
                         val isVeryClearVoice = (bargeProb != null && bargeProb >= 0.74f && rms >= overEchoThreshold * 1.15f) || isBreathGapVoice
                         val requiredFrames = if (isVeryClearVoice) 4 else 5 // ~128ms - 160ms giọng thật vượt vang loa -> bắt đầu thu ngầm
                         if (bargeInStreak >= requiredFrames) {
+                            if (musicActive) onEarlyVoiceOnset()
                             bargeInStreak = 0
                             ttsPauseFrames = 0
                             // KHÔNG gọi onBargeInInterrupt() ở đây để TTS không bị cắt cụt vì tiếng ồn/lời đệm!
@@ -703,8 +705,11 @@ class AlwaysOnVoiceWatcher(
                 if (isMicTestModeActive) {
                     liveTestLevelListener?.invoke(visualVoiceLvl, rms, inSpeech)
                 }
+                val musicDuckedNow = com.fadil.obdhud.alert.SmoothMusicDuckController.isCurrentlyDucked
                 if (musicActive && !inSpeech) {
-                    musicNoiseFloor = (musicNoiseFloor * 0.94f + rms * 0.06f).coerceIn(45f, 1800f)
+                    // Khi nhạc vừa được hạ nhanh xuống để nghe chủ xe -> hạ musicNoiseFloor nhanh gấp 5 lần để mic bắt giọng nhạy ngay!
+                    val floorAlpha = if (musicDuckedNow && rms < musicNoiseFloor) 0.30f else 0.06f
+                    musicNoiseFloor = (musicNoiseFloor * (1f - floorAlpha) + rms * floorAlpha).coerceIn(30f, 1800f)
                 }
                 // Khuếch đại mềm mượt (Smart Soft-Voice AGC + soft-limiter) riêng cho speechBuf:
                 // Chỉ tăng gain vừa phải (tối đa 3.2x) khi có tín hiệu vượt nhẹ nền ồn hoặc đang nói -> tránh thổi phồng tiếng quạt gió/nền ồn làm méo Silero & Zipformer!
@@ -762,9 +767,23 @@ class AlwaysOnVoiceWatcher(
                     idleVadFrames = 0
                 }
 
+                // Phản xạ sớm khi chủ xe chớm cất tiếng lúc nhạc đang mở: báo hạ nhanh nhạc NGAY trước khi đợi đủ khung LISTENING!
+                if (musicActive && !inSpeech && !musicDuckedNow) {
+                    val aecDoubleTalk = aecApplied && musicAecEngine.getTelemetry().doubleTalkActive
+                    val earlyProbHit = sileroProb != null && (
+                        (sileroProb >= 0.44f && rms >= maxOf(36f, musicNoiseFloor * 1.02f)) ||
+                        (aecDoubleTalk && sileroProb >= 0.32f && rms >= 28f)
+                    )
+                    if (earlyProbHit) {
+                        onEarlyVoiceOnset()
+                    }
+                }
+
+                val effectiveMusicStrict = musicActive && !musicDuckedNow
                 val isHumanVoice = if (sileroProb != null) {
                     val baseVadThresh = when {
-                        musicActive -> if (farField) 0.32f else 0.37f
+                        effectiveMusicStrict -> if (farField) 0.32f else 0.37f
+                        musicActive -> if (farField) 0.26f else 0.29f
                         farField -> 0.27f
                         else -> 0.29f
                     }
@@ -782,7 +801,8 @@ class AlwaysOnVoiceWatcher(
                     // Ngưỡng RMS tối thiểu nghịch đảo theo độ nhạy (50% đòi hỏi tiếng to hơn ~3 lần, 250-350% bắt cả giọng rất nhỏ/xa)
                     val sensRmsScale = (1.0f / (sensMult * sensMult)).coerceIn(0.22f, 3.8f)
                     val baseMinRms = when {
-                        musicActive -> if (farField) 34f else 60f
+                        effectiveMusicStrict -> if (farField) 34f else 60f
+                        musicActive -> if (farField) 18f else 28f
                         farField -> 14f
                         else -> 30f
                     }
@@ -795,9 +815,9 @@ class AlwaysOnVoiceWatcher(
                         sensMult >= 2.2f -> -0.05f
                         else -> 0f
                     }
-                    val confProbMusic = (0.54f + sensVadDelta).coerceIn(0.38f, 0.85f)
+                    val confProbMusic = ((if (musicDuckedNow) 0.44f else 0.54f) + sensVadDelta).coerceIn(0.30f, 0.85f)
                     val confProbQuiet = (0.42f + sensVadDelta).coerceIn(0.26f, 0.82f)
-                    val softProbMusic = (0.48f + sensVadDelta).coerceIn(0.34f, 0.82f)
+                    val softProbMusic = ((if (musicDuckedNow) 0.38f else 0.48f) + sensVadDelta).coerceIn(0.26f, 0.82f)
                     val softProbDrive = (0.35f + sensVadDelta).coerceIn(0.22f, 0.78f)
                     val neuralVoiceConfident = if (musicActive) {
                         sileroProb >= confProbMusic && rms >= maxOf(minRmsGate, musicNoiseFloor * (1.08f + floorMarginAdd))
@@ -848,8 +868,12 @@ class AlwaysOnVoiceWatcher(
 
                     if (isHumanVoice) {
                         speechFrames++
+                        if (musicActive && speechFrames == 1) {
+                            onEarlyVoiceOnset()
+                        }
                         val minStartFrames = when {
-                            musicActive -> 4
+                            effectiveMusicStrict -> 3
+                            musicActive -> 2
                             sileroProb != null && sileroProb >= 0.42f -> 2
                             else -> 3
                         }
