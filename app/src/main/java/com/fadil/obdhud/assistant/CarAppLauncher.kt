@@ -754,6 +754,42 @@ object CarAppLauncher {
     private var cachedLauncherAppsTimeMs: Long = 0L
     private val openVerifySeq = AtomicLong(0L)
 
+    /**
+     * Mở trực tiếp thẻ thông tin, đánh giá sao, ảnh và giờ mở cửa của địa điểm/quán ăn trên Google Maps
+     * (khác với google.navigation vốn nhảy thẳng vào chỉ đường).
+     */
+    fun openGoogleMapsPlaceInfo(
+        context: Context,
+        query: String,
+        lat: Double? = null,
+        lon: Double? = null
+    ): Boolean {
+        val qTrim = query.trim().ifBlank { "quán ăn ngon gần đây" }
+        val encodedQ = Uri.encode(qTrim)
+        val geoUri = if (lat != null && lon != null) {
+            Uri.parse("geo:${String.format(Locale.US, "%.6f,%.6f", lat, lon)}?q=$encodedQ")
+        } else {
+            Uri.parse("geo:0,0?q=$encodedQ")
+        }
+        val mapsPkg = "com.google.android.apps.maps"
+        val intent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+            setPackage(mapsPkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) {
+            return true
+        }
+        val webUri = if (lat != null && lon != null) {
+            Uri.parse("https://www.google.com/maps/search/?api=1&query=${String.format(Locale.US, "%.6f,%.6f", lat, lon)}")
+        } else {
+            Uri.parse("https://www.google.com/maps/search/?api=1&query=$encodedQ")
+        }
+        val fallback = Intent(Intent.ACTION_VIEW, webUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(fallback); true }.getOrDefault(false)
+    }
+
     fun invalidateAppCache() {
         cachedLauncherAppsTimeMs = 0L
     }

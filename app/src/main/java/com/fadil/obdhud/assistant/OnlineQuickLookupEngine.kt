@@ -38,7 +38,10 @@ object OnlineQuickLookupEngine {
         val shortAddress: String,
         val lat: Double,
         val lon: Double,
-        val distanceKm: Double?
+        val distanceKm: Double?,
+        val phone: String = "",
+        val openingHours: String = "",
+        val cuisine: String = ""
     )
 
     data class WeatherContext(
@@ -54,6 +57,12 @@ object OnlineQuickLookupEngine {
     private var cachedWeather: WeatherContext? = null
     @Volatile
     private var lastWeatherAttemptMs: Long = 0L
+    @Volatile
+    private var cachedAreaName: String? = null
+    @Volatile
+    private var lastSuggestedPlaces: List<PlaceResult> = emptyList()
+    @Volatile
+    private var lastSuggestedAtMs: Long = 0L
 
     private const val WEATHER_CACHE_TTL_MS = 25L * 60L * 1000L
     private const val WEATHER_RETRY_COOLDOWN_MS = 90L * 1000L
@@ -69,7 +78,7 @@ object OnlineQuickLookupEngine {
     private val REGEX_SENTENCE_SPLIT = Regex("""(?<=[.!?])\s+""")
     private val PLACE_QUERY_REPLACEMENTS = listOf(
         Regex("""(?i)(?<![\p{L}\p{N}])(gần đây|gần nhất|quanh đây|xung quanh|cho anh|cho em|cho mình|giúp anh|giúp mình|với|nhé|nha|ạ)(?![\p{L}\p{N}])""") to " ",
-        Regex("""(?i)(?<![\p{L}\p{N}])cây xăng(?![\p{L}\p{N}])""") to "trạm xăng",
+        Regex("""(?i)(?<![\p{L}\p{N}])(cây xăng|cái xăng|chỗ xăng|đổ xăng|bơm xăng|bán xăng|xăng dầu)(?![\p{L}\p{N}])""") to "trạm xăng",
         Regex("""(?i)(?<![\p{L}\p{N}])quán ăn(?![\p{L}\p{N}])""") to "nhà hàng quán ăn",
         Regex("""(?i)(?<![\p{L}\p{N}])sửa xe(?![\p{L}\p{N}])""") to "gara ô tô"
     )
@@ -217,6 +226,29 @@ object OnlineQuickLookupEngine {
     }
 
     /**
+     * Tóm tắt ngắn vị trí GPS hiện có (không chặn mạng) để bơm vào ngữ cảnh AI (Groq / Gemini),
+     * đảm bảo AI luôn biết xe đã có tọa độ GPS thật và không bao giờ báo "chưa có vị trí".
+     */
+    fun getCompactLocationForAi(context: Context): String {
+        val coords = getBestAvailableCoords(context)
+        val area = cachedAreaName?.takeIf { it.isNotBlank() }
+        return when {
+            area != null && coords != null -> String.format(
+                Locale.US,
+                "khu vực %s (GPS %.5f, %.5f)",
+                area, coords.first, coords.second
+            )
+            coords != null -> String.format(
+                Locale.US,
+                "GPS trực tiếp %.5f, %.5f",
+                coords.first, coords.second
+            )
+            area != null -> "khu vực $area"
+            else -> ""
+        }
+    }
+
+    /**
      * Dịch ngược tọa độ (lat, lon) sang địa chỉ tiếng Việt gọn gàng (đường, xã/phường, huyện/TP, tỉnh)
      * ưu tiên OpenStreetMap Nominatim và dự phòng Android Geocoder.
      */
@@ -254,7 +286,10 @@ object OnlineQuickLookupEngine {
                         obj.optString("display_name").trim()
                     }
                 }.getOrNull()
-                if (!parsed.isNullOrBlank()) return parsed
+                if (!parsed.isNullOrBlank()) {
+                    cachedAreaName = parsed
+                    return parsed
+                }
             }
         }
         return runCatching {
@@ -288,22 +323,22 @@ object OnlineQuickLookupEngine {
             val right = lon + delta
             val top = lat + delta
             val bottom = lat - delta
-            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&countrycodes=vn&accept-language=vi&viewbox=$left,$top,$right,$bottom&bounded=1"
+            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi&viewbox=$left,$top,$right,$bottom&bounded=1"
         } else {
-            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&countrycodes=vn&accept-language=vi"
+            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi"
         }
 
         val body = httpGetText(urlStr, timeoutMs = 3_500)
             ?: if (coords != null && preferNearby) {
                 // Nếu bán kính 13km không thấy -> mở rộng toàn quốc không bounded
-                httpGetText("https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&countrycodes=vn&accept-language=vi", timeoutMs = 3_500)
+                httpGetText("https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi", timeoutMs = 3_500)
             } else null
 
         if (body.isNullOrBlank()) return null
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return null
         if (arr.length() == 0 && coords != null && preferNearby) {
             val wideBody = httpGetText(
-                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&countrycodes=vn&accept-language=vi",
+                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi",
                 timeoutMs = 3_500
             ) ?: return null
             val wideArr = runCatching { JSONArray(wideBody) }.getOrNull() ?: return null
@@ -312,7 +347,59 @@ object OnlineQuickLookupEngine {
         return pickBestPlace(arr, coords)
     }
 
-    private fun pickBestPlace(arr: JSONArray, coords: Pair<Double, Double>?): PlaceResult? {
+    /**
+     * Tìm danh sách 3-5 quán ăn / nhà hàng / cà phê / địa điểm gần xe nhất kèm địa chỉ, khoảng cách,
+     * giờ mở cửa & số điện thoại (nếu có trong extratags OSM) và lưu cache 5 phút để chủ xe chọn bằng giọng nói.
+     */
+    fun findNearbyPlaces(context: Context, rawQuery: String, limit: Int = 4): List<PlaceResult> {
+        if (!isOnline(context)) return emptyList()
+        val cleaned = normalizePlaceQuery(rawQuery)
+        if (cleaned.isBlank()) return emptyList()
+        val coords = getBestAvailableCoords(context)
+        val encodedQ = Uri.encode(cleaned)
+        val maxFetch = (limit * 3).coerceIn(6, 12)
+
+        fun queryBox(delta: Double): List<PlaceResult> {
+            val urlStr = if (coords != null && delta > 0.0) {
+                val (lat, lon) = coords
+                val left = lon - delta
+                val right = lon + delta
+                val top = lat + delta
+                val bottom = lat - delta
+                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=$maxFetch&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi&viewbox=$left,$top,$right,$bottom&bounded=1"
+            } else {
+                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=$maxFetch&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi"
+            }
+            val body = httpGetText(urlStr, timeoutMs = 3_800) ?: return emptyList()
+            val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
+            return parsePlaceCandidates(arr, coords)
+        }
+
+        var list = if (coords != null) queryBox(0.11) else queryBox(0.0)
+        if (list.isEmpty() && coords != null) {
+            list = queryBox(0.25) // ~28km cho quốc lộ / vùng núi
+        }
+        val finalTop = list.take(limit.coerceIn(1, 6))
+        if (finalTop.isNotEmpty()) {
+            lastSuggestedPlaces = finalTop
+            lastSuggestedAtMs = System.currentTimeMillis()
+        }
+        return finalTop
+    }
+
+    fun getSuggestedPlaceByIndex(oneBasedIndex: Int): PlaceResult? {
+        val now = System.currentTimeMillis()
+        if (now - lastSuggestedAtMs > 5L * 60L * 1000L) return null
+        return lastSuggestedPlaces.getOrNull(oneBasedIndex - 1)
+    }
+
+    fun hasFreshSuggestedPlaces(): Boolean {
+        return lastSuggestedPlaces.isNotEmpty() &&
+            (System.currentTimeMillis() - lastSuggestedAtMs <= 5L * 60L * 1000L)
+    }
+
+    private fun parsePlaceCandidates(arr: JSONArray, coords: Pair<Double, Double>?): List<PlaceResult> {
+        val seenNames = HashSet<String>()
         val candidates = mutableListOf<PlaceResult>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
@@ -322,16 +409,26 @@ object OnlineQuickLookupEngine {
             val explicitName = obj.optString("name").trim()
             val parts = displayName.split(",").map { it.trim() }.filter { it.isNotBlank() }
             val name = explicitName.ifBlank { parts.firstOrNull() ?: displayName }
-            val shortAddr = parts.take(3).joinToString(", ")
+            val key = name.lowercase(Locale.ROOT)
+            if (!seenNames.add(key)) continue
+            val shortAddr = parts.drop(if (explicitName.isNotBlank() && parts.firstOrNull()?.equals(explicitName, ignoreCase = true) == true) 1 else 0)
+                .take(3).joinToString(", ").ifBlank { parts.take(3).joinToString(", ") }
             val dist = coords?.let { haversineKm(it.first, it.second, lat, lon) }
-            candidates.add(PlaceResult(name, shortAddr, lat, lon, dist))
+            val extra = obj.optJSONObject("extratags")
+            val phone = extra?.optString("phone")?.ifBlank { extra.optString("contact:phone") }.orEmpty().trim()
+            val hours = extra?.optString("opening_hours").orEmpty().trim()
+            val cuisine = extra?.optString("cuisine").orEmpty().trim()
+            candidates.add(PlaceResult(name, shortAddr, lat, lon, dist, phone, hours, cuisine))
         }
-        if (candidates.isEmpty()) return null
         return if (coords != null) {
-            candidates.minByOrNull { it.distanceKm ?: Double.MAX_VALUE }
+            candidates.sortedBy { it.distanceKm ?: Double.MAX_VALUE }
         } else {
-            candidates.first()
+            candidates
         }
+    }
+
+    private fun pickBestPlace(arr: JSONArray, coords: Pair<Double, Double>?): PlaceResult? {
+        return parsePlaceCandidates(arr, coords).firstOrNull()
     }
 
     /**

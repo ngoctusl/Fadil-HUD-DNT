@@ -523,15 +523,186 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, reply, shouldAutoMinimize = appUsed != null)
         }
 
+        // 5A. Chọn quán/địa điểm số 1/2/3 từ danh sách vừa gợi ý (dẫn đường hoặc xem thông tin Google Maps)
+        if (OnlineQuickLookupEngine.hasFreshSuggestedPlaces()) {
+            val pickedIdx = when {
+                listOf("quán số 1", "quán thứ nhất", "quán đầu tiên", "số một", "số 1", "cái đầu tiên", "địa điểm số 1").any { lower.contains(it) } -> 1
+                listOf("quán số 2", "quán thứ hai", "số hai", "số 2", "cái thứ hai", "địa điểm số 2").any { lower.contains(it) } -> 2
+                listOf("quán số 3", "quán thứ ba", "số ba", "số 3", "cái thứ ba", "địa điểm số 3").any { lower.contains(it) } -> 3
+                listOf("quán số 4", "quán thứ tư", "số bốn", "số 4", "địa điểm số 4").any { lower.contains(it) } -> 4
+                else -> 0
+            }
+            val hasPickAction = pickedIdx > 0 && listOf(
+                "dẫn đường", "chỉ đường", "đi ", "đến ", "tới ", "chọn", "mở", "xem", "google map", "đánh giá", "thông tin", "quán số", "quán thứ", "quán đầu"
+            ).any { lower.contains(it) }
+            if (hasPickAction) {
+                val chosen = OnlineQuickLookupEngine.getSuggestedPlaceByIndex(pickedIdx)
+                if (chosen != null) {
+                    val wantsInfo = listOf("thông tin", "đánh giá", "review", "xem ảnh", "chi tiết", "giờ mở", "số điện thoại").any { lower.contains(it) }
+                    val wantsGmaps = lower.contains("google map") || lower.contains("gú gồ") || lower.contains("gu gồ")
+                    return if (wantsInfo) {
+                        val opened = CarAppLauncher.openGoogleMapsPlaceInfo(context, chosen.name, chosen.lat, chosen.lon)
+                        val extraInfo = buildList {
+                            if (chosen.shortAddress.isNotBlank()) add("tại ${chosen.shortAddress}")
+                            if (chosen.openingHours.isNotBlank()) add("giờ mở cửa ${chosen.openingHours}")
+                            if (chosen.phone.isNotBlank()) add("số điện thoại ${chosen.phone}")
+                        }.joinToString(", ")
+                        val detailTxt = if (extraInfo.isNotBlank()) " ($extraInfo)" else ""
+                        CommandResult(
+                            handled = true,
+                            spokenReply = if (opened) "Em mở Google Maps xem chi tiết và đánh giá của ${chosen.name}$detailTxt ngay đây ạ!"
+                            else "${chosen.name}$detailTxt ạ.",
+                            shouldAutoMinimize = opened
+                        )
+                    } else {
+                        val openedApp = openNavigationSmart(context, chosen.name, chosen.lat, chosen.lon, preferGoogleMaps = wantsGmaps)
+                        CommandResult(
+                            handled = true,
+                            spokenReply = if (openedApp != null) "Dạ em mở $openedApp dẫn đường đến ${chosen.name} ngay ạ!"
+                            else "Chưa tìm thấy Vietmap Live hay Google Maps trên màn hình xe ạ.",
+                            shouldAutoMinimize = openedApp != null
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5B. Gợi ý danh sách quán ăn / nhà hàng / cà phê gần đây (đọc top 3 kèm khoảng cách + mở Google Maps nếu cần)
+        val hasSuggestCue = listOf(
+            "gợi ý", "quanh đây có", "gần đây có", "gần nhất có", "có quán nào", "có nhà hàng nào",
+            "tìm vài quán", "tìm mấy quán", "đói quá", "ăn gì quanh đây", "ăn gì gần đây", "ăn trưa ở đâu", "ăn tối ở đâu", "ăn sáng ở đâu"
+        ).any { lower.contains(it) }
+        val foodOrPlaceCue = when {
+            listOf("quán phở", "ăn phở", "phở").any { lower.contains(it) } -> "quán phở"
+            listOf("quán bún", "ăn bún", "bún chả", "bún bò", "bún cá").any { lower.contains(it) } -> "quán bún"
+            listOf("quán cơm", "cơm bình dân", "cơm niêu", "ăn cơm").any { lower.contains(it) } -> "quán cơm"
+            listOf("quán lẩu", "ăn lẩu", "lẩu").any { lower.contains(it) } -> "quán lẩu"
+            listOf("quán nướng", "đồ nướng", "nướng").any { lower.contains(it) } -> "quán nướng"
+            listOf("quán nhậu", "bia hơi").any { lower.contains(it) } -> "quán nhậu"
+            listOf("bánh mì", "ăn sáng").any { lower.contains(it) } -> "quán ăn sáng"
+            listOf("cà phê", "cafe", "coffee", "trà sữa").any { lower.contains(it) } -> "quán cà phê"
+            listOf("nhà hàng").any { lower.contains(it) } -> "nhà hàng"
+            listOf("quán ăn", "đói quá", "ăn gì", "ăn trưa", "ăn tối", "quán nào").any { lower.contains(it) } -> "quán ăn"
+            else -> null
+        }
+        if (hasSuggestCue && foodOrPlaceCue != null) {
+            val appCtx = context.applicationContext
+            val wantsGmapsNow = lower.contains("google map") || lower.contains("đánh giá")
+            if (OnlineQuickLookupEngine.isOnline(appCtx)) {
+                routerIoExecutor.execute {
+                    val places = runCatching {
+                        OnlineQuickLookupEngine.findNearbyPlaces(appCtx, foodOrPlaceCue, limit = 3)
+                    }.getOrDefault(emptyList())
+                    mainHandler.post {
+                        if (places.isNotEmpty()) {
+                            val spokenList = places.mapIndexed { idx, p ->
+                                val distTxt = p.distanceKm?.let {
+                                    val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
+                                    " cách $kmStr cây"
+                                } ?: ""
+                                val hoursTxt = if (p.openingHours.isNotBlank()) ", mở cửa ${p.openingHours}" else ""
+                                "Số ${idx + 1}: ${p.name}$distTxt$hoursTxt"
+                            }.joinToString(". ")
+                            if (wantsGmapsNow) {
+                                val first = places.first()
+                                CarAppLauncher.openGoogleMapsPlaceInfo(appCtx, foodOrPlaceCue, first.lat, first.lon)
+                            }
+                            onAsyncStatus?.invoke(
+                                "🍽️ Gợi ý $foodOrPlaceCue gần đây",
+                                "$spokenList. Anh muốn dẫn đường quán số mấy hay mở Google Maps xem đánh giá ạ?",
+                                wantsGmapsNow
+                            )
+                        } else {
+                            val coords = OnlineQuickLookupEngine.getBestAvailableCoords(appCtx)
+                            val opened = CarAppLauncher.openGoogleMapsPlaceInfo(appCtx, "$foodOrPlaceCue ngon gần đây", coords?.first, coords?.second)
+                            onAsyncStatus?.invoke(
+                                "🍽️ Tìm $foodOrPlaceCue trên Google Maps",
+                                if (opened) "Đoạn đường này ít dữ liệu mở, em mở thẳng Google Maps hiển thị danh sách $foodOrPlaceCue ngon và đánh giá sao quanh đây cho anh chọn nhé!"
+                                else "Em chưa tìm thấy danh sách $foodOrPlaceCue quanh đây ạ.",
+                                opened
+                            )
+                        }
+                    }
+                }
+                return CommandResult(
+                    handled = true,
+                    spokenReply = "Để em quét các $foodOrPlaceCue gần vị trí xe mình ngay, đợi em 2 giây nhé!",
+                    shouldAutoMinimize = false
+                )
+            }
+        }
+
+        // 5C. Tra thông tin / đánh giá / giờ mở cửa / SĐT địa điểm trên Google Maps
+        val isGmapsInfoIntent = listOf(
+            "thông tin google map", "xem trên google map", "xem google map", "đánh giá trên google map",
+            "xem đánh giá quán", "xem đánh giá nhà hàng", "review quán", "review nhà hàng",
+            "giờ mở cửa của", "giờ mở cửa quán", "giờ mở cửa nhà hàng", "số điện thoại quán", "số điện thoại nhà hàng"
+        ).any { lower.contains(it) }
+        if (isGmapsInfoIntent) {
+            val target = extractQuery(
+                text,
+                listOf(
+                    "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "cho anh", "xem giúp anh",
+                    "thông tin google maps", "thông tin google map", "xem trên google maps", "xem trên google map",
+                    "xem google maps", "xem google map", "đánh giá trên google maps", "đánh giá trên google map",
+                    "xem đánh giá", "review", "giờ mở cửa của", "giờ mở cửa", "số điện thoại của", "số điện thoại", "trên google maps", "trên google map"
+                )
+            )
+            if (target.isNotBlank()) {
+                val appCtx = context.applicationContext
+                if (OnlineQuickLookupEngine.isOnline(appCtx)) {
+                    routerIoExecutor.execute {
+                        val found = runCatching {
+                            OnlineQuickLookupEngine.findNearestPlace(appCtx, target, preferNearby = true)
+                        }.getOrNull()
+                        mainHandler.post {
+                            val opened = CarAppLauncher.openGoogleMapsPlaceInfo(
+                                appCtx,
+                                found?.name ?: target,
+                                found?.lat,
+                                found?.lon
+                            )
+                            val infoMsg = if (found != null) {
+                                val parts = buildList {
+                                    if (found.shortAddress.isNotBlank()) add("ở ${found.shortAddress}")
+                                    found.distanceKm?.let {
+                                        add("cách khoảng ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} cây")
+                                    }
+                                    if (found.openingHours.isNotBlank()) add("giờ mở cửa ${found.openingHours}")
+                                    if (found.phone.isNotBlank()) add("SĐT ${found.phone}")
+                                }.joinToString(", ")
+                                "${found.name} $parts. Em mở Google Maps để anh xem thêm đánh giá sao và ảnh nhé!"
+                            } else {
+                                if (opened) "Em mở Google Maps tra chi tiết và đánh giá của $target ngay đây ạ!"
+                                else "Chưa tìm thấy Google Maps trên màn hình xe ạ."
+                            }
+                            onAsyncStatus?.invoke("📍 Google Maps: ${found?.name ?: target}", infoMsg, opened)
+                        }
+                    }
+                    return CommandResult(
+                        handled = true,
+                        spokenReply = "Để em tra thông tin $target và mở Google Maps cho anh xem ngay nhé!",
+                        shouldAutoMinimize = false
+                    )
+                }
+            }
+        }
+
         // 5. Dẫn đường & tìm địa điểm gần đây thông minh (ƯU TIÊN Vietmap Live -> Google Maps)
         val wantsGoogleMapsExplicit = lower.contains("google map") || lower.contains("gú gồ") || lower.contains("gu gồ")
         val wantsVietmapExplicit = lower.contains("vietmap") || lower.contains("việt map")
-        val isNearbySearch = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) } &&
+        val hasNearbyCue = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) }
+        val isFuelMetaQuestion = listOf("giá xăng", "xăng gì", "xăng nào", "mấy lít", "bao nhiêu lít", "lần đổ", "tiền xăng").any { lower.contains(it) }
+        val isNearbySearch = hasNearbyCue && (
             listOf(
-                "quán ăn", "nhà hàng", "quán phở", "quán cơm", "cà phê", "cafe", "trà sữa",
-                "cây xăng", "trạm xăng", "đổ xăng", "gara", "sửa xe", "rửa xe", "lốp",
-                "bệnh viện", "hiệu thuốc", "nhà thuốc", "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "chợ", "siêu thị"
-            ).any { lower.contains(it) }
+                "quán ăn", "nhà hàng", "quán phở", "quán bún", "quán cơm", "quán lẩu", "quán nướng", "quán nhậu", "bánh mì", "ăn sáng", "cà phê", "cafe", "trà sữa",
+                "cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil",
+                "trạm sạc", "sạc điện", "gara", "sửa xe", "rửa xe", "vá lốp", "vá vỏ", "lốp",
+                "bệnh viện", "phòng khám", "hiệu thuốc", "nhà thuốc", "tiệm thuốc",
+                "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "trạm dừng", "nhà vệ sinh", "chợ", "siêu thị"
+            ).any { lower.contains(it) } ||
+            (lower.contains("xăng") && !isFuelMetaQuestion)
+        )
         val isSavedHomeOrWorkShortcut = listOf(
             "về nhà thôi", "dẫn đường về nhà", "chỉ đường về nhà",
             "đi làm thôi", "dẫn đường đến cơ quan", "chỉ đường đến cơ quan", "dẫn đường đến trường"
@@ -546,7 +717,34 @@ object LocalVoiceCommandRouter {
             ).any { lower.contains(it) })
 
         if (isNavIntent) {
-            val dest = extractQuery(
+            val canonicalNearbyDest = if (isNearbySearch) when {
+                listOf("cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil").any { lower.contains(it) } ||
+                    (lower.contains("xăng") && !isFuelMetaQuestion) -> "cây xăng"
+                listOf("trạm sạc", "sạc điện").any { lower.contains(it) } -> "trạm sạc xe điện"
+                listOf("vá lốp", "vá vỏ", "lốp").any { lower.contains(it) } -> "vá lốp ô tô"
+                listOf("rửa xe").any { lower.contains(it) } -> "rửa xe ô tô"
+                listOf("gara", "sửa xe").any { lower.contains(it) } -> "gara sửa xe"
+                listOf("quán phở").any { lower.contains(it) } -> "quán phở"
+                listOf("quán bún").any { lower.contains(it) } -> "quán bún"
+                listOf("quán cơm").any { lower.contains(it) } -> "quán cơm"
+                listOf("quán lẩu").any { lower.contains(it) } -> "quán lẩu"
+                listOf("quán nướng").any { lower.contains(it) } -> "quán nướng"
+                listOf("quán nhậu").any { lower.contains(it) } -> "quán nhậu"
+                listOf("bánh mì", "ăn sáng").any { lower.contains(it) } -> "quán ăn sáng"
+                listOf("cà phê", "cafe").any { lower.contains(it) } -> "quán cà phê"
+                listOf("trà sữa").any { lower.contains(it) } -> "trà sữa"
+                listOf("quán ăn", "nhà hàng").any { lower.contains(it) } -> "quán ăn"
+                listOf("bệnh viện", "phòng khám").any { lower.contains(it) } -> "bệnh viện"
+                listOf("nhà thuốc", "hiệu thuốc", "tiệm thuốc").any { lower.contains(it) } -> "nhà thuốc"
+                listOf("atm", "ngân hàng").any { lower.contains(it) } -> "cây ATM"
+                listOf("bãi đỗ").any { lower.contains(it) } -> "bãi đỗ xe"
+                listOf("trạm dừng").any { lower.contains(it) } -> "trạm dừng nghỉ"
+                listOf("nhà nghỉ", "khách sạn").any { lower.contains(it) } -> "khách sạn"
+                listOf("siêu thị").any { lower.contains(it) } -> "siêu thị"
+                listOf("chợ").any { lower.contains(it) } -> "chợ"
+                else -> null
+            } else null
+            val dest = canonicalNearbyDest ?: extractQuery(
                 text,
                 listOf(
                     "vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy",
