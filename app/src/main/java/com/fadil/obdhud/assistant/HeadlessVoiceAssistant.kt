@@ -612,6 +612,14 @@ class HeadlessVoiceAssistant(
             val telSnap = telemetry
             val tripSnap = trip
             awaitingAsyncNetworkReply = true
+            mainHandler.postDelayed({
+                if (reqId == requestSeq.get() && awaitingAsyncNetworkReply) {
+                    awaitingAsyncNetworkReply = false
+                    isBusyHandlingTurn = false
+                    activeTurnSpeaker = null
+                    drainNextQueuedSpeaker()
+                }
+            }, 12_000L)
             val loadingTitle = if (useGeminiLive) "⚡ Gemini Live • $resolvedSpeaker" else "✨ Fadil AI"
             val loadingBody = if (useGeminiLive) "Đang đẩy dữ liệu xe & kết nối trực tiếp..." else "Đang suy nghĩ câu trả lời tự nhiên..."
             onVoiceUiUpdate(loadingTitle, loadingBody, false, 4_500L)
@@ -666,6 +674,21 @@ class HeadlessVoiceAssistant(
                         onSpeak(finalQuick, isQueuedFollowUp)
                         scheduleBusyReleaseAndDrain(finalQuick.length)
                     } else {
+                        // Nếu trước đó đã nhường câu nói cho AI online (delegateNaturalToAi) nhưng mạng/AI lỗi -> thử ngay lệnh cục bộ!
+                        if (delegateNaturalToAi) {
+                            val localFallback = LocalVoiceCommandRouter.tryHandleLocalCommand(
+                                context = appCtxAi,
+                                rawText = spoken,
+                                telemetry = telSnap
+                            )
+                            if (localFallback.handled) {
+                                val rText = localFallback.spokenReply.ifBlank { "Dạ em thực hiện ngay ạ!" }
+                                onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken”\n→ $rText", false, 5_500L)
+                                onSpeak("$queuePrefix$rText", isQueuedFollowUp)
+                                scheduleBusyReleaseAndDrain(rText.length)
+                                return@post
+                            }
+                        }
                         val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
                         if (!fallback.isNullOrBlank()) {
                             val finalFallback = "$queuePrefix$fallback"

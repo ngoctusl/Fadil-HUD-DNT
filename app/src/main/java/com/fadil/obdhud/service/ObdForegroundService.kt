@@ -279,7 +279,7 @@ class ObdForegroundService : Service() {
         super.onCreate()
         com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         isRunning = true
-        prefs = PrefsManager(this)
+        prefs = PrefsManager(this).apply { ensureCleanVoiceDefaultsV35522() }
         ttsEngine = TtsAlertEngine(this, prefs)
         smoothMusicDuckController = SmoothMusicDuckController(this, prefs)
         overlayController = FloatingOverlayController(this, prefs).apply {

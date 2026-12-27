@@ -647,6 +647,21 @@ class PrefsManager(context: Context) {
         prefs.edit().remove("custom_home_btn_x").remove("custom_home_btn_y").apply()
     }
 
+    /**
+     * Di chuyển cấu hình 1 lần duy nhất khi nâng cấp từ v3.55.11–v3.55.19:
+     * Tự tắt 4 lớp xử lý nặng/thử nghiệm có thể đã bị lưu `true` từ bản cũ để trả lại luồng mic nhanh, sạch ngay lập tức.
+     */
+    fun ensureCleanVoiceDefaultsV35522() {
+        if (prefs.getBoolean("voice_clean_defaults_v35522_applied", false)) return
+        prefs.edit()
+            .putBoolean("two_channel_music_aec_enabled", false)
+            .putBoolean("dpdfnet_heavy_enhancer_enabled", false)
+            .putBoolean("adaptive_agc2_enabled", false)
+            .putBoolean("cloud_whisper_rescue_enabled", false)
+            .putBoolean("voice_clean_defaults_v35522_applied", true)
+            .apply()
+    }
+
     /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
     var replyWhileMusicPlayingEnabled: Boolean
         get() = prefs.getBoolean("reply_while_music_playing", true)

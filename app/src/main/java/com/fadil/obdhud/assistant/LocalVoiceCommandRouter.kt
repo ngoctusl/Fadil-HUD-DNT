@@ -2742,14 +2742,39 @@ object LocalVoiceCommandRouter {
             low.contains("cam 360") || low.contains("camera 360") || low.contains("cam toàn cảnh") -> {
                 CarAppLauncher.openCamera360(context).opened
             }
+            low.contains("dẫn đường") && (low.contains("đến ") || low.contains("tới ") || low.contains("đi ")) -> {
+                val dest = extractActionQuery(trimmed, listOf("dẫn đường đến ", "dẫn đường tới ", "dẫn đường đi "))
+                val preferGmaps = low.contains("google map")
+                if (dest.length >= 2) {
+                    openNavigationSmart(context, dest, null, null, preferGoogleMaps = preferGmaps) != null
+                } else if (preferGmaps) {
+                    CarAppLauncher.openAppBySpokenName(context, "google maps").opened
+                } else {
+                    openVietmap(context)
+                }
+            }
             low.contains("mở youtube") || low.contains("bật youtube") -> {
-                openYouTube(context, "")
+                val q = extractActionQuery(trimmed, listOf("youtube phát ", "youtube tìm ", "youtube bài ", "youtube xem ", "youtube "))
+                openYouTube(context, q)
             }
             low.contains("mở vietmap") || low.contains("bật vietmap") -> {
-                openVietmap(context)
+                val dest = extractActionQuery(trimmed, listOf("vietmap dẫn đường đến ", "vietmap dẫn đường tới ", "vietmap đến ", "vietmap tới "))
+                if (dest.length >= 2) {
+                    openNavigationSmart(context, dest, null, null, preferGoogleMaps = false) != null || openVietmap(context)
+                } else {
+                    openVietmap(context)
+                }
             }
             low.contains("mở google map") || low.contains("mở bản đồ") -> {
-                CarAppLauncher.openAppBySpokenName(context, "google maps").opened
+                val dest = extractActionQuery(trimmed, listOf("bản đồ đến ", "bản đồ tới ", "google maps đến ", "google maps tới "))
+                if (dest.length >= 2) {
+                    openNavigationSmart(context, dest, null, null, preferGoogleMaps = true) != null
+                } else {
+                    CarAppLauncher.openAppBySpokenName(context, "google maps").opened
+                }
+            }
+            low.contains("quay lại trang trước") || low.contains("lùi lại màn hình trước") -> {
+                OxproAccessibilityService.instance?.performBackAction() == true
             }
             low.contains("chuyển bài") || low.contains("đổi bài") || low.contains("qua bài") || low.contains("bài tiếp theo") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
@@ -2821,8 +2846,34 @@ object LocalVoiceCommandRouter {
                 }
                 true
             }
+            low.contains("mở cài đặt") -> {
+                CarAppLauncher.openAppBySpokenName(context, "cài đặt").opened
+            }
+            low.contains("mở zalo") -> {
+                CarAppLauncher.openAppBySpokenName(context, "zalo").opened
+            }
+            low.contains("mở spotify") -> {
+                CarAppLauncher.openAppBySpokenName(context, "spotify").opened
+            }
             else -> false
         }
+    }
+
+    private fun extractActionQuery(reply: String, prefixes: List<String>): String {
+        val low = reply.lowercase(Locale("vi", "VN"))
+        for (prefix in prefixes) {
+            val idx = low.indexOf(prefix)
+            if (idx >= 0) {
+                var q = reply.substring(idx + prefix.length).trim()
+                for (stop in listOf(" ngay", " nhé", " nha", " ạ", " cho anh", " cho chị", " cho bạn", " đây", ".", "!", ",")) {
+                    val sIdx = q.lowercase(Locale("vi", "VN")).indexOf(stop)
+                    if (sIdx >= 2) q = q.substring(0, sIdx).trim()
+                }
+                q = q.trim('"', '\'', '“', '”', ' ')
+                if (q.length in 2..60) return q
+            }
+        }
+        return ""
     }
 
     fun buildVehicleContextLine(data: TelemetryData?): String {
