@@ -6,8 +6,9 @@ package com.fadil.obdhud.obd
 object PidParser {
 
     private val ERROR_TOKENS = listOf(
-        "NO DATA", "UNABLE TO CONNECT", "BUS INIT", "ERROR", "STOPPED", "?"
+        "NO DATA", "UNABLE TO CONNECT", "BUS INIT: ERROR", "BUS INIT: ...ERROR", "BUS ERROR", "CAN ERROR", "ERROR", "STOPPED", "?"
     )
+    private val BUS_INIT_OK_REGEX = Regex("BUS INIT[^\r\n]*")
     private val NON_HEX_REGEX = Regex("[^0-9A-F]")
     private val ATRV_VOLT_REGEX = Regex("""(\d{1,2}\.\d{1,2})""")
 
@@ -23,6 +24,7 @@ object PidParser {
         if (isErrorResponse(raw)) return null
         val cleaned = raw.uppercase()
             .replace("SEARCHING...", "")
+            .replace(BUS_INIT_OK_REGEX, "")
             .replace(NON_HEX_REGEX, "")
         val prefix = expectedPrefixHex.uppercase().replace(" ", "")
         val idx = cleaned.indexOf(prefix)
@@ -41,37 +43,42 @@ object PidParser {
         return bytes.ifEmpty { null }
     }
 
-    // 01 05: Nhiệt độ nước làm mát ECT (°C) = A - 40
+    // 01 05: Nhiệt độ nước làm mát ECT (°C) = A - 40 (chặn glitch 0x00=-40°C / 0xFF=215°C của ELM327 dỏm)
     fun parseCoolantTemp(raw: String): Int? {
         val b = extractBytes(raw, "4105") ?: return null
-        return b[0] - 40
+        val c = b[0] - 40
+        return if (c in -30..145) c else null
     }
 
-    // 01 42: Điện áp mô-đun điều khiển (V) = ((A * 256) + B) / 1000
+    // 01 42: Điện áp mô-đun điều khiển (V) = ((A * 256) + B) / 1000 (chặn glitch 0.0V / 65.5V)
     fun parseControlModuleVoltage(raw: String): Double? {
         val b = extractBytes(raw, "4142") ?: return null
         if (b.size < 2) return null
-        return ((b[0] * 256) + b[1]) / 1000.0
+        val v = ((b[0] * 256) + b[1]) / 1000.0
+        return if (v in 6.0..18.5) v else null
     }
 
     // ATRV: Điện áp đọc trực tiếp từ chân OBD2 (dự phòng), ví dụ "14.1V"
     fun parseAtrvVoltage(raw: String): Double? {
         if (isErrorResponse(raw)) return null
         val match = ATRV_VOLT_REGEX.find(raw) ?: return null
-        return match.groupValues[1].toDoubleOrNull()
+        val v = match.groupValues[1].toDoubleOrNull() ?: return null
+        return if (v in 6.0..18.5) v else null
     }
 
-    // 01 0C: Vòng tua máy RPM = ((A * 256) + B) / 4
+    // 01 0C: Vòng tua máy RPM = ((A * 256) + B) / 4 (chặn glitch 0xFFFF=16383 RPM)
     fun parseRpm(raw: String): Int? {
         val b = extractBytes(raw, "410C") ?: return null
         if (b.size < 2) return null
-        return ((b[0] * 256) + b[1]) / 4
+        val rpm = ((b[0] * 256) + b[1]) / 4
+        return if (rpm in 0..10_000) rpm else null
     }
 
-    // 01 0D: Tốc độ xe (km/h) = A
+    // 01 0D: Tốc độ xe (km/h) = A (chặn glitch 0xFF=255 km/h)
     fun parseSpeed(raw: String): Int? {
         val b = extractBytes(raw, "410D") ?: return null
-        return b[0]
+        val spd = b[0]
+        return if (spd in 0..240) spd else null
     }
 
     // 01 04: Tải động cơ (%) = A * 100 / 255
@@ -90,7 +97,8 @@ object PidParser {
     // 01 0F: Nhiệt độ khí nạp IAT (°C) = A - 40
     fun parseIntakeTemp(raw: String): Int? {
         val b = extractBytes(raw, "410F") ?: return null
-        return b[0] - 40
+        val c = b[0] - 40
+        return if (c in -30..120) c else null
     }
 
     // 01 0B: Áp suất cổ hút MAP (kPa) = A
