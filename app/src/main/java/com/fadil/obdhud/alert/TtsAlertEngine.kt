@@ -1826,7 +1826,8 @@ class TtsAlertEngine(
             val baseMusic = if (savedPreDuckMusicVol >= 0) {
                 savedPreDuckMusicVol
             } else {
-                val curMusic = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+                val smoothOrig = SmoothMusicDuckController.savedOriginalVolume
+                val curMusic = if (smoothOrig > 0) smoothOrig else runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
                 if (curMusic <= 1) {
                     isMusicDuckedNow = false
                     return
@@ -1871,6 +1872,7 @@ class TtsAlertEngine(
         synchronized(duckLock) {
             releaseFocusAndRestoreLocked()
         }
+        SmoothMusicDuckController.onTtsFinished()
     }
 
     fun shutdown() {

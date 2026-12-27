@@ -22,6 +22,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.R
+import com.fadil.obdhud.alert.SmoothMusicDuckController
 import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.assistant.AmbientCompanionEngine
 import com.fadil.obdhud.assistant.CarAppLauncher
@@ -87,6 +88,7 @@ class ObdForegroundService : Service() {
 
     private lateinit var prefs: PrefsManager
     private lateinit var ttsEngine: TtsAlertEngine
+    private lateinit var smoothMusicDuckController: SmoothMusicDuckController
     private lateinit var overlayController: FloatingOverlayController
     private lateinit var edgeLedController: EdgeLedOverlayController
     private lateinit var elmManager: Elm327Manager
@@ -265,6 +267,7 @@ class ObdForegroundService : Service() {
         isRunning = true
         prefs = PrefsManager(this)
         ttsEngine = TtsAlertEngine(this, prefs)
+        smoothMusicDuckController = SmoothMusicDuckController(this, prefs)
         overlayController = FloatingOverlayController(this, prefs).apply {
             onStopSpeakingRequested = {
                 ttsEngine.stopSpeaking()
@@ -461,25 +464,28 @@ class ObdForegroundService : Service() {
                     val self = PrefsManager.selfPronounFor(owner)
                     when (micState) {
                         AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> {
+                            smoothMusicDuckController.onHumanVoiceDetected()
                             if (!overlayController.hasActiveReplyCard()) {
                                 showingPassiveListenCard = true
                                 overlayController.showVoiceCard("🎤 Đang nghe $owner...", "$owner cứ nói tự nhiên, $self đang lắng nghe...", true, 12_000L)
                             }
                         }
                         AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> {
+                            smoothMusicDuckController.onHumanVoiceDetected()
                             if (!overlayController.hasActiveReplyCard()) {
                                 showingPassiveListenCard = true
                                 overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của $owner...", true, 8_000L)
                             }
                         }
                         AlwaysOnVoiceWatcher.MicVisualState.STANDBY,
-                        AlwaysOnVoiceWatcher.MicVisualState.DISCONNECTED -> {
+                        AlwaysOnVoiceWatcher.MicVisualState.DISCONNECTED,
+                        AlwaysOnVoiceWatcher.MicVisualState.OFF -> {
+                            smoothMusicDuckController.onHumanVoiceEnded()
                             if (showingPassiveListenCard) {
                                 showingPassiveListenCard = false
                                 overlayController.clearVoiceCard()
                             }
                         }
-                        else -> Unit
                     }
                 }
             },
@@ -928,6 +934,7 @@ class ObdForegroundService : Service() {
         overlayController.hide()
         edgeLedController.hide()
         elmManager.stop()
+        if (::smoothMusicDuckController.isInitialized) smoothMusicDuckController.restoreImmediately()
         ttsEngine.shutdown()
         serviceScope.cancel()
         isRunning = false

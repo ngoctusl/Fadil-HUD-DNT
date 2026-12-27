@@ -602,6 +602,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt("tts_duck_music_percent", 30).coerceIn(0, 100)
         set(value) = prefs.edit().putInt("tts_duck_music_percent", value.coerceIn(0, 100)).apply()
 
+    /** Tự động giảm nhỏ nhạc êm ái theo từng nấc khi micro phát hiện người nói. */
+    var voiceDuckMusicEnabled: Boolean
+        get() = prefs.getBoolean("voice_duck_music_enabled", true)
+        set(value) = prefs.edit().putBoolean("voice_duck_music_enabled", value).apply()
+
+    /** Mức âm lượng nhạc hạ êm xuống khi micro phát hiện người nói (0% = im lặng, 5..95% = hạ xuống %, 100% = giữ nguyên). */
+    var voiceDuckMusicPercent: Int
+        get() = prefs.getInt("voice_duck_music_percent", 25).coerceIn(0, 100)
+        set(value) = prefs.edit().putInt("voice_duck_music_percent", value.coerceIn(0, 100)).apply()
+
     /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
     var replyWhileMusicPlayingEnabled: Boolean
         get() = prefs.getBoolean("reply_while_music_playing", true)
