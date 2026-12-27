@@ -892,6 +892,23 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_LAB_FEATURE_RATINGS, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAB_FEATURE_RATINGS, value).apply()
 
+
+    var labEnableDpdfNet: Boolean
+        get() = prefs.getBoolean(KEY_LAB_ENABLE_DPDFNET, false)
+        set(value) = prefs.edit().putBoolean(KEY_LAB_ENABLE_DPDFNET, value).apply()
+
+    var labEnableCarMicDsp: Boolean
+        get() = prefs.getBoolean(KEY_LAB_ENABLE_CAR_MIC_DSP, false)
+        set(value) = prefs.edit().putBoolean(KEY_LAB_ENABLE_CAR_MIC_DSP, value).apply()
+
+    var labEndOfSpeechMs: Int
+        get() = prefs.getInt(KEY_LAB_END_OF_SPEECH_MS, 700).coerceIn(400, 2000)
+        set(value) = prefs.edit().putInt(KEY_LAB_END_OF_SPEECH_MS, value.coerceIn(400, 2000)).apply()
+
+    var labPreferGoogleMaps: Boolean
+        get() = prefs.getBoolean(KEY_LAB_PREFER_GOOGLE_MAPS, false)
+        set(value) = prefs.edit().putBoolean(KEY_LAB_PREFER_GOOGLE_MAPS, value).apply()
+
     companion object {
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
@@ -1055,6 +1072,11 @@ class PrefsManager(context: Context) {
         private const val KEY_MIC_PRESET_MODE = "lab_mic_preset_mode"
         private const val KEY_MIC_AUDIO_SOURCE_OVERRIDE = "lab_mic_audio_source_override"
         private const val KEY_LAB_FEATURE_RATINGS = "lab_feature_ratings"
+        private const val KEY_LAB_ENABLE_DPDFNET = "lab_enable_dpdfnet"
+        private const val KEY_LAB_ENABLE_CAR_MIC_DSP = "lab_enable_car_mic_dsp"
+        private const val KEY_LAB_END_OF_SPEECH_MS = "lab_end_of_speech_ms"
+        private const val KEY_LAB_PREFER_GOOGLE_MAPS = "lab_prefer_google_maps"
+
 
     }
 }

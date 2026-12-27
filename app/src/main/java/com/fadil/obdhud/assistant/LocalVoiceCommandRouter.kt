@@ -3871,6 +3871,7 @@ object LocalVoiceCommandRouter {
         lon: Double?,
         preferGoogleMaps: Boolean = false
     ): String? {
+        val effectivePreferGoogle = preferGoogleMaps || runCatching { PrefsManager(context).labPreferGoogleMaps }.getOrDefault(false)
         val vietmapPkgs = listOf("vn.vietmap.live", "vn.vietmap.s2", "vn.vietmap.s1")
         val geoUri = if (lat != null && lon != null) {
             Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(destination)})")
@@ -3910,7 +3911,7 @@ object LocalVoiceCommandRouter {
             return tryStartActivity(context, gmapGeo)
         }
 
-        if (!preferGoogleMaps) {
+        if (!effectivePreferGoogle) {
             if (tryVietmapWithDest()) return "Vietmap Live"
             if (tryGoogleMapsWithDest()) return "Google Maps"
         } else {

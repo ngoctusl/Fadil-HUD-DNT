@@ -119,6 +119,11 @@ class AlwaysOnVoiceWatcher(
     // Giữ tương thích chữ ký với ObdForegroundService (không thêm tầng lọc DSP/DPDFNet làm điếc mic)
     @Volatile private var audioRefCapturer: SystemAudioRefCapturer? = null
     private val musicAecEngine = TwoChannelMusicAecEngine()
+    private val carMicDsp = CarMicFrontEndDsp()
+    private val dpdfNetEnhancer = DpdfNetSpeechEnhancerOnnx(
+        primaryModelFile = VoiceModelDownloader.dpdfNet8File(context),
+        fallbackModelFile = VoiceModelDownloader.dpdfNet4File(context)
+    )
 
     fun attachAudioRefCapturer(capturer: SystemAudioRefCapturer?) {
         audioRefCapturer = capturer
@@ -539,6 +544,14 @@ class AlwaysOnVoiceWatcher(
                     cleanSpeechBuf[i] = sample16
                 }
 
+                if (prefs.twoChannelMusicAecEnabled && audioRefCapturer != null && read == TwoChannelMusicAecEngine.FRAME_SAMPLES) {
+                    if (musicAecEngine.processFrame(speechBuf, audioRefCapturer, cleanSpeechBuf)) {
+                        System.arraycopy(cleanSpeechBuf, 0, speechBuf, 0, read)
+                    }
+                }
+                if (prefs.labEnableCarMicDsp) {
+                    carMicDsp.processFrameInPlace(speechBuf, read, 1.0f, noiseFloor, (audioManager?.isMusicActive == true), agcEnabled = true)
+                }
                 val rms = computeRms(speechBuf, read)
                 // Phát hiện Android/FYT tự tắt tiếng mic về 0 tuyệt đối khi chạy nền (~3.5s liên tục) -> tự khôi phục
                 if (rms < 0.5f) {
@@ -945,7 +958,9 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 // Cửa sổ kết thúc câu thích ứng: câu ngắn/lệnh nhanh ~0.96s (phản hồi nhạy tức thì), câu dài ~1.22s để không cắt ngang lúc lấy hơi
+                val customEndFrames = (prefs.labEndOfSpeechMs / 32).coerceIn(12, 62)
                 val effectiveEndSilenceFrames = when {
+                    prefs.labEndOfSpeechMs != 700 -> customEndFrames
                     capturedDuringTts && pausedForTts -> 20 // ~0.64s để tách nhanh lệnh dừng/đổi ý hoặc câu hỏi nối tiếp trong lúc TTS đang nói
                     musicActive -> if (utterancePos >= chunkSamples * 100) 16 else 22
                     utterancePos >= chunkSamples * 90 -> END_OF_SPEECH_SILENCE_LONG_FRAMES
@@ -1001,7 +1016,11 @@ class AlwaysOnVoiceWatcher(
                         try {
                             // Khử tạp âm khoang lái bằng AI GTCRN 16kHz ONNX trước khi đưa vào Zipformer ASR
                             // (giữ nguyên pcmSnapshot cho CAM++ để không làm lệch vân giọng chủ xe đã lưu)
-                            val asrPcm = if (gtcrnEnhancer.isReady && (drivingSnapshot || wasMusicPlaying || rmsAtComplete >= 260f)) {
+                            val asrPcm = if (prefs.labEnableDpdfNet && dpdfNetEnhancer.isReady) {
+                                dpdfNetEnhancer.enhanceUtterance(pcmSnapshot, capturedLen).also {
+                                    normalizeUtteranceInPlace(it, it.size)
+                                }
+                            } else if (gtcrnEnhancer.isReady && (drivingSnapshot || wasMusicPlaying || rmsAtComplete >= 260f)) {
                                 gtcrnEnhancer.enhanceUtterance(pcmSnapshot, capturedLen).also {
                                     normalizeUtteranceInPlace(it, it.size)
                                 }

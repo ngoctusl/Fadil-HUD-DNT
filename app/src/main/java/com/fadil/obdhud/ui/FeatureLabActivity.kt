@@ -20,6 +20,7 @@ import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.GeminiWebViewActivity
 import com.fadil.obdhud.assistant.LocalVoiceCommandRouter
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.TtsVoicePreset
 import com.fadil.obdhud.databinding.ActivityFeatureLabBinding
 import com.fadil.obdhud.diagnostics.RuntimeHealthMonitor
 import com.fadil.obdhud.service.ObdForegroundService
@@ -31,8 +32,9 @@ import java.util.Locale
 
 /**
  * Tab Lab Test chuyên dụng cho đầu OXPRO X360:
- * Cho phép chọn trực tiếp từng cơ chế (Zing MP3, Mic, Nguồn âm thanh, YouTube, Dẫn đường, TTS),
- * chạy thử ngay trên xe, đánh dấu ✅ Đúng / ❌ Lỗi và gửi 1 chạm toàn bộ kết quả về luồng Gemini.
+ * Gộp đầy đủ toàn bộ tùy chọn (5 cách Zing MP3, 4 mức Mic, 4 nguồn Mic, DPDFNet, DSP/AGC2,
+ * Khử vọng 2 kênh AEC, Thời gian chờ dứt câu, Hạ nhạc Ducking %, Bản đồ ưu tiên, Giọng TTS),
+ * chạy thử trực tiếp, đánh dấu ✅/❌ và gửi 1 chạm toàn bộ kết quả về luồng Gemini.
  */
 class FeatureLabActivity : AppCompatActivity() {
 
@@ -125,8 +127,34 @@ class FeatureLabActivity : AppCompatActivity() {
         val sens = prefs.micSensitivityPercent.coerceIn(50, 300)
         binding.sbLabMicSens.progress = sens - 50
         binding.tvLabMicSens.text = "Độ nhạy Mic: $sens%"
+
+        val endMs = prefs.labEndOfSpeechMs.coerceIn(400, 2000)
+        binding.sbLabEndSilence.progress = ((endMs - 400) / 10).coerceIn(0, 160)
+        binding.tvLabEndSilence.text = "Chờ dứt câu: ${endMs}ms"
+
         binding.cbLabAlwaysOn.isChecked = prefs.alwaysOnVoiceEnabled
         binding.cbLabBargeIn.isChecked = prefs.bargeInPriorityListenEnabled
+        binding.cbLabDpdfNet.isChecked = prefs.labEnableDpdfNet
+        binding.cbLabCarMicDsp.isChecked = prefs.labEnableCarMicDsp
+        binding.cbLabTwoChAec.isChecked = prefs.twoChannelMusicAecEnabled
+        binding.cbLabReplyDuringMusic.isChecked = prefs.replyWhileMusicPlayingEnabled
+
+        val ttsDuckPct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
+        binding.cbLabTtsDuck.isChecked = prefs.ttsDuckMusicEnabled
+        binding.cbLabTtsDuck.text = "Hạ nhạc khi TTS: $ttsDuckPct%"
+        binding.sbLabTtsDuck.progress = ttsDuckPct
+
+        val voiceDuckPct = prefs.voiceDuckMusicPercent.coerceIn(0, 100)
+        binding.cbLabVoiceDuck.isChecked = prefs.voiceDuckMusicEnabled
+        binding.cbLabVoiceDuck.text = "Hạ nhạc khi Mic: $voiceDuckPct%"
+        binding.sbLabVoiceDuck.progress = voiceDuckPct
+
+        if (prefs.labPreferGoogleMaps) {
+            binding.rbNavGoogle.isChecked = true
+        } else {
+            binding.rbNavVietmap.isChecked = true
+        }
+        binding.tvLabTtsPreset.text = "Giọng đọc TTS: ${prefs.ttsVoicePreset.name}"
     }
 
     private fun bindListeners() {
@@ -137,12 +165,22 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.micPresetMode = 0
             prefs.micAudioSourceOverride = 0
             prefs.micSensitivityPercent = 120
+            prefs.labEndOfSpeechMs = 700
             prefs.alwaysOnVoiceEnabled = true
             prefs.bargeInPriorityListenEnabled = true
+            prefs.labEnableDpdfNet = false
+            prefs.labEnableCarMicDsp = false
+            prefs.twoChannelMusicAecEnabled = false
+            prefs.replyWhileMusicPlayingEnabled = true
+            prefs.ttsDuckMusicEnabled = true
+            prefs.ttsDuckMusicPercent = 35
+            prefs.voiceDuckMusicEnabled = true
+            prefs.voiceDuckMusicPercent = 35
+            prefs.labPreferGoogleMaps = false
             ratings.clear()
             saveRatings()
             bindInitialState()
-            appendLog("🔄 Đã đặt lại chuẩn gốc: Zing v3.53.52 + Mic v3.55.10 (120%).")
+            appendLog("🔄 Đã đặt lại toàn bộ về chuẩn gốc (Zing v3.53.52 + Mic v3.55.10, tắt lọc nặng).")
             Toast.makeText(this, "Đã reset về chuẩn v3.55.41", Toast.LENGTH_SHORT).show()
         }
 
@@ -205,7 +243,7 @@ class FeatureLabActivity : AppCompatActivity() {
                 else -> 0
             }
             prefs.micAudioSourceOverride = src
-            appendLog("🔌 Nguồn Mic -> ${micSourceLabels[src]} (tự áp dụng khi mic mở lại)")
+            appendLog("🔌 Nguồn Mic -> ${micSourceLabels[src]}")
         }
 
         binding.sbLabMicSens.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -220,6 +258,18 @@ class FeatureLabActivity : AppCompatActivity() {
             }
         })
 
+        binding.sbLabEndSilence.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val ms = (400 + progress * 10).coerceIn(400, 2000)
+                binding.tvLabEndSilence.text = "Chờ dứt câu: ${ms}ms"
+                if (fromUser) prefs.labEndOfSpeechMs = ms
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                appendLog("⏱️ Chờ dứt câu -> ${prefs.labEndOfSpeechMs}ms")
+            }
+        })
+
         binding.cbLabAlwaysOn.setOnCheckedChangeListener { _, checked ->
             prefs.alwaysOnVoiceEnabled = checked
             appendLog("🎙️ Nghe rảnh tay -> ${if (checked) "BẬT" else "TẮT"}")
@@ -230,28 +280,91 @@ class FeatureLabActivity : AppCompatActivity() {
             appendLog("🗣️ Ngắt lời (Barge-In) -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
-        binding.btnLabTestMic.setOnClickListener {
-            if (isMicTesting) {
-                stopLiveMicTest()
-            } else {
-                startLiveMicTest()
+        binding.cbLabDpdfNet.setOnCheckedChangeListener { _, checked ->
+            prefs.labEnableDpdfNet = checked
+            appendLog("🧠 Lọc AI DPDFNet -> ${if (checked) "BẬT" else "TẮT"}")
+        }
+
+        binding.cbLabCarMicDsp.setOnCheckedChangeListener { _, checked ->
+            prefs.labEnableCarMicDsp = checked
+            appendLog("🎛️ Tiền xử lý DSP/AGC2 -> ${if (checked) "BẬT" else "TẮT"}")
+        }
+
+        binding.cbLabTwoChAec.setOnCheckedChangeListener { _, checked ->
+            prefs.twoChannelMusicAecEnabled = checked
+            appendLog("🎧 Khử vọng nhạc 2 kênh (AEC) -> ${if (checked) "BẬT" else "TẮT"}")
+        }
+
+        binding.cbLabReplyDuringMusic.setOnCheckedChangeListener { _, checked ->
+            prefs.replyWhileMusicPlayingEnabled = checked
+            appendLog("🎶 Trả lời khi đang phát nhạc -> ${if (checked) "BẬT" else "TẮT"}")
+        }
+
+        binding.cbLabTtsDuck.setOnCheckedChangeListener { _, checked ->
+            prefs.ttsDuckMusicEnabled = checked
+            appendLog("🔉 Hạ nhạc khi TTS -> ${if (checked) "BẬT (${prefs.ttsDuckMusicPercent}%)" else "TẮT"}")
+        }
+
+        binding.sbLabTtsDuck.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.cbLabTtsDuck.text = "Hạ nhạc khi TTS: $progress%"
+                if (fromUser) prefs.ttsDuckMusicPercent = progress
             }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                appendLog("🔉 Mức hạ nhạc khi TTS -> ${prefs.ttsDuckMusicPercent}%")
+            }
+        })
+
+        binding.cbLabVoiceDuck.setOnCheckedChangeListener { _, checked ->
+            prefs.voiceDuckMusicEnabled = checked
+            appendLog("🔉 Hạ nhạc khi Mic nghe -> ${if (checked) "BẬT (${prefs.voiceDuckMusicPercent}%)" else "TẮT"}")
+        }
+
+        binding.sbLabVoiceDuck.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.cbLabVoiceDuck.text = "Hạ nhạc khi Mic: $progress%"
+                if (fromUser) prefs.voiceDuckMusicPercent = progress
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                appendLog("🔉 Mức hạ nhạc khi Mic -> ${prefs.voiceDuckMusicPercent}%")
+            }
+        })
+
+        binding.rgNavApp.setOnCheckedChangeListener { _, checkedId ->
+            val preferGoogle = checkedId == binding.rbNavGoogle.id
+            prefs.labPreferGoogleMaps = preferGoogle
+            appendLog("🗺️ Bản đồ ưu tiên -> ${if (preferGoogle) "Google Maps" else "Vietmap Live"}")
+        }
+
+        binding.btnLabCycleTtsPreset.setOnClickListener {
+            val all = TtsVoicePreset.values()
+            val curIdx = all.indexOf(prefs.ttsVoicePreset).coerceAtLeast(0)
+            val next = all[(curIdx + 1) % all.size]
+            prefs.ttsVoicePreset = next
+            binding.tvLabTtsPreset.text = "Giọng đọc TTS: ${next.name}"
+            appendLog("🗣️ Đổi giọng đọc TTS -> ${next.name}")
+        }
+
+        binding.btnLabTestMic.setOnClickListener {
+            if (isMicTesting) stopLiveMicTest() else startLiveMicTest()
         }
 
         binding.btnLabMicOk.setOnClickListener {
-            val label = "Mic[${prefs.micPresetMode + 1}/${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "" }}/${prefs.micSensitivityPercent}%]"
+            val label = "Mic[${prefs.micPresetMode + 1}/${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "" }}/${prefs.micSensitivityPercent}%/DPDF=${prefs.labEnableDpdfNet}/DSP=${prefs.labEnableCarMicDsp}/AEC=${prefs.twoChannelMusicAecEnabled}/${prefs.labEndOfSpeechMs}ms]"
             ratings[label] = "✅ ĐÚNG"
             saveRatings()
             appendLog("✅ Đã đánh dấu: $label -> MIC NGON")
-            Toast.makeText(this, "Đã lưu: $label ✅ ĐÚNG", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã lưu: Mic cấu hình hiện tại ✅ ĐÚNG", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnLabMicFail.setOnClickListener {
-            val label = "Mic[${prefs.micPresetMode + 1}/${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "" }}/${prefs.micSensitivityPercent}%]"
+            val label = "Mic[${prefs.micPresetMode + 1}/${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "" }}/${prefs.micSensitivityPercent}%/DPDF=${prefs.labEnableDpdfNet}/DSP=${prefs.labEnableCarMicDsp}/AEC=${prefs.twoChannelMusicAecEnabled}/${prefs.labEndOfSpeechMs}ms]"
             ratings[label] = "❌ LỖI"
             saveRatings()
             appendLog("❌ Đã đánh dấu: $label -> MIC LỖI")
-            Toast.makeText(this, "Đã lưu: $label ❌ LỖI", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã lưu: Mic cấu hình hiện tại ❌ LỖI", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnLabTestYt.setOnClickListener {
@@ -272,14 +385,14 @@ class FeatureLabActivity : AppCompatActivity() {
                     .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Kiểm tra loa trợ lý Fadil trên đầu ô tô, nếu anh nghe rõ là loa hoạt động tốt ạ.")
                     .putExtra(ObdForegroundService.EXTRA_SPEAK_QUEUE, false)
             )
-            appendLog("🔊 Đã gửi lệnh đọc thử TTS ra loa xe.")
+            appendLog("🔊 Đã gửi lệnh đọc thử TTS (${prefs.ttsVoicePreset.name}) ra loa xe.")
         }
 
         binding.btnLabCheckPerms.setOnClickListener {
             val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true
             val accOk = OxproAccessibilityService.instance != null
-            val notifOk = (OxproNotificationListenerService.instance != null)
+            val notifOk = OxproNotificationListenerService.instance != null
             val report = "🛡️ Quyền: Mic=${if (micOk) "✅" else "❌"} | Overlay=${if (overlayOk) "✅" else "❌"} | Trợ năng=${if (accOk) "✅" else "❌"} | Thông báo=${if (notifOk) "✅" else "❌"}"
             appendLog(report)
             Toast.makeText(this, report, Toast.LENGTH_LONG).show()
@@ -295,13 +408,13 @@ class FeatureLabActivity : AppCompatActivity() {
         AlwaysOnVoiceWatcher.isMicTestModeActive = true
         binding.btnLabTestMic.text = "⏹ Dừng Test Mic"
         binding.tvLabMicLive.text = "🎤 Đang nghe trực tiếp... Anh nói thử 1 câu bất kỳ!"
-        appendLog("🎤 Bắt đầu Test Mic trực tiếp (Mức ${prefs.micPresetMode + 1}, Nguồn ${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "" }}, Độ nhạy ${prefs.micSensitivityPercent}%).")
+        appendLog("🎤 Bắt đầu Test Mic (Mức ${prefs.micPresetMode + 1}, Nguồn ${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "" }}, Nhạy ${prefs.micSensitivityPercent}%, Dứt câu ${prefs.labEndOfSpeechMs}ms, DPDF=${prefs.labEnableDpdfNet}, DSP=${prefs.labEnableCarMicDsp}, AEC=${prefs.twoChannelMusicAecEnabled}).")
 
         AlwaysOnVoiceWatcher.liveTestLevelListener = { _, rms, inSpeech ->
             mainHandler.post {
                 if (isMicTesting) {
                     val tag = if (inSpeech) "🟢 ĐANG BẮT GIỌNG" else "⚪ Đang chờ"
-                    binding.tvLabMicLive.text = "$tag | RMS=${rms.toInt()} | Độ nhạy=${prefs.micSensitivityPercent}%"
+                    binding.tvLabMicLive.text = "$tag | RMS=${rms.toInt()} | Nhạy=${prefs.micSensitivityPercent}% | Dứt=${prefs.labEndOfSpeechMs}ms"
                 }
             }
         }
@@ -328,8 +441,10 @@ class FeatureLabActivity : AppCompatActivity() {
     private fun buildGeminiReportText(): String {
         val sb = StringBuilder()
         sb.appendLine("BÁO CÁO KẾT QUẢ LAB TEST TRÊN ĐẦU OXPRO (Fadil-HUD-DNT v${BuildConfig.VERSION_NAME}):")
-        sb.appendLine("- Zing MP3 đang chọn: ${zingModeLabels.getOrElse(prefs.zingPlayMode) { "Cách ${prefs.zingPlayMode + 1}" }}")
-        sb.appendLine("- Mic đang chọn: ${micPresetLabels.getOrElse(prefs.micPresetMode) { "Mức ${prefs.micPresetMode + 1}" }} | Nguồn=${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "Tự động" }} | Độ nhạy=${prefs.micSensitivityPercent}% | Rảnh tay=${prefs.alwaysOnVoiceEnabled} | BargeIn=${prefs.bargeInPriorityListenEnabled}")
+        sb.appendLine("- Zing MP3: ${zingModeLabels.getOrElse(prefs.zingPlayMode) { "Cách ${prefs.zingPlayMode + 1}" }}")
+        sb.appendLine("- Mic: ${micPresetLabels.getOrElse(prefs.micPresetMode) { "Mức ${prefs.micPresetMode + 1}" }} | Nguồn=${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "Tự động" }} | Độ nhạy=${prefs.micSensitivityPercent}% | Chờ dứt câu=${prefs.labEndOfSpeechMs}ms")
+        sb.appendLine("- Lọc nâng cao: DPDFNet=${prefs.labEnableDpdfNet} | DSP/AGC2=${prefs.labEnableCarMicDsp} | AEC2Ch=${prefs.twoChannelMusicAecEnabled} | Rảnh tay=${prefs.alwaysOnVoiceEnabled} | BargeIn=${prefs.bargeInPriorityListenEnabled} | Trả lời khi có nhạc=${prefs.replyWhileMusicPlayingEnabled}")
+        sb.appendLine("- Hạ nhạc & Dẫn đường & TTS: TtsDuck=${prefs.ttsDuckMusicEnabled}(${prefs.ttsDuckMusicPercent}%) | VoiceDuck=${prefs.voiceDuckMusicEnabled}(${prefs.voiceDuckMusicPercent}%) | Bản đồ=${if (prefs.labPreferGoogleMaps) "Google Maps" else "Vietmap Live"} | Giọng=${prefs.ttsVoicePreset.name}")
         if (ratings.isNotEmpty()) {
             sb.appendLine("- Đánh dấu thực tế của chủ xe:")
             ratings.forEach { (k, v) -> sb.appendLine("  + $k => $v") }

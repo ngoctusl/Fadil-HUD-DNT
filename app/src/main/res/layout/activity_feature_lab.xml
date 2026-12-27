@@ -24,7 +24,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🧪 LAB TEST TÙY CHỌN CHỨC NĂNG"
+                android:text="🧪 LAB TEST TOÀN BỘ CHỨC NĂNG"
                 android:textColor="#F8FAFC"
                 android:textSize="17sp"
                 android:textStyle="bold" />
@@ -64,12 +64,12 @@
         android:layout_weight="1"
         android:orientation="horizontal">
 
-        <!-- CỘT TRÁI: Tùy chọn & Nút test -->
+        <!-- CỘT TRÁI: Toàn bộ tùy chọn & nút test -->
         <ScrollView
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="10dp"
-            android:layout_weight="1.35">
+            android:layout_weight="1.38">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -102,7 +102,7 @@
                             android:id="@+id/rgZingMode"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp">
+                            android:layout_marginTop="4dp">
 
                             <RadioButton
                                 android:id="@+id/rbZingMode0"
@@ -148,7 +148,7 @@
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="6dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
@@ -199,7 +199,7 @@
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
 
-                <!-- 2. MIC & NGUỒN THU ÂM -->
+                <!-- 2. MIC, NGUỒN THU ÂM & LỌC ỒN -->
                 <androidx.cardview.widget.CardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -239,7 +239,7 @@
                                 android:id="@+id/rbMicPreset1"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Mức 2 (Siêu nhạy xe yên tĩnh): Hạ ngưỡng thấp nhất cho mic lỗ kim OXPRO"
+                                android:text="Mức 2 (Siêu nhạy xe yên tĩnh): Hạ ngưỡng tối đa cho mic lỗ kim OXPRO"
                                 android:textColor="#E2E8F0"
                                 android:textSize="13sp" />
 
@@ -247,7 +247,7 @@
                                 android:id="@+id/rbMicPreset2"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Mức 3 (Chống ồn cao tốc / nhạc to): Nâng ngưỡng chặn tạp âm loa &amp; gầm"
+                                android:text="Mức 3 (Chống ồn cao tốc / nhạc to): Nâng ngưỡng chặn tạp âm"
                                 android:textColor="#E2E8F0"
                                 android:textSize="13sp" />
 
@@ -264,7 +264,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Nguồn Mic Android (thử đổi nếu mic đầu OXPRO bị im):"
+                            android:text="Nguồn Mic Android:"
                             android:textColor="#94A3B8"
                             android:textSize="12sp" />
 
@@ -278,7 +278,7 @@
                                 android:id="@+id/rbMicSrc0"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="10dp"
+                                android:layout_marginEnd="8dp"
                                 android:text="Tự động"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12sp" />
@@ -287,7 +287,7 @@
                                 android:id="@+id/rbMicSrc1"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="10dp"
+                                android:layout_marginEnd="8dp"
                                 android:text="VOICE_RECOG"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12sp" />
@@ -296,7 +296,7 @@
                                 android:id="@+id/rbMicSrc2"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="10dp"
+                                android:layout_marginEnd="8dp"
                                 android:text="VOICE_COMM"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12sp" />
@@ -313,13 +313,13 @@
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
+                            android:layout_marginTop="4dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
                             <TextView
                                 android:id="@+id/tvLabMicSens"
-                                android:layout_width="wrap_content"
+                                android:layout_width="135dp"
                                 android:layout_height="wrap_content"
                                 android:text="Độ nhạy Mic: 120%"
                                 android:textColor="#E2E8F0"
@@ -329,10 +329,33 @@
                                 android:id="@+id/sbLabMicSens"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
                                 android:layout_weight="1"
                                 android:max="250"
                                 android:progress="70" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvLabEndSilence"
+                                android:layout_width="135dp"
+                                android:layout_height="wrap_content"
+                                android:text="Chờ dứt câu: 700ms"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <SeekBar
+                                android:id="@+id/sbLabEndSilence"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:max="160"
+                                android:progress="30" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -356,6 +379,63 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="Ngắt lời (Barge-In)"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <!-- Tầng lọc ồn nâng cao (mặc định TẮT để giữ sạch v3.55.10) -->
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Tầng lọc nâng cao (bật thử A/B khi chạy cao tốc / nhạc to):"
+                            android:textColor="#94A3B8"
+                            android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <CheckBox
+                                android:id="@+id/cbLabDpdfNet"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Lọc AI DPDFNet"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <CheckBox
+                                android:id="@+id/cbLabCarMicDsp"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="DSP / AGC2"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <CheckBox
+                                android:id="@+id/cbLabTwoChAec"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Khử vọng 2 kênh (AEC)"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <CheckBox
+                                android:id="@+id/cbLabReplyDuringMusic"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Trả lời khi đang phát nhạc"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -410,7 +490,144 @@
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
 
-                <!-- 3. TEST NHANH CÁC CHỨC NĂNG KHÁC -->
+                <!-- 3. HẠ NHẠC (DUCKING), DẪN ĐƯỜNG & GIỌNG TTS -->
+                <androidx.cardview.widget.CardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    app:cardBackgroundColor="#131C31"
+                    app:cardCornerRadius="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="3. HẠ NHẠC (DUCKING), DẪN ĐƯỜNG &amp; GIỌNG TTS"
+                            android:textColor="#C084FC"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <CheckBox
+                                android:id="@+id/cbLabTtsDuck"
+                                android:layout_width="150dp"
+                                android:layout_height="wrap_content"
+                                android:text="Hạ nhạc khi TTS: 35%"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <SeekBar
+                                android:id="@+id/sbLabTtsDuck"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:max="100"
+                                android:progress="35" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <CheckBox
+                                android:id="@+id/cbLabVoiceDuck"
+                                android:layout_width="150dp"
+                                android:layout_height="wrap_content"
+                                android:text="Hạ nhạc khi Mic: 35%"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <SeekBar
+                                android:id="@+id/sbLabVoiceDuck"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:max="100"
+                                android:progress="35" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="10dp"
+                                android:text="Bản đồ ưu tiên:"
+                                android:textColor="#94A3B8"
+                                android:textSize="12sp" />
+
+                            <RadioGroup
+                                android:id="@+id/rgNavApp"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <RadioButton
+                                    android:id="@+id/rbNavVietmap"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="12dp"
+                                    android:text="Vietmap Live"
+                                    android:textColor="#E2E8F0"
+                                    android:textSize="12sp" />
+
+                                <RadioButton
+                                    android:id="@+id/rbNavGoogle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Google Maps"
+                                    android:textColor="#E2E8F0"
+                                    android:textSize="12sp" />
+                            </RadioGroup>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvLabTtsPreset"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Giọng đọc TTS: Mặc định"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabCycleTtsPreset"
+                                android:layout_width="wrap_content"
+                                android:layout_height="38dp"
+                                android:backgroundTint="#6D28D9"
+                                android:text="🗣️ Đổi giọng TTS"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
+
+                <!-- 4. TEST NHANH CÁC CHỨC NĂNG KHÁC -->
                 <androidx.cardview.widget.CardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -427,7 +644,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="3. TEST NHANH CÁC CHỨC NĂNG KHÁC (1 CHẠM)"
+                            android:text="4. TEST NHANH CÁC CHỨC NĂNG KHÁC (1 CHẠM)"
                             android:textColor="#FBBF24"
                             android:textSize="14sp"
                             android:textStyle="bold" />
