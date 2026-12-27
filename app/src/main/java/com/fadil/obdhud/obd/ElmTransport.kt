@@ -3,7 +3,13 @@ package com.fadil.obdhud.obd
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
 import android.app.PendingIntent
 import android.content.Context
@@ -21,6 +27,9 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 interface ElmTransport {
     val isConnected: Boolean
@@ -351,5 +360,265 @@ class UsbSerialElmTransport(private val context: Context) : ElmTransport {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "com.fadil.obdhud.USB_PERMISSION"
+    }
+}
+
+/**
+ * Kết nối Bluetooth Low Energy (BLE 4.0/5.0) cho các dongle OBD2 thế hệ mới:
+ * - Hỗ trợ Vgate iCar Pro BLE4.0 (FFF0/18F0), Veepeak OBDCheck BLE+, OBDLink CX, Konnwei HM-10 (FFE0), Nordic UART.
+ * - Tự thương lượng MTU 247, bật CCCD notify và tách gói ghi theo MTU để truyền lệnh ELM327 ổn định.
+ */
+class BluetoothBleTransport(
+    private val context: Context,
+    private val macAddress: String
+) : ElmTransport {
+
+    private var gatt: BluetoothGatt? = null
+    private var writeChar: BluetoothGattCharacteristic? = null
+    private var notifyChar: BluetoothGattCharacteristic? = null
+    @Volatile private var connectedState = false
+    @Volatile private var negotiatedChunkSize = 20
+    private val rxQueue = LinkedBlockingQueue<String>()
+
+    override val isConnected: Boolean
+        get() = connectedState && gatt != null && writeChar != null
+
+    @SuppressLint("MissingPermission")
+    override fun connect() {
+        close()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            throw IOException("Chưa cấp quyền Bluetooth — vui lòng cấp quyền trong Cài đặt")
+        }
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter: BluetoothAdapter = btManager?.adapter
+            ?: throw IOException("Thiết bị không hỗ trợ Bluetooth BLE")
+        if (!adapter.isEnabled) {
+            throw IOException("Bluetooth đang tắt")
+        }
+        val normalizedMac = macAddress.trim().uppercase()
+        if (!BluetoothAdapter.checkBluetoothAddress(normalizedMac)) {
+            throw IOException("Địa chỉ Bluetooth BLE không hợp lệ: $macAddress")
+        }
+        val device = adapter.getRemoteDevice(normalizedMac)
+        val readyLatch = CountDownLatch(1)
+        var connectError: String? = null
+
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    connectedState = false
+                    connectError = "Lỗi kết nối BLE GATT (mã $status)"
+                    readyLatch.countDown()
+                    return
+                }
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    runCatching { g.requestMtu(247) }
+                    runCatching { g.discoverServices() }
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    connectedState = false
+                    readyLatch.countDown()
+                }
+            }
+
+            override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS && mtu > 23) {
+                    negotiatedChunkSize = (mtu - 3).coerceIn(20, 240)
+                }
+            }
+
+            override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    connectError = "Không quét được dịch vụ BLE GATT"
+                    readyLatch.countDown()
+                    return
+                }
+                val pair = findElmCharacteristics(g)
+                if (pair == null) {
+                    connectError = "Thiết bị BLE này không có kênh OBD2 ELM327 tương thích"
+                    readyLatch.countDown()
+                    return
+                }
+                writeChar = pair.first
+                notifyChar = pair.second
+                val nChar = pair.second
+                g.setCharacteristicNotification(nChar, true)
+                val cccd = nChar.getDescriptor(CCCD_UUID)
+                if (cccd != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        @Suppress("DEPRECATION")
+                        g.writeDescriptor(cccd)
+                    }
+                } else {
+                    connectedState = true
+                    readyLatch.countDown()
+                }
+            }
+
+            override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                connectedState = (status == BluetoothGatt.GATT_SUCCESS)
+                if (!connectedState) connectError = "Không bật được thông báo BLE CCCD"
+                readyLatch.countDown()
+            }
+
+            override fun onCharacteristicChanged(
+                g: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                value: ByteArray
+            ) {
+                if (value.isNotEmpty()) {
+                    rxQueue.offer(String(value, Charsets.US_ASCII))
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            @Suppress("DEPRECATION")
+            override fun onCharacteristicChanged(
+                g: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic
+            ) {
+                val bytes = characteristic.value
+                if (bytes != null && bytes.isNotEmpty()) {
+                    rxQueue.offer(String(bytes, Charsets.US_ASCII))
+                }
+            }
+        }
+
+        val activeGatt = device.connectGatt(context.applicationContext, false, callback, BluetoothDevice.TRANSPORT_LE)
+            ?: throw IOException("Không mở được kết nối BLE GATT")
+        gatt = activeGatt
+
+        val ok = readyLatch.await(8, TimeUnit.SECONDS)
+        if (!ok || !connectedState || writeChar == null) {
+            close()
+            throw IOException(connectError ?: "Quá thời gian chờ kết nối OBD2 BLE 4.0")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun sendCommand(command: String, timeoutMs: Long): String {
+        val g = gatt ?: throw IOException("BLE OBD2 chưa kết nối")
+        val wChar = writeChar ?: throw IOException("BLE OBD2 chưa sẵn sàng ghi lệnh")
+        rxQueue.clear()
+
+        val payload = (command.trim() + "\r").toByteArray(Charsets.US_ASCII)
+        val writeType = if ((wChar.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        } else {
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        }
+
+        val chunkSize = negotiatedChunkSize.coerceAtLeast(20)
+        var offset = 0
+        while (offset < payload.size) {
+            val end = minOf(offset + chunkSize, payload.size)
+            val slice = payload.copyOfRange(offset, end)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeCharacteristic(wChar, slice, writeType)
+            } else {
+                @Suppress("DEPRECATION")
+                wChar.value = slice
+                wChar.writeType = writeType
+                @Suppress("DEPRECATION")
+                g.writeCharacteristic(wChar)
+            }
+            offset = end
+            if (offset < payload.size) {
+                runCatching { Thread.sleep(15) }
+            }
+        }
+
+        val sb = StringBuilder()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val rem = (deadline - System.currentTimeMillis()).coerceIn(20L, 150L)
+            val chunk = rxQueue.poll(rem, TimeUnit.MILLISECONDS)
+            if (chunk != null) {
+                sb.append(chunk)
+                if (sb.indexOf(">") >= 0 || sb.length >= 4096) break
+            }
+        }
+        if (sb.isEmpty()) {
+            throw IOException("Quá thời gian chờ phản hồi BLE ELM327")
+        }
+        return sb.toString()
+            .replace(">", "")
+            .replace("\r", "\n")
+            .trim()
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun close() {
+        connectedState = false
+        runCatching { gatt?.disconnect() }
+        runCatching { gatt?.close() }
+        gatt = null
+        writeChar = null
+        notifyChar = null
+        rxQueue.clear()
+    }
+
+    private fun findElmCharacteristics(g: BluetoothGatt): Pair<BluetoothGattCharacteristic, BluetoothGattCharacteristic>? {
+        for (profile in KNOWN_BLE_PROFILES) {
+            val svc = g.getService(profile.serviceUuid) ?: continue
+            val w = svc.getCharacteristic(profile.writeUuid)
+            val n = svc.getCharacteristic(profile.notifyUuid)
+            if (w != null && n != null) return w to n
+        }
+        // Dự phòng tự dò bất kỳ dịch vụ tùy biến nào có đồng thời characteristic ghi & notify
+        for (svc in g.services) {
+            val uuidStr = svc.uuid.toString().lowercase()
+            if (uuidStr.startsWith("00001800") || uuidStr.startsWith("00001801")) continue
+            var foundWrite: BluetoothGattCharacteristic? = null
+            var foundNotify: BluetoothGattCharacteristic? = null
+            for (ch in svc.characteristics) {
+                val p = ch.properties
+                if (foundWrite == null && ((p and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0 || (p and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0)) {
+                    foundWrite = ch
+                }
+                if (foundNotify == null && ((p and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 || (p and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0)) {
+                    foundNotify = ch
+                }
+            }
+            if (foundWrite != null && foundNotify != null) return foundWrite to foundNotify
+        }
+        return null
+    }
+
+    private data class BleProfileUuid(val serviceUuid: UUID, val writeUuid: UUID, val notifyUuid: UUID)
+
+    companion object {
+        private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private val KNOWN_BLE_PROFILES = listOf(
+            // Vgate iCar Pro BLE4.0 / Veepeak BLE / ELM327 BLE phổ biến nhất
+            BleProfileUuid(
+                UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb"),
+                UUID.fromString("0000fff2-0000-1000-8000-00805f9b34fb"),
+                UUID.fromString("0000fff1-0000-1000-8000-00805f9b34fb")
+            ),
+            // Vgate iCar Pro v2.3 / OBDLink CX / Carista
+            BleProfileUuid(
+                UUID.fromString("000018f0-0000-1000-8000-00805f9b34fb"),
+                UUID.fromString("00002af1-0000-1000-8000-00805f9b34fb"),
+                UUID.fromString("00002af0-0000-1000-8000-00805f9b34fb")
+            ),
+            // HM-10 / Konnwei BLE
+            BleProfileUuid(
+                UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb"),
+                UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb"),
+                UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
+            ),
+            // Nordic UART Service (NUS)
+            BleProfileUuid(
+                UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e"),
+                UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e"),
+                UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+            )
+        )
     }
 }

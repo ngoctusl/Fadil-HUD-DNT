@@ -127,6 +127,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun loadValues() {
         binding.rbBluetooth.isChecked = prefs.connectionMode == ConnectionMode.BLUETOOTH_SPP
+        binding.rbBle.isChecked = prefs.connectionMode == ConnectionMode.BLUETOOTH_BLE
         binding.rbWifi.isChecked = prefs.connectionMode == ConnectionMode.WIFI_TCP
         binding.rbUsb.isChecked = prefs.connectionMode == ConnectionMode.USB_SERIAL
         binding.tvSelectedBt.text = if (prefs.btDeviceAddress.isNotBlank()) {
@@ -798,6 +799,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun saveAllAndNotifyService() {
         prefs.connectionMode = when {
+            binding.rbBle.isChecked -> ConnectionMode.BLUETOOTH_BLE
             binding.rbUsb.isChecked -> ConnectionMode.USB_SERIAL
             binding.rbWifi.isChecked -> ConnectionMode.WIFI_TCP
             else -> ConnectionMode.BLUETOOTH_SPP

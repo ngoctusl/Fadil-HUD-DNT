@@ -2,6 +2,7 @@ package com.fadil.obdhud.data
 
 enum class ConnectionMode {
     BLUETOOTH_SPP,
+    BLUETOOTH_BLE,
     WIFI_TCP,
     USB_SERIAL
 }

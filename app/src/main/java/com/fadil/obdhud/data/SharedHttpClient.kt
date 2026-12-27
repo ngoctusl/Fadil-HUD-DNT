@@ -1,8 +1,11 @@
 package com.fadil.obdhud.data
 
+import android.content.Context
+import okhttp3.Cache
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -15,9 +18,25 @@ object SharedHttpClient {
 
     val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
+    @Volatile
+    private var httpCache: Cache? = null
+
+    fun initCache(context: Context) {
+        if (httpCache != null) return
+        synchronized(this) {
+            if (httpCache == null) {
+                runCatching {
+                    val dir = File(context.applicationContext.cacheDir, "fadil_http_cache")
+                    httpCache = Cache(dir, 10L * 1024L * 1024L)
+                }
+            }
+        }
+    }
+
     val baseClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .apply { httpCache?.let { cache(it) } }
             .connectTimeout(5_500L, TimeUnit.MILLISECONDS)
             .readTimeout(10_000L, TimeUnit.MILLISECONDS)
             .writeTimeout(10_000L, TimeUnit.MILLISECONDS)

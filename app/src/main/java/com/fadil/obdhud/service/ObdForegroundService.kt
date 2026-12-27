@@ -261,6 +261,7 @@ class ObdForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         isRunning = true
         prefs = PrefsManager(this)
         ttsEngine = TtsAlertEngine(this, prefs)

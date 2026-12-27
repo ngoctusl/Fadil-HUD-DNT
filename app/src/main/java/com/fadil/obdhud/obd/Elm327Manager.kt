@@ -63,7 +63,7 @@ class Elm327Manager(
         pollingJob = scope.launch {
             var reconnectDelayMs = 2000L
             while (isActive) {
-                if (prefs.connectionMode == ConnectionMode.BLUETOOTH_SPP && prefs.btDeviceAddress.isBlank()) {
+                if ((prefs.connectionMode == ConnectionMode.BLUETOOTH_SPP || prefs.connectionMode == ConnectionMode.BLUETOOTH_BLE) && prefs.btDeviceAddress.isBlank()) {
                     _connectionState.value = ConnectionState.DISCONNECTED
                     _statusDetail.value = "Chế độ OXPRO GPS (chưa chọn dongle OBD2)"
                     break
@@ -114,6 +114,15 @@ class Elm327Manager(
                 }
                 _statusDetail.value = "Kết nối Bluetooth ${prefs.btDeviceName.ifBlank { mac }}..."
                 BluetoothSppTransport(context, mac)
+            }
+            ConnectionMode.BLUETOOTH_BLE -> {
+                val mac = prefs.btDeviceAddress
+                if (mac.isBlank()) {
+                    _connectionState.value = ConnectionState.ERROR
+                    throw IOException("Chưa chọn dongle Bluetooth BLE trong Cài đặt")
+                }
+                _statusDetail.value = "Kết nối BLE 4.0 ${prefs.btDeviceName.ifBlank { mac }}..."
+                BluetoothBleTransport(context, mac)
             }
             ConnectionMode.WIFI_TCP -> {
                 _statusDetail.value = "Kết nối Wi-Fi ${prefs.wifiHost}:${prefs.wifiPort}..."
