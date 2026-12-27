@@ -3604,6 +3604,7 @@ object LocalVoiceCommandRouter {
                                             }
                                         })
                                     }
+                                    Unit
                                 } else {
                                     ctrl.transportControls.playFromSearch(cleanQuery, extras)
                                     mainHandler.postDelayed({
@@ -3613,6 +3614,7 @@ object LocalVoiceCommandRouter {
                                             ctrl.transportControls.play()
                                         }
                                     }, 1_800L)
+                                    Unit
                                 }
                             }.onFailure { onLog("❌ Lỗi MediaController: ${it.message}") }
                         }
