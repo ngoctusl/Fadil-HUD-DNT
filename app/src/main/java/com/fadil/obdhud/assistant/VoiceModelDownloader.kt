@@ -34,6 +34,8 @@ object VoiceModelDownloader {
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
     private const val GTCRN_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx"
+    private const val DPDFNET8_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/dpdfnet8.onnx"
     private const val DPDFNET4_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/dpdfnet4.onnx"
     private const val CAMPPLUS_URL =
@@ -45,6 +47,7 @@ object VoiceModelDownloader {
 
     private const val MIN_SILERO_BYTES = 1_000_000L
     private const val MIN_GTCRN_BYTES = 350_000L
+    private const val MIN_DPDFNET8_BYTES = 10_000_000L
     private const val MIN_DPDFNET4_BYTES = 7_500_000L
     private const val MIN_CAMPPLUS_BYTES = 20_000_000L
     private const val MIN_ASR_68M_ARCHIVE_BYTES = 45_000_000L
@@ -57,6 +60,7 @@ object VoiceModelDownloader {
     data class ModelStatus(
         val sileroReady: Boolean = false,
         val gtcrnReady: Boolean = false,
+        val dpdfNet8Ready: Boolean = false,
         val dpdfNet4Ready: Boolean = false,
         val camPlusReady: Boolean = false,
         val asrReady: Boolean = false,
@@ -66,7 +70,7 @@ object VoiceModelDownloader {
         val lastError: String = ""
     ) {
         val voiceIdReady: Boolean get() = sileroReady && camPlusReady
-        val allReady: Boolean get() = sileroReady && gtcrnReady && dpdfNet4Ready && camPlusReady && asr68mReady
+        val allReady: Boolean get() = sileroReady && gtcrnReady && (dpdfNet8Ready || dpdfNet4Ready) && camPlusReady && asr68mReady
     }
 
     private val _status = MutableStateFlow(ModelStatus())
@@ -78,6 +82,7 @@ object VoiceModelDownloader {
     fun modelDir(context: Context): File = File(context.filesDir, "voice_models").apply { mkdirs() }
     fun sileroFile(context: Context): File = File(modelDir(context), "silero_vad.onnx")
     fun gtcrnFile(context: Context): File = File(modelDir(context), "gtcrn_simple.onnx")
+    fun dpdfNet8File(context: Context): File = File(modelDir(context), "dpdfnet8.onnx")
     fun dpdfNet4File(context: Context): File = File(modelDir(context), "dpdfnet4.onnx")
     fun camPlusFile(context: Context): File = File(modelDir(context), "campplus_sv.onnx")
     fun viAsr68mDir(context: Context): File = File(modelDir(context), "vi_asr_68m").apply { mkdirs() }
@@ -113,24 +118,28 @@ object VoiceModelDownloader {
     fun refreshStatus(context: Context): ModelStatus {
         val sileroOk = isValidFile(sileroFile(context), MIN_SILERO_BYTES)
         val gtcrnOk = isValidFile(gtcrnFile(context), MIN_GTCRN_BYTES)
-        val dpdfOk = isValidFile(dpdfNet4File(context), MIN_DPDFNET4_BYTES)
+        val dpdf8Ok = isValidFile(dpdfNet8File(context), MIN_DPDFNET8_BYTES)
+        val dpdf4Ok = isValidFile(dpdfNet4File(context), MIN_DPDFNET4_BYTES)
+        val dpdfOk = dpdf8Ok || dpdf4Ok
         val camOk = isValidFile(camPlusFile(context), MIN_CAMPPLUS_BYTES)
         val asr68Ok = isViAsr68mReady(context)
         val asr30Ok = !asr68Ok && isViAsrLegacy30mReady(context)
         val asrAnyOk = asr68Ok || asr30Ok
         val cur = _status.value
-        val allOk = sileroOk && gtcrnOk && dpdfOk && camOk && asr68Ok
+        val allOk = sileroOk && gtcrnOk && dpdf8Ok && camOk && asr68Ok
         val updated = cur.copy(
             sileroReady = sileroOk,
             gtcrnReady = gtcrnOk,
-            dpdfNet4Ready = dpdfOk,
+            dpdfNet8Ready = dpdf8Ok,
+            dpdfNet4Ready = dpdf4Ok,
             camPlusReady = camOk,
             asrReady = asrAnyOk,
             asr68mReady = asr68Ok,
             lastError = if (allOk) "" else cur.lastError,
             progressText = when {
                 cur.downloading -> cur.progressText
-                allOk -> "Đang dùng bộ 5 AI mới nhất (Zipformer 68M + DPDFNet4 + GTCRN + Silero VAD + CAM++)"
+                allOk -> "Đang dùng bộ 5 AI tối đa (Zipformer 68M + DPDFNet8 + GTCRN + Silero VAD + CAM++)"
+                sileroOk && gtcrnOk && dpdfOk && camOk && asr68Ok -> "Đang dùng DPDFNet4 • Chờ mạng nâng cấp DPDFNet8 (13.9 MB)"
                 sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
                 asr68Ok && sileroOk && camOk && !gtcrnOk -> "Đã có Zipformer 68M + VAD + CAM++ • Chờ tải AI khử ồn GTCRN (0.5 MB)"
                 asr68Ok -> "Đã lên Zipformer Vi 68M • Chờ tải bổ sung GTCRN / Silero VAD / CAM++"
@@ -180,13 +189,21 @@ object VoiceModelDownloader {
                     if (!ok && errMsg.isBlank()) errMsg = "Không tải được AI khử ồn GTCRN (mạng yếu hoặc đứt kết nối)"
                     if (ok) onModelsUpdated()
                 }
-                if (!isValidFile(dpdfNet4File(appCtx), MIN_DPDFNET4_BYTES)) {
-                    _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn sâu DPDFNet4 (11 MB)...")
-                    val ok = downloadAtomic(DPDFNET4_URL, dpdfNet4File(appCtx), MIN_DPDFNET4_BYTES) { pct ->
-                        _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn sâu DPDFNet4: $pct%")
+                if (!isValidFile(dpdfNet8File(appCtx), MIN_DPDFNET8_BYTES)) {
+                    _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn tối đa DPDFNet8 (13.9 MB)...")
+                    val ok8 = downloadAtomic(DPDFNET8_URL, dpdfNet8File(appCtx), MIN_DPDFNET8_BYTES) { pct ->
+                        _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn DPDFNet8: $pct%")
                     }
-                    if (!ok && errMsg.isBlank()) errMsg = "Không tải được DPDFNet4 (mạng yếu hoặc đứt kết nối)"
-                    if (ok) onModelsUpdated()
+                    if (ok8) {
+                        onModelsUpdated()
+                    } else if (!isValidFile(dpdfNet4File(appCtx), MIN_DPDFNET4_BYTES)) {
+                        _status.value = _status.value.copy(downloading = true, progressText = "Dự phòng tải DPDFNet4 (11 MB)...")
+                        val ok4 = downloadAtomic(DPDFNET4_URL, dpdfNet4File(appCtx), MIN_DPDFNET4_BYTES) { pct ->
+                            _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn DPDFNet4: $pct%")
+                        }
+                        if (!ok4 && errMsg.isBlank()) errMsg = "Không tải được DPDFNet8/4 (mạng yếu hoặc đứt kết nối)"
+                        if (ok4) onModelsUpdated()
+                    }
                 }
                 if (!isValidFile(camPlusFile(appCtx), MIN_CAMPPLUS_BYTES)) {
                     _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI vân giọng CAM++ (28 MB)...")

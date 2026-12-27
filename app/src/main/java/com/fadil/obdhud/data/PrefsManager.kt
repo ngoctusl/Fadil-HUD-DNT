@@ -617,10 +617,20 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("two_channel_music_aec_enabled", true)
         set(value) = prefs.edit().putBoolean("two_channel_music_aec_enabled", value).apply()
 
-    /** Ưu tiên bộ lọc ồn sâu DPDFNet4 AI (2.84M tham số) thay cho GTCRN nhẹ khi xe chạy hoặc mở nhạc. */
+    /** Ưu tiên bộ lọc ồn sâu DPDFNet8/4 AI (3.54M tham số, 8 khối DPRNN) thay cho GTCRN nhẹ khi xe chạy hoặc mở nhạc. */
     var dpdfNetHeavyEnhancerEnabled: Boolean
         get() = prefs.getBoolean("dpdfnet_heavy_enhancer_enabled", true)
         set(value) = prefs.edit().putBoolean("dpdfnet_heavy_enhancer_enabled", value).apply()
+
+    /** Tự động khuếch đại giọng nói ở xa (WebRTC-style AGC2 + giới hạn mềm tanh chống vỡ tiếng). */
+    var adaptiveAgc2Enabled: Boolean
+        get() = prefs.getBoolean("adaptive_agc2_enabled", true)
+        set(value) = prefs.edit().putBoolean("adaptive_agc2_enabled", value).apply()
+
+    /** Tự động cứu hộ nhận dạng giọng nói bằng Cloud Whisper 809M (Groq) / Gemini Audio khi ồn hoặc mở nhạc lớn. */
+    var cloudWhisperRescueEnabled: Boolean
+        get() = prefs.getBoolean("cloud_whisper_rescue_enabled", true)
+        set(value) = prefs.edit().putBoolean("cloud_whisper_rescue_enabled", value).apply()
 
     /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
     var replyWhileMusicPlayingEnabled: Boolean

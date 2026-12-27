@@ -128,7 +128,12 @@ class AlwaysOnVoiceWatcher(
 
     private val sileroVad = SileroVadOnnx(VoiceModelDownloader.sileroFile(context))
     private val gtcrnEnhancer = GtcrnSpeechEnhancerOnnx(VoiceModelDownloader.gtcrnFile(context))
-    private val dpdfNetEnhancer = DpdfNetSpeechEnhancerOnnx(VoiceModelDownloader.dpdfNet4File(context))
+    private val dpdfNetEnhancer = DpdfNetSpeechEnhancerOnnx(
+        primaryModelFile = VoiceModelDownloader.dpdfNet8File(context),
+        fallbackModelFile = VoiceModelDownloader.dpdfNet4File(context),
+        attenuationLimitDb = 12.0f
+    )
+    private val carMicFrontEndDsp = CarMicFrontEndDsp()
     @Volatile private var forcePttRequestedMs: Long = 0L
     @Volatile private var forcePttActiveUntilMs: Long = 0L
 
@@ -551,16 +556,17 @@ class AlwaysOnVoiceWatcher(
                     val y = lpfB0 * yHp + lpfZ1
                     lpfZ1 = lpfB1 * yHp - lpfA1 * y + lpfZ2
                     lpfZ2 = lpfB2 * yHp - lpfA2 * y
-                    val scaled = y * sensMult
-                    val soft = if (kotlin.math.abs(scaled) > 22000f) {
-                        val sign = if (scaled >= 0f) 1f else -1f
-                        val over = (kotlin.math.abs(scaled) - 22000f) / 10767f
-                        sign * (22000f + 10767f * kotlin.math.tanh(over.toDouble()).toFloat())
-                    } else scaled
-                    val sample16 = soft.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                    speechBuf[i] = sample16
-                    cleanSpeechBuf[i] = sample16
+                    speechBuf[i] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                 }
+                carMicFrontEndDsp.processFrameInPlace(
+                    frame = speechBuf,
+                    length = read,
+                    sensMult = sensMult,
+                    noiseFloorRms = noiseFloor,
+                    musicActive = musicActive,
+                    agcEnabled = prefs.adaptiveAgc2Enabled
+                )
+                System.arraycopy(speechBuf, 0, cleanSpeechBuf, 0, read)
 
                 val rms = computeRms(speechBuf, read)
                 // Phát hiện Android/FYT tự tắt tiếng mic về 0 tuyệt đối khi chạy nền (~3.5s liên tục) -> tự khôi phục
@@ -571,7 +577,7 @@ class AlwaysOnVoiceWatcher(
                         val nowMs = System.currentTimeMillis()
                         if (nowMs - lastZeroRecoveryMs >= 2_500L) {
                             lastZeroRecoveryMs = nowMs
-                            audioSourceIdx = (audioSourceIdx + 1) % 3
+                            audioSourceIdx = (audioSourceIdx + 1) % 4
                             releaseRecorder()
                             resetCapture()
                             reportMicState(MicVisualState.DISCONNECTED)
@@ -1073,14 +1079,33 @@ class AlwaysOnVoiceWatcher(
                             if (asrPcm !== pcmSnapshot) {
                                 normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
                             }
-                            // Đa tầng thử lại (Multi-Pass ASR Retry): nếu lọc ồn sâu lỡ cắt quá tay giọng nhỏ -> thử lại tức thì trên luồng gốc/AEC!
+                            // Đa tầng thử lại (Multi-Pass ASR Retry):
+                            // Tầng 1: Zipformer 68M trên luồng lọc ồn sâu (DPDFNet8/4 hoặc GTCRN)
+                            var asrSourceTag = if (useDpdf) "${dpdfNetEnhancer.activeModelLabel} + 68M" else "Offline AI 68M"
                             var spokenText = zipformerAsr.transcribe(asrPcm, asrPcm.size)?.trim().orEmpty()
+                            // Tầng 2: Nếu lọc ồn sâu cắt quá tay -> thử lại tức thì trên luồng AEC/gốc
                             if (spokenText.length < 2 && asrPcm !== pcmSnapshot) {
                                 spokenText = zipformerAsr.transcribe(pcmSnapshot, capturedLen)?.trim().orEmpty()
+                                if (spokenText.length >= 2) asrSourceTag = "Offline AI 68M (AEC)"
+                            }
+                            // Tầng 3: Cứu hộ siêu nhận dạng Cloud Whisper 809M (Groq) / Gemini Audio khi xe ồn hoặc mở nhạc làm offline đọc thiếu/rỗng
+                            val offlineWordCount = spokenText.split(REGEX_WHITESPACE).count { it.isNotBlank() }
+                            val shouldTryCloudRescue = CloudWhisperAsrRescue.isAvailable(appContext) && (
+                                spokenText.length < 2 ||
+                                ((wasMusicPlaying || drivingSnapshot) && (spokenText.length < 4 || offlineWordCount < 2))
+                            )
+                            if (shouldTryCloudRescue) {
+                                val cloudInput = if (asrPcm !== pcmSnapshot && spokenText.length < 2) asrPcm else pcmSnapshot
+                                val rescued = CloudWhisperAsrRescue.transcribePcm(appContext, cloudInput, cloudInput.size)
+                                    ?: if (cloudInput !== pcmSnapshot) CloudWhisperAsrRescue.transcribePcm(appContext, pcmSnapshot, capturedLen) else null
+                                if (rescued != null && rescued.first.length >= spokenText.length) {
+                                    spokenText = rescued.first
+                                    asrSourceTag = rescued.second
+                                }
                             }
                             if (isMicTestModeActive) {
                                 if (spokenText.isNotBlank()) {
-                                    liveTestTranscriptListener?.invoke(spokenText, "Offline AI 68M")
+                                    liveTestTranscriptListener?.invoke(spokenText, asrSourceTag)
                                 } else if (voicedTotal >= MIN_VOICED_FRAMES) {
                                     liveTestTranscriptListener?.invoke("(Có tiếng nhưng chưa rõ chữ — thử kéo tăng độ nhạy Mic lên)", "Chưa rõ")
                                 }

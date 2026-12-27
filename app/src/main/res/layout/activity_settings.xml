@@ -289,7 +289,23 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="Lọc ồn sâu DPDFNet4 AI (2.8M tham số — tách tiếng lốp/gió/nhạc mạnh nhất)"
+                        android:text="Lọc ồn AI tối đa DPDFNet8 (3.54M tham số, 8 tầng DPRNN — tách nhạc/lốp mạnh nhất)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+                    <Switch
+                        android:id="@+id/swAdaptiveAgc2"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Tự khuếch đại giọng nói xa (AGC2 + chống vỡ tiếng khi mở nhạc)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+                    <Switch
+                        android:id="@+id/swCloudWhisperRescue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Siêu nhận dạng Cloud Whisper 809M (Groq/Gemini) cứu hộ khi ồn/mở nhạc"
                         android:textColor="@color/text_primary"
                         android:textSize="12.5sp" />
                 </LinearLayout>

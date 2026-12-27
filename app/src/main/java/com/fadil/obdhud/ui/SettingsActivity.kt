@@ -274,6 +274,8 @@ class SettingsActivity : AppCompatActivity() {
         suppressMusicAecSwitchCallback = false
         updateMusicAecStatusUi()
         binding.swDpdfNetHeavyEnhancer.isChecked = prefs.dpdfNetHeavyEnhancerEnabled
+        binding.swAdaptiveAgc2.isChecked = prefs.adaptiveAgc2Enabled
+        binding.swCloudWhisperRescue.isChecked = prefs.cloudWhisperRescueEnabled
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
@@ -678,6 +680,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.swDpdfNetHeavyEnhancer.setOnCheckedChangeListener { _, isChecked ->
             prefs.dpdfNetHeavyEnhancerEnabled = isChecked
         }
+        binding.swAdaptiveAgc2.setOnCheckedChangeListener { _, isChecked ->
+            prefs.adaptiveAgc2Enabled = isChecked
+        }
+        binding.swCloudWhisperRescue.setOnCheckedChangeListener { _, isChecked ->
+            prefs.cloudWhisperRescueEnabled = isChecked
+        }
 
         binding.btnTestTts.setOnClickListener {
             persistTtsControls()
@@ -1050,12 +1058,12 @@ class SettingsActivity : AppCompatActivity() {
             else -> "❌ Chưa tải nhận diện giọng"
         }
         val gtcrnLabel = if (st.gtcrnReady) "✅ GTCRN" else "❌ GTCRN"
-        val dpdfLabel = if (st.dpdfNet4Ready) "✅ DPDFNet4" else "❌ DPDFNet4"
+        val dpdfLabel = when { st.dpdfNet8Ready -> "✅ DPDFNet8"; st.dpdfNet4Ready -> "✅ DPDFNet4"; else -> "❌ DPDFNet8" }
         val vadLabel = if (st.sileroReady) "✅ VAD" else "❌ VAD"
         val camLabel = if (st.camPlusReady) "✅ CAM++" else "❌ CAM++"
         val detail = when {
             st.downloading && st.progressText.isNotBlank() -> "⏳ ${st.progressText}"
-            st.allReady -> "✅ AI Giọng nói: Đang dùng bộ 5 AI mới nhất (Zipformer 68M • DPDFNet4 • GTCRN • VAD • CAM++)"
+            st.allReady -> "✅ AI Giọng nói: Đang dùng bộ 5 AI tối đa (Zipformer 68M • ${if (st.dpdfNet8Ready) "DPDFNet8" else "DPDFNet4"} • GTCRN • VAD • CAM++)"
             st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
             else -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel"
         }

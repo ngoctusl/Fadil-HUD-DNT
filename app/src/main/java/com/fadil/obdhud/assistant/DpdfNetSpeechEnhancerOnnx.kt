@@ -8,23 +8,29 @@ import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Bộ lọc khử tạp âm giọng nói AI chuyên sâu DPDFNet4 16kHz (Ceva-IP / k2-fsa/sherpa-onnx, 2.84M tham số, ~11.1 MB).
- * - Kế thừa DeepFilterNet2 + các khối Dual-Path RNN (DPRNN) xuyên thời gian & xuyên dải tần:
- *   tách giọng người khỏi tiếng ù lốp cao tốc, tiếng gió đèo, quạt điều hòa và nhạc nền mạnh hơn rõ rệt so với GTCRN (536 KB).
+ * Bộ lọc khử tạp âm giọng nói AI hạng nặng DPDFNet8 / DPDFNet4 16kHz (Ceva-IP / k2-fsa/sherpa-onnx):
+ * - Ưu tiên mô hình mạnh nhất **DPDFNet8** (8 khối Dual-Path RNN, 3.54M tham số, 4.37 GMACs, ~13.9 MB),
+ *   tự dự phòng xuống **DPDFNet4** (2.84M tham số, ~11.1 MB) nếu máy chưa kịp tải bản 8.
+ * - Tích hợp chuẩn trộn giới hạn suy hao (`attenuationLimitDb = 12 dB`, khuyến nghị chính thức từ sherpa-onnx)
+ *   giúp triệt tiêu nhạc nền/tiếng lốp mạnh nhưng KHÔNG làm mất phụ âm s/x/ch/tr hay thanh điệu tiếng Việt.
  * - Tự đọc metadata ONNX (`n_fft`, `hop_length`, `win_len`, `win_type`) và tự ánh xạ toàn bộ các tensor trạng thái
- *   (cache/state) qua `session.inputInfo` / `session.outputInfo` -> tương thích 100% với `dpdfnet_baseline.onnx`,
- *   `dpdfnet2.onnx`, `dpdfnet4.onnx` và `dpdfnet8.onnx`.
- * - Chạy hậu kỳ theo câu trên luồng nền (không chặn AudioRecord), có ngân sách thời gian 1.2s và tự dự phòng về GTCRN nếu quá tải.
+ *   (cache/state) qua `session.inputInfo` / `session.outputInfo`.
+ * - Chạy hậu kỳ theo câu trên luồng nền (không chặn AudioRecord), có ngân sách thời gian 2.0s.
  */
-class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
+class DpdfNetSpeechEnhancerOnnx(
+    private val primaryModelFile: File,
+    private val fallbackModelFile: File? = null,
+    private val attenuationLimitDb: Float = 12.0f
+) {
 
     companion object {
         private const val MAX_ENHANCE_SAMPLES = 96_000 // Tối đa 6 giây @ 16kHz
-        private const val MAX_ENHANCE_MS = 1_200L
+        private const val MAX_ENHANCE_MS = 2_000L
         private const val MIN_MODEL_BYTES = 7_500_000L
     }
 
@@ -37,6 +43,7 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
 
     private var env: OrtEnvironment? = null
     private var session: OrtSession? = null
+    private var loadedModelFile: File? = null
 
     private var nFft: Int = 320
     private var hopLen: Int = 160
@@ -48,17 +55,36 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
     private var specInputName: String = "spec"
     private var specOutputName: String = "enh"
     private var specInputShape: LongArray = longArrayOf(1L, 1L, 161L, 2L)
-    private var channelFirstSpec: Boolean = false // true nếu shape dạng [1, 2, F] hoặc [1, 2, F, 1]
+    private var channelFirstSpec: Boolean = false
     private var cacheSlots: List<CacheSlot> = emptyList()
 
     @Volatile
     var isReady: Boolean = false
         private set
 
+    @Volatile
+    var activeModelLabel: String = "DPDFNet"
+        private set
+
+    private fun pickBestModelFile(): File? {
+        if (primaryModelFile.exists() && primaryModelFile.length() >= MIN_MODEL_BYTES) {
+            return primaryModelFile
+        }
+        val fb = fallbackModelFile
+        if (fb != null && fb.exists() && fb.length() >= MIN_MODEL_BYTES) {
+            return fb
+        }
+        return null
+    }
+
     @Synchronized
     fun init(): Boolean {
-        if (isReady) return true
-        if (!modelFile.exists() || modelFile.length() < MIN_MODEL_BYTES) return false
+        val candidate = pickBestModelFile() ?: return false
+        if (isReady && loadedModelFile?.absolutePath == candidate.absolutePath) return true
+        // Nếu vừa tải xong model nặng hơn (DPDFNet8) -> đóng phiên cũ (DPDFNet4) để nâng cấp nóng
+        if (isReady) {
+            close()
+        }
         return runCatching {
             val ortEnv = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
@@ -67,10 +93,9 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                 setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             }
-            val ortSession = ortEnv.createSession(modelFile.absolutePath, opts)
+            val ortSession = ortEnv.createSession(candidate.absolutePath, opts)
             val meta = runCatching { ortSession.metadata.customMetadata }.getOrDefault(emptyMap())
 
-            // 1) Đọc tham số STFT từ metadata ONNX (mặc định chuẩn DPDFNet 16kHz: n_fft=320, hop=160, cửa sổ Vorbis/sqrt-Hann)
             val inputInfoMap = ortSession.inputInfo
             val outputInfoMap = ortSession.outputInfo
             val inputNames = inputInfoMap.keys.toList()
@@ -80,7 +105,6 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                 return false
             }
 
-            // Tìm tensor phổ đầu vào (thường là input đầu tiên hoặc có tên spec/mix/input)
             val chosenSpecIn = inputNames.firstOrNull { n ->
                 val l = n.lowercase()
                 l.contains("spec") || l.contains("mix") || l.contains("input") || l == "x"
@@ -97,7 +121,6 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                 if (d <= 0L) 1L else d
             }
 
-            // Suy ra số bin tần số từ tensor shape hoặc metadata
             val metaNfft = meta["n_fft"]?.toIntOrNull() ?: meta["win_len"]?.toIntOrNull()
             val inferredBins = resolvedShape.firstOrNull { it > 4L }?.toInt()
             val detectedFft = when {
@@ -110,11 +133,9 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
             val detectedBins = detectedFft / 2 + 1
             val winType = meta["win_type"]?.lowercase().orEmpty()
 
-            // Kiểm tra bố cục [1, 2, F] vs [1, 1, F, 2] / [1, F, 1, 2]
             val lastDimIs2 = resolvedShape.lastOrNull() == 2L
             val chFirst = !lastDimIs2 && resolvedShape.any { it == 2L }
 
-            // Khớp toàn bộ tensor trạng thái ẩn (cache/state) theo thứ tự còn lại
             val stateIns = inputNames.filter { it != chosenSpecIn }
             val stateOuts = outputNames.filter { it != chosenSpecOut }
             val slots = mutableListOf<CacheSlot>()
@@ -125,7 +146,7 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                 val s = LongArray(ti.shape.size) { d -> if (ti.shape[d] <= 0L) 1L else ti.shape[d] }
                 var total = 1L
                 for (dim in s) total *= dim
-                if (total <= 0L || total > 4_000_000L) continue
+                if (total <= 0L || total > 6_000_000L) continue
                 slots.add(CacheSlot(inName, outName, s, FloatArray(total.toInt())))
             }
 
@@ -141,6 +162,8 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
 
             env = ortEnv
             session = ortSession
+            loadedModelFile = candidate
+            activeModelLabel = if (candidate.name.contains("8")) "DPDFNet8" else "DPDFNet4"
             isReady = true
             true
         }.getOrElse {
@@ -150,7 +173,6 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
     }
 
     private fun buildWindowAndDftTables(n: Int, winType: String) {
-        // Cửa sổ Vorbis hoặc sqrt-Hann (cả hai đều đảm bảo COLA = 1.0 khi overlap 50%!)
         window = FloatArray(n) { i ->
             if (winType.contains("vorbis")) {
                 val s = sin(PI * (i + 0.5) / n)
@@ -170,8 +192,8 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
     }
 
     /**
-     * Khử ồn sâu 1 đoạn PCM 16-bit 16kHz bằng DPDFNet4.
-     * Trả về bản gốc ngay lập tức nếu model chưa sẵn sàng, quá ngắn, hoặc vượt ngân sách 1.2s.
+     * Khử ồn sâu 1 đoạn PCM 16-bit 16kHz bằng DPDFNet8/4 có trộn giới hạn suy hao (`attenuationLimitDb`).
+     * Trả về bản gốc ngay lập tức nếu model chưa sẵn sàng, quá ngắn, hoặc vượt ngân sách 2.0s.
      */
     @Synchronized
     fun enhanceUtterance(pcm: ShortArray, length: Int = pcm.size): ShortArray {
@@ -201,13 +223,20 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
             val frameBuf = FloatArray(nFft)
             val invN = 1f / nFft
 
+            // Hệ số trộn giới hạn suy hao chuẩn sherpa-onnx: noisyWeight = 10^(-L / 20)
+            val noisyWeight = if (attenuationLimitDb > 0f && attenuationLimitDb < 100f) {
+                10.0.pow((-attenuationLimitDb / 20.0)).toFloat().coerceIn(0f, 0.45f)
+            } else {
+                0f
+            }
+            val enhWeight = 1f - noisyWeight
+
             var pos = 0
             while (pos + nFft <= paddedLen) {
                 if (System.currentTimeMillis() > deadlineMs) {
                     return if (n == pcm.size) pcm else pcm.copyOf(n)
                 }
 
-                // 1) Windowed forward Real-to-Complex DFT (chính xác cho mọi nFft, kể cả 320 hoặc 512)
                 for (i in 0 until nFft) {
                     frameBuf[i] = inFloat[pos + i] * window[i]
                 }
@@ -230,7 +259,6 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                     }
                 }
 
-                // 2) Chạy suy luận 1 khung DPDFNet4 ONNX
                 val inputs = HashMap<String, OnnxTensor>(1 + cacheSlots.size)
                 val createdTensors = ArrayList<OnnxTensor>(1 + cacheSlots.size)
                 try {
@@ -261,7 +289,6 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                                 outIm[k] = enhArr.getOrElse(k * 2 + 1) { 0f }
                             }
                         }
-                        // Cập nhật trạng thái ẩn cho khung kế tiếp
                         for (slot in cacheSlots) {
                             val outOpt = res.get(slot.outputName)
                             if (outOpt.isPresent) {
@@ -277,7 +304,6 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                     for (t in createdTensors) runCatching { t.close() }
                 }
 
-                // 3) Inverse Complex-to-Real DFT + Overlap-Add
                 for (i in 0 until nFft) {
                     var sum = outRe[0] * cosMatrix[0][i]
                     for (k in 1 until freqBins - 1) {
@@ -291,16 +317,20 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
                 pos += hopLen
             }
 
-            // 4) Chuẩn hóa COLA & kiểm tra an toàn chống đầu ra rỗng/NaN
             val result = ShortArray(n)
             var energySum = 0.0
             for (i in 0 until n) {
                 val denom = normBuf[pad + i].coerceAtLeast(1e-4f)
-                val v = outFloat[pad + i] / denom
-                if (!v.isFinite()) {
+                val enhanced = outFloat[pad + i] / denom
+                if (!enhanced.isFinite()) {
                     return if (n == pcm.size) pcm else pcm.copyOf(n)
                 }
-                val s = (v * 32767.0f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                val blended = if (noisyWeight > 0f) {
+                    enhanced * enhWeight + inFloat[pad + i] * noisyWeight
+                } else {
+                    enhanced
+                }
+                val s = (blended * 32767.0f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 result[i] = s.toShort()
                 energySum += s.toDouble() * s.toDouble()
             }
@@ -316,6 +346,7 @@ class DpdfNetSpeechEnhancerOnnx(private val modelFile: File) {
     @Synchronized
     fun close() {
         isReady = false
+        loadedModelFile = null
         runCatching { session?.close() }
         session = null
         env = null
