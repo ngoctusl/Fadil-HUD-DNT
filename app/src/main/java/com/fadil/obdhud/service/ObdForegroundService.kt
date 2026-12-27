@@ -827,6 +827,11 @@ class ObdForegroundService : Service() {
             ACTION_RECONNECT -> {
                 if (!demoSimulator.isRunning) elmManager.reconnectNow()
             }
+            ACTION_RELOAD_VOICE_MODELS -> {
+                if (::alwaysOnVoiceWatcher.isInitialized) {
+                    alwaysOnVoiceWatcher.reloadOnnxModels()
+                }
+            }
             ACTION_TEST_TTS -> {
                 ttsEngine.applyVoiceSettings()
                 val name = prefs.resolveActiveOwnerName(this)
@@ -1205,6 +1210,7 @@ class ObdForegroundService : Service() {
         const val ACTION_SHOW_OVERLAY = "com.fadil.obdhud.ACTION_SHOW_OVERLAY"
         const val ACTION_REFRESH_PREFS = "com.fadil.obdhud.ACTION_REFRESH_PREFS"
         const val ACTION_RECONNECT = "com.fadil.obdhud.ACTION_RECONNECT"
+        const val ACTION_RELOAD_VOICE_MODELS = "com.fadil.obdhud.ACTION_RELOAD_VOICE_MODELS"
         const val ACTION_TEST_TTS = "com.fadil.obdhud.ACTION_TEST_TTS"
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
         const val ACTION_VOICE_LISTEN = "com.fadil.obdhud.ACTION_VOICE_LISTEN"

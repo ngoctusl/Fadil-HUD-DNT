@@ -130,11 +130,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.rbBle.isChecked = prefs.connectionMode == ConnectionMode.BLUETOOTH_BLE
         binding.rbWifi.isChecked = prefs.connectionMode == ConnectionMode.WIFI_TCP
         binding.rbUsb.isChecked = prefs.connectionMode == ConnectionMode.USB_SERIAL
-        binding.tvSelectedBt.text = if (prefs.btDeviceAddress.isNotBlank()) {
-            "${prefs.btDeviceName} (${prefs.btDeviceAddress})"
-        } else {
-            "Chưa chọn dongle ELM327"
-        }
+        updateConnectionModeHint()
         binding.etWifiHost.setText(prefs.wifiHost)
         binding.etWifiPort.setText(prefs.wifiPort.toString())
         binding.spProtocol.setSelection(ObdProtocol.entries.indexOf(prefs.obdProtocol).coerceAtLeast(0))
@@ -434,20 +430,24 @@ class SettingsActivity : AppCompatActivity() {
             val cur = VoiceModelDownloader.refreshStatus(this)
             if (cur.allReady) {
                 renderVoiceAiModelStatus(cur)
-                Toast.makeText(this, "✅ Đang dùng bản AI mới nhất (Zipformer 68M • 70.000h) rồi!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "✅ Đang dùng bộ 4 AI mới nhất (Zipformer 68M • GTCRN • VAD • CAM++) rồi!", Toast.LENGTH_SHORT).show()
             } else {
-                val startMsg = if (cur.asr68mReady) {
-                    "Đang tải bổ sung mô-đun VAD / CAM++..."
-                } else {
-                    "Đang tải gói AI giọng nói Zipformer 68M (~60 MB)..."
+                val startMsg = when {
+                    cur.asr68mReady && cur.sileroReady && cur.camPlusReady && !cur.gtcrnReady ->
+                        "Đang tải AI khử ồn khoang lái GTCRN (0.5 MB)..."
+                    cur.asr68mReady ->
+                        "Đang tải bổ sung mô-đun GTCRN / VAD / CAM++..."
+                    else ->
+                        "Đang tải gói AI giọng nói Zipformer 68M + GTCRN (~61 MB)..."
                 }
                 Toast.makeText(this, startMsg, Toast.LENGTH_LONG).show()
                 VoiceModelDownloader.ensureModelsAsync(this, lifecycleScope) {
+                    notifyServiceReloadVoiceModels()
                     runOnUiThread {
                         val refreshed = VoiceModelDownloader.refreshStatus(this)
                         renderVoiceAiModelStatus(refreshed)
                         if (refreshed.allReady) {
-                            Toast.makeText(this, "✅ Đã nâng cấp lên bản AI mới nhất (Zipformer 68M • 70.000h)!", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "✅ Đã nâng cấp đầy đủ bộ 4 AI mới nhất (Zipformer 68M • GTCRN • VAD • CAM++)!", Toast.LENGTH_LONG).show()
                         } else if (refreshed.lastError.isNotBlank()) {
                             Toast.makeText(this, "⚠️ ${refreshed.lastError}", Toast.LENGTH_LONG).show()
                         }
@@ -534,6 +534,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnToggleAdvAlert.text = if (show) "Ẩn nâng cao ▴" else "Ngưỡng nâng cao ▾"
         }
         binding.btnPickBtDevice.setOnClickListener { showPairedBluetoothPicker() }
+        listOf(binding.rbBluetooth, binding.rbBle, binding.rbWifi, binding.rbUsb).forEach { rb -> rb.setOnCheckedChangeListener { _, isChecked -> if (isChecked) updateConnectionModeHint() } }
         binding.spTtsVoiceStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (!ttsSpinnerInitialized) {
@@ -919,19 +920,46 @@ class SettingsActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun updateConnectionModeHint() {
+        binding.tvSelectedBt.text = when {
+            binding.rbUsb.isChecked -> "🔌 Cắm cáp OBD2 USB OTG (FTDI / CH340 / CP2102) — tự nhận khi Lưu"
+            binding.rbWifi.isChecked -> "📶 Dùng Wi-Fi ELM327 (${binding.etWifiHost.text.toString().ifBlank { prefs.wifiHost }}:${binding.etWifiPort.text.toString().ifBlank { prefs.wifiPort.toString() }})"
+            prefs.btDeviceAddress.isNotBlank() -> {
+                val modeTag = if (binding.rbBle.isChecked) "BLE 4.0" else "BT SPP"
+                "[$modeTag] ${prefs.btDeviceName} (${prefs.btDeviceAddress})"
+            }
+            binding.rbBle.isChecked -> "Chưa chọn dongle BLE 4.0 (Vgate iCar Pro BLE / Veepeak / OBDLink CX)"
+            else -> "Chưa chọn dongle ELM327"
+        }
+        val needBtPicker = binding.rbBluetooth.isChecked || binding.rbBle.isChecked
+        binding.btnPickBtDevice.isEnabled = needBtPicker
+        binding.btnPickBtDevice.alpha = if (needBtPicker) 1.0f else 0.5f
+    }
+
+    private fun notifyServiceReloadVoiceModels() {
+        if (!ObdForegroundService.isRunning) return
+        runCatching {
+            startService(
+                Intent(this, ObdForegroundService::class.java)
+                    .setAction(ObdForegroundService.ACTION_RELOAD_VOICE_MODELS)
+            )
+        }
+    }
+
     private fun renderVoiceAiModelStatus(st: VoiceModelDownloader.ModelStatus) {
         val asrLabel = when {
             st.asr68mReady -> "✅ Zipformer 68M (70.000h)"
             st.asrReady -> "⚠️ Bản cũ 30M (chưa lên 68M)"
             else -> "❌ Chưa tải nhận diện giọng"
         }
+        val gtcrnLabel = if (st.gtcrnReady) "✅ GTCRN" else "❌ GTCRN"
         val vadLabel = if (st.sileroReady) "✅ VAD" else "❌ VAD"
         val camLabel = if (st.camPlusReady) "✅ CAM++" else "❌ CAM++"
         val detail = when {
             st.downloading && st.progressText.isNotBlank() -> "⏳ ${st.progressText}"
-            st.allReady -> "✅ AI Giọng nói: Đang dùng bản mới nhất (Zipformer 68M • 70.000h • VAD • CAM++)"
-            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
-            else -> "🧠 AI Giọng nói: $asrLabel • $vadLabel • $camLabel"
+            st.allReady -> "✅ AI Giọng nói: Đang dùng bản mới nhất (Zipformer 68M • GTCRN • VAD • CAM++)"
+            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $gtcrnLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
+            else -> "🧠 AI Giọng nói: $asrLabel • $gtcrnLabel • $vadLabel • $camLabel"
         }
         binding.tvVoiceAiModelStatus.text = detail
         binding.tvVoiceAiModelStatus.setTextColor(
@@ -946,7 +974,8 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnDownloadVoiceAi.isEnabled = !st.downloading
             binding.btnDownloadVoiceAi.text = when {
                 st.downloading -> "⏳ Đang tải..."
-                st.asr68mReady -> "⬇️ Tải VAD/CAM++"
+                st.asr68mReady && st.sileroReady && st.camPlusReady && !st.gtcrnReady -> "⬇️ Tải AI khử ồn GTCRN"
+                st.asr68mReady -> "⬇️ Tải GTCRN/VAD/CAM++"
                 st.asrReady -> "⬆️ Nâng lên 68M"
                 else -> "⬇️ Tải AI 68M"
             }
@@ -1033,18 +1062,20 @@ class SettingsActivity : AppCompatActivity() {
 
         if (!aiStatus.allReady) {
             val btnLabel = when {
-                aiStatus.asr68mReady -> "⬇️ Tải thêm VAD/CAM++"
+                aiStatus.asr68mReady && aiStatus.sileroReady && aiStatus.camPlusReady && !aiStatus.gtcrnReady -> "⬇️ Tải AI khử ồn GTCRN"
+                aiStatus.asr68mReady -> "⬇️ Tải GTCRN/VAD/CAM++"
                 aiStatus.asrReady -> "⬆️ Nâng cấp AI 68M"
                 else -> "⬇️ Tải AI 68M"
             }
             builder.setNeutralButton(btnLabel) { _, _ ->
-                Toast.makeText(this, "Đang tải ngầm gói AI ONNX mới nhất (~60 MB)...", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Đang tải ngầm gói AI ONNX mới nhất...", Toast.LENGTH_LONG).show()
                 VoiceModelDownloader.ensureModelsAsync(this, lifecycleScope) {
+                    notifyServiceReloadVoiceModels()
                     runOnUiThread {
                         val refreshed = VoiceModelDownloader.refreshStatus(this)
                         renderVoiceAiModelStatus(refreshed)
                         if (refreshed.allReady) {
-                            Toast.makeText(this, "✅ Đã cập nhật bản AI 68M mới nhất!", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "✅ Đã cập nhật bộ 4 AI mới nhất (Zipformer 68M • GTCRN • VAD • CAM++)!", Toast.LENGTH_LONG).show()
                         } else if (refreshed.lastError.isNotBlank()) {
                             Toast.makeText(this, "⚠️ ${refreshed.lastError}", Toast.LENGTH_LONG).show()
                         }

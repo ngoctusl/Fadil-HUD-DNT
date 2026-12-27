@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         prefs = PrefsManager(this)
 
         // Kiểm tra chế độ chạy ngầm TRƯỚC setContentView() để không bao giờ nháy hay hiện full giao diện

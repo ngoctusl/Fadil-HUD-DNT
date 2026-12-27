@@ -125,10 +125,11 @@ object VoiceModelDownloader {
                 cur.downloading -> cur.progressText
                 allOk -> "Đang dùng bộ 4 AI mới nhất (Zipformer Vi 68M + GTCRN khử ồn + Silero VAD + CAM++)"
                 sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
-                asr68Ok -> "Đã lên Zipformer Vi 68M • Chờ tải bổ sung Silero VAD / CAM++"
+                asr68Ok && sileroOk && camOk && !gtcrnOk -> "Đã có Zipformer 68M + VAD + CAM++ • Chờ tải AI khử ồn GTCRN (0.5 MB)"
+                asr68Ok -> "Đã lên Zipformer Vi 68M • Chờ tải bổ sung GTCRN / Silero VAD / CAM++"
                 sileroOk && camOk -> "Đã có Silero VAD + CAM++ • Chờ mạng tải Zipformer Vi 68M (~60 MB)"
-                sileroOk -> "Đã có Silero VAD • Chờ mạng tải CAM++ & Zipformer Vi 68M"
-                else -> "Đang dùng DSP nhẹ • Tự tải bộ 3 AI ONNX bản 68M (~90 MB) khi có mạng"
+                sileroOk -> "Đã có Silero VAD • Chờ mạng tải GTCRN, CAM++ & Zipformer Vi 68M"
+                else -> "Đang dùng DSP nhẹ • Tự tải bộ 4 AI ONNX bản 68M (~91 MB) khi có mạng"
             }
         )
         _status.value = updated
@@ -169,6 +170,7 @@ object VoiceModelDownloader {
                     val ok = downloadAtomic(GTCRN_URL, gtcrnFile(appCtx), MIN_GTCRN_BYTES) { pct ->
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI khử ồn GTCRN: $pct%")
                     }
+                    if (!ok && errMsg.isBlank()) errMsg = "Không tải được AI khử ồn GTCRN (mạng yếu hoặc đứt kết nối)"
                     if (ok) onModelsUpdated()
                 }
                 if (!isValidFile(camPlusFile(appCtx), MIN_CAMPPLUS_BYTES)) {
@@ -219,7 +221,7 @@ object VoiceModelDownloader {
                 isDownloading.set(false)
                 _status.value = _status.value.copy(downloading = false, lastError = errMsg)
                 val finalSt = refreshStatus(appCtx)
-                if (finalSt.sileroReady || finalSt.camPlusReady || finalSt.asrReady) {
+                if (finalSt.sileroReady || finalSt.gtcrnReady || finalSt.camPlusReady || finalSt.asrReady) {
                     onModelsUpdated()
                 }
             }
