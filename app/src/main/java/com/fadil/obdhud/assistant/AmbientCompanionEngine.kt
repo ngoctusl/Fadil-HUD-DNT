@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -190,7 +191,21 @@ class AmbientCompanionEngine(
         }
 
         val speed = data.speedKmh ?: 0
-        val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        val mcuMutedOrZero = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuMuted ||
+            com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume == 0
+        val androidPlaybackMusic = !com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking && runCatching {
+            audioManager?.activePlaybackConfigurations.orEmpty().any { cfg ->
+                val u = cfg.audioAttributes.usage
+                u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME
+            }
+        }.getOrDefault(false)
+        val sessionMusic = com.fadil.obdhud.service.OxproNotificationListenerService.isAnyMediaPlayingNow(appContext)
+        val mcuHardwareMusic = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive()
+        val musicActive = (!mcuMutedOrZero && (
+            runCatching { audioManager?.isMusicActive == true }.getOrDefault(false) ||
+            androidPlaybackMusic ||
+            sessionMusic
+        )) || mcuHardwareMusic
         val who = prefs.resolveActiveOwnerName(appContext)
         val hasLiveMicFeed = running || (lastExternalRmsMs > 0L && (now - lastExternalRmsMs) <= 10_000L)
         val cabinBusyChatting = hasLiveMicFeed && (now - lastLoudVoiceMs < 45_000L) && currentCabinRms >= 750.0

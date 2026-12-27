@@ -240,6 +240,7 @@ class AlwaysOnVoiceWatcher(
         var musicNoiseFloor = 180f
         var musicSeenInUtterance = false
         var maxSileroProbInUtterance = 0f
+        var idleVadFrames = 0
         var audioSourceIdx = 0
 
         fun releaseRecorder() {
@@ -348,11 +349,10 @@ class AlwaysOnVoiceWatcher(
                             AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
                         }.getOrNull()
                     }
-                    if (NoiseSuppressor.isAvailable()) {
-                        ns = runCatching {
-                            NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
-                        }.getOrNull()
-                    }
+                    // KHÔNG bật NoiseSuppressor phần cứng trên đầu OXPRO/FYT (chip Unisoc UIS7862):
+                    // Bộ lọc NS 1-mic của HAL thường nuốt luôn giọng người nói xa mic ngay khi xe lăn bánh có tiếng ồn đường!
+                    // Đã có bộ lọc thông cao 2 tầng 120Hz + AI Silero VAD chuyên trị tiếng ồn đường sạch hơn nhiều.
+                    ns = null
                     val started = runCatching { rec.startRecording() }.isSuccess
                     if (!started || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         runCatching { aec?.release() }; aec = null
@@ -569,8 +569,12 @@ class AlwaysOnVoiceWatcher(
                         } else {
                             maxOf(220f, noiseFloor * 1.95f)
                         }
-                        val overEchoThreshold = maxOf(minBargeRms, ttsEchoRms * 1.32f)
-                        val inTtsBreathGap = rms < ttsEchoRms * 0.65f
+                        val overEchoThreshold = if (musicActive) {
+                            maxOf(minBargeRms, ttsEchoRms * 1.50f, musicNoiseFloor * 1.40f)
+                        } else {
+                            maxOf(minBargeRms, ttsEchoRms * 1.32f)
+                        }
+                        val inTtsBreathGap = !musicActive && rms < ttsEchoRms * 0.65f
                         if (inTtsBreathGap) {
                             ttsPauseFrames = (ttsPauseFrames + 1).coerceAtMost(20)
                         }
@@ -578,8 +582,9 @@ class AlwaysOnVoiceWatcher(
                         val isBreathGapVoice = ttsPauseFrames >= 2 &&
                             rms >= minBargeRms &&
                             (bargeProb != null && bargeProb >= 0.62f)
+                        val requiredBargeProb = if (musicActive) 0.68f else 0.56f
                         val isOverSpeechVoice = rms >= overEchoThreshold &&
-                            (bargeProb == null || bargeProb >= 0.56f)
+                            (bargeProb == null || bargeProb >= requiredBargeProb)
                         val isStrongUserVoice = isOverSpeechVoice || isBreathGapVoice
 
                         if (isStrongUserVoice) {
@@ -692,6 +697,20 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 val sileroProb = if (sileroVad.isReady) sileroVad.speechProbability(speechBuf) else null
+                // Tự làm mới trạng thái RNN của Silero VAD định kỳ (~25 giây lúc rảnh/im lặng) để không bị trôi/bão hòa khi chạy cao tốc hoặc bật nhạc lâu!
+                if (!inSpeech && speechFrames == 0 && sileroProb != null) {
+                    if (sileroProb < 0.25f) {
+                        idleVadFrames++
+                        if (idleVadFrames >= 780) {
+                            sileroVad.resetState()
+                            idleVadFrames = 0
+                        }
+                    } else {
+                        idleVadFrames = 0
+                    }
+                } else {
+                    idleVadFrames = 0
+                }
 
                 val isHumanVoice = if (sileroProb != null) {
                     val baseVadThresh = when {
@@ -720,7 +739,10 @@ class AlwaysOnVoiceWatcher(
                         sileroProb >= 0.46f && rms >= 8f
                     }
                     val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
-                        sileroProb >= 0.50f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.04f)
+                        sileroProb >= 0.54f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
+                    } else if (isDriving) {
+                        // Khi xe đang chạy, giọng nói bình thường trên nền ù lốp chỉ tăng RMS tổng ~4-10% -> tin Silero >= 0.35f
+                        sileroProb >= 0.35f && rms >= maxOf(8f, noiseFloor * 1.02f)
                     } else {
                         sileroProb >= 0.42f && rms >= maxOf(8f, noiseFloor * 1.02f)
                     }
@@ -807,7 +829,12 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 // Nếu chưa có Zipformer offline ASR -> fallback nhanh (~224ms) sang Android SpeechRecognizer để không hụt đầu câu
+                // Tuyệt đối KHÔNG tự kích hoạt SpeechRecognizer khi loa OXPRO đang phát nhạc (tránh tự nghe lời hát rồi trả lời!)
                 if (!zipformerAsr.isReady && speechFrames >= 7 && utterancePos >= chunkSamples * 8) {
+                    if (musicActive || musicSeenInUtterance) {
+                        resetCapture()
+                        continue
+                    }
                     val now = System.currentTimeMillis()
                     if (now - lastTriggerMs >= TRIGGER_COOLDOWN_MS) {
                         val sample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, utterancePos, camPlus)
