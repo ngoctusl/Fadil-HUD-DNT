@@ -284,6 +284,14 @@
                         android:text="Chưa kích hoạt — bật để cấp quyền thu luồng nhạc tham chiếu (Android 10+)"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
+                    <Switch
+                        android:id="@+id/swDpdfNetHeavyEnhancer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Lọc ồn sâu DPDFNet4 AI (2.8M tham số — tách tiếng lốp/gió/nhạc mạnh nhất)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
                 </LinearLayout>
 
                 <!-- Tùy chỉnh phong cách, tốc độ, cao độ & nhịp thở giọng đọc TTS -->

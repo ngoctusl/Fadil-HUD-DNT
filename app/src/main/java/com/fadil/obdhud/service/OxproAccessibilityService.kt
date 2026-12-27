@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.fadil.obdhud.assistant.CarAppLauncher
@@ -56,6 +57,30 @@ class OxproAccessibilityService : AccessibilityService() {
         isConnected = false
         clearForceStopState()
         super.onDestroy()
+    }
+
+    private var lastSwcPttTriggerMs = 0L
+
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val code = event.keyCode
+            val isVoiceKey = code == KeyEvent.KEYCODE_VOICE_ASSIST ||
+                code == KeyEvent.KEYCODE_ASSIST ||
+                code == KeyEvent.KEYCODE_SEARCH
+            if (isVoiceKey) {
+                val now = System.currentTimeMillis()
+                if (now - lastSwcPttTriggerMs >= 800L) {
+                    lastSwcPttTriggerMs = now
+                    runCatching {
+                        val intent = Intent(this, ObdForegroundService::class.java)
+                            .setAction(ObdForegroundService.ACTION_PUSH_TO_TALK)
+                        startService(intent)
+                    }
+                }
+                return true
+            }
+        }
+        return super.onKeyEvent(event)
     }
 
     override fun onInterrupt() {

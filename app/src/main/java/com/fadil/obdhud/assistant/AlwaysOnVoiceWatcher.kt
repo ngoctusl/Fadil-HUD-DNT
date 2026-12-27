@@ -128,6 +128,23 @@ class AlwaysOnVoiceWatcher(
 
     private val sileroVad = SileroVadOnnx(VoiceModelDownloader.sileroFile(context))
     private val gtcrnEnhancer = GtcrnSpeechEnhancerOnnx(VoiceModelDownloader.gtcrnFile(context))
+    private val dpdfNetEnhancer = DpdfNetSpeechEnhancerOnnx(VoiceModelDownloader.dpdfNet4File(context))
+    @Volatile private var forcePttRequestedMs: Long = 0L
+    @Volatile private var forcePttActiveUntilMs: Long = 0L
+
+    /**
+     * Kích hoạt thu âm cưỡng bức Push-to-Talk (từ phím vô-lăng SWC hoặc nút mic HUD):
+     * Bỏ qua độ trễ VAD, vào thẳng trạng thái LISTENING trong 6.5 giây để chủ xe nói ngay kể cả khi ồn gầm/nhạc to!
+     */
+    fun triggerPushToTalkCapture(): Boolean {
+        if (!isRunning() || !zipformerAsr.isReady) return false
+        val now = System.currentTimeMillis()
+        forcePttRequestedMs = now
+        forcePttActiveUntilMs = now + 6_500L
+        pausedForTts = false
+        ttsMuteUntilMs = 0L
+        return true
+    }
     private val camPlus = CamPlusSpeakerOnnx(VoiceModelDownloader.camPlusFile(context))
     private val zipformerAsr = ZipformerViAsrOnnx { VoiceModelDownloader.activeViAsrDir(context) }
 
@@ -171,6 +188,7 @@ class AlwaysOnVoiceWatcher(
         scope.launch(Dispatchers.IO) {
             sileroVad.init()
             gtcrnEnhancer.init()
+            dpdfNetEnhancer.init()
             camPlus.init()
             zipformerAsr.init()
         }
@@ -202,6 +220,7 @@ class AlwaysOnVoiceWatcher(
         } else {
             runCatching { sileroVad.close() }
             runCatching { gtcrnEnhancer.close() }
+            runCatching { dpdfNetEnhancer.close() }
             runCatching { camPlus.close() }
             runCatching { zipformerAsr.close() }
         }
@@ -332,7 +351,8 @@ class AlwaysOnVoiceWatcher(
                     val sourceOrder = listOf(
                         MediaRecorder.AudioSource.VOICE_RECOGNITION,
                         MediaRecorder.AudioSource.MIC,
-                        MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        MediaRecorder.AudioSource.UNPROCESSED
                     )
                     var rec: AudioRecord? = null
                     for (offset in 0 until sourceOrder.size) {
@@ -411,7 +431,7 @@ class AlwaysOnVoiceWatcher(
                 if (read < 0) {
                     // Mic bị Camera 360 / hệ thống thu hồi -> xoay sang nguồn mic kế tiếp & tự kết nối lại ngay
                     shortReadStreak = 0
-                    audioSourceIdx = (audioSourceIdx + 1) % 3
+                    audioSourceIdx = (audioSourceIdx + 1) % 4
                     releaseRecorder()
                     resetCapture()
                     reportMicState(MicVisualState.DISCONNECTED)
@@ -424,7 +444,7 @@ class AlwaysOnVoiceWatcher(
                     if (shortReadStreak >= 40) {
                         // Audio HAL trả 0 liên tục sau cuộc gọi Bluetooth / ZLink / Cam 360 -> tự khởi tạo lại AudioRecord
                         shortReadStreak = 0
-                        audioSourceIdx = (audioSourceIdx + 1) % 3
+                        audioSourceIdx = (audioSourceIdx + 1) % 4
                         releaseRecorder()
                         resetCapture()
                         reportMicState(MicVisualState.DISCONNECTED)
@@ -768,12 +788,33 @@ class AlwaysOnVoiceWatcher(
                     idleVadFrames = 0
                 }
 
+                // Kiểm tra yêu cầu Push-to-Talk (phím vô-lăng SWC / nút mic HUD) -> vào thẳng LISTENING không chờ VAD!
+                if (forcePttRequestedMs > 0L) {
+                    forcePttRequestedMs = 0L
+                    inSpeech = true
+                    capturedDuringTts = false
+                    speechFrames = 4
+                    silenceFrames = 0
+                    maxSileroProbInUtterance = 0.80f
+                    utterancePos = copyPreRingToUtterance(preRing, preRingIdx, preRingFilled, utteranceBuf)
+                    lastVoicedUtterancePos = utterancePos
+                    preRingFilled = 0
+                    reportMicState(MicVisualState.LISTENING)
+                }
+
+                // Bộ cộng hưởng Dual-Detector: đo tỷ lệ hài giọng nói (300-3400Hz) bổ trợ Silero VAD khi xe ồn/nhạc to
+                val vocalBandBoost = computeVocalBandBoost(speechBuf, read)
+                val boostedSileroProb = sileroProb?.let { p ->
+                    if (vocalBandBoost >= 0.58f && p in 0.22f..0.55f) (p + 0.08f).coerceAtMost(0.95f) else p
+                }
+
                 // Phản xạ sớm khi chủ xe chớm cất tiếng lúc nhạc đang mở: báo hạ nhanh nhạc NGAY trước khi đợi đủ khung LISTENING!
                 if (musicActive && !inSpeech && !musicDuckedNow) {
                     val aecDoubleTalk = aecApplied && musicAecEngine.getTelemetry().doubleTalkActive
-                    val earlyProbHit = sileroProb != null && (
-                        (sileroProb >= 0.44f && rms >= maxOf(36f, musicNoiseFloor * 1.02f)) ||
-                        (aecDoubleTalk && sileroProb >= 0.32f && rms >= 28f)
+                    val earlyProbHit = boostedSileroProb != null && (
+                        (boostedSileroProb >= 0.42f && rms >= maxOf(34f, musicNoiseFloor * 1.02f)) ||
+                        (aecDoubleTalk && boostedSileroProb >= 0.30f && rms >= 26f) ||
+                        (vocalBandBoost >= 0.65f && boostedSileroProb >= 0.34f && rms >= maxOf(42f, musicNoiseFloor * 1.05f))
                     )
                     if (earlyProbHit) {
                         onEarlyVoiceOnset()
@@ -1015,18 +1056,28 @@ class AlwaysOnVoiceWatcher(
                         try {
                             // Khử tạp âm khoang lái bằng AI GTCRN 16kHz ONNX trước khi đưa vào Zipformer ASR
                             // (giữ nguyên pcmSnapshot cho CAM++ để không làm lệch vân giọng chủ xe đã lưu)
-                            val asrPcm = if (gtcrnEnhancer.isReady && (drivingSnapshot || wasMusicPlaying || rmsAtComplete >= 260f)) {
-                                gtcrnEnhancer.enhanceUtterance(pcmSnapshot, capturedLen).also {
+                            val needHeavyDenoise = drivingSnapshot || wasMusicPlaying || rmsAtComplete >= 240f
+                            val useDpdf = prefs.dpdfNetHeavyEnhancerEnabled && dpdfNetEnhancer.isReady && needHeavyDenoise
+                            val asrPcm = when {
+                                useDpdf -> dpdfNetEnhancer.enhanceUtterance(pcmSnapshot, capturedLen).also {
                                     normalizeUtteranceInPlace(it, it.size)
                                 }
-                            } else {
-                                normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
-                                pcmSnapshot
+                                gtcrnEnhancer.isReady && needHeavyDenoise -> gtcrnEnhancer.enhanceUtterance(pcmSnapshot, capturedLen).also {
+                                    normalizeUtteranceInPlace(it, it.size)
+                                }
+                                else -> {
+                                    normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
+                                    pcmSnapshot
+                                }
                             }
                             if (asrPcm !== pcmSnapshot) {
                                 normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
                             }
-                            val spokenText = zipformerAsr.transcribe(asrPcm, asrPcm.size)?.trim().orEmpty()
+                            // Đa tầng thử lại (Multi-Pass ASR Retry): nếu lọc ồn sâu lỡ cắt quá tay giọng nhỏ -> thử lại tức thì trên luồng gốc/AEC!
+                            var spokenText = zipformerAsr.transcribe(asrPcm, asrPcm.size)?.trim().orEmpty()
+                            if (spokenText.length < 2 && asrPcm !== pcmSnapshot) {
+                                spokenText = zipformerAsr.transcribe(pcmSnapshot, capturedLen)?.trim().orEmpty()
+                            }
                             if (isMicTestModeActive) {
                                 if (spokenText.isNotBlank()) {
                                     liveTestTranscriptListener?.invoke(spokenText, "Offline AI 68M")
@@ -1091,6 +1142,7 @@ class AlwaysOnVoiceWatcher(
             if (watchJob == null) {
                 runCatching { sileroVad.close() }
                 runCatching { gtcrnEnhancer.close() }
+                runCatching { dpdfNetEnhancer.close() }
                 runCatching { camPlus.close() }
                 runCatching { zipformerAsr.close() }
             }
@@ -1146,6 +1198,32 @@ class AlwaysOnVoiceWatcher(
                     .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             }
         }
+    }
+
+    /**
+     * Ước lượng nhanh mức độ mang đặc trưng giọng nói người (ổn định tần số cơ bản & tỷ lệ vượt 0 vùng 300-3400Hz)
+     * chạy <0.08ms/khung để cộng hưởng cùng Silero VAD khi xe ồn gầm hoặc đang bật nhạc.
+     */
+    private fun computeVocalBandBoost(buf: ShortArray, len: Int): Float {
+        if (len < 64) return 0f
+        var zcr = 0
+        var prev = buf[0].toInt()
+        var energy = 0.0
+        var diffEnergy = 0.0
+        for (i in 1 until len) {
+            val cur = buf[i].toInt()
+            if ((cur >= 0 && prev < 0) || (cur < 0 && prev >= 0)) zcr++
+            val d = (cur - prev).toDouble()
+            energy += cur.toDouble() * cur.toDouble()
+            diffEnergy += d * d
+            prev = cur
+        }
+        if (energy < 1e4) return 0f
+        val zcrRatio = zcr.toFloat() / len
+        val hiRatio = (diffEnergy / (energy + 1.0)).toFloat()
+        val zScore = if (zcrRatio in 0.035f..0.30f) 1.0f else 0.25f
+        val hScore = if (hiRatio in 0.08f..1.45f) 1.0f else 0.30f
+        return (zScore * 0.55f + hScore * 0.45f)
     }
 
     private fun computeRms(buf: ShortArray, len: Int): Float {

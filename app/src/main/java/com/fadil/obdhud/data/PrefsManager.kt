@@ -617,6 +617,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("two_channel_music_aec_enabled", true)
         set(value) = prefs.edit().putBoolean("two_channel_music_aec_enabled", value).apply()
 
+    /** Ưu tiên bộ lọc ồn sâu DPDFNet4 AI (2.84M tham số) thay cho GTCRN nhẹ khi xe chạy hoặc mở nhạc. */
+    var dpdfNetHeavyEnhancerEnabled: Boolean
+        get() = prefs.getBoolean("dpdfnet_heavy_enhancer_enabled", true)
+        set(value) = prefs.edit().putBoolean("dpdfnet_heavy_enhancer_enabled", value).apply()
+
     /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
     var replyWhileMusicPlayingEnabled: Boolean
         get() = prefs.getBoolean("reply_while_music_playing", true)

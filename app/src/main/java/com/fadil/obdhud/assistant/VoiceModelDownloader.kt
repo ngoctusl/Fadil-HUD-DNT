@@ -34,6 +34,8 @@ object VoiceModelDownloader {
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
     private const val GTCRN_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx"
+    private const val DPDFNET4_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/dpdfnet4.onnx"
     private const val CAMPPLUS_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
@@ -43,6 +45,7 @@ object VoiceModelDownloader {
 
     private const val MIN_SILERO_BYTES = 1_000_000L
     private const val MIN_GTCRN_BYTES = 350_000L
+    private const val MIN_DPDFNET4_BYTES = 7_500_000L
     private const val MIN_CAMPPLUS_BYTES = 20_000_000L
     private const val MIN_ASR_68M_ARCHIVE_BYTES = 45_000_000L
     private const val MIN_ASR_68M_ENC_BYTES = 50_000_000L
@@ -54,6 +57,7 @@ object VoiceModelDownloader {
     data class ModelStatus(
         val sileroReady: Boolean = false,
         val gtcrnReady: Boolean = false,
+        val dpdfNet4Ready: Boolean = false,
         val camPlusReady: Boolean = false,
         val asrReady: Boolean = false,
         val asr68mReady: Boolean = false,
@@ -62,7 +66,7 @@ object VoiceModelDownloader {
         val lastError: String = ""
     ) {
         val voiceIdReady: Boolean get() = sileroReady && camPlusReady
-        val allReady: Boolean get() = sileroReady && gtcrnReady && camPlusReady && asr68mReady
+        val allReady: Boolean get() = sileroReady && gtcrnReady && dpdfNet4Ready && camPlusReady && asr68mReady
     }
 
     private val _status = MutableStateFlow(ModelStatus())
@@ -74,6 +78,7 @@ object VoiceModelDownloader {
     fun modelDir(context: Context): File = File(context.filesDir, "voice_models").apply { mkdirs() }
     fun sileroFile(context: Context): File = File(modelDir(context), "silero_vad.onnx")
     fun gtcrnFile(context: Context): File = File(modelDir(context), "gtcrn_simple.onnx")
+    fun dpdfNet4File(context: Context): File = File(modelDir(context), "dpdfnet4.onnx")
     fun camPlusFile(context: Context): File = File(modelDir(context), "campplus_sv.onnx")
     fun viAsr68mDir(context: Context): File = File(modelDir(context), "vi_asr_68m").apply { mkdirs() }
     fun viAsrLegacy30mDir(context: Context): File = File(modelDir(context), "vi_asr")
@@ -108,22 +113,24 @@ object VoiceModelDownloader {
     fun refreshStatus(context: Context): ModelStatus {
         val sileroOk = isValidFile(sileroFile(context), MIN_SILERO_BYTES)
         val gtcrnOk = isValidFile(gtcrnFile(context), MIN_GTCRN_BYTES)
+        val dpdfOk = isValidFile(dpdfNet4File(context), MIN_DPDFNET4_BYTES)
         val camOk = isValidFile(camPlusFile(context), MIN_CAMPPLUS_BYTES)
         val asr68Ok = isViAsr68mReady(context)
         val asr30Ok = !asr68Ok && isViAsrLegacy30mReady(context)
         val asrAnyOk = asr68Ok || asr30Ok
         val cur = _status.value
-        val allOk = sileroOk && gtcrnOk && camOk && asr68Ok
+        val allOk = sileroOk && gtcrnOk && dpdfOk && camOk && asr68Ok
         val updated = cur.copy(
             sileroReady = sileroOk,
             gtcrnReady = gtcrnOk,
+            dpdfNet4Ready = dpdfOk,
             camPlusReady = camOk,
             asrReady = asrAnyOk,
             asr68mReady = asr68Ok,
             lastError = if (allOk) "" else cur.lastError,
             progressText = when {
                 cur.downloading -> cur.progressText
-                allOk -> "Đang dùng bộ 4 AI mới nhất (Zipformer Vi 68M + GTCRN khử ồn + Silero VAD + CAM++)"
+                allOk -> "Đang dùng bộ 5 AI mới nhất (Zipformer 68M + DPDFNet4 + GTCRN + Silero VAD + CAM++)"
                 sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
                 asr68Ok && sileroOk && camOk && !gtcrnOk -> "Đã có Zipformer 68M + VAD + CAM++ • Chờ tải AI khử ồn GTCRN (0.5 MB)"
                 asr68Ok -> "Đã lên Zipformer Vi 68M • Chờ tải bổ sung GTCRN / Silero VAD / CAM++"
@@ -171,6 +178,14 @@ object VoiceModelDownloader {
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI khử ồn GTCRN: $pct%")
                     }
                     if (!ok && errMsg.isBlank()) errMsg = "Không tải được AI khử ồn GTCRN (mạng yếu hoặc đứt kết nối)"
+                    if (ok) onModelsUpdated()
+                }
+                if (!isValidFile(dpdfNet4File(appCtx), MIN_DPDFNET4_BYTES)) {
+                    _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn sâu DPDFNet4 (11 MB)...")
+                    val ok = downloadAtomic(DPDFNET4_URL, dpdfNet4File(appCtx), MIN_DPDFNET4_BYTES) { pct ->
+                        _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn sâu DPDFNet4: $pct%")
+                    }
+                    if (!ok && errMsg.isBlank()) errMsg = "Không tải được DPDFNet4 (mạng yếu hoặc đứt kết nối)"
                     if (ok) onModelsUpdated()
                 }
                 if (!isValidFile(camPlusFile(appCtx), MIN_CAMPPLUS_BYTES)) {

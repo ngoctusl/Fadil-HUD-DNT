@@ -154,6 +154,38 @@ class SmoothMusicDuckController(
         }
     }
 
+    /**
+     * Bấm phím giọng nói trên vô-lăng (Push-to-Talk) hoặc chạm nút mic HUD:
+     * Hạ nhạc TỨC THÌ xuống tối đa 12% (hoặc mức người dùng chọn nếu thấp hơn) bất kể độ to loa,
+     * tạo khoảng lặng tuyệt đối cho micro bắt câu lệnh ngay lập tức!
+     */
+    fun onForcePushToTalkDuck() {
+        mainHandler.post {
+            voiceActiveNow = true
+            mainHandler.removeCallbacks(startFadeUpRunnable)
+            mainHandler.removeCallbacks(fadeUpRunnable)
+            isFadingUp = false
+            val am = audioManager ?: return@post
+            val cur = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+            if (!isCurrentlyDucked || savedOriginalVolume < 0) {
+                if (cur <= 1) return@post
+                savedOriginalVolume = cur
+                lastAppliedVolume = cur
+            }
+            val baseVol = savedOriginalVolume
+            val userPct = prefs.voiceDuckMusicPercent.coerceIn(0, 100)
+            val pttPct = minOf(userPct, 12)
+            val target = if (pttPct == 0) 0 else (baseVol * pttPct / 100f).roundToInt().coerceIn(1, baseVol)
+            targetDuckedVolume = target
+            isCurrentlyDucked = true
+            if (cur > target) {
+                isFadingDown = true
+                mainHandler.removeCallbacks(fadeDownRunnable)
+                fadeDownRunnable.run()
+            }
+        }
+    }
+
     fun onHumanVoiceDetected() {
         mainHandler.post {
             voiceActiveNow = true

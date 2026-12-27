@@ -133,6 +133,15 @@ class ObdForegroundService : Service() {
                 action == "com.fyt.boot.ACCOFF" ||
                 action == "com.android.fyt.acc.off" ||
                 action == "android.intent.action.ACC_OFF"
+            val isSwcVoice = action == "com.syu.ms.voice" ||
+                action == "com.fyt.voice" ||
+                action == "com.syu.voice.start" ||
+                action == "com.car.voice" ||
+                action == Intent.ACTION_VOICE_COMMAND
+            if (isSwcVoice) {
+                mainHandler.post { handlePushToTalkTrigger() }
+                return
+            }
             val isWake = action == Intent.ACTION_SCREEN_ON ||
                 action == Intent.ACTION_USER_PRESENT ||
                 action == Intent.ACTION_POWER_CONNECTED ||
@@ -602,6 +611,11 @@ class ObdForegroundService : Service() {
                 addAction("android.intent.action.ACC_ON")
                 addAction("autochips.intent.action.QB_POWERON")
                 addAction("com.car.acc.on")
+                addAction("com.syu.ms.voice")
+                addAction("com.fyt.voice")
+                addAction("com.syu.voice.start")
+                addAction("com.car.voice")
+                addAction(Intent.ACTION_VOICE_COMMAND)
             }
             ContextCompat.registerReceiver(this, powerSleepReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
             powerReceiverRegistered = true
@@ -885,14 +899,20 @@ class ObdForegroundService : Service() {
             ACTION_RESUME_AMBIENT_MIC -> {
                 ambientCompanion.setPausedForVoice(prefs.alwaysOnVoiceEnabled)
             }
+            ACTION_PUSH_TO_TALK -> {
+                handlePushToTalkTrigger()
+            }
             ACTION_VOICE_LISTEN -> {
+                smoothMusicDuckController.onForcePushToTalkDuck()
                 if (ttsEngine.isSpeakingNow) {
                     ttsEngine.stopSpeakingByBargeIn()
                     headlessVoice.onExternalBargeIn()
                 } else {
                     ttsEngine.stopSpeaking()
                 }
-                headlessVoice.toggleListen()
+                if (!alwaysOnVoiceWatcher.triggerPushToTalkCapture()) {
+                    headlessVoice.toggleListen()
+                }
             }
             ACTION_PAUSE_VOICE_WATCH -> {
                 alwaysOnVoiceWatcher.setPausedForEnrollment(true)
@@ -1124,6 +1144,21 @@ class ObdForegroundService : Service() {
         }
     }
 
+    private fun handlePushToTalkTrigger() {
+        smoothMusicDuckController.onForcePushToTalkDuck()
+        if (ttsEngine.isSpeakingNow) {
+            ttsEngine.stopSpeakingByBargeIn()
+            headlessVoice.onExternalBargeIn()
+        } else {
+            ttsEngine.stopSpeaking()
+        }
+        val owner = prefs.resolveActiveOwnerName(this)
+        overlayController.showVoiceCard("🎤 Đang nghe $owner (Vô-lăng)...", "Nhạc đã hạ êm — $owner nói lệnh ngay đi ạ!", true, 8_000L)
+        if (!alwaysOnVoiceWatcher.triggerPushToTalkCapture()) {
+            headlessVoice.toggleListen()
+        }
+    }
+
     private fun startMusicAecCapture(resultCode: Int, data: Intent?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         if (resultCode != Activity.RESULT_OK || data == null) return
@@ -1304,6 +1339,7 @@ class ObdForegroundService : Service() {
         const val ACTION_TEST_TTS = "com.fadil.obdhud.ACTION_TEST_TTS"
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
         const val ACTION_VOICE_LISTEN = "com.fadil.obdhud.ACTION_VOICE_LISTEN"
+        const val ACTION_PUSH_TO_TALK = "com.fadil.obdhud.ACTION_PUSH_TO_TALK"
         const val ACTION_PAUSE_VOICE_WATCH = "com.fadil.obdhud.ACTION_PAUSE_VOICE_WATCH"
         const val ACTION_RESUME_VOICE_WATCH = "com.fadil.obdhud.ACTION_RESUME_VOICE_WATCH"
         const val ACTION_SPEAK_TEXT = "com.fadil.obdhud.ACTION_SPEAK_TEXT"

@@ -273,6 +273,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swTwoChannelMusicAec.isChecked = prefs.twoChannelMusicAecEnabled && ObdForegroundService.isMusicAecCaptureActive
         suppressMusicAecSwitchCallback = false
         updateMusicAecStatusUi()
+        binding.swDpdfNetHeavyEnhancer.isChecked = prefs.dpdfNetHeavyEnhancerEnabled
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
@@ -674,6 +675,10 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        binding.swDpdfNetHeavyEnhancer.setOnCheckedChangeListener { _, isChecked ->
+            prefs.dpdfNetHeavyEnhancerEnabled = isChecked
+        }
+
         binding.btnTestTts.setOnClickListener {
             persistTtsControls()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
@@ -1045,13 +1050,14 @@ class SettingsActivity : AppCompatActivity() {
             else -> "❌ Chưa tải nhận diện giọng"
         }
         val gtcrnLabel = if (st.gtcrnReady) "✅ GTCRN" else "❌ GTCRN"
+        val dpdfLabel = if (st.dpdfNet4Ready) "✅ DPDFNet4" else "❌ DPDFNet4"
         val vadLabel = if (st.sileroReady) "✅ VAD" else "❌ VAD"
         val camLabel = if (st.camPlusReady) "✅ CAM++" else "❌ CAM++"
         val detail = when {
             st.downloading && st.progressText.isNotBlank() -> "⏳ ${st.progressText}"
-            st.allReady -> "✅ AI Giọng nói: Đang dùng bản mới nhất (Zipformer 68M • GTCRN • VAD • CAM++)"
-            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $gtcrnLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
-            else -> "🧠 AI Giọng nói: $asrLabel • $gtcrnLabel • $vadLabel • $camLabel"
+            st.allReady -> "✅ AI Giọng nói: Đang dùng bộ 5 AI mới nhất (Zipformer 68M • DPDFNet4 • GTCRN • VAD • CAM++)"
+            st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
+            else -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel"
         }
         binding.tvVoiceAiModelStatus.text = detail
         binding.tvVoiceAiModelStatus.setTextColor(
