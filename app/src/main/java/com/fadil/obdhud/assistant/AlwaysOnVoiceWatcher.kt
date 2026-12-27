@@ -102,6 +102,9 @@ class AlwaysOnVoiceWatcher(
     @Volatile private var noiseFloorNudgeRms: Float = 0f
     private var lastOxproMediaCheckMs: Long = 0L
     private var cachedOxproExternalMediaActive: Boolean = false
+    private var lastAmPollMs: Long = 0L
+    private var cachedStreamMutedOrZero: Boolean = false
+    private var cachedAmMusicActive: Boolean = false
     private var lastMusicActiveMs: Long = 0L
     private val asrDecodeBusy = AtomicBoolean(false)
     private var watchJob: Job? = null
@@ -424,16 +427,21 @@ class AlwaysOnVoiceWatcher(
                 // 1) Giữ nguyên luồng mic thô tự nhiên (KHÔNG lọc, KHÔNG cắt ngưỡng) cho hiệu ứng LED/HUD khi không bật nhạc
                 val rawRms = computeRms(frameBuf, read)
                 onCabinRmsSample(rawRms.toDouble())
-                val streamMutedOrZero = runCatching {
-                    audioManager != null && (
-                        audioManager.isStreamMute(AudioManager.STREAM_MUSIC) ||
-                            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0
-                        )
-                }.getOrDefault(false)
                 val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuMuted || FytSyuCanbusBridge.liveMcuVolume == 0
                 val nowMediaMs = System.currentTimeMillis()
                 // Tín hiệu số trực tiếp từ Audio Output Mix (Visualizer(0)): nhận đúng nhạc đang phát kể cả khi đi qua app EQ/DSP lọc âm Android, và = false khi EQ chạy ngầm lúc tạm dừng!
                 val directDigitalMixPlaying = com.fadil.obdhud.overlay.EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
+                if (nowMediaMs - lastAmPollMs >= 400L) {
+                    lastAmPollMs = nowMediaMs
+                    cachedStreamMutedOrZero = runCatching {
+                        audioManager != null && (
+                            audioManager.isStreamMute(AudioManager.STREAM_MUSIC) ||
+                                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0
+                            )
+                    }.getOrDefault(false)
+                    cachedAmMusicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+                }
+                val streamMutedOrZero = cachedStreamMutedOrZero
                 if (nowMediaMs - lastOxproMediaCheckMs >= 900L) {
                     lastOxproMediaCheckMs = nowMediaMs
                     val sessionPlaying = com.fadil.obdhud.service.OxproNotificationListenerService.isAnyMediaPlayingNow(context)
@@ -443,7 +451,7 @@ class AlwaysOnVoiceWatcher(
                 }
                 // Khi đầu Android cài thêm phần mềm lọc âm / EQ / DSP: AudioManager.isMusicActive có thể giữ true ngay cả lúc nhạc đã tạm dừng (idle AudioTrack/Effect)!
                 // Do đó nếu chỉ có isMusicActive=true (chưa có MediaSession/Visualizer xác nhận), đối chiếu thêm mức âm thanh thực tế để không khóa nhầm mic lúc xe yên tĩnh.
-                val amMusicFlag = (audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero
+                val amMusicFlag = cachedAmMusicActive && !streamMutedOrZero && !mcuMutedOrZero
                 val amMusicVerified = amMusicFlag && (
                     cachedOxproExternalMediaActive ||
                     directDigitalMixPlaying ||

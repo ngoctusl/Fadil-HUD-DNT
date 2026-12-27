@@ -15,6 +15,8 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -43,14 +45,21 @@ class EdgeLedOverlayController(
     var onAudioPulse: ((energy: Float, beat: Float) -> Unit)? = null
 
     @Volatile private var ledView: EdgeLedView? = null
-    private var visualizer: Visualizer? = null
+    @Volatile private var visualizer: Visualizer? = null
+    private val visualizerExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Fadil-Visualizer-IO").apply { isDaemon = true }
+    }
+    private val visualizerOpBusy = AtomicBoolean(false)
+    @Volatile private var visualizerStaleStreak: Int = 0
+    @Volatile private var visualizerBackoffUntilMs: Long = 0L
+    @Volatile private var wantVisualizerActive: Boolean = false
     private var lastData: TelemetryData = TelemetryData()
 
     @Volatile private var lastRealAudioMs: Long = 0L
     @Volatile private var lastDirectMusicMs: Long = 0L
     @Volatile private var cachedMusicActive: Boolean = false
     @Volatile private var lastMusicActiveCheckMs: Long = 0L
-    private var lastVisualizerAttemptMs: Long = 0L
+    @Volatile private var lastVisualizerAttemptMs: Long = 0L
     @Volatile private var isRestingSilent: Boolean = true
     private var watchdogRunning: Boolean = false
 
@@ -90,23 +99,15 @@ class EdgeLedOverlayController(
     private var prevSubBass: Float = 0f
     private var lastBeatMs: Long = 0L
 
-    // Watchdog siêu nhẹ (250ms/lần): hạ về 0 tức thì khi nhạc dừng, và tự gắn lại Visualizer nếu chưa gắn được
+    // Watchdog siêu nhẹ (250ms/lần): hạ về 0 tức thì khi nhạc dừng; đẩy mọi thao tác Visualizer(0) sang luồng nền
+    // để TUYỆT ĐỐI không khóa Main Thread (ANR/treo app) khi đầu Android chạy phần mềm lọc âm EQ/DSP!
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             if (!watchdogRunning || ledView == null) return
             val now = System.currentTimeMillis()
-            if (hasAudioPermission() && (now - lastVisualizerAttemptMs) >= 8_000L) {
-                val audioMode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
-                val inCall = audioMode == AudioManager.MODE_IN_CALL ||
-                    audioMode == AudioManager.MODE_IN_COMMUNICATION ||
-                    audioMode == AudioManager.MODE_RINGTONE
-                val musicActive = !inCall && runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
-                val visStale = visualizer != null && (now - lastDirectMusicMs) > 10_000L
-                if (musicActive && (visualizer == null || visStale)) {
-                    lastVisualizerAttemptMs = now
-                    if (visStale) stopVisualizer()
-                    startVisualizer()
-                }
+            if (hasAudioPermission() && now >= visualizerBackoffUntilMs && (now - lastVisualizerAttemptMs) >= 12_000L) {
+                lastVisualizerAttemptMs = now
+                scheduleVisualizerWatchdogCheck(now)
             }
             if (!isRestingSilent && (now - lastRealAudioMs) > 260L) {
                 isRestingSilent = true
@@ -116,6 +117,37 @@ class EdgeLedOverlayController(
                 onAudioPulse?.invoke(0f, 0f)
             }
             mainHandler.postDelayed(this, 250L)
+        }
+    }
+
+    private fun scheduleVisualizerWatchdogCheck(now: Long) {
+        if (!visualizerOpBusy.compareAndSet(false, true)) return
+        visualizerExecutor.execute {
+            try {
+                if (!wantVisualizerActive || ledView == null) return@execute
+                val audioMode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
+                val inCall = audioMode == AudioManager.MODE_IN_CALL ||
+                    audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+                    audioMode == AudioManager.MODE_RINGTONE
+                val musicActive = !inCall && runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+                if (!musicActive) return@execute
+                val visStale = visualizer != null && (now - lastDirectMusicMs) > 12_000L
+                if (visualizer == null || visStale) {
+                    if (visStale) {
+                        visualizerStaleStreak++
+                        stopVisualizerInternal()
+                        // Nếu đầu OXPRO dùng phần mềm lọc âm EQ/DSP chiếm phiên 0 khiến Visualizer im lặng liên tiếp 2 lần ->
+                        // tạm nghỉ 5 phút không ép khởi tạo lại Visualizer(0), nhường mượt hoàn toàn cho luồng feedVoicePcm!
+                        if (visualizerStaleStreak >= 2) {
+                            visualizerBackoffUntilMs = System.currentTimeMillis() + 300_000L
+                            return@execute
+                        }
+                    }
+                    startVisualizerInternal()
+                }
+            } finally {
+                visualizerOpBusy.set(false)
+            }
         }
     }
 
@@ -245,6 +277,7 @@ class EdgeLedOverlayController(
         val wantMusic = prefs.edgeLedEnabled &&
             prefs.usesAnyMusicAudio() &&
             ledView != null
+        wantVisualizerActive = wantMusic
         if (wantMusic) {
             startWatchdog()
             if (hasAudioPermission()) {
@@ -255,7 +288,7 @@ class EdgeLedOverlayController(
             stopVisualizer()
             isRestingSilent = true
             ledView?.updateMusicSync(zeroBands32, zeroWave64, 0f, 0f, 0f, 0f)
-                onAudioPulse?.invoke(0f, 0f)
+            onAudioPulse?.invoke(0f, 0f)
         }
     }
 
@@ -272,6 +305,21 @@ class EdgeLedOverlayController(
     }
 
     private fun startVisualizer() {
+        if (visualizer != null) return
+        if (System.currentTimeMillis() < visualizerBackoffUntilMs) return
+        if (!visualizerOpBusy.compareAndSet(false, true)) return
+        visualizerExecutor.execute {
+            try {
+                if (wantVisualizerActive && ledView != null) {
+                    startVisualizerInternal()
+                }
+            } finally {
+                visualizerOpBusy.set(false)
+            }
+        }
+    }
+
+    private fun startVisualizerInternal() {
         if (visualizer != null) return
         runCatching {
             val vis = Visualizer(0)
@@ -310,7 +358,11 @@ class EdgeLedOverlayController(
             vis.enabled = true
             visualizer = vis
         }.onFailure {
-            stopVisualizer()
+            visualizerStaleStreak++
+            if (visualizerStaleStreak >= 2) {
+                visualizerBackoffUntilMs = System.currentTimeMillis() + 300_000L
+            }
+            stopVisualizerInternal()
         }
     }
 
@@ -367,6 +419,7 @@ class EdgeLedOverlayController(
         }
 
         lastDirectMusicMs = now
+        visualizerStaleStreak = 0
         if (!com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking) {
             lastDirectDigitalAudioMs = now
         }
@@ -646,11 +699,17 @@ class EdgeLedOverlayController(
     }
 
     private fun stopVisualizer() {
-        visualizer?.let { v ->
-            runCatching { v.enabled = false }
-            runCatching { v.release() }
+        visualizerExecutor.execute {
+            stopVisualizerInternal()
         }
+    }
+
+    private fun stopVisualizerInternal() {
+        val v = visualizer ?: return
         visualizer = null
+        runCatching { v.setDataCaptureListener(null, 0, false, false) }
+        runCatching { v.enabled = false }
+        runCatching { v.release() }
     }
 
     companion object {

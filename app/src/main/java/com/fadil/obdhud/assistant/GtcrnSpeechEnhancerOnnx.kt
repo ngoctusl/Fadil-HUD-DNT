@@ -24,6 +24,9 @@ class GtcrnSpeechEnhancerOnnx(private val modelFile: File) {
         private const val N_FFT = 512
         private const val HOP = 256
         private const val FREQ_BINS = N_FFT / 2 + 1 // 257
+        // Giới hạn tối đa 6 giây PCM & ngân sách thời gian 450ms để tuyệt đối không làm nghẽn CPU khi xe đang mở nhạc
+        private const val MAX_ENHANCE_SAMPLES = 96_000
+        private const val MAX_ENHANCE_MS = 450L
 
         private val MIX_SHAPE = longArrayOf(1, FREQ_BINS.toLong(), 1, 2)
         private val CONV_CACHE_SHAPE = longArrayOf(2, 1, 16, 16, 33)
@@ -81,8 +84,10 @@ class GtcrnSpeechEnhancerOnnx(private val modelFile: File) {
         return runCatching {
             val ortEnv = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(2)
+                // Mô hình RNN/Conv khung 16ms siêu nhỏ chạy 1 luồng SEQUENTIAL nhanh hơn & tránh tranh chấp spin-wait CPU khi mở nhạc
+                setIntraOpNumThreads(1)
                 setInterOpNumThreads(1)
+                setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             }
             val ortSession = ortEnv.createSession(modelFile.absolutePath, opts)
@@ -103,11 +108,12 @@ class GtcrnSpeechEnhancerOnnx(private val modelFile: File) {
     @Synchronized
     fun enhanceUtterance(pcm16: ShortArray, length: Int = pcm16.size): ShortArray {
         val len = length.coerceAtMost(pcm16.size)
-        if (!isReady || len < N_FFT) return pcm16.copyOf(len)
+        if (!isReady || len < N_FFT || len > MAX_ENHANCE_SAMPLES) return pcm16.copyOf(len)
         val ortEnv = env ?: return pcm16.copyOf(len)
         val ortSession = session ?: return pcm16.copyOf(len)
 
         return runCatching {
+            val deadlineNs = System.nanoTime() + MAX_ENHANCE_MS * 1_000_000L
             // Reset toàn bộ trạng thái cache cho mỗi câu nói độc lập
             convCache.fill(0f)
             traCache.fill(0f)
@@ -123,7 +129,13 @@ class GtcrnSpeechEnhancerOnnx(private val modelFile: File) {
             val winNorm = FloatArray(padLen)
 
             var pos = 0
+            var frameIdx = 0
             while (pos + N_FFT <= padLen) {
+                if ((frameIdx and 7) == 7 && System.nanoTime() > deadlineNs) {
+                    // Quá ngân sách 450ms (máy đang tải nặng khi mở nhạc/bản đồ) -> trả nguyên bản ngay, không bao giờ treo!
+                    return@runCatching pcm16.copyOf(len)
+                }
+                frameIdx++
                 // 1) Áp dụng cửa sổ sqrt-Hann & biến đổi FFT thuận 512 điểm
                 for (i in 0 until N_FFT) {
                     fftRe[i] = inputF[pos + i] * SQRT_HANN[i]

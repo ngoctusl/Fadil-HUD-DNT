@@ -87,6 +87,7 @@ object LocalVoiceCommandRouter {
     }
     @Volatile
     private var activeMediaBrowser: MediaBrowser? = null
+    private val musicRequestGen = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun tryHandleLocalCommand(
         context: Context,
@@ -2934,7 +2935,9 @@ object LocalVoiceCommandRouter {
         val appCtx = context.applicationContext
         val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
+        val reqGen = musicRequestGen.incrementAndGet()
         mainHandler.post {
+            if (reqGen != musicRequestGen.get()) return@post
             runCatching { activeMediaBrowser?.disconnect() }
             activeMediaBrowser = null
 
@@ -2944,6 +2947,7 @@ object LocalVoiceCommandRouter {
             val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
                 .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
             val timeoutRunnable = Runnable {
+                if (reqGen != musicRequestGen.get()) return@Runnable
                 if (!handled) {
                     handled = true
                     runCatching { browserRef?.disconnect() }
@@ -3045,6 +3049,7 @@ object LocalVoiceCommandRouter {
                         }
                         // Nhịp chốt sau khi TTS nói xong (~2.4s): phát lại 1 lần nữa nếu TTS vừa chiếm AudioFocus làm Zing MP3 tạm dừng!
                         mainHandler.postDelayed({
+                            if (reqGen != musicRequestGen.get()) return@postDelayed
                             if (!isPlaybackActiveNow()) {
                                 runCatching {
                                     if (cleanQuery.isBlank()) controller.transportControls.play()
@@ -3058,6 +3063,7 @@ object LocalVoiceCommandRouter {
                         }, 2_400L)
                         // Kiểm tra sau 5.2s: nếu đang phát -> GIỮ nguyên activeMediaBrowser để tránh Android unbind tắt ngang dịch vụ nền Zing MP3!
                         mainHandler.postDelayed({
+                            if (reqGen != musicRequestGen.get()) return@postDelayed
                             val playing = isPlaybackActiveNow()
                             if (!playing) {
                                 runCatching { browser.disconnect() }
@@ -3137,13 +3143,14 @@ object LocalVoiceCommandRouter {
                 }
             }
             // Chờ Zing MP3 khởi động nguội qua màn hình chờ tím & chỉ thu nhỏ khi NHẠC THẬT SỰ PHÁT (không bị nhầm với giọng TTS!)
+            val wakeGen = musicRequestGen.get()
             val startAt = System.currentTimeMillis()
             var clickedUiPlay = false
             val pollRunnable = object : Runnable {
                 override fun run() {
-                    if (returned) return
+                    if (returned || wakeGen != musicRequestGen.get()) return
                     val elapsed = System.currentTimeMillis() - startAt
-                    val sessionPlaying = OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)
+                    val sessionPlaying = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false)
                     val realMusicOn = sessionPlaying || (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
                     if (sessionPlaying && elapsed >= 1_200L) {
                         returnToBackgroundNow()
@@ -3153,18 +3160,18 @@ object LocalVoiceCommandRouter {
                         returnToBackgroundNow()
                         return
                     }
-                    if (elapsed in 1_400L..1_900L || elapsed in 2_800L..3_300L) {
-                        OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
+                    if (elapsed in 1_400L..1_950L || elapsed in 2_800L..3_400L) {
+                        runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }
                         sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
                     }
                     if (!clickedUiPlay && elapsed >= 2_200L) {
-                        clickedUiPlay = OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg) == true
+                        clickedUiPlay = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg) == true }.getOrDefault(false)
                     }
                     if (elapsed >= 5_800L) {
                         returnToBackgroundNow()
                         return
                     }
-                    mainHandler.postDelayed(this, 450L)
+                    mainHandler.postDelayed(this, 650L)
                 }
             }
             mainHandler.postDelayed(pollRunnable, 900L)
