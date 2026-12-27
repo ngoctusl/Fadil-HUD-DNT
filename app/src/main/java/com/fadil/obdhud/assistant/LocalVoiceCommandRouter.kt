@@ -55,7 +55,7 @@ object LocalVoiceCommandRouter {
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val CMD_REGEX = Regex("\\[CMD:([A-Z_]+):([^\\]]*)\\]")
+    private val CMD_REGEX = Regex("\\[CMD\\s*:\\s*([A-Za-z0-9_]+)(?:\\s*:\\s*([^\\]]*))?\\]", RegexOption.IGNORE_CASE)
     private val REGEX_DUCK_PCT = Regex("""(?<!\d)(\d{1,3})\s*(%|phần trăm)?(?![\p{L}\p{N}])""")
     private val REGEX_SPLIT_TWO = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""")
     private val REGEX_SPLIT_APP1_CLEAN = Regex("""(?i)(?<![\p{L}\p{N}])(?:màn hình|ứng dụng|app)(?![\p{L}\p{N}])""")
@@ -2639,6 +2639,10 @@ object LocalVoiceCommandRouter {
                     OxproSystemController.closeCurrentForegroundApp(context)
                     executedExternalApp = true
                 }
+                "HOME" -> {
+                    CarAppLauncher.goHome(context)
+                    executedExternalApp = true
+                }
                 "CAM360" -> {
                     if (CarAppLauncher.openCamera360(context).opened) executedExternalApp = true
                 }
@@ -2697,7 +2701,128 @@ object LocalVoiceCommandRouter {
             .replace(REGEX_MD_CHARS, "")
             .replace(REGEX_WHITESPACE, " ")
             .trim()
+        // Lưới an toàn: nếu AI hiểu đúng ý (kể cả khi mic thu sai chữ) và trả lời xác nhận đang làm
+        // nhưng QUÊN gắn thẻ [CMD:...], tự đọc lại chính câu trả lời sạch của AI để thực thi thao tác thật!
+        if (matches.isEmpty() && cleanText.isNotBlank()) {
+            if (inferAndExecuteFromAiReply(context, cleanText)) {
+                executedExternalApp = true
+            }
+        }
         return cleanText to executedExternalApp
+    }
+
+    /**
+     * Suy luận & thực thi dự phòng trực tiếp từ câu trả lời xác nhận của AI khi AI hiểu đúng ý chủ xe
+     * nhưng quên gắn thẻ [CMD:...] ở cuối câu (khắc phục dứt điểm tình trạng "nói mà không làm").
+     */
+    private fun inferAndExecuteFromAiReply(context: Context, aiReply: String): Boolean {
+        val trimmed = aiReply.trim()
+        if (trimmed.length < 6 || trimmed.endsWith("?")) return false
+        val low = trimmed.lowercase(Locale("vi", "VN"))
+        // Bỏ qua nếu AI đang từ chối / báo lỗi / giải thích không làm được
+        val refusalTokens = listOf(
+            "không thể", "chưa thể", "không hỗ trợ", "không tìm thấy", "không mở được",
+            "xin lỗi", "rất tiếc", "anh thử tự", "bạn thử tự", "chưa có quyền"
+        )
+        if (refusalTokens.any { low.contains(it) }) return false
+
+        // Chỉ thực thi khi câu AI thực sự mang ngữ điệu đang/sẽ thực hiện hành động ngay
+        val actionConfirmCues = listOf(
+            "ngay", "đây ạ", "nhé", "luôn", "đang ", "đã ", "em sẽ ", "mình sẽ ", "tôi sẽ ",
+            "em mở", "em tắt", "em bật", "em đưa", "em quay", "em chuyển", "em đổi",
+            "em tăng", "em giảm", "em đóng", "em dọn", "em phát", "em tạm dừng", "em dừng"
+        )
+        if (actionConfirmCues.none { low.contains(it) }) return false
+
+        return when {
+            low.contains("màn hình chính") || low.contains("về trang chủ") || low.contains("về home") -> {
+                CarAppLauncher.goHome(context)
+                true
+            }
+            low.contains("cam 360") || low.contains("camera 360") || low.contains("cam toàn cảnh") -> {
+                CarAppLauncher.openCamera360(context).opened
+            }
+            low.contains("mở youtube") || low.contains("bật youtube") -> {
+                openYouTube(context, "")
+            }
+            low.contains("mở vietmap") || low.contains("bật vietmap") -> {
+                openVietmap(context)
+            }
+            low.contains("mở google map") || low.contains("mở bản đồ") -> {
+                CarAppLauncher.openAppBySpokenName(context, "google maps").opened
+            }
+            low.contains("chuyển bài") || low.contains("đổi bài") || low.contains("qua bài") || low.contains("bài tiếp theo") -> {
+                sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+                true
+            }
+            low.contains("bài trước") || low.contains("quay lại bài") -> {
+                sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                true
+            }
+            low.contains("tạm dừng nhạc") || low.contains("tắt nhạc") || low.contains("dừng nhạc") -> {
+                sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                true
+            }
+            low.contains("tiếp tục phát") || low.contains("phát lại nhạc") || low.contains("mở lại nhạc") -> {
+                sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+                true
+            }
+            low.contains("mở zing") || low.contains("phát nhạc trên zing") -> {
+                openZingMp3(context, "")
+            }
+            low.contains("tăng âm lượng") || low.contains("vặn to") || low.contains("mở to nhạc") -> {
+                adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2)
+                true
+            }
+            low.contains("giảm âm lượng") || low.contains("vặn nhỏ") || low.contains("hạ nhỏ nhạc") -> {
+                adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2)
+                true
+            }
+            low.contains("tăng độ sáng") -> {
+                CarAppLauncher.adjustScreenBrightness(context, increase = true)
+                true
+            }
+            low.contains("giảm độ sáng") -> {
+                CarAppLauncher.adjustScreenBrightness(context, increase = false)
+                true
+            }
+            low.contains("dọn ram") || low.contains("giải phóng bộ nhớ") -> {
+                OxproSystemController.cleanHeadUnitRam(context)
+                true
+            }
+            low.contains("chia đôi màn hình") -> {
+                OxproAccessibilityService.instance?.performSplitScreenAction() == true
+            }
+            low.contains("tắt màn hình") -> {
+                OxproSystemController.turnOffScreen(context)
+                true
+            }
+            low.contains("đóng ứng dụng hiện tại") || low.contains("tắt ứng dụng hiện tại") -> {
+                OxproSystemController.closeCurrentForegroundApp(context)
+                true
+            }
+            low.contains("bật đèn viền") || low.contains("mở đèn viền") -> {
+                PrefsManager(context).edgeLedEnabled = true
+                runCatching {
+                    context.startService(
+                        Intent(context, ObdForegroundService::class.java)
+                            .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
+                    )
+                }
+                true
+            }
+            low.contains("tắt đèn viền") -> {
+                PrefsManager(context).edgeLedEnabled = false
+                runCatching {
+                    context.startService(
+                        Intent(context, ObdForegroundService::class.java)
+                            .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
+                    )
+                }
+                true
+            }
+            else -> false
+        }
     }
 
     fun buildVehicleContextLine(data: TelemetryData?): String {

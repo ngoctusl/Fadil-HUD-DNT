@@ -381,13 +381,13 @@ object GroqApiEngine {
         val carSpecLine = if (intent.needsVehicleTech) {
             "Thông số chuẩn xe: ${activeCar.fuelType}, nắp xăng ${activeCar.fuelCapSide}, bình ${activeCar.tankLiters}, lốp ${activeCar.tirePressureBar}, dầu ${activeCar.engineOilSpec}, hộp số ${activeCar.transmissionType}. "
         } else ""
-        val cmdGuide = if (intent.needsAppControl || intent.needsLocationOrWeather) {
-            "Nếu người lái muốn mở/đóng app, dẫn đường, nghe nhạc hoặc điều khiển OXPRO, trả lời ngắn rồi gắn 1-2 thẻ lệnh cuối câu (chỉ ghi 2-5 từ khóa gọn, KHÔNG chép cả câu): " +
-                "[CMD:VIETMAP:địa điểm], [CMD:MAP:địa điểm], [CMD:ZING:từ khóa nhạc], [CMD:YT:từ khóa], [CMD:CAM360:], [CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], " +
-                "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN|VOL_SET:mức_số], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:OXPRO:HOME|BACK|SPLIT|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM]."
-        } else {
-            "Nếu người lái có ý muốn dẫn đường/nghe nhạc/lưu ghi chú, gắn thẻ cuối câu: [CMD:VIETMAP:địa điểm], [CMD:MAP:địa điểm], [CMD:ZING:nhạc], [CMD:YT:video], [CMD:NOTE:nội dung]."
-        }
+        // LUÔN gửi đầy đủ bảng thẻ [CMD:...] ở MỌI lượt hỏi: ngay cả khi mic thu sai chữ làm bộ lọc cục bộ trượt,
+        // Groq AI hiểu đúng ý chủ xe vẫn PHẢI gắn đúng thẻ lệnh để xe thực thi thật, tuyệt đối không chỉ trả lời suông!
+        val cmdGuide = "QUY TẮC THỰC THI BẮT BUỘC: Nếu câu bị mic thu sai/méo chữ nhưng bạn hiểu chủ xe muốn điều khiển xe, mở/đóng app, về màn hình chính, dẫn đường, bật/đổi/tắt nhạc hoặc chỉnh màn hình, hãy trả lời ngắn rồi BẮT BUỘC gắn 1-2 thẻ lệnh ở cuối câu (KHÔNG BAO GIỜ chỉ trả lời bằng lời mà quên thẻ lệnh; chỉ ghi 2-5 từ khóa gọn): " +
+            "[CMD:OXPRO:HOME|BACK|RECENTS|SPLIT|SCREEN_OFF|BRIGHTNESS_UP|BRIGHTNESS_DOWN|CLEAN_RAM], [CMD:CAM360:], " +
+            "[CMD:VIETMAP:địa điểm], [CMD:MAP:địa điểm], [CMD:ZING:từ khóa nhạc], [CMD:YT:từ khóa], " +
+            "[CMD:OPEN_APP:tên app], [CMD:CLOSE_APP:tên app], [CMD:CLOSE_CURRENT:], " +
+            "[CMD:MEDIA:NEXT|PREV|PAUSE|PLAY|VOL_UP|VOL_DOWN|VOL_SET:mức_số], [CMD:LED:ON|OFF], [CMD:MOOD:CHILL|MOUNTAIN|NIGHT], [CMD:NOTE:nội dung]."
 
         return "Bạn là trợ lý giọng nói tiếng Việt trên ô tô ${activeCar.name} (đầu OXPRO X360). " +
             carSpecLine +
