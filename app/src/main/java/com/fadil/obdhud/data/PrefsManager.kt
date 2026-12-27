@@ -614,7 +614,7 @@ class PrefsManager(context: Context) {
 
     /** Bật/tắt bộ Khử nhạc 2 kênh thực sự (AudioPlaybackCapture + PBFDAF AEC, Android 10+). */
     var twoChannelMusicAecEnabled: Boolean
-        get() = prefs.getBoolean("two_channel_music_aec_enabled", true)
+        get() = prefs.getBoolean("two_channel_music_aec_enabled", false)
         set(value) = prefs.edit().putBoolean("two_channel_music_aec_enabled", value).apply()
 
     /** Ưu tiên bộ lọc ồn sâu DPDFNet8/4 AI (3.54M tham số, 8 khối DPRNN) thay cho GTCRN nhẹ khi xe chạy hoặc mở nhạc. */
@@ -631,6 +631,21 @@ class PrefsManager(context: Context) {
     var cloudWhisperRescueEnabled: Boolean
         get() = prefs.getBoolean("cloud_whisper_rescue_enabled", true)
         set(value) = prefs.edit().putBoolean("cloud_whisper_rescue_enabled", value).apply()
+
+    /** Tọa độ nút Home thật trên đầu OXPRO X360 do người dùng chấm 1 lần (rawX, rawY; <= 0 là chưa chấm). */
+    var customHomeButtonX: Float
+        get() = prefs.getFloat("custom_home_btn_x", -1f)
+        set(value) = prefs.edit().putFloat("custom_home_btn_x", value).apply()
+
+    var customHomeButtonY: Float
+        get() = prefs.getFloat("custom_home_btn_y", -1f)
+        set(value) = prefs.edit().putFloat("custom_home_btn_y", value).apply()
+
+    fun hasCustomHomeButtonCoords(): Boolean = customHomeButtonX > 0f && customHomeButtonY > 0f
+
+    fun clearCustomHomeButtonCoords() {
+        prefs.edit().remove("custom_home_btn_x").remove("custom_home_btn_y").apply()
+    }
 
     /** Cho phép trợ lý nghe & trả lời khi xe đang phát nhạc hay im lặng hoàn toàn lúc bật nhạc. */
     var replyWhileMusicPlayingEnabled: Boolean

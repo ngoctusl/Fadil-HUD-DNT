@@ -16,9 +16,9 @@ import kotlin.math.tanh
 class CarMicFrontEndDsp {
 
     companion object {
-        private const val TARGET_RMS = 4100f          // ~ -18 dBFS tối ưu cho Silero VAD & ASR
+        private const val TARGET_RMS = 2400f          // ~ -18 dBFS tối ưu cho Silero VAD & ASR
         private const val MIN_ADAPTIVE_GAIN = 0.72f
-        private const val MAX_ADAPTIVE_GAIN = 4.20f
+        private const val MAX_ADAPTIVE_GAIN = 3.00f
         private const val ATTACK_ALPHA = 0.35f        // Hạ gain nhanh (~15ms) khi có xung lớn
         private const val RELEASE_ALPHA = 0.06f       // Tăng gain êm (~220ms) để không giật nền
         private const val SOFT_CLIP_KNEE = 24000f
@@ -56,25 +56,26 @@ class CarMicFrontEndDsp {
         }
         val frameRms = sqrt(sumSq / length).toFloat()
 
-        // 2) Tính hệ số khuếch đại thích nghi AGC2 (nếu bật)
-        val effectiveGain = if (agcEnabled) {
+        // 2) Tính hệ số khuếch đại thích nghi AGC2 (nếu bật):
+        // QUAN TRỌNG: Khi đang mở nhạc (musicActive = true), KHÔNG khuếch đại nền nhạc lên (tránh kích hoạt VAD liên tục theo lời ca sĩ!)
+        val effectiveGain = if (agcEnabled && !musicActive && sensMult >= 0.90f) {
             val gateFloor = noiseFloorRms.coerceIn(18f, 1200f)
-            val isAboveNoise = frameRms > gateFloor * 1.35f && frameRms > 45f
+            val isAboveNoise = frameRms > gateFloor * 1.40f && frameRms > 50f
 
             val targetGain = if (isAboveNoise) {
-                smoothedSpeechRms = smoothedSpeechRms * 0.75f + frameRms * 0.25f
-                val maxCap = if (musicActive) 2.60f else MAX_ADAPTIVE_GAIN
-                (TARGET_RMS / smoothedSpeechRms.coerceAtLeast(180f))
-                    .coerceIn(MIN_ADAPTIVE_GAIN, maxCap)
+                smoothedSpeechRms = smoothedSpeechRms * 0.78f + frameRms * 0.22f
+                (TARGET_RMS / smoothedSpeechRms.coerceAtLeast(220f))
+                    .coerceIn(MIN_ADAPTIVE_GAIN, MAX_ADAPTIVE_GAIN)
             } else {
-                // Trong khoảng lặng / nền ồn thuần: hạ dần về 1.0x để không bơm tiếng ồn nền
                 1.0f
             }
 
             val alpha = if (targetGain < currentGain) ATTACK_ALPHA else RELEASE_ALPHA
             currentGain += alpha * (targetGain - currentGain)
-            (currentGain * sensMult).coerceIn(0.45f, 5.20f)
+            (currentGain * sensMult).coerceIn(0.45f, 4.00f)
         } else {
+            // Khi đang mở nhạc hoặc tắt AGC2: hạ mượt gain tự động về 1.0x, chỉ giữ đúng hệ số Độ nhạy Mic người dùng chỉnh
+            currentGain += 0.25f * (1.0f - currentGain)
             sensMult.coerceIn(0.5f, 3.5f)
         }
 

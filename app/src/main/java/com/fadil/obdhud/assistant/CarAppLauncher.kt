@@ -518,9 +518,13 @@ object CarAppLauncher {
             lastCamera360OpenMs = 0L
         }
 
-        // Tầng 1 (0ms): Đánh đồng bộ cả 3 đường không xung đột: GLOBAL_ACTION_HOME + gọi thẳng Launcher OXPRO + MCU Home IPC
-        // (khắc phục tình trạng YouTube / app nhạc đang mở nuốt GLOBAL_ACTION_HOME hoặc không có thanh trạng thái)
+        // Tầng 1 (0ms — VÔ ĐIỀU KIỆN): Luôn chạm thẳng nút Home thật/ảo ngay lập tức (ưu tiên tọa độ đã chấm trên OXPRO),
+        // đồng thời bắn song song GLOBAL_ACTION_HOME + gọi thẳng Launcher OXPRO + MCU Home IPC
         if (acc != null) {
+            val tappedSaved = acc.tapSavedCustomHomeButton()
+            if (!tappedSaved) {
+                acc.clickSystemHomeButton(allowCornerFallback = true)
+            }
             acc.performHomeAction()
             acc.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
         } else {
@@ -528,13 +532,15 @@ object CarAppLauncher {
         }
         FytSyuCanbusBridge.pressHomeKeyIpc()
 
-        // Tầng 2 (180ms): Chỉ chạm nút Home ảo OXPRO + phát Broadcast FYT nếu xác nhận thực sự CHƯA về Launcher
+        // Tầng 2 (220ms): Nếu vẫn chưa về Launcher (VD: YouTube ngang / app toàn màn hình ẩn thanh trạng thái)
+        // -> tự vuốt nhẹ mép trên để hiện thanh OXPRO rồi chạm lại tọa độ Home + phát Broadcast FYT
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
             val live1 = curAcc?.getLiveActiveWindowPackage().orEmpty()
-            if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1)) {
-                curAcc?.clickSystemHomeButton(allowCornerFallback = true)
+            val stuckInSameApp = beforePkg.isNotBlank() && !isHomeOrLauncherPkg(appCtx, beforePkg) && live1 == beforePkg
+            if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1) || stuckInSameApp) {
+                curAcc?.revealStatusBarAndPressHome()
                 launchHomeIntentExplicit(appCtx, homeComp)
                 FytSyuCanbusBridge.pressHomeKeyIpc()
                 for (action in listOf(
@@ -544,31 +550,22 @@ object CarAppLauncher {
                     runCatching { appCtx.sendBroadcast(Intent(action)) }
                 }
             }
-        }, 180L)
+        }, 220L)
 
-        // Tầng 3 (520ms): Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> vuốt hiện thanh trên rồi chạm nút Home ảo!
-        mainHandler.postDelayed({
-            if (goHomeSeq.get() != seq) return@postDelayed
-            val curAcc = OxproAccessibilityService.instance ?: return@postDelayed
-            val live2 = curAcc.getLiveActiveWindowPackage()
-            if (live2.isBlank() || !isHomeOrLauncherPkg(appCtx, live2)) {
-                curAcc.revealStatusBarAndPressHome()
-                launchHomeIntentExplicit(appCtx, homeComp)
-            }
-        }, 520L)
-
-        // Tầng 4 (920ms): Dự phòng cuối nếu vẫn kẹt -> Back + chạm nút Home ảo + gọi thẳng Launcher OXPRO
+        // Tầng 3 (620ms): Dự phòng cuối nếu vẫn kẹt -> Back + chạm thẳng tọa độ Home / nút Home ảo + gọi thẳng Launcher OXPRO
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
-            val live3 = curAcc?.getLiveActiveWindowPackage().orEmpty()
-            if (live3.isBlank() || !isHomeOrLauncherPkg(appCtx, live3)) {
+            val live2 = curAcc?.getLiveActiveWindowPackage().orEmpty()
+            if (live2.isBlank() || !isHomeOrLauncherPkg(appCtx, live2)) {
                 curAcc?.performBackAction()
-                curAcc?.clickSystemHomeButton(allowCornerFallback = true)
+                if (curAcc != null && !curAcc.tapSavedCustomHomeButton()) {
+                    curAcc.clickSystemHomeButton(allowCornerFallback = true)
+                }
                 curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
                 launchHomeIntentExplicit(appCtx, homeComp)
             }
-        }, 920L)
+        }, 620L)
 
         return true
     }

@@ -566,6 +566,16 @@ class OxproAccessibilityService : AccessibilityService() {
         return clickNodeOrParent(node)
     }
 
+    /**
+     * Bắn cú chạm cảm ứng vật lý trực tiếp vào tọa độ nút Home OXPRO đã được người dùng chấm 1 lần.
+     * Bỏ qua hoàn toàn rào cản BAL của Android và không phụ thuộc viewId/contentDescription của ROM.
+     */
+    fun tapSavedCustomHomeButton(): Boolean {
+        val prefs = com.fadil.obdhud.data.PrefsManager(this)
+        if (!prefs.hasCustomHomeButtonCoords()) return false
+        return dispatchTapAt(prefs.customHomeButtonX, prefs.customHomeButtonY)
+    }
+
     fun clickSystemHomeButton(allowCornerFallback: Boolean = false): Boolean {
         val dm = resources.displayMetrics
         val maxBarY = (dm.heightPixels * 0.14f).toInt().coerceIn(72, 120)
@@ -579,7 +589,9 @@ class OxproAccessibilityService : AccessibilityService() {
         for (r in getAllWindowRoots()) {
             val pkg = r.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
             val isSysBar = pkg.contains("systemui") || pkg.contains("syu") || pkg.contains("fyt") ||
-                pkg.contains("oxpro") || pkg.contains("ts.") || pkg.contains("car")
+                pkg.contains("oxpro") || pkg.contains("ts.") || pkg.contains("car") ||
+                pkg.contains("launcher") || pkg.contains("tw.") || pkg.contains("xyauto") ||
+                pkg.contains("microntek") || pkg == "android"
             if (!isSysBar) continue
             val q = ArrayDeque<AccessibilityNodeInfo>()
             q.add(r)
@@ -641,8 +653,10 @@ class OxproAccessibilityService : AccessibilityService() {
         val w = dm.widthPixels.toFloat().coerceAtLeast(800f)
         val okSwipe = dispatchDrag(w * 0.5f, 4f, w * 0.5f, 96f, 150L)
         mainHandler.postDelayed({
+            if (!tapSavedCustomHomeButton()) {
+                clickSystemHomeButton(allowCornerFallback = true)
+            }
             performGlobalAction(GLOBAL_ACTION_HOME)
-            clickSystemHomeButton(allowCornerFallback = true)
         }, 200L)
         return okSwipe
     }

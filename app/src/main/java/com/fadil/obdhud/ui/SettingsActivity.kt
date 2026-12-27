@@ -276,6 +276,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.swDpdfNetHeavyEnhancer.isChecked = prefs.dpdfNetHeavyEnhancerEnabled
         binding.swAdaptiveAgc2.isChecked = prefs.adaptiveAgc2Enabled
         binding.swCloudWhisperRescue.isChecked = prefs.cloudWhisperRescueEnabled
+        updateHomeButtonCoordsStatusUi()
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
         binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
@@ -685,6 +686,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.swCloudWhisperRescue.setOnCheckedChangeListener { _, isChecked ->
             prefs.cloudWhisperRescueEnabled = isChecked
+        }
+        binding.btnCalibrateHomeButton.setOnClickListener {
+            com.fadil.obdhud.overlay.HomeButtonCalibratorOverlay.show(this) { _, _ ->
+                runOnUiThread { updateHomeButtonCoordsStatusUi() }
+            }
+        }
+        binding.btnResetHomeButton.setOnClickListener {
+            prefs.clearCustomHomeButtonCoords()
+            updateHomeButtonCoordsStatusUi()
+            Toast.makeText(this, "Đã xóa tọa độ nút Home đã lưu", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnTestTts.setOnClickListener {
@@ -1658,6 +1669,20 @@ class SettingsActivity : AppCompatActivity() {
     private fun updateTtsDuckSliderState(enabled: Boolean) {
         binding.sbTtsDuckMusic.isEnabled = enabled
         binding.llTtsDuckPercentContainer.alpha = if (enabled) 1.0f else 0.45f
+    }
+
+    private fun updateHomeButtonCoordsStatusUi() {
+        val hasCoords = prefs.hasCustomHomeButtonCoords()
+        binding.tvHomeButtonCoordsStatus.text = if (hasCoords) {
+            "✅ Đã lưu tọa độ nút Home (${prefs.customHomeButtonX.toInt()}, ${prefs.customHomeButtonY.toInt()}) — luôn bấm thẳng ở 0ms"
+        } else {
+            "Chưa chấm tọa độ — đang tự quét nút Home ảo ở 0ms (nên chấm 1 lần để trúng 100%)"
+        }
+        binding.tvHomeButtonCoordsStatus.setTextColor(
+            if (hasCoords) android.graphics.Color.parseColor("#34D399") else android.graphics.Color.parseColor("#94A3B8")
+        )
+        binding.btnResetHomeButton.isEnabled = hasCoords
+        binding.btnResetHomeButton.alpha = if (hasCoords) 1f else 0.45f
     }
 
     private fun updateMusicAecStatusUi() {

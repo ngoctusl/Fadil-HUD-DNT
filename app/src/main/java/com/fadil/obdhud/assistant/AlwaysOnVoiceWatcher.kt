@@ -747,7 +747,7 @@ class AlwaysOnVoiceWatcher(
                 }
                 val signalAboveFloor = inSpeech || rms >= (if (musicActive) musicNoiseFloor * agcFloorMult else noiseFloor * agcFloorMult)
                 // Khi người dùng kéo Độ nhạy Mic xuống thấp (<100%), KHÔNG cho AGC tự khuếch đại ngược lại làm mất tác dụng thanh trượt!
-                val agcAllowed = sensMult >= 0.90f
+                val agcAllowed = sensMult >= 0.90f && !prefs.adaptiveAgc2Enabled && !musicActive
                 val agcMaxScale = when {
                     sensMult < 0.90f -> 1.0f
                     sensMult < 1.15f -> 0.85f
@@ -808,30 +808,31 @@ class AlwaysOnVoiceWatcher(
                     reportMicState(MicVisualState.LISTENING)
                 }
 
-                // Bộ cộng hưởng Dual-Detector: đo tỷ lệ hài giọng nói (300-3400Hz) bổ trợ Silero VAD khi xe ồn/nhạc to
-                val vocalBandBoost = computeVocalBandBoost(speechBuf, read)
+                val effectiveMusicStrict = musicActive && !musicDuckedNow
+                // Bộ cộng hưởng Dual-Detector: chỉ bổ trợ Silero VAD khi KHÔNG đang phát nhạc chưa hạ (tránh giọng ca sĩ trong bài hát tự kích mic liên tục!)
+                val vocalBandBoost = if (effectiveMusicStrict) 0f else computeVocalBandBoost(speechBuf, read)
                 val boostedSileroProb = sileroProb?.let { p ->
-                    if (vocalBandBoost >= 0.58f && p in 0.22f..0.55f) (p + 0.08f).coerceAtMost(0.95f) else p
+                    if (!effectiveMusicStrict && vocalBandBoost >= 0.58f && p in 0.22f..0.55f) (p + 0.08f).coerceAtMost(0.95f) else p
                 }
 
-                // Phản xạ sớm khi chủ xe chớm cất tiếng lúc nhạc đang mở: báo hạ nhanh nhạc NGAY trước khi đợi đủ khung LISTENING!
-                if (musicActive && !inSpeech && !musicDuckedNow) {
+                // Phản xạ sớm khi chủ xe thực sự cất tiếng VƯỢT TRỘI lên trên nền nhạc:
+                // Yêu cầu năng lượng phải vượt rõ rệt nền nhạc hiện tại (>= 1.38x musicNoiseFloor) để tiếng ca sĩ không tự kích hoạt hạ nhạc liên tục!
+                if (effectiveMusicStrict && !inSpeech) {
                     val aecDoubleTalk = aecApplied && musicAecEngine.getTelemetry().doubleTalkActive
+                    val strongSpikeOverMusic = rms >= maxOf(95f, musicNoiseFloor * 1.38f)
                     val earlyProbHit = boostedSileroProb != null && (
-                        (boostedSileroProb >= 0.42f && rms >= maxOf(34f, musicNoiseFloor * 1.02f)) ||
-                        (aecDoubleTalk && boostedSileroProb >= 0.30f && rms >= 26f) ||
-                        (vocalBandBoost >= 0.65f && boostedSileroProb >= 0.34f && rms >= maxOf(42f, musicNoiseFloor * 1.05f))
+                        (boostedSileroProb >= 0.62f && strongSpikeOverMusic) ||
+                        (aecDoubleTalk && boostedSileroProb >= 0.48f && rms >= maxOf(70f, musicNoiseFloor * 1.20f))
                     )
                     if (earlyProbHit) {
                         onEarlyVoiceOnset()
                     }
                 }
 
-                val effectiveMusicStrict = musicActive && !musicDuckedNow
                 val isHumanVoice = if (sileroProb != null) {
                     val baseVadThresh = when {
-                        effectiveMusicStrict -> if (farField) 0.32f else 0.37f
-                        musicActive -> if (farField) 0.26f else 0.29f
+                        effectiveMusicStrict -> if (farField) 0.56f else 0.62f
+                        musicActive -> if (farField) 0.30f else 0.34f
                         farField -> 0.27f
                         else -> 0.29f
                     }

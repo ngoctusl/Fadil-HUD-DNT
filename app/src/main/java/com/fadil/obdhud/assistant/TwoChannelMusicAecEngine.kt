@@ -36,7 +36,7 @@ class TwoChannelMusicAecEngine {
         private const val DELAY_HIST_SAMPLES = FRAME_SAMPLES + MAX_COARSE_DELAY_SAMPLES // 4608 samples
         private const val DECIM = 8 // Giảm mẫu 8x (2kHz) để ước lượng trễ chéo siêu nhẹ
         private const val EPS = 1e-6f
-        private const val MAX_WEIGHT_MAG = 8.0f
+        private const val MAX_WEIGHT_MAG = 2.5f
     }
 
     // Bảng lượng giác tiền tính cho Radix-2 FFT 1024
@@ -218,19 +218,44 @@ class TwoChannelMusicAecEngine {
             echoEnergy += y * y
         }
 
-        // 8) Double-Talk Detector (DTD):
-        // Nếu năng lượng sai số vượt trội so với tiếng vọng ước lượng (hoặc đột biến lớn) -> tài xế đang nói đè!
+        // 8) Chống phân kỳ tuyệt đối (Divergence Guard):
+        // Nếu bộ lọc tuyến tính KHÔNG giảm được năng lượng nhạc (do EQ/DSP làm lệch pha hoặc trễ thay đổi)
+        // -> TUYỆT ĐỐI không đẩy tín hiệu sai số lớn hơn mic gốc ra ngoài (tránh bơm ngược tiếng nhạc vào mic!)
+        val aecDiverged = errEnergy >= micEnergy * 0.96f
+        if (errEnergy > micEnergy * 1.65f) {
+            // Phân kỳ mạnh -> reset sạch trọng số ngay lập tức
+            for (p in 0 until NUM_PARTITIONS) {
+                wRe[p].fill(0f)
+                wIm[p].fill(0f)
+            }
+            smoothErleDb = 0f
+            lastDoubleTalk = false
+            System.arraycopy(micIn, 0, outCleaned, 0, FRAME_SAMPLES)
+            lastProcessedMs = System.currentTimeMillis()
+            return false
+        } else if (aecDiverged) {
+            // Giảm nhẹ trọng số để tự hội tụ lại và giữ nguyên tín hiệu mic gốc an toàn
+            for (p in 0 until NUM_PARTITIONS) {
+                for (k in 0 until N_BINS) {
+                    wRe[p][k] *= 0.90f
+                    wIm[p][k] *= 0.90f
+                }
+            }
+        }
+
+        // Double-Talk Detector (DTD) an toàn: chỉ báo nói đè khi bộ lọc ĐÃ thực sự hội tụ (ERLE >= 2.5 dB)
+        // và tiếng vọng ước lượng hợp lệ (không bao giờ báo giả khi bộ lọc đang phân kỳ!)
         val echoToMic = echoEnergy / (micEnergy + EPS)
         val errToMic = errEnergy / (micEnergy + EPS)
-        val isDoubleTalk = (errToMic > 0.72f && micEnergy > 0.00025f && echoToMic < 0.35f) ||
-            (errEnergy > micEnergy * 1.15f)
+        val isDoubleTalk = !aecDiverged && smoothErleDb >= 2.5f &&
+            errToMic > 0.65f && micEnergy > 0.0004f && echoToMic in 0.12f..0.45f
         lastDoubleTalk = isDoubleTalk
 
         // Tính ERLE (Echo Return Loss Enhancement - dB giảm nhạc nền thực tế)
         if (micEnergy > 1e-6f && errEnergy > 1e-8f) {
             val instErle = (10.0 * ln((micEnergy / errEnergy).toDouble()) / ln(10.0)).toFloat()
-                .coerceIn(-3f, 24f)
-            smoothErleDb = smoothErleDb * 0.88f + instErle * 0.12f
+                .coerceIn(0f, 24f)
+            smoothErleDb = if (aecDiverged) smoothErleDb * 0.85f else (smoothErleDb * 0.88f + instErle * 0.12f)
         }
 
         // 9) FFT tín hiệu sai số [0..0 | errTime] để cập nhật trọng số NLMS & lọc dư phi tuyến
@@ -249,7 +274,7 @@ class TwoChannelMusicAecEngine {
         val mu = when {
             refEnergy < 1e-6f -> 0f
             isDoubleTalk -> 0.015f
-            else -> 0.26f
+            else -> 0.15f
         }
         if (mu > 0f) {
             for (k in 0 until N_BINS) {
@@ -304,10 +329,23 @@ class TwoChannelMusicAecEngine {
         }
         fft(fftRe, fftIm, inverse = true)
 
-        for (i in 0 until FRAME_SAMPLES) {
-            val v = (fftRe[FRAME_SAMPLES + i] * 32768f).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            outCleaned[i] = v.toShort()
+        if (aecDiverged) {
+            System.arraycopy(micIn, 0, outCleaned, 0, FRAME_SAMPLES)
+        } else {
+            var outEnergy = 0f
+            for (i in 0 until FRAME_SAMPLES) {
+                val fv = fftRe[FRAME_SAMPLES + i]
+                outEnergy += fv * fv
+            }
+            if (outEnergy >= micEnergy * 0.98f) {
+                System.arraycopy(micIn, 0, outCleaned, 0, FRAME_SAMPLES)
+            } else {
+                for (i in 0 until FRAME_SAMPLES) {
+                    val v = (fftRe[FRAME_SAMPLES + i] * 32768f).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    outCleaned[i] = v.toShort()
+                }
+            }
         }
 
         lastProcessedMs = System.currentTimeMillis()
