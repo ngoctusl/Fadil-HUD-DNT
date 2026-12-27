@@ -63,15 +63,15 @@ class CarMicFrontEndDsp {
         // 2) Tính hệ số khuếch đại thích nghi AGC2 (nếu bật):
         // QUAN TRỌNG: Khi đang mở nhạc (musicActive = true), KHÔNG khuếch đại nền nhạc lên (tránh kích hoạt VAD liên tục theo lời ca sĩ!)
         val effectiveGain = if (agcEnabled && !musicActive && sensMult >= 0.90f) {
-            val gateFloor = noiseFloorRms.coerceIn(18f, 1200f)
-            val isAboveNoise = frameRms > gateFloor * 1.40f && frameRms > 50f
+            val gateFloor = noiseFloorRms.coerceIn(8f, 1200f)
+            val isAboveNoise = frameRms > gateFloor * 1.20f && frameRms > 16f
 
             val targetGain = when {
                 isHeavilyClipped -> MIN_ADAPTIVE_GAIN
                 isAboveNoise -> {
-                    smoothedSpeechRms = smoothedSpeechRms * 0.78f + frameRms * 0.22f
-                    (TARGET_RMS / smoothedSpeechRms.coerceAtLeast(220f))
-                        .coerceIn(MIN_ADAPTIVE_GAIN, MAX_ADAPTIVE_GAIN)
+                    smoothedSpeechRms = smoothedSpeechRms * 0.76f + frameRms * 0.24f
+                    (TARGET_RMS / smoothedSpeechRms.coerceAtLeast(160f))
+                        .coerceIn(MIN_ADAPTIVE_GAIN, 3.60f)
                 }
                 else -> 1.0f
             }

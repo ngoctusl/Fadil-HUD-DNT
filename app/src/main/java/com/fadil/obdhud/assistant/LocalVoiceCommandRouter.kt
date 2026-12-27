@@ -3610,9 +3610,23 @@ object LocalVoiceCommandRouter {
     ) {
         val isZing = pkg.contains("zing", ignoreCase = true)
         if (isZing) {
-            // Zing MP3 TUYỆT ĐỐI chỉ chạy nền — KHÔNG BAO GIỜ mở giao diện app đè lên màn hình lái xe!
-            if (!OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
-                sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+            // Ưu tiên 1: điều khiển chạy ẩn nếu Zing MP3 đã có MediaSession sống
+            if (OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
+                return
+            }
+            // Ưu tiên 2 (v3.55.38): Zing MP3 đang tắt nguội -> đánh thức nhanh để lấy AudioFocus rồi tự quay lại màn hình cũ chạy nền!
+            RuntimeHealthMonitor.recordEvent("MUSIC_ZING_WAKE", "Zing MP3 chưa có session nền, tự đánh thức để phát: $cleanQuery", autoHealed = true)
+            wakeZingAndReturnToBackground(appCtx, pkg, cleanQuery, prevFgPkg)
+            if (allowFallbackToYouTube && cleanQuery.isNotBlank()) {
+                mainHandler.postDelayed({
+                    val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                        (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
+                    if (!playing) {
+                        RuntimeHealthMonitor.recordEvent("MUSIC_YT_FALLBACK", "Zing MP3 không phát được, tự chuyển YouTube: $cleanQuery", autoHealed = true)
+                        openYouTube(appCtx, cleanQuery)
+                    }
+                }, 4_200L)
             }
             return
         }
@@ -3640,11 +3654,15 @@ object LocalVoiceCommandRouter {
             return true
         }
 
-        // Riêng Zing MP3: tuyệt đối chỉ điều khiển chạy nền qua MediaSession/MediaKey, không mở giao diện ra màn hình!
+        // Riêng Zing MP3: ưu tiên MediaSession chạy nền; nếu chưa có session (đang tắt nguội) thì đánh thức nhanh rồi tự thu nhỏ lại nền!
         if (isZing) {
-            if (!OxproNotificationListenerService.playMediaForPackage(context.applicationContext, pkg)) {
-                sendMediaKey(context.applicationContext, KeyEvent.KEYCODE_MEDIA_PLAY)
+            val appCtx = context.applicationContext
+            if (OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
+                return true
             }
+            val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
+                .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
+            wakeZingAndReturnToBackground(appCtx, pkg, cleanQuery, prevFgPkg)
             return true
         }
 

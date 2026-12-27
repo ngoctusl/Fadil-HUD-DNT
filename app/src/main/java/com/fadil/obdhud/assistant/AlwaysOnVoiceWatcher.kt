@@ -269,7 +269,8 @@ class AlwaysOnVoiceWatcher(
         var lpfZ1 = 0f
         var lpfZ2 = 0f
         var smoothAgcGain = 1.0f
-        var noiseFloor = 90f
+        // v3.55.39: Khởi tạo nền ồn thấp (25f thay vì 90f) để không khóa chết giọng nhỏ trong cabin yên tĩnh trên mic lỗ OXPRO
+        var noiseFloor = 25f
 
         var inSpeech = false
         var capturedDuringTts = false
@@ -835,8 +836,8 @@ class AlwaysOnVoiceWatcher(
                     val baseVadThresh = when {
                         effectiveMusicStrict -> if (farField) 0.56f else 0.62f
                         musicActive -> if (farField) 0.30f else 0.34f
-                        farField -> 0.27f
-                        else -> 0.29f
+                        farField -> 0.22f
+                        else -> 0.24f
                     }
                     // Độ nhạy Mic (50%..350%) tác động TRỰC TIẾP và RÕ RỆT lên cả 3 cửa: ngưỡng Silero VAD, ngưỡng năng lượng tối thiểu, và độ vượt nền ồn!
                     val sensVadDelta = when {
@@ -854,10 +855,10 @@ class AlwaysOnVoiceWatcher(
                     val baseMinRms = when {
                         effectiveMusicStrict -> if (farField) 34f else 60f
                         musicActive -> if (farField) 18f else 28f
-                        farField -> 14f
-                        else -> 30f
+                        farField -> 10f
+                        else -> 14f
                     }
-                    val minRmsGate = (baseMinRms * sensRmsScale).coerceIn(6f, 380f)
+                    val minRmsGate = (baseMinRms * sensRmsScale).coerceIn(5f, 380f)
                     // Hệ số vượt nền ồn cũng thay đổi theo độ nhạy để noiseFloor không triệt tiêu thanh trượt
                     val floorMarginAdd = when {
                         sensMult <= 0.60f -> 0.55f
@@ -877,7 +878,9 @@ class AlwaysOnVoiceWatcher(
                     val neuralVoiceConfident = if (musicActive) {
                         boostedProb >= confProbMusic && rms >= maxOf(minRmsGate, activeMusicFloor * (1.08f + floorMarginAdd))
                     } else {
-                        boostedProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
+                        // v3.55.39: Khi cabin yên tĩnh & AI Silero chắc chắn có tiếng người -> ưu tiên tin Silero để không bị nền ồn cũ chặn chết giọng nhỏ
+                        (boostedProb >= (confProbQuiet + 0.14f) && rms >= minRmsGate) ||
+                            (boostedProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.01f + floorMarginAdd * 0.5f)))
                     }
                     val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
                         boostedProb >= softProbMusic && rms >= maxOf(minRmsGate, activeMusicFloor * (1.04f + floorMarginAdd))
@@ -892,13 +895,13 @@ class AlwaysOnVoiceWatcher(
                         rms >= maxOf(minRmsGate, noiseFloor * ((if (isDriving) 1.16f else 1.10f) + floorMarginAdd))
                     }
                     val detected = boostedProb >= vadThresh && passesEnergy
-                    if ((!detected || sileroProb < 0.34f) && !inSpeech && !musicActive) {
+                    if ((!detected || sileroProb < 0.42f || rms < noiseFloor) && !inSpeech && !musicActive) {
                         // Khi xe đang tăng tốc/chạy đường nhám -> nền ồn thích ứng tăng nhanh gấp 4 lần (<0.8s) để không bị tiếng lốp kích hoạt giả inSpeech
-                        val riseAlpha = if (isDriving) 0.06f else 0.015f
+                        val riseAlpha = if (isDriving) 0.06f else 0.012f
                         noiseFloor = if (rms < noiseFloor) {
-                            (noiseFloor * 0.88f + rms * 0.12f).coerceIn(14f, 1600f)
+                            (noiseFloor * 0.82f + rms * 0.18f).coerceIn(8f, 1600f)
                         } else {
-                            (noiseFloor * (1f - riseAlpha) + rms * riseAlpha).coerceIn(14f, 1600f)
+                            (noiseFloor * (1f - riseAlpha) + rms * riseAlpha).coerceIn(8f, 1600f)
                         }
                     }
                     detected
@@ -929,8 +932,8 @@ class AlwaysOnVoiceWatcher(
                         val minStartFrames = when {
                             effectiveMusicStrict -> 3
                             musicActive -> 2
-                            sileroProb != null && sileroProb >= 0.42f -> 2
-                            else -> 3
+                            sileroProb != null && sileroProb >= 0.34f -> 2
+                            else -> 2
                         }
                         if (speechFrames >= minStartFrames) { // ~96-128ms tiếng người -> bắt nhạy từ gọi ngắn nhưng không nháy widget vì tiếng trống nhạc
                             inSpeech = true
