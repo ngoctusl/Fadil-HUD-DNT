@@ -1090,14 +1090,14 @@ class AlwaysOnVoiceWatcher(
                             }
                             // Tầng 3: Cứu hộ siêu nhận dạng Cloud Whisper 809M (Groq) / Gemini Audio khi xe ồn hoặc mở nhạc làm offline đọc thiếu/rỗng
                             val offlineWordCount = spokenText.split(REGEX_WHITESPACE).count { it.isNotBlank() }
-                            val shouldTryCloudRescue = CloudWhisperAsrRescue.isAvailable(appContext) && (
+                            val shouldTryCloudRescue = CloudWhisperAsrRescue.isAvailable(context) && (
                                 spokenText.length < 2 ||
                                 ((wasMusicPlaying || drivingSnapshot) && (spokenText.length < 4 || offlineWordCount < 2))
                             )
                             if (shouldTryCloudRescue) {
                                 val cloudInput = if (asrPcm !== pcmSnapshot && spokenText.length < 2) asrPcm else pcmSnapshot
-                                val rescued = CloudWhisperAsrRescue.transcribePcm(appContext, cloudInput, cloudInput.size)
-                                    ?: if (cloudInput !== pcmSnapshot) CloudWhisperAsrRescue.transcribePcm(appContext, pcmSnapshot, capturedLen) else null
+                                val rescued = CloudWhisperAsrRescue.transcribePcm(context, cloudInput, cloudInput.size)
+                                    ?: if (cloudInput !== pcmSnapshot) CloudWhisperAsrRescue.transcribePcm(context, pcmSnapshot, capturedLen) else null
                                 if (rescued != null && rescued.first.length >= spokenText.length) {
                                     spokenText = rescued.first
                                     asrSourceTag = rescued.second

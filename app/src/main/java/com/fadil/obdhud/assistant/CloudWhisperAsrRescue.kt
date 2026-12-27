@@ -6,6 +6,7 @@ import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.SharedHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -49,8 +50,8 @@ object CloudWhisperAsrRescue {
         "người dịch"
     )
 
-    private val asrClient by lazy {
-        SharedHttpClient.client.newBuilder()
+    private val asrClient: OkHttpClient by lazy {
+        SharedHttpClient.baseClient.newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .writeTimeout(5, TimeUnit.SECONDS)
@@ -124,9 +125,9 @@ object CloudWhisperAsrRescue {
                 .build()
 
             asrClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return null
+                if (!resp.isSuccessful) return@use null
                 val raw = resp.body?.string().orEmpty()
-                if (raw.isBlank()) return null
+                if (raw.isBlank()) return@use null
                 val text = JSONObject(raw).optString("text", "").trim()
                 sanitizeTranscript(text)
             }
@@ -164,14 +165,14 @@ object CloudWhisperAsrRescue {
                 .build()
 
             asrClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return null
+                if (!resp.isSuccessful) return@use null
                 val raw = resp.body?.string().orEmpty()
-                if (raw.isBlank()) return null
-                val candidates = JSONObject(raw).optJSONArray("candidates") ?: return null
-                if (candidates.length() == 0) return null
+                if (raw.isBlank()) return@use null
+                val candidates = JSONObject(raw).optJSONArray("candidates") ?: return@use null
+                if (candidates.length() == 0) return@use null
                 val parts = candidates.optJSONObject(0)
                     ?.optJSONObject("content")
-                    ?.optJSONArray("parts") ?: return null
+                    ?.optJSONArray("parts") ?: return@use null
                 val sb = StringBuilder()
                 for (i in 0 until parts.length()) {
                     val t = parts.optJSONObject(i)?.optString("text", "").orEmpty()
