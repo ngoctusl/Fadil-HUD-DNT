@@ -569,7 +569,8 @@ class VoiceConversationCoordinator(
             "tat nhac", "dung nhac", "tam dung", "ngung nhac", "bai tiep", "chuyen bai", "qua bai", "bai truoc",
             "nho tieng", "giam am luong", "to len", "tang am luong", "im lang", "tat tieng",
             "mo nhac", "bat nhac", "zing", "youtube", "vietmap", "chi duong", "dan duong",
-            "cam 360", "camera 360", "tat cam", "mo cam", "toc do", "nhiet do", "nuoc lam mat", "ac quy", "bao nhieu xang", "may gio roi", "thoi tiet"
+            "cam 360", "camera 360", "tat cam", "mo cam", "man hinh chinh", "trang chu", "ve home", "doi bai", "bai khac", "dong ung dung", "tat app",
+            "toc do", "nhiet do", "nuoc lam mat", "ac quy", "bao nhieu xang", "may gio roi", "thoi tiet"
         ).any { f.contains(it) }
     }
 
@@ -743,9 +744,16 @@ class VoiceConversationCoordinator(
         private val STRICT_MUSIC_COMMANDS = listOf(
             "tat nhac", "dung nhac", "ngung nhac", "tam dung nhac", "tat loa", "tat tieng",
             "chuyen bai", "qua bai", "bai tiep theo", "bai truoc", "next bai",
+            "doi bai", "bai khac", "phat bai khac", "nhac khac", "doi nhac", "sang bai", "bai moi",
             "tang am luong", "giam am luong", "van to", "van nho", "to tieng len", "nho tieng xuong", "nho tieng lai",
             "mo nhac", "bat nhac", "mo zing", "mo youtube", "mo vietmap", "mo ban do",
             "mo cam 360", "tat cam 360", "mo camera 360", "tat camera 360",
+            "man hinh chinh", "ve man hinh chinh", "ra man hinh chinh", "quay ve man hinh chinh", "quay lai man hinh chinh",
+            "ve man chinh", "ra man chinh", "ve giao dien chinh",
+            "ve trang chu", "ra trang chu", "quay ve trang chu", "quay lai trang chu", "trang chu",
+            "ve home", "ra home", "nut home", "bam home", "an home",
+            "dong ung dung", "tat ung dung", "dong app", "tat app", "thoat ung dung", "thoat app",
+            "tat man hinh", "bat man hinh", "don ram", "don bo nho",
             "chi duong den", "dan duong den", "chi duong di", "dan duong di",
             "nuoc lam mat", "may gio roi", "bay gio may gio", "toc do bao nhieu", "con bao nhieu xang", "ac quy bao nhieu"
         )

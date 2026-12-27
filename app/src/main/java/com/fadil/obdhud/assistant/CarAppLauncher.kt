@@ -518,28 +518,24 @@ object CarAppLauncher {
             lastCamera360OpenMs = 0L
         }
 
-        // Tầng 1 (0ms + 90ms): Gọi GLOBAL_ACTION_HOME ở 0ms và LUÔN chạm cảm ứng thật vào nút Home OXPRO ở 90ms (tách nhịp để không hủy cử chỉ chạm!)
+        // Tầng 1 (0ms): Đánh đồng bộ cả 3 đường không xung đột: GLOBAL_ACTION_HOME + gọi thẳng Launcher OXPRO + MCU Home IPC
+        // (khắc phục tình trạng YouTube / app nhạc đang mở nuốt GLOBAL_ACTION_HOME hoặc không có thanh trạng thái)
         if (acc != null) {
             acc.performHomeAction()
-            mainHandler.postDelayed({
-                if (goHomeSeq.get() != seq) return@postDelayed
-                OxproAccessibilityService.instance?.clickSystemHomeButton(allowCornerFallback = true)
-            }, 90L)
+            acc.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
         } else {
             launchHomeIntentExplicit(appCtx, homeComp)
-            FytSyuCanbusBridge.pressHomeKeyIpc()
-            for (action in listOf("com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home", "com.ts.MainUI.HOME", "com.xyauto.home")) {
-                runCatching { appCtx.sendBroadcast(Intent(action)) }
-            }
         }
+        FytSyuCanbusBridge.pressHomeKeyIpc()
 
-        // Tầng 2 (380ms): Nếu vẫn chưa về Launcher -> chạm lại nút Home ảo OXPRO + IPC MCU & Broadcast FYT
+        // Tầng 2 (180ms): Chỉ chạm nút Home ảo OXPRO + phát Broadcast FYT nếu xác nhận thực sự CHƯA về Launcher
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
             val live1 = curAcc?.getLiveActiveWindowPackage().orEmpty()
             if (live1.isBlank() || !isHomeOrLauncherPkg(appCtx, live1)) {
                 curAcc?.clickSystemHomeButton(allowCornerFallback = true)
+                launchHomeIntentExplicit(appCtx, homeComp)
                 FytSyuCanbusBridge.pressHomeKeyIpc()
                 for (action in listOf(
                     "com.syu.ms.home", "com.syu.ms.action.HOME", "com.fyt.home",
@@ -548,19 +544,20 @@ object CarAppLauncher {
                     runCatching { appCtx.sendBroadcast(Intent(action)) }
                 }
             }
-        }, 380L)
+        }, 180L)
 
-        // Tầng 3 (720ms): Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> vuốt hiện thanh trên rồi chạm nút Home ảo!
+        // Tầng 3 (520ms): Với app toàn màn hình ẩn thanh trạng thái (YouTube ngang / Cài đặt / Game) -> vuốt hiện thanh trên rồi chạm nút Home ảo!
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance ?: return@postDelayed
             val live2 = curAcc.getLiveActiveWindowPackage()
             if (live2.isBlank() || !isHomeOrLauncherPkg(appCtx, live2)) {
                 curAcc.revealStatusBarAndPressHome()
+                launchHomeIntentExplicit(appCtx, homeComp)
             }
-        }, 720L)
+        }, 520L)
 
-        // Tầng 4 (1100ms): Dự phòng cuối nếu vẫn kẹt -> Back + chạm nút Home ảo + gọi thẳng Launcher OXPRO
+        // Tầng 4 (920ms): Dự phòng cuối nếu vẫn kẹt -> Back + chạm nút Home ảo + gọi thẳng Launcher OXPRO
         mainHandler.postDelayed({
             if (goHomeSeq.get() != seq) return@postDelayed
             val curAcc = OxproAccessibilityService.instance
@@ -571,7 +568,7 @@ object CarAppLauncher {
                 curAcc?.launchHomeFromAccessibility(homePkg, homeCls, preferExplicitComponent = true)
                 launchHomeIntentExplicit(appCtx, homeComp)
             }
-        }, 1100L)
+        }, 920L)
 
         return true
     }
