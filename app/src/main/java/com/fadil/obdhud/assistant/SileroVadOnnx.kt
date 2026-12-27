@@ -38,7 +38,7 @@ class SileroVadOnnx(private val modelFile: File) {
     @Synchronized
     fun init(): Boolean {
         if (session != null) return true
-        if (!modelFile.exists() || modelFile.length() < 1_000_000L) return false
+        if (!modelFile.exists() || modelFile.length() < 400_000L) return false
         return runCatching {
             val e = OrtEnvironment.getEnvironment()
             val s = OrtSession.SessionOptions().use { opts ->

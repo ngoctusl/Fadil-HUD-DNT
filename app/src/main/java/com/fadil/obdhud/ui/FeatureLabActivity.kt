@@ -19,6 +19,7 @@ import com.fadil.obdhud.BuildConfig
 import com.fadil.obdhud.assistant.AlwaysOnVoiceWatcher
 import com.fadil.obdhud.assistant.GeminiWebViewActivity
 import com.fadil.obdhud.assistant.LocalVoiceCommandRouter
+import com.fadil.obdhud.assistant.VoiceConversationCoordinator
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TtsVoicePreset
 import com.fadil.obdhud.databinding.ActivityFeatureLabBinding
@@ -76,10 +77,14 @@ class FeatureLabActivity : AppCompatActivity() {
         loadSavedRatings()
         bindInitialState()
         bindListeners()
+        VoiceConversationCoordinator.onDropLogged = { reason, spoken ->
+            mainHandler.post { appendLog("🚫 BỊ CHẶN ($reason): “$spoken”") }
+        }
         appendLog("Mở Lab Test (v${BuildConfig.VERSION_NAME}). Zing=${zingModeLabels.getOrElse(prefs.zingPlayMode) { "?" }} | Mic=${micPresetLabels.getOrElse(prefs.micPresetMode) { "?" }}")
     }
 
     override fun onDestroy() {
+        VoiceConversationCoordinator.onDropLogged = null
         stopLiveMicTest()
         super.onDestroy()
     }
@@ -155,6 +160,10 @@ class FeatureLabActivity : AppCompatActivity() {
             binding.rbNavVietmap.isChecked = true
         }
         binding.tvLabTtsPreset.text = "Giọng đọc TTS: ${prefs.ttsVoicePreset.name}"
+        binding.cbLabBypassGates.isChecked = prefs.labBypassVoiceGates
+        val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
+        binding.sbLabWidgetScale.progress = wScale - 60
+        binding.tvLabWidgetScale.text = "Kích cỡ Widget: $wScale%"
     }
 
     private fun bindListeners() {
@@ -177,6 +186,9 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.voiceDuckMusicEnabled = true
             prefs.voiceDuckMusicPercent = 35
             prefs.labPreferGoogleMaps = false
+            prefs.labBypassVoiceGates = false
+            prefs.widgetScalePercent = 100
+            refreshOverlayLive()
             ratings.clear()
             saveRatings()
             bindInitialState()
@@ -398,8 +410,58 @@ class FeatureLabActivity : AppCompatActivity() {
             Toast.makeText(this, report, Toast.LENGTH_LONG).show()
         }
 
+        binding.cbLabBypassGates.setOnCheckedChangeListener { _, checked ->
+            prefs.labBypassVoiceGates = checked
+            appendLog("⚡ Bỏ qua cổng chặn giọng nói -> ${if (checked) "BẬT (nghe là xử lý ngay)" else "TẮT (chuẩn)"}")
+        }
+
+        fun applyWidgetScale(pct: Int) {
+            val clamped = pct.coerceIn(60, 160)
+            prefs.widgetScalePercent = clamped
+            binding.sbLabWidgetScale.progress = clamped - 60
+            binding.tvLabWidgetScale.text = "Kích cỡ Widget: $clamped%"
+            refreshOverlayLive()
+            appendLog("📐 Kích cỡ Widget nổi -> $clamped%")
+        }
+
+        binding.sbLabWidgetScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (progress + 60).coerceIn(60, 160)
+                binding.tvLabWidgetScale.text = "Kích cỡ Widget: $pct%"
+                if (fromUser) {
+                    prefs.widgetScalePercent = pct
+                    refreshOverlayLive()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                appendLog("📐 Kích cỡ Widget nổi -> ${prefs.widgetScalePercent}%")
+            }
+        })
+        binding.btnWidgetSmall.setOnClickListener { applyWidgetScale(75) }
+        binding.btnWidgetMed.setOnClickListener { applyWidgetScale(100) }
+        binding.btnWidgetLarge.setOnClickListener { applyWidgetScale(125) }
+        binding.btnWidgetXL.setOnClickListener { applyWidgetScale(150) }
+
+        binding.btnLabShowDrops.setOnClickListener {
+            val drops = VoiceConversationCoordinator.getRecentDrops()
+            if (drops.isEmpty()) {
+                appendLog("🔍 Chưa ghi nhận câu nói nào bị chặn từ lúc mở app.")
+            } else {
+                appendLog("🔍 ${drops.size} câu bị chặn gần nhất:")
+                drops.takeLast(8).forEach { appendLog("   $it") }
+            }
+        }
+
         binding.btnLabSendGemini.setOnClickListener {
             sendLabReportToGemini()
+        }
+    }
+
+
+    private fun refreshOverlayLive() {
+        runCatching {
+            startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
         }
     }
 
@@ -444,6 +506,12 @@ class FeatureLabActivity : AppCompatActivity() {
         sb.appendLine("- Zing MP3: ${zingModeLabels.getOrElse(prefs.zingPlayMode) { "Cách ${prefs.zingPlayMode + 1}" }}")
         sb.appendLine("- Mic: ${micPresetLabels.getOrElse(prefs.micPresetMode) { "Mức ${prefs.micPresetMode + 1}" }} | Nguồn=${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "Tự động" }} | Độ nhạy=${prefs.micSensitivityPercent}% | Chờ dứt câu=${prefs.labEndOfSpeechMs}ms")
         sb.appendLine("- Lọc nâng cao: DPDFNet=${prefs.labEnableDpdfNet} | DSP/AGC2=${prefs.labEnableCarMicDsp} | AEC2Ch=${prefs.twoChannelMusicAecEnabled} | Rảnh tay=${prefs.alwaysOnVoiceEnabled} | BargeIn=${prefs.bargeInPriorityListenEnabled} | Trả lời khi có nhạc=${prefs.replyWhileMusicPlayingEnabled}")
+        sb.appendLine("- Bỏ qua cổng chặn=${prefs.labBypassVoiceGates} | Kích cỡ Widget=${prefs.widgetScalePercent}%")
+        val drops = VoiceConversationCoordinator.getRecentDrops().takeLast(6)
+        if (drops.isNotEmpty()) {
+            sb.appendLine("- Câu bị chặn gần nhất:")
+            drops.forEach { sb.appendLine("  $it") }
+        }
         sb.appendLine("- Hạ nhạc & Dẫn đường & TTS: TtsDuck=${prefs.ttsDuckMusicEnabled}(${prefs.ttsDuckMusicPercent}%) | VoiceDuck=${prefs.voiceDuckMusicEnabled}(${prefs.voiceDuckMusicPercent}%) | Bản đồ=${if (prefs.labPreferGoogleMaps) "Google Maps" else "Vietmap Live"} | Giọng=${prefs.ttsVoicePreset.name}")
         if (ratings.isNotEmpty()) {
             sb.appendLine("- Đánh dấu thực tế của chủ xe:")

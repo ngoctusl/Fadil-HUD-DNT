@@ -440,6 +440,15 @@
                                 android:textSize="12sp" />
                         </LinearLayout>
 
+                        <CheckBox
+                            android:id="@+id/cbLabBypassGates"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="⚡ Bỏ qua cổng chặn (nghe được là xử lý ngay, chỉ giữ chống tự vọng)"
+                            android:textColor="#FDE047"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
                         <TextView
                             android:id="@+id/tvLabMicLive"
                             android:layout_width="match_parent"
@@ -624,6 +633,81 @@
                                 android:textColor="#FFFFFF"
                                 android:textSize="12sp" />
                         </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvLabWidgetScale"
+                                android:layout_width="150dp"
+                                android:layout_height="wrap_content"
+                                android:text="Kích cỡ Widget: 100%"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <SeekBar
+                                android:id="@+id/sbLabWidgetScale"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:max="100"
+                                android:progress="40" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnWidgetSmall"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#334155"
+                                android:text="Nhỏ 75%"
+                                android:textColor="#F8FAFC"
+                                android:textSize="11sp" />
+
+                            <Button
+                                android:id="@+id/btnWidgetMed"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#334155"
+                                android:text="Vừa 100%"
+                                android:textColor="#F8FAFC"
+                                android:textSize="11sp" />
+
+                            <Button
+                                android:id="@+id/btnWidgetLarge"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#334155"
+                                android:text="Lớn 125%"
+                                android:textColor="#F8FAFC"
+                                android:textSize="11sp" />
+
+                            <Button
+                                android:id="@+id/btnWidgetXL"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#334155"
+                                android:text="Rất lớn 150%"
+                                android:textColor="#F8FAFC"
+                                android:textSize="11sp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
 
@@ -698,6 +782,16 @@
                                 android:textColor="#FFFFFF"
                                 android:textSize="12sp" />
                         </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnLabShowDrops"
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="6dp"
+                            android:backgroundTint="#9A3412"
+                            android:text="🔍 Xem lý do câu nói bị chặn gần nhất"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
             </LinearLayout>

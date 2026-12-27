@@ -525,6 +525,7 @@ class FloatingOverlayController(
     private var lastNightHourCheckMs: Long = 0L
     private var lastAppliedAlpha: Float = -1f
     private var lastAppliedFontSp: Float = -1f
+    private var lastAppliedWidgetScale: Float = -1f
     private var lastBubbleTextStr: String? = null
     private var lastAlertBannerStr: String? = null
 
@@ -550,10 +551,36 @@ class FloatingOverlayController(
             rootView?.alpha = alphaFloat
         }
         renderMicIndicator()
-        if (lastAppliedFontSp != fontSp) {
+        val widgetScale = prefs.widgetScalePercent.coerceIn(60, 160) / 100f
+        if (lastAppliedFontSp != fontSp || lastAppliedWidgetScale != widgetScale) {
             lastAppliedFontSp = fontSp
-            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
-            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceAtLeast(11f))
+            lastAppliedWidgetScale = widgetScale
+            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * widgetScale).coerceIn(9f, 28f))
+            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, ((fontSp - 1f).coerceAtLeast(11f) * widgetScale).coerceIn(9f, 26f))
+            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * widgetScale).coerceIn(9f, 22f))
+            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * widgetScale).coerceIn(9f, 22f))
+            val padH = dpToPx((12f * widgetScale).toInt().coerceAtLeast(6))
+            val padV = dpToPx((9f * widgetScale).toInt().coerceAtLeast(4))
+            expandedContainer?.setPadding(padH, padV, padH, padV)
+            val bPadH = dpToPx((10f * widgetScale).toInt().coerceAtLeast(5))
+            val bPadV = dpToPx((6f * widgetScale).toInt().coerceAtLeast(3))
+            collapsedContainer?.setPadding(bPadH, bPadV, bPadH, bPadV)
+            btnMicContainer?.let { micBox ->
+                val lp = micBox.layoutParams
+                if (lp != null) {
+                    val micSize = dpToPx((38f * widgetScale).toInt().coerceIn(24, 64))
+                    if (lp.width != micSize || lp.height != micSize) {
+                        lp.width = micSize
+                        lp.height = micSize
+                        micBox.layoutParams = lp
+                    }
+                }
+            }
+            rootView?.let { v ->
+                layoutParams?.let { lp ->
+                    runCatching { windowManager.updateViewLayout(v, lp) }
+                }
+            }
         }
 
         val normalVisualMode = when {

@@ -45,7 +45,7 @@ object VoiceModelDownloader {
     private const val VI_ASR_68M_ARCHIVE_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2"
 
-    private const val MIN_SILERO_BYTES = 1_000_000L
+    private const val MIN_SILERO_BYTES = 400_000L
     private const val MIN_GTCRN_BYTES = 350_000L
     private const val MIN_DPDFNET8_BYTES = 10_000_000L
     private const val MIN_DPDFNET4_BYTES = 7_500_000L
@@ -175,7 +175,7 @@ object VoiceModelDownloader {
             try {
                 _status.value = _status.value.copy(downloading = true, lastError = "")
                 if (!isValidFile(sileroFile(appCtx), MIN_SILERO_BYTES)) {
-                    _status.value = _status.value.copy(downloading = true, progressText = "Đang tải Silero VAD (2 MB)...")
+                    _status.value = _status.value.copy(downloading = true, progressText = "Đang tải Silero VAD (0.6 MB)...")
                     val ok = downloadAtomic(SILERO_URL, sileroFile(appCtx), MIN_SILERO_BYTES) { pct ->
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải Silero VAD: $pct%")
                     }

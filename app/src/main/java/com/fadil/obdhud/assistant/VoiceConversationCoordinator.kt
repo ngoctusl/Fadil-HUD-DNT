@@ -192,13 +192,35 @@ class VoiceConversationCoordinator(
         capturedDuringTts: Boolean = false
     ): Boolean {
         val spoken = spokenRaw.trim()
-        if (spoken.length < 2) return false
+        if (spoken.length < 2) {
+            recordDrop("Câu quá ngắn (<2 ký tự)", spoken)
+            return false
+        }
         // Chặn tuyệt đối giọng vang lại từ chính loa TTS của Fadil
-        if (isSelfEchoCheck(spoken)) return false
+        if (isSelfEchoCheck(spoken)) {
+            recordDrop("Tự vọng loa TTS", spoken)
+            return false
+        }
+        // Chế độ Lab Test: Bỏ qua toàn bộ cổng chặn (nghe được là xử lý ngay, chỉ giữ chống tự vọng TTS)
+        if (prefs.labBypassVoiceGates) {
+            val nowBypass = System.currentTimeMillis()
+            val ownerName = voiceprintStore.findOwnerProfile()?.name?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "ông chủ" }
+            if (isTtsSpeakingCheck()) onInterruptTts()
+            lastAssistantReplyMs = nowBypass
+            onUiUpdate("⚡ Đã nghe $ownerName (Bypass)", "“$spoken”", 3_500L)
+            onRouteToAssistant(spoken, ownerName, false)
+            return true
+        }
         // v3.55.32: Chặn ảo giác phụ đề nhạc/YouTube và chuỗi lặp nhiễu do mic kém / rè / gió
-        if (isAsrHallucinationOrNoiseLoop(spoken)) return false
+        if (isAsrHallucinationOrNoiseLoop(spoken)) {
+            recordDrop("Lọc nhiễu/lặp/ảo giác ASR", spoken)
+            return false
+        }
         // Tùy chọn người dùng: tắt trả lời khi xe đang bật nhạc
-        if (isMusicPlaying && !prefs.replyWhileMusicPlayingEnabled) return false
+        if (isMusicPlaying && !prefs.replyWhileMusicPlayingEnabled) {
+            recordDrop("Đang tắt trả lời khi phát nhạc", spoken)
+            return false
+        }
         val now = System.currentTimeMillis()
 
         // Tự hủy phiên hỏi tên nếu quá 50 giây không ai phản hồi
@@ -236,6 +258,7 @@ class VoiceConversationCoordinator(
             sample.pitchHz >= 275f &&
             match.ownerScore < (if (sample.isNeural) 0.22f else 0.36f)
         if (isChildHighPitchDestructive) {
+            recordDrop("Giọng cao trẻ em + lệnh nhạy cảm", spoken)
             return false
         }
         val musicDuckedNow = com.fadil.obdhud.alert.SmoothMusicDuckController.isCurrentlyDucked
@@ -271,6 +294,7 @@ class VoiceConversationCoordinator(
                     (inMusicFollowUp && isMeaningfulSentence(spoken) &&
                         (owner == null || match.ownerScore >= (if (sample.isNeural) 0.26f else 0.44f)))
                 if (!directMusicOverride) {
+                    recordDrop("Đang có nhạc + chưa khớp chủ xe/chưa gọi tên", spoken)
                     return false
                 }
             }
@@ -322,12 +346,14 @@ class VoiceConversationCoordinator(
             // Nếu bật "Chỉ trả lời giọng đã đặt tên" -> chỉ lọc câu nói nền, vẫn LUÔN trả lời nếu gọi tên xe hoặc đang trò chuyện
             val directCallOrFollowUp = containsWakeWord(spoken) || (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS
             if (prefs.onlyReplyNamedVoices && voiceprintStore.hasAnyNamedProfile() && !directCallOrFollowUp) {
+                recordDrop("Chỉ trả lời giọng đã đặt tên (lệch vân giọng)", spoken)
                 return false
             }
         }
 
         // 3. Kiểm tra quyền trả lời của hồ sơ giọng nói này
         if (effectiveProfile != null && !effectiveProfile.allowReply) {
+            recordDrop("Hồ sơ giọng đang tắt quyền trả lời", spoken)
             return false
         }
 
@@ -357,11 +383,13 @@ class VoiceConversationCoordinator(
                 isMeaningfulSentence(spoken) &&
                 spoken.trim().split(REGEX_WHITESPACE).size <= 14
             if (!hasWake && !isDirectCarOrMediaCommand(normalizedSpoken, strictForMusic = true) && !inStrictMusicFollowUp && !ownerDuckedShortCmd) {
+                recordDrop("Đang có nhạc + không phải lệnh xe/nhạc cứng", spoken)
                 return false
             }
         }
 
         if (prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow) {
+            recordDrop("Chế độ chỉ nghe khi gọi tên (Wake-Word)", spoken)
             return false
         }
 
@@ -431,6 +459,7 @@ class VoiceConversationCoordinator(
                 return true
             }
             // 4. Tiếng ồn / từ đệm ngắn / âm rác hiểu nhầm trong lúc đang đọc -> BỎ QUA HOÀN TOÀN!
+            recordDrop("Đang đọc TTS + câu ngắn không phải lệnh ngắt", spoken)
             return false
         }
 
@@ -796,6 +825,24 @@ class VoiceConversationCoordinator(
     }
 
     companion object {
+        private val dropLogLock = Any()
+        private val recentDropLog = ArrayDeque<String>()
+
+        @Volatile
+        var onDropLogged: ((reason: String, spoken: String) -> Unit)? = null
+
+        fun recordDrop(reason: String, spoken: String) {
+            val ts = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date())
+            val line = "[$ts] 🚫 BỊ CHẶN ($reason): “$spoken”"
+            synchronized(dropLogLock) {
+                recentDropLog.addLast(line)
+                while (recentDropLog.size > 30) recentDropLog.removeFirst()
+            }
+            onDropLogged?.invoke(reason, spoken)
+        }
+
+        fun getRecentDrops(): List<String> = synchronized(dropLogLock) { recentDropLog.toList() }
+
         private const val NAMING_TIMEOUT_MS = 22_000L
         private const val STRANGER_ASK_COOLDOWN_MS = 360_000L
         private const val FOLLOW_UP_WINDOW_MS = 25_000L

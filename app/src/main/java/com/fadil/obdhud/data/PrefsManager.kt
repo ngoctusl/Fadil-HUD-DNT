@@ -909,6 +909,15 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_LAB_PREFER_GOOGLE_MAPS, false)
         set(value) = prefs.edit().putBoolean(KEY_LAB_PREFER_GOOGLE_MAPS, value).apply()
 
+
+    var labBypassVoiceGates: Boolean
+        get() = prefs.getBoolean(KEY_LAB_BYPASS_VOICE_GATES, false)
+        set(value) = prefs.edit().putBoolean(KEY_LAB_BYPASS_VOICE_GATES, value).apply()
+
+    var widgetScalePercent: Int
+        get() = prefs.getInt(KEY_WIDGET_SCALE_PERCENT, 100).coerceIn(60, 160)
+        set(value) = prefs.edit().putInt(KEY_WIDGET_SCALE_PERCENT, value.coerceIn(60, 160)).apply()
+
     companion object {
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
@@ -1076,6 +1085,9 @@ class PrefsManager(context: Context) {
         private const val KEY_LAB_ENABLE_CAR_MIC_DSP = "lab_enable_car_mic_dsp"
         private const val KEY_LAB_END_OF_SPEECH_MS = "lab_end_of_speech_ms"
         private const val KEY_LAB_PREFER_GOOGLE_MAPS = "lab_prefer_google_maps"
+        private const val KEY_LAB_BYPASS_VOICE_GATES = "lab_bypass_voice_gates"
+        private const val KEY_WIDGET_SCALE_PERCENT = "widget_scale_percent"
+
 
 
     }
