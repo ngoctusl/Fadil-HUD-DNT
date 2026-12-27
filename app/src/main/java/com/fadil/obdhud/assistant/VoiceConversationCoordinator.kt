@@ -192,7 +192,7 @@ class VoiceConversationCoordinator(
         // v3.55.28: Chống trẻ nhỏ nghịch ngợm ở hàng ghế sau la hét tắt màn hình / đóng ứng dụng đang dẫn đường
         // (chỉ chặn khi giọng cao trẻ em >= 275Hz, không khớp chủ xe < 0.22 và không gọi tên trợ lý)
         val normLowForSafety = normalizedSpoken.lowercase(Locale("vi", "VN"))
-        val isDestructiveCmd = listOf("tắt màn hình", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng", "đóng vietmap", "tắt vietmap", "đóng bản đồ", "tắt bản đồ", "hủy dẫn đường", "dừng dẫn đường", "xóa nhắc", "cứu hộ", "sos").any { normLowForSafety.contains(it) }
+        val isDestructiveCmd = listOf("tắt màn hình", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng", "đóng vietmap", "tắt vietmap", "đóng bản đồ", "tắt bản đồ", "đóng cái bản đồ", "tắt cái bản đồ", "tắt cái màn hình", "tắt cam 360", "đóng cam 360", "hủy dẫn đường", "dừng dẫn đường", "xóa nhắc", "cứu hộ", "sos").any { normLowForSafety.contains(it) }
         val isChildHighPitchDestructive = owner != null &&
             isDestructiveCmd &&
             !containsWakeWord(spoken) &&

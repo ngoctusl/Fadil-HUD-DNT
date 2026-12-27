@@ -2949,7 +2949,7 @@ object LocalVoiceCommandRouter {
     }
 
     private val REGEX_AI_REPLY_ACTION_ANCHOR = Regex(
-        "(?i)\\b(mở|bật|tắt|đóng|thoát|chuyển|đổi|qua|tăng|giảm|chỉnh|đặt|vặn|hạ|cho to|cho nhỏ|về|ra|quay lại|lùi lại|dẫn đường|chỉ đường|phát|tạm dừng|dừng|tiếp tục|dọn|chia đôi|chụp|bấm|nhấn|chạm|phóng to|thu nhỏ|zoom|tua|trộn|lặp lại)\\b"
+        "(?i)\\b(mở|bật|tắt|đóng|thoát|chuyển|đổi|qua bài|tăng|giảm|chỉnh|đặt|vặn|hạ|cho to|cho nhỏ|về|ra|quay lại|lùi lại|dẫn đường|chỉ đường|phát|tạm dừng|dừng|tiếp tục|dọn|chia đôi|chụp|bấm|nhấn|chạm|phóng to|thu nhỏ|zoom|tua|trộn|lặp lại)\\b"
     )
 
     private fun extractImperativeCommandFromAiReply(reply: String): String {

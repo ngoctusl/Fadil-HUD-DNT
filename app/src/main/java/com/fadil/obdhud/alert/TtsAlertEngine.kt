@@ -495,6 +495,7 @@ class TtsAlertEngine(
         val rpm = data.rpm
         val speed = data.speedKmh ?: 0
         val isEngineRunning = (rpm ?: 0) > 450
+        val isVehicleActive = isEngineRunning || (data.isOxproStandalone && speed >= 5)
 
         // 0A-bis. Cảnh báo bật điện ngồi chờ ACC không nổ máy quá 10 phút (tránh cạn bình DIN45)
         if (!data.isOxproStandalone) {
@@ -511,14 +512,11 @@ class TtsAlertEngine(
             } else if (isEngineRunning) {
                 accOnlyStartMs = 0L
                 accDrainWarnedThisSession = false
-        hadObdThisTrip = false
-        obdLostStartMs = 0L
-        obdDisconnectWarnedThisTrip = false
             }
         }
 
-        // Reset trạng thái chuyến mới nếu tắt máy > 2 phút
-        if (!isEngineRunning) {
+        // Reset trạng thái chuyến mới nếu tắt máy / dừng hẳn (cả chế độ không OBD2) > 2 phút
+        if (!isVehicleActive) {
             if (engineStoppedSinceMs == 0L) engineStoppedSinceMs = now
             if (now - engineStoppedSinceMs > 120_000L) {
                 greetingSpokenThisTrip = false
@@ -542,7 +540,7 @@ class TtsAlertEngine(
                 lastFreshAirWarnMs = 0L
             }
             val vStop = data.voltageV
-            if (engineWasRunningThisTrip && !lightsLeftOnWarned && vStop != null && vStop in 5.0..12.1) {
+            if (!isEngineRunning && !data.isOxproStandalone && engineWasRunningThisTrip && !lightsLeftOnWarned && vStop != null && vStop in 5.0..12.1) {
                 lightsLeftOnWarned = true
                 val vStr = String.format(Locale.US, "%.1f", vStop).replace(".", " phẩy ")
                 OfflineVietnameseBrain.recordCarHealthSymptom(
@@ -703,11 +701,7 @@ class TtsAlertEngine(
                         if (prefs.simpleBeginnerModeEnabled) {
                             speak("${activeOwnerName()} ơi, xăng còn đi được khoảng $estKm cây nữa thôi. Xe vẫn chạy bình thường nhưng tiện đường ghé đổ xăng 95 nhé, chạm vào thẻ cảnh báo để em dẫn tới cây xăng gần nhất!")
                         } else {
-                            if (prefs.simpleBeginnerModeEnabled) {
-                            speak("${activeOwnerName()} ơi, xăng còn đi được khoảng $estKm cây nữa thôi. Xe vẫn chạy bình thường nhưng tiện đường ghé đổ xăng 95 nhé, chạm vào thẻ cảnh báo để em dẫn tới cây xăng gần nhất!")
-                        } else {
                             speak("${activeOwnerName()} ơi em hơi đói bụng rồi, xăng chỉ còn $fuelPct phần trăm thôi, ước chừng chạy được tầm $estKm cây nữa. Tiện đường cho em ghé uống chút xăng 95 nhé!")
-                        }
                         }
                     }
                 }
@@ -1162,7 +1156,7 @@ class TtsAlertEngine(
         val iatC = data.intakeTempC
         val huTempNow = data.headUnitTempC
         // (a) Xả khí nóng cabin đầu chuyến khi trời nắng gắt / táp-lô nóng
-        if (isEngineRunning && !hotCabinRemindedThisTrip && data.tripDurationSec in 15L..120L) {
+        if (isVehicleActive && !hotCabinRemindedThisTrip && data.tripDurationSec in 15L..120L) {
             val hotSignalC = when {
                 ambC != null && ambC >= 34 -> ambC
                 ambC == null && huTempNow != null && huTempNow >= 58 -> huTempNow
@@ -1176,12 +1170,12 @@ class TtsAlertEngine(
             }
         }
         // (b) Nhắc sấy kính / lấy gió ngoài khi trời lạnh dễ hấp hơi kính lái
-        if (isEngineRunning && !coldFogRemindedThisTrip && data.tripDurationSec in 30L..240L && ambC != null && ambC <= 16) {
+        if (isVehicleActive && !coldFogRemindedThisTrip && data.tripDurationSec in 30L..240L && ambC != null && ambC <= 16) {
             coldFogRemindedThisTrip = true
             speak("${activeOwnerName()} ơi ngoài trời đang hơi lạnh tầm $ambC độ C, nếu kính lái có dấu hiệu mờ hơi nước thì bật sấy kính hoặc lấy gió ngoài một chút cho thật rõ đường nhé!", queueAdd = true)
         }
         // (c) Nhắc lấy gió ngoài chống bí cabin & tích CO2 gây buồn ngủ khi đóng kín chạy liên tục >= 50 phút
-        if (isEngineRunning && speed >= 15 && data.tripDurationSec >= 3000L && (lastFreshAirWarnMs == 0L || now - lastFreshAirWarnMs >= 55 * 60_000L)) {
+        if (isVehicleActive && speed >= 15 && data.tripDurationSec >= 3000L && (lastFreshAirWarnMs == 0L || now - lastFreshAirWarnMs >= 55 * 60_000L)) {
             lastFreshAirWarnMs = now
             val mins = data.tripDurationSec / 60L
             speak("${activeOwnerName()} ơi mình chạy kín cửa được khoảng $mins phút rồi đấy, chuyển sang lấy gió ngoài tầm 2 đến 3 phút hoặc hé nhẹ kính cho không khí trong xe thật thoáng, đỡ buồn ngủ nhé!")
