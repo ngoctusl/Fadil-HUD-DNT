@@ -468,11 +468,12 @@ class AlwaysOnVoiceWatcher(
                 // Khi đầu Android cài thêm phần mềm lọc âm / EQ / DSP: AudioManager.isMusicActive có thể giữ true ngay cả lúc nhạc đã tạm dừng (idle AudioTrack/Effect)!
                 // Do đó nếu chỉ có isMusicActive=true (chưa có MediaSession/Visualizer xác nhận), đối chiếu thêm mức âm thanh thực tế để không khóa nhầm mic lúc xe yên tĩnh.
                 val amMusicFlag = cachedAmMusicActive && !streamMutedOrZero && !mcuMutedOrZero
-                val amMusicVerified = amMusicFlag && (
+                val refCapturerRunningSilent = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    activeRefCap?.isActive == true && !refMusicAudible
+                val amMusicVerified = amMusicFlag && !refCapturerRunningSilent && (
                     cachedOxproExternalMediaActive ||
                     directDigitalMixPlaying ||
-                    rawRms >= 175f ||
-                    musicNoiseFloor >= 165f
+                    (rawRms >= 320f && musicNoiseFloor >= 280f)
                 )
                 val rawMusicNow = amMusicVerified ||
                     cachedOxproExternalMediaActive ||

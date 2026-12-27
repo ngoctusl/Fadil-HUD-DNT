@@ -282,11 +282,18 @@ class VoiceConversationCoordinator(
         // (kể cả khi giọng ca sĩ na ná giọng chủ xe) — chỉ cho qua nếu gọi rõ tên trợ lý ("Fadil ơi"...),
         // nói lệnh điều khiển xe/nhạc trực tiếp ("tắt nhạc", "qua bài", "tăng âm lượng"...), hoặc đang nối tiếp trong 10s!
         if (isMusicPlaying) {
-            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 15_000L &&
+            val isVerifiedOwnerVoice = (effectiveProfile?.isOwner == true) &&
+                !isUnextractedSoftVoice &&
+                match.ownerScore >= (if (sample.isNeural) 0.42f else 0.54f)
+            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 20_000L &&
                 (effectiveProfile?.isOwner == true) &&
                 !isUnextractedSoftVoice &&
-                match.ownerScore >= (if (sample.isNeural) 0.36f else 0.50f)
-            if (!hasWake && !isDirectCarOrMediaCommand(spoken, strictForMusic = true) && !inStrictMusicFollowUp) {
+                match.ownerScore >= (if (sample.isNeural) 0.34f else 0.48f)
+            val ownerDuckedShortCmd = isVerifiedOwnerVoice &&
+                com.fadil.obdhud.alert.SmoothMusicDuckController.isCurrentlyDucked &&
+                isMeaningfulSentence(spoken) &&
+                spoken.trim().split(REGEX_WHITESPACE).size <= 14
+            if (!hasWake && !isDirectCarOrMediaCommand(spoken, strictForMusic = true) && !inStrictMusicFollowUp && !ownerDuckedShortCmd) {
                 return false
             }
         }
@@ -559,11 +566,13 @@ class VoiceConversationCoordinator(
         if (f.isBlank()) return false
         val words = f.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
         if (strictForMusic) {
-            // Lệnh xe/nhạc trực tiếp khi đang bật nhạc luôn ngắn gọn (<= 7 từ), KHÔNG phải câu hát dài 8-15 từ;
-            // đồng thời loại bỏ hoàn toàn các cụm trùng lời nhạc Việt sau khi bỏ dấu ("nước mắt"->nuoc mat, "mây gió"->may gio, "im lặng"->im lang, "nhớ tiếng"->nho tieng, "tô lên"->to len)!
-            if (words.size > 7) return false
+            // Cho phép tối đa 12 từ cho các lệnh hành động rõ ràng (mở youtube bài..., chỉ đường đến..., gọi cho..., tăng độ sáng...)
+            // vẫn chặn lời bài hát dài lê thê & các cụm trùng lời nhạc Việt sau khi bỏ dấu!
+            if (words.size > 12) return false
             val padded = " $f "
-            return STRICT_MUSIC_COMMANDS.any { cmd -> padded.contains(" $cmd ") }
+            if (STRICT_MUSIC_COMMANDS.any { cmd -> padded.contains(" $cmd ") }) return true
+            if (words.size in 2..12 && STRICT_MUSIC_ACTION_PREFIXES.any { p -> f.startsWith("$p ") }) return true
+            return false
         }
         return listOf(
             "tat nhac", "dung nhac", "tam dung", "ngung nhac", "bai tiep", "chuyen bai", "qua bai", "bai truoc",
@@ -741,20 +750,33 @@ class VoiceConversationCoordinator(
             "co", "khong", "ok", "thoi", "dung", "tiep", "hat", "tho", "bat", "tat"
         )
 
+        private val STRICT_MUSIC_ACTION_PREFIXES = listOf(
+            "mo", "bat", "tat", "dong", "thoat", "phat", "xem", "nghe",
+            "chi duong", "dan duong", "tim duong", "di den", "di toi",
+            "goi cho", "goi dien", "goi so",
+            "tang", "giam", "chinh", "dat", "chuyen", "doi", "qua", "sang",
+            "ve", "quay ve", "quay lai", "ra", "chup", "chia doi", "don", "quet", "kiem tra", "doc", "ghi chu", "bo qua"
+        )
+
         private val STRICT_MUSIC_COMMANDS = listOf(
-            "tat nhac", "dung nhac", "ngung nhac", "tam dung nhac", "tat loa", "tat tieng",
-            "chuyen bai", "qua bai", "bai tiep theo", "bai truoc", "next bai",
-            "doi bai", "bai khac", "phat bai khac", "nhac khac", "doi nhac", "sang bai", "bai moi",
+            "tat nhac", "dung nhac", "ngung nhac", "tam dung nhac", "tam dung", "phat tiep", "tiep tuc nhac", "tat loa", "bat loa", "mo loa", "tat tieng", "mo tieng",
+            "chuyen bai", "qua bai", "bai tiep theo", "bai tiep", "bai truoc", "next bai",
+            "doi bai", "bai khac", "phat bai khac", "nhac khac", "doi nhac", "sang bai", "bai moi", "bo qua quang cao", "tat quang cao",
             "tang am luong", "giam am luong", "van to", "van nho", "to tieng len", "nho tieng xuong", "nho tieng lai",
-            "mo nhac", "bat nhac", "mo zing", "mo youtube", "mo vietmap", "mo ban do",
-            "mo cam 360", "tat cam 360", "mo camera 360", "tat camera 360",
+            "mo nhac", "bat nhac", "mo zing", "mo youtube", "xem youtube", "mo spotify", "mo radio", "mo fm",
+            "mo vietmap", "mo google maps", "mo ban do", "mo cai dat", "mo zalo", "mo facebook", "mo trinh duyet",
+            "mo cam 360", "tat cam 360", "mo camera 360", "tat camera 360", "mo cam", "tat cam", "cam 360", "camera 360",
             "man hinh chinh", "ve man hinh chinh", "ra man hinh chinh", "quay ve man hinh chinh", "quay lai man hinh chinh",
             "ve man chinh", "ra man chinh", "ve giao dien chinh",
             "ve trang chu", "ra trang chu", "quay ve trang chu", "quay lai trang chu", "trang chu",
             "ve home", "ra home", "nut home", "bam home", "an home",
-            "dong ung dung", "tat ung dung", "dong app", "tat app", "thoat ung dung", "thoat app",
+            "quay lai", "da nhiem", "chia doi man hinh", "chup man hinh",
+            "tang do sang", "giam do sang", "do sang man hinh", "che do ban dem", "che do ban ngay", "bao ve mat",
+            "bat den led", "tat den led", "bat vien led", "tat vien led", "doi mau led", "bat hud", "tat hud", "an hud", "hien hud",
+            "dong ung dung", "tat ung dung", "dong app", "tat app", "thoat ung dung", "thoat app", "dong tat ca",
             "tat man hinh", "bat man hinh", "don ram", "don bo nho",
-            "chi duong den", "dan duong den", "chi duong di", "dan duong di",
+            "chi duong den", "dan duong den", "chi duong di", "dan duong di", "chi duong", "dan duong",
+            "goi cho", "goi dien", "quet loi", "kiem tra loi", "doc loi", "ap suat lop", "thoi tiet", "hanh trinh", "do xang",
             "nuoc lam mat", "may gio roi", "bay gio may gio", "toc do bao nhieu", "con bao nhieu xang", "ac quy bao nhieu"
         )
 

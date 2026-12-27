@@ -913,8 +913,34 @@ object CarAppLauncher {
         }.getOrDefault(false)
     }
 
+    private fun exitCamera360OverlayIfActive(appCtx: Context, targetIntent: Intent) {
+        val targetPkg = (targetIntent.`package` ?: targetIntent.component?.packageName).orEmpty().lowercase(Locale.ROOT)
+        if (targetPkg.contains("avm") || targetPkg.contains("cam360") || targetPkg.contains("camera360") || targetPkg.contains("car360") || targetPkg.contains("backcar")) {
+            return
+        }
+        val acc = OxproAccessibilityService.instance
+        val fgLow = acc?.getLiveActiveWindowPackage().orEmpty().lowercase(Locale.ROOT)
+        val cam360Active = (System.currentTimeMillis() - lastCamera360OpenMs < 90_000L) ||
+            (acc?.hasAnyCamera360Window() == true) ||
+            fgLow.contains("avm") || fgLow.contains("cam360") || fgLow.contains("camera360") ||
+            fgLow.contains("car360") || fgLow.contains("backcar") ||
+            (fgLow.contains("360") && !fgLow.contains("launcher") && !fgLow.contains("oxpro"))
+        if (!cam360Active) return
+        FytSyuCanbusBridge.exitCamera360Ipc()
+        for (action in listOf(
+            "com.syu.avm.close", "com.syu.avm.exit", "com.syu.camera360.close",
+            "com.syu.camera360.exit", "com.fyt.avm.close", "com.ts.MainUI.BACK"
+        )) {
+            runCatching { appCtx.sendBroadcast(Intent(action)) }
+        }
+        acc?.clickCamera360ExitButton()
+        lastCamera360OpenMs = 0L
+    }
+
     fun startSafe(context: Context, intent: Intent): Boolean {
         OxproSystemController.cancelPendingCloseApp()
+        val appCtxForCam = context.applicationContext
+        exitCamera360OverlayIfActive(appCtxForCam, intent)
         val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // 1. Ưu tiên khởi chạy từ AccessibilityService (được Android 10–14 miễn chặn BAL & vượt khóa STOP_APP_SWITCHES sau khi đóng app!)
         val acc = OxproAccessibilityService.instance
