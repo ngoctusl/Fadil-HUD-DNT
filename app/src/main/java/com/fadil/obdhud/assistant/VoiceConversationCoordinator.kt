@@ -204,7 +204,7 @@ class VoiceConversationCoordinator(
         // Chế độ Lab Test: Bỏ qua toàn bộ cổng chặn (nghe được là xử lý ngay, chỉ giữ chống tự vọng TTS)
         if (prefs.labBypassVoiceGates) {
             val nowBypass = System.currentTimeMillis()
-            val ownerName = voiceprintStore.findOwnerProfile()?.name?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "ông chủ" }
+            val ownerName = voiceprintStore.getOwnerProfile()?.name?.takeIf { it.isNotBlank() } ?: prefs.driverName.ifBlank { "ông chủ" }
             if (isTtsSpeakingCheck()) onInterruptTts()
             lastAssistantReplyMs = nowBypass
             onUiUpdate("⚡ Đã nghe $ownerName (Bypass)", "“$spoken”", 3_500L)
