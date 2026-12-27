@@ -426,6 +426,15 @@ class ObdForegroundService : Service() {
                 }
             },
             onUnifiedUtterance = { spokenText, sample, match, isMusicPlaying, capturedDuringTts ->
+                val cleanHeard = spokenText.trim()
+                if (cleanHeard.isNotBlank()) {
+                    showingPassiveListenCard = false
+                    val speakerLabel = match.profile?.name?.trim()?.takeIf { it.isNotBlank() }
+                    val header = if (speakerLabel != null) "🗣️ Nghe được ($speakerLabel)" else "🗣️ Nghe được"
+                    mainHandler.post {
+                        overlayController.showVoiceCard(header, "“$cleanHeard”", false, 3_800L)
+                    }
+                }
                 val handled = voiceCoordinator.onUnifiedUtterance(
                     spokenRaw = spokenText,
                     sample = sample,
@@ -436,7 +445,7 @@ class ObdForegroundService : Service() {
                 if (handled) {
                     showingPassiveListenCard = false
                     ambientCompanion.notifyConversationActivity()
-                } else if (showingPassiveListenCard && !capturedDuringTts) {
+                } else if (cleanHeard.isBlank() && showingPassiveListenCard && !capturedDuringTts) {
                     showingPassiveListenCard = false
                     mainHandler.post { overlayController.clearVoiceCard() }
                 }

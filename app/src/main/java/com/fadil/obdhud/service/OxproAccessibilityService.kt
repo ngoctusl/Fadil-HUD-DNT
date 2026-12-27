@@ -110,11 +110,11 @@ class OxproAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 1B. Tự động bấm "Bỏ qua quảng cáo" YouTube rảnh tay khi lái xe (rate-limit 1.1s, siêu nhẹ)
-        if (YOUTUBE_PACKAGES.contains(pkg) && now - lastAutoSkipCheckMs >= 1_100L) {
+        // 1B. Tự động bấm "Bỏ qua" / "Bỏ qua quảng cáo" YouTube rảnh tay khi lái xe (rate-limit 650ms, siêu nhẹ)
+        if (YOUTUBE_PACKAGES.contains(pkg) && now - lastAutoSkipCheckMs >= 650L && now - lastAutoSkipClickMs >= 1_500L) {
             lastAutoSkipCheckMs = now
             if (prefs.autoSkipYouTubeAdsEnabled) {
-                tryAutoSkipYouTubeAd()
+                tryAutoSkipYouTubeAd(pkg)
             }
         }
 
@@ -155,26 +155,89 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     private var lastAutoSkipCheckMs: Long = 0L
+    private var lastAutoSkipClickMs: Long = 0L
     private var lastAnrDismissMs: Long = 0L
 
-    private fun tryAutoSkipYouTubeAd() {
-        val root = rootInActiveWindow ?: return
-        val knownIds = listOf(
-            "com.google.android.youtube:id/skip_ad_button",
-            "com.google.android.youtube:id/skip_ad_button_text",
-            "com.google.android.youtube:id/modern_skip_ad_text",
-            "app.revanced.android.youtube:id/skip_ad_button",
-            "app.revanced.android.youtube:id/skip_ad_button_text"
+    private fun isSkipCountdownText(raw: String): Boolean {
+        val t = raw.trim().lowercase(Locale("vi", "VN"))
+        if (t.isBlank()) return false
+        if (t.any { it.isDigit() }) return true
+        return t.contains("sau ") || t.contains("trong ") || t.contains("giây") ||
+            t.contains(" in ") || t.contains("sec")
+    }
+
+    private fun tryAutoSkipYouTubeAd(eventPkg: String) {
+        // Quét đúng cửa sổ YouTube (tránh trường hợp rootInActiveWindow đang trỏ nhầm vào thanh HUD nổi)
+        val ytRoot = getAllWindowRoots().firstOrNull { r ->
+            val rp = r.packageName?.toString().orEmpty()
+            rp == eventPkg || YOUTUBE_PACKAGES.contains(rp)
+        } ?: rootInActiveWindow ?: return
+        val activePkg = ytRoot.packageName?.toString()?.takeIf { it.isNotBlank() } ?: eventPkg
+
+        // Tầng 1: Quét toàn bộ View ID nút Skip của YouTube bản mới 2025/2026 & bản cũ / TV / ReVanced
+        val idSuffixes = listOf(
+            "skip_ad_button",
+            "modern_skip_ad_button",
+            "skip_ad_button_container",
+            "skip_ad_button_text",
+            "modern_skip_ad_text",
+            "skip_ad_button_icon",
+            "ad_skip_button"
         )
-        for (vid in knownIds) {
-            val found = runCatching { root.findAccessibilityNodeInfosByViewId(vid) }.getOrNull()?.firstOrNull()
-            if (found != null && found.isEnabled && found.isVisibleToUser) {
-                if (clickNodeOrParent(found)) return
+        for (suffix in idSuffixes) {
+            val nodes = runCatching { ytRoot.findAccessibilityNodeInfosByViewId("$activePkg:id/$suffix") }.getOrNull().orEmpty()
+            for (found in nodes) {
+                if (!found.isEnabled || !found.isVisibleToUser) continue
+                val label = ((found.text?.toString().orEmpty()) + " " + (found.contentDescription?.toString().orEmpty())).trim()
+                if (isSkipCountdownText(label)) continue
+                if (clickNodeOrTapBounds(found)) {
+                    lastAutoSkipClickMs = System.currentTimeMillis()
+                    return
+                }
             }
         }
-        val textNode = findNodeByTextKeywords(root, listOf("bỏ qua quảng cáo", "bo qua quang cao", "skip ad", "skip ads"))
-        if (textNode != null && textNode.isEnabled && textNode.isVisibleToUser) {
-            clickNodeOrParent(textNode)
+
+        // Tầng 2: Quét chữ chuẩn ("Bỏ qua quảng cáo", "Skip ad") VÀ nút rút gọn bản YouTube mới ("Bỏ qua" / "Skip")
+        val dm = resources.displayMetrics
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(ytRoot)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 180) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isEnabled && n.isVisibleToUser) {
+                val txt = n.text?.toString()?.trim()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val desc = n.contentDescription?.toString()?.trim()?.lowercase(Locale("vi", "VN")).orEmpty()
+                val combined = if (txt.isNotBlank()) txt else desc
+                if (combined.isNotBlank() && !isSkipCountdownText(combined)) {
+                    val isExplicitAdSkip = combined.contains("bỏ qua quảng cáo") ||
+                        combined.contains("bo qua quang cao") ||
+                        combined.contains("bỏ qua qc") ||
+                        combined.contains("skip ad") ||
+                        combined.contains("skip ads")
+                    val isShortModernSkip = combined == "bỏ qua" || combined == "bo qua" || combined == "skip"
+                    if (isExplicitAdSkip) {
+                        if (clickNodeOrTapBounds(n)) {
+                            lastAutoSkipClickMs = System.currentTimeMillis()
+                            return
+                        }
+                    } else if (isShortModernSkip) {
+                        // Nút "Bỏ qua" / "Skip" bản YouTube mới nằm ở nửa phải màn hình (trong khung video player)
+                        val r = Rect()
+                        n.getBoundsInScreen(r)
+                        val inRightHalf = r.width() in 36..(dm.widthPixels / 2) &&
+                            r.height() in 24..(dm.heightPixels / 3) &&
+                            r.centerX() >= (dm.widthPixels * 0.48f).toInt()
+                        if (inRightHalf && clickNodeOrTapBounds(n)) {
+                            lastAutoSkipClickMs = System.currentTimeMillis()
+                            return
+                        }
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { q.add(it) }
+            }
         }
     }
 
@@ -2125,9 +2188,15 @@ class OxproAccessibilityService : AccessibilityService() {
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",
             "app.revanced.android.youtube",
+            "app.rvx.android.youtube",
             "com.vanced.android.youtube",
+            "com.vanced.android.apps.youtube",
             "com.google.android.youtube.tv",
-            "com.liskovsoft.smarttubetv.beta"
+            "com.google.android.apps.youtube.music",
+            "com.liskovsoft.smarttubetv.beta",
+            "com.liskovsoft.smarttubetv.stable",
+            "com.teamsmart.videomanager.tv",
+            "free.tube.premium.advanced.tuber"
         )
         @Volatile
         var instance: OxproAccessibilityService? = null

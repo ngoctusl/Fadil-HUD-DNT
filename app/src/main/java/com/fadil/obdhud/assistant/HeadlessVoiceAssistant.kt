@@ -327,6 +327,7 @@ class HeadlessVoiceAssistant(
                     .ifBlank { lastPartialText }
                 if (spoken.isNotBlank()) {
                     hasCommittedTurn = true
+                    onVoiceUiUpdate("🗣️ Nghe được", "“$spoken”", false, 3_800L)
                     handleSpokenText(spoken)
                 } else {
                     onVoiceUiClear()
