@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
@@ -96,8 +97,15 @@ class AlwaysOnVoiceWatcher(
     @Volatile private var pausedForActiveVoice = false
     @Volatile private var pausedForEnrollment = false
     @Volatile private var lastBargeInMs = 0L
+    @Volatile private var currentSpeedKmh: Int = 0
+    @Volatile private var noiseFloorNudgeRms: Float = 0f
+    private val asrDecodeBusy = AtomicBoolean(false)
     private var watchJob: Job? = null
-    private var lastTriggerMs = 0L
+    @Volatile private var lastTriggerMs = 0L
+
+    fun updateVehicleSpeed(speedKmh: Int?) {
+        currentSpeedKmh = (speedKmh ?: 0).coerceAtLeast(0)
+    }
 
     private val sileroVad = SileroVadOnnx(VoiceModelDownloader.sileroFile(context))
     private val camPlus = CamPlusSpeakerOnnx(VoiceModelDownloader.camPlusFile(context))
@@ -418,10 +426,24 @@ class AlwaysOnVoiceWatcher(
                 // 2) Tách riêng bản sao speechBuf có lọc thông cao (115Hz khi bật Thu xa toàn cabin để cắt ù lốp/điều hòa, 85Hz khi thường)
                 //    và áp dụng trực tiếp hệ số Độ nhạy Mic người dùng chỉnh (50%..300%, có bộ giới hạn mềm chống vỡ tiếng)
                 val farField = prefs.farFieldCabinMicEnabled
+                val isDriving = currentSpeedKmh >= 15
                 val sensMult = (prefs.micSensitivityPercent / 100f).coerceIn(0.5f, 3.5f)
-                // Lọc thông cao 2 tầng (~140Hz khi thu xa / đang di chuyển) cắt sạch tiếng ù lốp, mặt đường & máy xe nhưng giữ trọn dải giọng người (150Hz–4kHz)
-                val alpha1 = if (farField) 0.945f else 0.960f
-                val alpha2 = if (farField) 0.945f else 0.965f
+                // Lọc thông cao 2 tầng thích ứng tốc độ: khi xe đang chạy (>=15 km/h) cắt sâu dải ù lốp/mặt đường (~210Hz) để Silero & Zipformer nghe rõ giọng người
+                val alpha1 = when {
+                    isDriving -> 0.915f
+                    farField -> 0.945f
+                    else -> 0.960f
+                }
+                val alpha2 = when {
+                    isDriving -> 0.925f
+                    farField -> 0.945f
+                    else -> 0.965f
+                }
+                val pendingNudge = noiseFloorNudgeRms
+                if (pendingNudge > 0f) {
+                    noiseFloor = maxOf(noiseFloor, pendingNudge).coerceIn(14f, 1600f)
+                    noiseFloorNudgeRms = 0f
+                }
                 for (i in 0 until read) {
                     val x = frameBuf[i].toFloat()
                     val y1 = alpha1 * (hpPrevOut + x - hpPrevIn)
@@ -602,9 +624,15 @@ class AlwaysOnVoiceWatcher(
                 }
                 // Khuếch đại mềm mượt (Smart Soft-Voice AGC + soft-limiter) riêng cho speechBuf:
                 // Chỉ tăng gain vừa phải (tối đa 3.2x) khi có tín hiệu vượt nhẹ nền ồn hoặc đang nói -> tránh thổi phồng tiếng quạt gió/nền ồn làm méo Silero & Zipformer!
-                val signalAboveFloor = inSpeech || rms >= (if (musicActive) musicNoiseFloor * 1.04f else noiseFloor * 1.04f)
+                val agcFloorMult = when {
+                    musicActive -> 1.08f
+                    isDriving -> 1.22f
+                    else -> 1.04f
+                }
+                val signalAboveFloor = inSpeech || rms >= (if (musicActive) musicNoiseFloor * agcFloorMult else noiseFloor * agcFloorMult)
                 val targetGain = when {
                     !signalAboveFloor -> 1.0f
+                    isDriving && !musicActive && rms >= 12f -> (1350f / rms).coerceIn(1.0f, if (farField) 2.6f else 2.1f)
                     farField && !musicActive && rms >= 10f -> (1400f / rms).coerceIn(1.0f, 3.2f)
                     farField && musicActive && rms in 20f..1200f -> (1400f / rms).coerceIn(1.0f, 2.4f)
                     !musicActive && rms in 16f..900f -> (1250f / rms).coerceIn(1.0f, 2.4f)
@@ -647,26 +675,31 @@ class AlwaysOnVoiceWatcher(
                         farField -> 10f
                         else -> 24f
                     }
-                    // Cân bằng nhạy giọng nói nhỏ của chủ xe mà vẫn lọc tiếng ồn nền đều của động cơ/quạt gió:
-                    // - Khi Silero VAD tự tin (>= 0.42 lúc yên tĩnh): bắt ngay cả giọng nói nhỏ sát nền ồn
-                    // - Khi Silero ở mức trung bình (vadThresh..0.42): yêu cầu năng lượng nhỉnh hơn nền ồn (noiseFloor * 1.10f)
-                    val highConfSoftVoice = if (musicActive) {
-                        sileroProb >= 0.52f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.05f)
+                    // Khi xe đang chạy trên đường ồn (noiseFloor cao 400-1200): giọng người ngồi ghế lái chỉ cộng thêm ~5-15% RMS tổng,
+                    // nên khi Silero neural VAD đã tự tin cao (>= 0.48 lúc chạy / >= 0.56 khi có nhạc) -> tin Silero trực tiếp thay vì bị nền ồn lốp chặn mất!
+                    val neuralVoiceConfident = if (musicActive) {
+                        sileroProb >= 0.56f && rms >= minRmsGate
+                    } else {
+                        sileroProb >= 0.48f && rms >= 8f
+                    }
+                    val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
+                        sileroProb >= 0.50f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.04f)
                     } else {
                         sileroProb >= 0.42f && rms >= maxOf(8f, noiseFloor * 1.02f)
                     }
                     val passesEnergy = highConfSoftVoice || if (musicActive) {
                         rms >= maxOf(minRmsGate, musicNoiseFloor * 1.18f)
                     } else {
-                        rms >= maxOf(minRmsGate, noiseFloor * 1.10f)
+                        rms >= maxOf(minRmsGate, noiseFloor * (if (isDriving) 1.16f else 1.10f))
                     }
                     val detected = sileroProb >= vadThresh && passesEnergy
-                    if (!detected && !inSpeech && !musicActive) {
-                        // Theo dõi nền ồn bất đối xứng: tụt xuống nhanh (<0.5s) sau ổ gà/đóng cửa, tăng lên chậm để không bị xung ồn làm mù giọng nhỏ
+                    if ((!detected || sileroProb < 0.34f) && !inSpeech && !musicActive) {
+                        // Khi xe đang tăng tốc/chạy đường nhám -> nền ồn thích ứng tăng nhanh gấp 4 lần (<0.8s) để không bị tiếng lốp kích hoạt giả inSpeech
+                        val riseAlpha = if (isDriving) 0.06f else 0.015f
                         noiseFloor = if (rms < noiseFloor) {
-                            (noiseFloor * 0.88f + rms * 0.12f).coerceIn(14f, 1400f)
+                            (noiseFloor * 0.88f + rms * 0.12f).coerceIn(14f, 1600f)
                         } else {
-                            (noiseFloor * 0.985f + rms * 0.015f).coerceIn(14f, 1400f)
+                            (noiseFloor * (1f - riseAlpha) + rms * riseAlpha).coerceIn(14f, 1600f)
                         }
                     }
                     detected
@@ -717,9 +750,11 @@ class AlwaysOnVoiceWatcher(
                     utterancePos += copyLen
                 }
 
-                // Khi đang lái xe ồn đường và câu đã kéo dài > 3.2s, nếu Silero không còn chắc chắn có tiếng người -> tính vào im lặng để không bị kẹt thu 10s!
-                val weakTailOnRoadNoise = utterancePos >= chunkSamples * 100 &&
-                    sileroProb != null && sileroProb < 0.36f && rms < noiseFloor * 1.45f
+                // Khi xe đang di chuyển và câu đã kéo dài > 1.6s (hoặc > 3.2s khi dừng), nếu Silero không còn chắc chắn -> ngắt đuôi ồn đường ngay để không kẹt 10s!
+                val tailMinChunks = if (isDriving) 50 else 100
+                val tailProbCutoff = if (isDriving) 0.42f else 0.36f
+                val weakTailOnRoadNoise = utterancePos >= chunkSamples * tailMinChunks &&
+                    sileroProb != null && sileroProb < tailProbCutoff && rms < noiseFloor * 1.45f
                 if (sileroProb != null && sileroProb > maxSileroProbInUtterance) {
                     maxSileroProbInUtterance = sileroProb
                 }
@@ -804,68 +839,76 @@ class AlwaysOnVoiceWatcher(
                         continue
                     }
 
-                    // Nhận dạng câu thoại Tiếng Việt TRƯỚC; nếu đang thu ngầm lúc TTS nói thì không làm nháy thẻ HUD
+                    // Đẩy giải mã Zipformer + CAM++ sang luồng nền không chặn AudioRecord (khi xe chạy không bị đơ mic 1-2 giây)
+                    if (!asrDecodeBusy.compareAndSet(false, true)) {
+                        continue
+                    }
+                    val pcmSnapshot = utteranceBuf.copyOf(capturedLen)
+                    val rmsAtComplete = rms
+                    val drivingSnapshot = isDriving
                     if (!wasCapturedDuringTts) {
                         reportMicState(MicVisualState.ACTIVE_MIC)
                     }
                     emitMicLevel(0f, force = true)
-                    normalizeUtteranceInPlace(utteranceBuf, capturedLen)
-                    val spokenText = zipformerAsr.transcribe(utteranceBuf, capturedLen)?.trim().orEmpty()
-                    if (isMicTestModeActive) {
-                        if (spokenText.isNotBlank()) {
-                            liveTestTranscriptListener?.invoke(spokenText, "Offline AI 68M")
-                        } else if (voicedTotal >= MIN_VOICED_FRAMES) {
-                            liveTestTranscriptListener?.invoke("(Có tiếng nhưng chưa rõ chữ — thử kéo tăng độ nhạy Mic lên)", "Chưa rõ")
+                    scope.launch(Dispatchers.Default) {
+                        try {
+                            normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
+                            val spokenText = zipformerAsr.transcribe(pcmSnapshot, capturedLen)?.trim().orEmpty()
+                            if (isMicTestModeActive) {
+                                if (spokenText.isNotBlank()) {
+                                    liveTestTranscriptListener?.invoke(spokenText, "Offline AI 68M")
+                                } else if (voicedTotal >= MIN_VOICED_FRAMES) {
+                                    liveTestTranscriptListener?.invoke("(Có tiếng nhưng chưa rõ chữ — thử kéo tăng độ nhạy Mic lên)", "Chưa rõ")
+                                }
+                                return@launch
+                            }
+                            if (spokenText.length < 2) {
+                                // Nếu xe đang di chuyển mà tiếng ồn đường kích hoạt giả ra chuỗi rỗng -> nâng nhanh noiseFloor chống lặp kẹt
+                                if (drivingSnapshot && rmsAtComplete > 40f) {
+                                    noiseFloorNudgeRms = rmsAtComplete * 0.95f
+                                }
+                                if (!wasCapturedDuringTts && !drivingSnapshot && voicedTotal >= MIN_VOICED_FRAMES + 8) {
+                                    onUnclearUtterance(spokenText, voicedTotal)
+                                }
+                                return@launch
+                            }
+                            val extractedSample = SpeakerVoiceprintEngine.extractVoiceprintSmart(pcmSnapshot, capturedLen, camPlus)
+                            val spokenWordCount = spokenText.split(REGEX_WHITESPACE).count { it.isNotBlank() }
+                            val hasClearSpokenWords = spokenWordCount >= 2 || spokenText.length >= 5
+                            if (extractedSample == null && !hasClearSpokenWords && peakSileroProb < 0.52f) {
+                                return@launch
+                            }
+                            val effectiveSample = extractedSample ?: SpeakerVoiceprintEngine.VoiceprintSample(
+                                embedding = FloatArray(192),
+                                pitchHz = 0f,
+                                voicedFrames = voicedTotal,
+                                isNeural = false
+                            )
+                            val shouldAutoCreateUnnamed = !wasMusicPlaying &&
+                                prefs.autoLearnNewVoices &&
+                                !(prefs.curiousStrangerNamingEnabled && voiceprintStore.hasOwner())
+                            val match = if (extractedSample != null) {
+                                voiceprintStore.matchOrAutoEnroll(
+                                    embedding = extractedSample.embedding,
+                                    pitchHz = extractedSample.pitchHz,
+                                    autoLearnNewVoices = shouldAutoCreateUnnamed,
+                                    dspEmbedding = extractedSample.dspEmbedding
+                                )
+                            } else {
+                                SpeakerVoiceprintStore.MatchResult(
+                                    profile = null,
+                                    score = 0f,
+                                    newlyAutoEnrolled = false
+                                )
+                            }
+                            lastTriggerMs = System.currentTimeMillis()
+                            onUnifiedUtterance(spokenText, effectiveSample, match, wasMusicPlaying, wasCapturedDuringTts)
+                        } finally {
+                            asrDecodeBusy.set(false)
+                            if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
+                                reportMicState(MicVisualState.STANDBY)
+                            }
                         }
-                        reportMicState(MicVisualState.STANDBY)
-                        continue
-                    }
-                    if (spokenText.length < 2) {
-                        // Tuyệt đối không ngắt hoặc hỏi lại vì tiếng ồn khi đang phát TTS; lúc yên tĩnh chỉ hỏi lại nếu đoạn thoại dài rõ rệt
-                        if (!wasCapturedDuringTts && voicedTotal >= MIN_VOICED_FRAMES + 8) {
-                            onUnclearUtterance(spokenText, voicedTotal)
-                        }
-                        reportMicState(MicVisualState.STANDBY)
-                        continue
-                    }
-                    val extractedSample = SpeakerVoiceprintEngine.extractVoiceprintSmart(utteranceBuf, capturedLen, camPlus)
-                    // Nếu Zipformer ĐÃ nhận diện ra câu tiếng Việt rõ ràng (>= 2 từ hoặc >= 5 ký tự) thì KHÔNG BAO GIỜ vứt bỏ dù nói nhỏ/ngắn khiến voiceprint null;
-                    // Chỉ loại bỏ tiếng ồn ngắn không có sóng hài và ASR chỉ ra 1 âm rác ngắn.
-                    val spokenWordCount = spokenText.split(REGEX_WHITESPACE).count { it.isNotBlank() }
-                    val hasClearSpokenWords = spokenWordCount >= 2 || spokenText.length >= 5
-                    if (extractedSample == null && !hasClearSpokenWords && peakSileroProb < 0.52f) {
-                        reportMicState(MicVisualState.STANDBY)
-                        continue
-                    }
-                    val effectiveSample = extractedSample ?: SpeakerVoiceprintEngine.VoiceprintSample(
-                        embedding = FloatArray(192),
-                        pitchHz = 0f,
-                        voicedFrames = voicedTotal,
-                        isNeural = false
-                    )
-
-                    // Khớp giọng nói (nếu tách được vân giọng thực tế)
-                    val shouldAutoCreateUnnamed = !wasMusicPlaying &&
-                        prefs.autoLearnNewVoices &&
-                        !(prefs.curiousStrangerNamingEnabled && voiceprintStore.hasOwner())
-                    val match = if (extractedSample != null) {
-                        voiceprintStore.matchOrAutoEnroll(
-                            embedding = extractedSample.embedding,
-                            pitchHz = extractedSample.pitchHz,
-                            autoLearnNewVoices = shouldAutoCreateUnnamed,
-                            dspEmbedding = extractedSample.dspEmbedding
-                        )
-                    } else {
-                        SpeakerVoiceprintStore.MatchResult(
-                            profile = null,
-                            score = 0f,
-                            newlyAutoEnrolled = false
-                        )
-                    }
-                    lastTriggerMs = now
-                    onUnifiedUtterance(spokenText, effectiveSample, match, wasMusicPlaying, wasCapturedDuringTts)
-                    if (recorder != null && !pausedForActiveVoice && !pausedForEnrollment) {
-                        reportMicState(MicVisualState.STANDBY)
                     }
                 }
             }

@@ -747,6 +747,9 @@ class ObdForegroundService : Service() {
         val enriched = withTrend.copy(alertLevel = alertLevel, activeAlertText = alertText)
         _telemetry.value = enriched
         _tripStats.value = trip
+        if (::alwaysOnVoiceWatcher.isInitialized) {
+            alwaysOnVoiceWatcher.updateVehicleSpeed(enriched.speedKmh)
+        }
         if (!ttsEngine.isSpeakingNow && !ttsEngine.isMusicDuckedNow) {
             speedAutoVol.onSpeedSample(enriched.speedKmh)
         }
