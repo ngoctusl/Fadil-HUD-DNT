@@ -868,24 +868,28 @@ class AlwaysOnVoiceWatcher(
                     val confProbQuiet = (0.42f + sensVadDelta).coerceIn(0.26f, 0.82f)
                     val softProbMusic = ((if (musicDuckedNow) 0.38f else 0.48f) + sensVadDelta).coerceIn(0.26f, 0.82f)
                     val softProbDrive = (0.35f + sensVadDelta).coerceIn(0.22f, 0.78f)
+                    // v3.55.27: Dùng boostedSileroProb (đã cộng hưởng formant giọng nói khi không phải nhạc chưa duck)
+                    // để bắt tốt giọng khàn/nhỏ lúc ốm, và khi nhạc đã duck nhỏ (PTT/đối thoại) thì so năng lượng với noiseFloor yên tĩnh thay vì musicNoiseFloor cũ!
+                    val boostedProb = boostedSileroProb ?: sileroProb
+                    val activeMusicFloor = if (musicDuckedNow) noiseFloor else musicNoiseFloor
                     val neuralVoiceConfident = if (musicActive) {
-                        sileroProb >= confProbMusic && rms >= maxOf(minRmsGate, musicNoiseFloor * (1.08f + floorMarginAdd))
+                        boostedProb >= confProbMusic && rms >= maxOf(minRmsGate, activeMusicFloor * (1.08f + floorMarginAdd))
                     } else {
-                        sileroProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
+                        boostedProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
                     }
                     val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
-                        sileroProb >= softProbMusic && rms >= maxOf(minRmsGate, musicNoiseFloor * (1.04f + floorMarginAdd))
+                        boostedProb >= softProbMusic && rms >= maxOf(minRmsGate, activeMusicFloor * (1.04f + floorMarginAdd))
                     } else if (isDriving) {
-                        sileroProb >= softProbDrive && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
+                        boostedProb >= softProbDrive && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
                     } else {
-                        sileroProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
+                        boostedProb >= confProbQuiet && rms >= maxOf(minRmsGate, noiseFloor * (1.02f + floorMarginAdd * 0.6f))
                     }
                     val passesEnergy = highConfSoftVoice || if (musicActive) {
-                        rms >= maxOf(minRmsGate, musicNoiseFloor * (1.18f + floorMarginAdd))
+                        rms >= maxOf(minRmsGate, activeMusicFloor * (1.18f + floorMarginAdd))
                     } else {
                         rms >= maxOf(minRmsGate, noiseFloor * ((if (isDriving) 1.16f else 1.10f) + floorMarginAdd))
                     }
-                    val detected = sileroProb >= vadThresh && passesEnergy
+                    val detected = boostedProb >= vadThresh && passesEnergy
                     if ((!detected || sileroProb < 0.34f) && !inSpeech && !musicActive) {
                         // Khi xe đang tăng tốc/chạy đường nhám -> nền ồn thích ứng tăng nhanh gấp 4 lần (<0.8s) để không bị tiếng lốp kích hoạt giả inSpeech
                         val riseAlpha = if (isDriving) 0.06f else 0.015f

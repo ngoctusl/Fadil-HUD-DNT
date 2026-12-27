@@ -73,7 +73,7 @@ object LocalVoiceCommandRouter {
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
     private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|ở\s*chế\s*độ\s*nền|chế\s*độ\s*nền|chạy\s*ẩn\s*dưới\s*nền|chạy\s*dưới\s*nền|ở\s*dưới\s*nền|dưới\s*nền|chạy\s*nền|chạy\s*ẩn|phát\s*nền|nhạc\s*nền|ở\s*nền|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
-    private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b")
+    private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn|âm nượng)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
 
     // v3.55.23: Chuẩn hóa các lỗi nghe nhầm kinh điển của ASR offline trong cabin ồn trước khi khớp lệnh local/music-gate
@@ -82,7 +82,13 @@ object LocalVoiceCommandRouter {
         Regex("(?i)\\b(?:về|ra)\\s+trang\\s+(?:chú|chữ|chử|trủ)\\b") to "về trang chủ",
         Regex("(?i)\\b(?:về|ra|bấm|ấn)\\s+hôm\\b") to "về home",
         Regex("(?i)\\b(?:du|iu|giu|diu|nhu|dư|ju)\\s*t[úuủũụ]p\\b") to "youtube",
-        Regex("(?i)\\b(?:việt|vịt)\\s*(?:mép|mát|mác|máp|mếp)\\b") to "vietmap",
+        Regex("(?i)\\b(?:việt|vịt|diệt)\\s*(?:mép|mát|mác|máp|mếp)\\b") to "vietmap",
+        Regex("(?i)\\bnùi\\s+lại\\b") to "lùi lại",
+        Regex("(?i)\\bdề\\s+(?:màn hình chính|trang chủ|home|hôm)\\b") to "về màn hình chính",
+        Regex("(?i)\\b(?:mở|bật)\\s+(?:cái\\s+)?đài\\b") to "bật nhạc",
+        Regex("(?i)\\b(?:mở|bật)\\s+(?:cái\\s+)?(?:ti\\s*vi|tivi)\\b") to "mở youtube",
+        Regex("(?i)\\b(?:cho\\s+)?lớn\\s+tiếng(?:\\s+lên)?\\b") to "tăng âm lượng",
+        Regex("(?i)\\b(?:cho\\s+)?nhỏ\\s+tiếng(?:\\s+lại|\\s+xuống)?\\b") to "giảm âm lượng",
         Regex("(?i)\\b(?:rinh|dinh|ginh|ring|xinh|rính)\\s*(?:m\\s*p\\s*3|mp3)\\b") to "zing mp3",
         Regex("(?i)\\b(?:căm|kem|cam)\\s*(?:360|ba\\s*trăm\\s*sáu(?:\\s*mươi)?|ba\\s*sáu(?:\\s*mươi)?)\\b") to "cam 360",
         Regex("(?i)\\b(?:đối|đội)\\s+bài\\b") to "đổi bài",
@@ -2804,10 +2810,10 @@ object LocalVoiceCommandRouter {
             low.contains("cam 360") || low.contains("camera 360") || low.contains("cam toàn cảnh") -> {
                 CarAppLauncher.openCamera360(context).opened
             }
-            low.contains("dẫn đường") || low.contains("chỉ đường") || low.contains("dẫn anh ") || low.contains("dẫn chị ") || low.contains("dẫn bạn ") -> {
+            low.contains("dẫn đường") || low.contains("chỉ đường") || low.contains("dẫn anh ") || low.contains("dẫn chị ") || low.contains("dẫn bạn ") || low.contains("dẫn bác ") || low.contains("dẫn ông ") || low.contains("dẫn bà ") -> {
                 val dest = extractActionQuery(
                     trimmed,
-                    listOf("dẫn đường đến ", "dẫn đường tới ", "dẫn đường đi ", "dẫn đường ra ", "dẫn anh đến ", "dẫn anh tới ", "dẫn anh ra ", "dẫn chị đến ", "dẫn chị tới ", "dẫn chị ra ", "dẫn bạn đến ", "dẫn bạn tới ", "chỉ đường đến ", "chỉ đường tới ", "chỉ đường đi ")
+                    listOf("dẫn đường đến ", "dẫn đường tới ", "dẫn đường đi ", "dẫn đường ra ", "dẫn anh đến ", "dẫn anh tới ", "dẫn anh ra ", "dẫn chị đến ", "dẫn chị tới ", "dẫn chị ra ", "dẫn bạn đến ", "dẫn bạn tới ", "dẫn bác đến ", "dẫn bác tới ", "dẫn bác ra ", "dẫn ông đến ", "dẫn ông tới ", "dẫn ông ra ", "dẫn bà đến ", "dẫn bà tới ", "dẫn bà ra ", "chỉ đường đến ", "chỉ đường tới ", "chỉ đường đi ")
                 )
                 val preferGmaps = low.contains("google map")
                 if (dest.length >= 2) {
@@ -2861,11 +2867,11 @@ object LocalVoiceCommandRouter {
                 val q = extractActionQuery(trimmed, listOf("phát bài ", "mở bài ", "bật bài ", "phát nhạc ", "mở nhạc ", "bật nhạc ", "zing mp3 ", "zing "))
                 openZingMp3(context, q)
             }
-            (!Regex("\\d+").containsMatchIn(low)) && (low.contains("tăng âm lượng") || low.contains("vặn to") || low.contains("mở to nhạc") || low.contains("cho to nhạc") || low.contains("cho to tiếng")) -> {
+            (!Regex("\\d+").containsMatchIn(low)) && (low.contains("tăng âm lượng") || low.contains("vặn to") || low.contains("mở to nhạc") || low.contains("cho to nhạc") || low.contains("cho to tiếng") || low.contains("lớn tiếng")) -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_RAISE, 2)
                 true
             }
-            (!Regex("\\d+").containsMatchIn(low)) && (low.contains("giảm âm lượng") || low.contains("hạ âm lượng") || low.contains("vặn nhỏ") || low.contains("hạ nhỏ nhạc") || low.contains("cho nhỏ nhạc") || low.contains("cho nhỏ tiếng")) -> {
+            (!Regex("\\d+").containsMatchIn(low)) && (low.contains("giảm âm lượng") || low.contains("hạ âm lượng") || low.contains("vặn nhỏ") || low.contains("hạ nhỏ nhạc") || low.contains("cho nhỏ nhạc") || low.contains("cho nhỏ tiếng") || low.contains("nhỏ tiếng")) -> {
                 adjustMusicVolume(context, AudioManager.ADJUST_LOWER, 2)
                 true
             }
@@ -2950,8 +2956,11 @@ object LocalVoiceCommandRouter {
         val m = REGEX_AI_REPLY_ACTION_ANCHOR.find(reply) ?: return ""
         // Bỏ qua nếu động từ là lời khuyên dành cho tài xế ("anh nhớ về số thấp", "anh chuyển làn", "anh nhớ mở cửa kính")
         val beforeLow = reply.substring(0, m.range.first).lowercase(Locale("vi", "VN")).trimEnd()
-        val driverAdviceSuffixes = listOf("anh", "chị", "bạn", "bác", "anh nhớ", "chị nhớ", "bạn nhớ", "anh nên", "chị nên", "bạn nên", "đừng", "nhớ", "nên", "hãy")
+        val driverAdviceSuffixes = listOf("anh", "chị", "bạn", "bác", "ông", "bà", "anh nhớ", "chị nhớ", "bạn nhớ", "bác nhớ", "anh nên", "chị nên", "bạn nên", "đừng", "nhớ", "nên", "hãy")
         if (driverAdviceSuffixes.any { beforeLow.endsWith(" $it") || beforeLow == it }) return ""
+        val replyLow = reply.lowercase(Locale("vi", "VN"))
+        val physicalCarAdviceTokens = listOf("cửa kính", "cửa sổ", "dây an toàn", "cốp xe", "mở cốp", "nắp capo", "số thấp", "chuyển làn", "xi nhan", "trạm dừng", "dừng nghỉ", "điều hòa", "táp lô", "đạp phanh", "rà phanh")
+        if (physicalCarAdviceTokens.any { replyLow.contains(it) }) return ""
         var cmd = reply.substring(m.range.first).trim()
         // Cắt đuôi xã giao ("cho anh ngay ạ!", "nhé!", "đây ạ.")
         for (stop in listOf(" cho anh", " cho chị", " cho bạn", " cho bác", " ngay ạ", " ngay nhé", " ngay đây", " đây ạ", " ạ.", " ạ!", " nhé.", " nhé!", " nha.", " nha!")) {

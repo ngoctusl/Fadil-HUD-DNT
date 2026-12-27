@@ -189,6 +189,18 @@ class VoiceConversationCoordinator(
         // v3.55.23: Chuẩn hóa lỗi ASR cabin ồn trước khi kiểm tra lệnh điều khiển trong lúc có nhạc,
         // và hạ ngưỡng voiceprint khi nhạc đã chủ động duck nhỏ (PTT / đang đối thoại) để không tự drop giọng chủ xe.
         val normalizedSpoken = LocalVoiceCommandRouter.normalizeVietnameseAsrTypos(spoken)
+        // v3.55.28: Chống trẻ nhỏ nghịch ngợm ở hàng ghế sau la hét tắt màn hình / đóng ứng dụng đang dẫn đường
+        // (chỉ chặn khi giọng cao trẻ em >= 275Hz, không khớp chủ xe < 0.22 và không gọi tên trợ lý)
+        val normLowForSafety = normalizedSpoken.lowercase(Locale("vi", "VN"))
+        val isDestructiveCmd = listOf("tắt màn hình", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng", "đóng vietmap", "tắt vietmap", "đóng bản đồ", "tắt bản đồ", "hủy dẫn đường", "dừng dẫn đường", "xóa nhắc", "cứu hộ", "sos").any { normLowForSafety.contains(it) }
+        val isChildHighPitchDestructive = owner != null &&
+            isDestructiveCmd &&
+            !containsWakeWord(spoken) &&
+            sample.pitchHz >= 275f &&
+            match.ownerScore < (if (sample.isNeural) 0.22f else 0.36f)
+        if (isChildHighPitchDestructive) {
+            return false
+        }
         val musicDuckedNow = com.fadil.obdhud.alert.SmoothMusicDuckController.isCurrentlyDucked
         val inMusicFollowUp = (now - lastAssistantReplyMs) <= 20_000L
         val ownerShiftThresh = when {
@@ -237,10 +249,13 @@ class VoiceConversationCoordinator(
             val unnamedIdForPending = recordedUnnamed?.id ?: effectiveProfile?.takeIf { !it.isNamed }?.id
             // Chỉ hỏi người lạ khi thực sự khác hẳn giọng chủ xe (ownerScore < 0.20f); tránh cắt ngang chủ xe lúc đang di chuyển ồn đường!
             val clearlyNotOwner = match.ownerScore < (if (sample.isNeural) 0.20f else 0.36f)
+            // v3.55.27: Không bao giờ hỏi đặt tên người lạ khi câu nói gọi tên trợ lý hoặc là lệnh điều khiển xe/nhạc trực tiếp
+            // (tránh nhận nhầm chủ xe lúc đang ốm/khàn giọng làm người lạ và cắt ngang lệnh!)
             if (!isMusicPlaying && prefs.curiousStrangerNamingEnabled &&
                 owner != null &&
                 !likelyOwnerVoiceShift &&
                 clearlyNotOwner &&
+                !containsWakeWord(spoken) && !isDirectCarOrMediaCommand(normalizedSpoken) &&
                 now - lastStrangerAskMs >= STRANGER_ASK_COOLDOWN_MS &&
                 isMeaningfulSentence(spoken)
             ) {
