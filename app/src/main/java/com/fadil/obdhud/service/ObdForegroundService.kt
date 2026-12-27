@@ -951,6 +951,20 @@ class ObdForegroundService : Service() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            runCatching { System.gc() }
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        runCatching {
+            startForegroundSafe(buildNotification("${_effectiveConnState.value.labelVi} | HUD & Mic đang chạy nền"))
+        }
+    }
+
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         FadilMelodyHumEngine.onHummingStateChanged = null

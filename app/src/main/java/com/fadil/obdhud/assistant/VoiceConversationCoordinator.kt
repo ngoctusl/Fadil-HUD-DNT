@@ -54,6 +54,8 @@ class VoiceConversationCoordinator(
     private var lastStrangerAskMs = 0L
     private var lastNonOwnerReminderMs = 0L
     @Volatile private var lastAssistantReplyMs = 0L
+    @Volatile private var lastDispatchedUtteranceNorm: String = ""
+    @Volatile private var lastDispatchedUtteranceMs: Long = 0L
     @Volatile private var lastBargeInMs = 0L
     @Volatile private var queuedFollowUp: QueuedFollowUp? = null
     private var lastUnclearAskMs = 0L
@@ -447,6 +449,12 @@ class VoiceConversationCoordinator(
         if (!hasWake && !inFollowUpWindow && !allowOpenHandsFree && isGarbledFragment(cleanedText)) {
             return false
         }
+        val dispatchNorm = foldVi(cleanedText)
+        if (dispatchNorm.isNotBlank() && dispatchNorm == lastDispatchedUtteranceNorm && (now - lastDispatchedUtteranceMs) < 2_200L) {
+            return false
+        }
+        lastDispatchedUtteranceNorm = dispatchNorm
+        lastDispatchedUtteranceMs = now
         lastAssistantReplyMs = now
         onUiUpdate("🗣️ Đã nghe $heardLabel", "“$cleanedText”", 3_500L)
         val treatAsAutoAmbient = !prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow && !allowOpenHandsFree

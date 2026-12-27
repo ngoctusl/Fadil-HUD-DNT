@@ -67,6 +67,7 @@ object LocalVoiceCommandRouter {
     private val REGEX_TIME_DURATION = Regex("""(\d+)\s*(giờ|tiếng|phút|giây)""")
     private val REGEX_MD_CHARS = Regex("[*#`_]")
     private val REGEX_WHITESPACE = Regex("""\s+""")
+    private val REGEX_CONTROL_CHARS = Regex("""[\p{Cc}\p{Cf}]+""")
     private val REGEX_VOICE_FUEL_VND = Regex("""(\d+(?:[.,]\d+)?)\s*(nghìn|ngàn|k|trăm|triệu)""")
     private val REGEX_VOICE_FUEL_LITER = Regex("""(\d+(?:[.,]\d+)?)\s*(lít|lit)""")
     private val REGEX_VOICE_DATE = Regex("""(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})""")
@@ -146,7 +147,12 @@ object LocalVoiceCommandRouter {
     )
 
     fun normalizeVietnameseAsrTypos(raw: String): String {
-        var out = raw.trim()
+        var out = raw
+            .replace(REGEX_CONTROL_CHARS, " ")
+            .replace(REGEX_WHITESPACE, " ")
+            .trim()
+            .take(320)
+        if (out.isEmpty()) return ""
         val corrMatch = REGEX_SELF_CORRECTION.find(out)
         if (corrMatch != null) {
             val prevPart = corrMatch.groupValues[1].trim().lowercase(Locale("vi", "VN"))
@@ -339,17 +345,21 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
         }
         if (lower.contains("độ sáng")) {
-            val explicitPct = when {
-                lower.contains("một nửa") || lower.contains("nửa") || lower.contains("50%") -> 50
-                lower.contains("một phần tư") || lower.contains("25%") -> 25
-                lower.contains("ba phần tư") || lower.contains("75%") -> 75
-                lower.contains("tối đa") || lower.contains("hết cỡ") || lower.contains("cao nhất") -> 100
-                lower.contains("tối thiểu") || lower.contains("thấp nhất") -> 15
-                else -> parseSpokenInt(lower)?.takeIf { it in 5..100 }
-            }
-            if (explicitPct != null) {
-                val res = OxproSystemController.setScreenBrightnessPercent(context, explicitPct)
-                return CommandResult(true, res.spokenReply, shouldAutoMinimize = true)
+            val isRelativeBrightnessCmd = (lower.contains("tăng") || lower.contains("giảm") || lower.contains("thêm") || lower.contains("bớt")) &&
+                !listOf("lên mức", "xuống mức", "về mức", "thành", "đặt", "chỉnh").any { lower.contains(it) }
+            if (!isRelativeBrightnessCmd) {
+                val explicitPct = when {
+                    lower.contains("một nửa") || lower.contains("nửa") || lower.contains("50%") -> 50
+                    lower.contains("một phần tư") || lower.contains("25%") -> 25
+                    lower.contains("ba phần tư") || lower.contains("75%") -> 75
+                    lower.contains("tối đa") || lower.contains("hết cỡ") || lower.contains("cao nhất") -> 100
+                    lower.contains("tối thiểu") || lower.contains("thấp nhất") -> 15
+                    else -> parseSpokenInt(lower)?.coerceIn(5, 100)
+                }
+                if (explicitPct != null) {
+                    val res = OxproSystemController.setScreenBrightnessPercent(context, explicitPct)
+                    return CommandResult(true, res.spokenReply, shouldAutoMinimize = true)
+                }
             }
         }
         if (listOf("có mạng không", "mạng có ổn không", "wifi có kết nối", "wi-fi có kết nối", "đang dùng mạng gì", "có internet không", "kiểm tra mạng").any { lower.contains(it) }) {
