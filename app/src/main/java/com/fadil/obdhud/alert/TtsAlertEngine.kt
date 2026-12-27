@@ -1623,7 +1623,7 @@ class TtsAlertEngine(
             return !wasInterruptedByBargeIn && elapsedSinceDone < 1_200L && lastSpokenNorm.contains(heardNorm)
         }
         val spokenSet = lastSpokenNorm.split(' ').filter { it.length >= 2 && it !in stopWords }.toSet()
-        val overlap = contentHeard.count { it in spokenSet }
+        val overlap = contentHeard.count { hw -> hw in spokenSet || spokenSet.any { sw -> isApproxEchoWord(hw, sw) } }
         val ratio = overlap.toFloat() / contentHeard.size.toFloat()
         if (wasInterruptedByBargeIn) {
             // Người dùng vừa chủ động ngắt lời kiểu Gemini Live -> chỉ chặn nếu lặp nguyên đoạn dài từ loa (>= 3 từ nội dung & >= 80%)
@@ -1632,6 +1632,34 @@ class TtsAlertEngine(
         val echoRatioThresh = if (activeTts) 0.45f else 0.55f
         return (contentHeard.size >= 2 && ratio >= echoRatioThresh) ||
             (contentHeard.size == 1 && overlap == 1 && (activeTts || elapsedSinceDone < 2_200L) && heardWords.size <= 2)
+    }
+
+    private fun isApproxEchoWord(a: String, b: String): Boolean {
+        if (a == b) return true
+        val la = a.length
+        val lb = b.length
+        if (kotlin.math.abs(la - lb) > 1 || minOf(la, lb) < 4) return false
+        if (la == lb) {
+            var diff = 0
+            for (i in 0 until la) {
+                if (a[i] != b[i] && ++diff > 1) return false
+            }
+            return true
+        }
+        val shorter = if (la < lb) a else b
+        val longer = if (la < lb) b else a
+        var i = 0
+        var j = 0
+        var diff = 0
+        while (i < shorter.length && j < longer.length) {
+            if (shorter[i] == longer[j]) {
+                i++; j++
+            } else {
+                if (++diff > 1) return false
+                j++
+            }
+        }
+        return true
     }
 
     private fun foldSimple(input: String): String {

@@ -36,10 +36,18 @@ object CloudWhisperAsrRescue {
             "chỉ đường, kiểm tra tốc độ, nước mát, xăng, điện áp, bật tắt đèn viền HUD."
 
     private val HALLUCINATION_SUBSTRINGS = listOf(
+        "cảm ơn các bạn đã theo dõi",
         "cảm ơn các bạn đã xem",
         "cảm ơn đã xem",
+        "hẹn gặp lại",
         "hãy đăng ký kênh",
         "đăng ký kênh",
+        "vui lòng đăng ký",
+        "nhạc nền",
+        "tiếng vỗ tay",
+        "tiếng cười",
+        "biên dịch",
+        "phụ đề",
         "subscribe",
         "thank you for watching",
         "thanks for watching",
@@ -195,7 +203,15 @@ object CloudWhisperAsrRescue {
         if (HALLUCINATION_SUBSTRINGS.any { lower.contains(it) }) return null
         if (lower.startsWith("[") && lower.endsWith("]")) return null
         if (lower.startsWith("(") && lower.endsWith(")")) return null
+        if (isRepeatedWhisperLoop(lower)) return null
         return cleaned
+    }
+
+    private fun isRepeatedWhisperLoop(lower: String): Boolean {
+        val words = lower.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (words.size >= 3 && words.toSet().size == 1) return true
+        if (words.size >= 6 && words.toSet().size <= 2) return true
+        return false
     }
 
     private fun encodePcm16ToWav(pcm: ShortArray, length: Int, sampleRate: Int): ByteArray {

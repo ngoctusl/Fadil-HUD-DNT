@@ -136,9 +136,42 @@ class VoiceConversationCoordinator(
         onSpeak(reply, false)
     }
 
+    private fun isRepeatedNoiseLoop(words: List<String>): Boolean {
+        if (words.size >= 3 && words.toSet().size == 1) return true
+        var run = 1
+        for (i in 1 until words.size) {
+            if (words[i] == words[i - 1]) {
+                run++
+                if (run >= 3) return true
+            } else {
+                run = 1
+            }
+        }
+        if (words.size >= 6 && words.toSet().size <= 2) return true
+        return false
+    }
+
+    private fun isAsrHallucinationOrNoiseLoop(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return true
+        val low = t.lowercase(Locale("vi", "VN"))
+        if ((low.startsWith("[") && low.endsWith("]")) || (low.startsWith("(") && low.endsWith(")"))) return true
+        if (ASR_OFFLINE_HALLUCINATIONS.any { low.contains(it) }) return true
+        val folded = foldVi(t)
+        val words = folded.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
+        if (words.isEmpty()) return true
+        if (isRepeatedNoiseLoop(words)) return true
+        if (words.size >= 3 && words.all { it.length <= 2 }) {
+            val meaningfulTwo = setOf("mo", "ve", "di", "ra", "to", "vo", "do", "xe", "lo")
+            if (words.none { it in meaningfulTwo }) return true
+        }
+        return false
+    }
+
     private fun isGarbledFragment(text: String): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return true
+        if (isAsrHallucinationOrNoiseLoop(t)) return true
         val folded = foldVi(t)
         val okShort = setOf("co", "khong", "u", "ok", "da", "vang", "di", "ke", "bat", "tat", "thoi", "dung", "tiep", "lai", "hat", "tho")
         if (folded in okShort) return false
@@ -160,6 +193,8 @@ class VoiceConversationCoordinator(
         if (spoken.length < 2) return false
         // Chặn tuyệt đối giọng vang lại từ chính loa TTS của Fadil
         if (isSelfEchoCheck(spoken)) return false
+        // v3.55.32: Chặn ảo giác phụ đề nhạc/YouTube và chuỗi lặp nhiễu do mic kém / rè / gió
+        if (isAsrHallucinationOrNoiseLoop(spoken)) return false
         // Tùy chọn người dùng: tắt trả lời khi xe đang bật nhạc
         if (isMusicPlaying && !prefs.replyWhileMusicPlayingEnabled) return false
         val now = System.currentTimeMillis()
@@ -776,6 +811,13 @@ class VoiceConversationCoordinator(
             "co", "khong", "ok", "thoi", "dung", "tiep", "hat", "tho", "bat", "tat"
         )
 
+        private val ASR_OFFLINE_HALLUCINATIONS = listOf(
+            "cảm ơn các bạn đã theo dõi", "cảm ơn các bạn đã xem", "cảm ơn đã xem",
+            "hẹn gặp lại các bạn", "hãy đăng ký kênh", "đăng ký kênh", "vui lòng đăng ký",
+            "nhạc nền", "tiếng vỗ tay", "tiếng cười",
+            "subtitles by", "thank you for watching", "thanks for watching",
+            "amara.org", "mbc news", "ghiền mì gõ", "người dịch"
+        )
         private val STRICT_MUSIC_ACTION_PREFIXES = listOf(
             "mo", "bat", "tat", "dong", "thoat", "phat", "xem", "nghe",
             "chi duong", "dan duong", "tim duong", "di den", "di toi",

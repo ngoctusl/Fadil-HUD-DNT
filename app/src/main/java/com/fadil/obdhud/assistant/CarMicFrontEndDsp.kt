@@ -48,13 +48,17 @@ class CarMicFrontEndDsp {
     ) {
         if (length <= 0) return
 
-        // 1) Tính RMS khung hiện tại (trước AGC)
+        // 1) Tính RMS khung hiện tại & phát hiện mic dỏm bị rè / vỡ sóng (clipping)
         var sumSq = 0.0
+        var clippedSamples = 0
         for (i in 0 until length) {
-            val v = frame[i].toDouble()
+            val rawSample = frame[i].toInt()
+            if (abs(rawSample) >= 30000) clippedSamples++
+            val v = rawSample.toDouble()
             sumSq += v * v
         }
         val frameRms = sqrt(sumSq / length).toFloat()
+        val isHeavilyClipped = clippedSamples * 4 >= length
 
         // 2) Tính hệ số khuếch đại thích nghi AGC2 (nếu bật):
         // QUAN TRỌNG: Khi đang mở nhạc (musicActive = true), KHÔNG khuếch đại nền nhạc lên (tránh kích hoạt VAD liên tục theo lời ca sĩ!)
@@ -62,12 +66,14 @@ class CarMicFrontEndDsp {
             val gateFloor = noiseFloorRms.coerceIn(18f, 1200f)
             val isAboveNoise = frameRms > gateFloor * 1.40f && frameRms > 50f
 
-            val targetGain = if (isAboveNoise) {
-                smoothedSpeechRms = smoothedSpeechRms * 0.78f + frameRms * 0.22f
-                (TARGET_RMS / smoothedSpeechRms.coerceAtLeast(220f))
-                    .coerceIn(MIN_ADAPTIVE_GAIN, MAX_ADAPTIVE_GAIN)
-            } else {
-                1.0f
+            val targetGain = when {
+                isHeavilyClipped -> MIN_ADAPTIVE_GAIN
+                isAboveNoise -> {
+                    smoothedSpeechRms = smoothedSpeechRms * 0.78f + frameRms * 0.22f
+                    (TARGET_RMS / smoothedSpeechRms.coerceAtLeast(220f))
+                        .coerceIn(MIN_ADAPTIVE_GAIN, MAX_ADAPTIVE_GAIN)
+                }
+                else -> 1.0f
             }
 
             val alpha = if (targetGain < currentGain) ATTACK_ALPHA else RELEASE_ALPHA

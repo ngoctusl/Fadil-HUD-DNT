@@ -73,7 +73,7 @@ object LocalVoiceCommandRouter {
     private val REGEX_MUSIC_VERB_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])(bằng|trên|qua|mở|bật)\s*(zing\s*mp3|zingmp3|zing|youtube|spotify)?(?![\p{L}\p{N}])""")
     private val REGEX_MUSIC_APP_STRIP = Regex("""(?i)(?<![\p{L}\p{N}])((?:zing|zinh|zin|dinh|rinh|jing|ring)\s*(?:em\s*)?(?:m\s*p\s*ba|mp3|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba)?|em\s*m\s*p\s*ba|m\s*p\s*ba|em\s*p\s*ba|mờ\s*p\s*ba|mờ\s*pê\s*ba|em\s*pê\s*ba|pê\s*ba|bê\s*ba|mp3|ở\s*chế\s*độ\s*nền|chế\s*độ\s*nền|chạy\s*ẩn\s*dưới\s*nền|chạy\s*dưới\s*nền|ở\s*dưới\s*nền|dưới\s*nền|chạy\s*nền|chạy\s*ẩn|phát\s*nền|nhạc\s*nền|ở\s*nền|bây\s*giờ|một\s*bài\s*hát|một\s*bài|một\s*bản\s*nhạc)(?![\p{L}\p{N}])""")
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
-    private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn|âm nượng)\\b")
+    private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn|âm nượng|âm lường|ấm lượng)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
 
     // v3.55.23: Chuẩn hóa các lỗi nghe nhầm kinh điển của ASR offline trong cabin ồn trước khi khớp lệnh local/music-gate
@@ -94,7 +94,30 @@ object LocalVoiceCommandRouter {
         Regex("(?i)\\b(?:đối|đội)\\s+bài\\b") to "đổi bài",
         Regex("(?i)\\bqua\\s+vài\\b") to "qua bài",
         Regex("(?i)\\bchuyển\\s+vài\\b") to "chuyển bài",
-        Regex("(?i)\\bcái\\s+xăng\\b") to "cây xăng"
+        Regex("(?i)\\bcái\\s+xăng\\b") to "cây xăng",
+        // v3.55.32: Khôi phục lỗi ASR khi mic kém / rè / gió cửa / mưa to / giọng ốm khản / Bắc-Nam
+        Regex("(?i)\\b(?:bàn|bạn)\\s+đồ\\b") to "bản đồ",
+        Regex("(?i)\\bmờ\\s+bản\\s+đồ\\b") to "mở bản đồ",
+        Regex("(?i)\\b(mở|bật|phát|tắt|dừng)\\s+nhạt\\b") to "$1 nhạc",
+        Regex("(?i)\\b(?:tất|tắc)\\s+nhạc\\b") to "tắt nhạc",
+        Regex("(?i)\\b(?:mờ|bất)\\s+nhạc\\b") to "mở nhạc",
+        Regex("(?i)\\b(?:dảm|rảm)\\s+âm\\s+lượng\\b") to "giảm âm lượng",
+        Regex("(?i)\\bvặn\\s+(?:to|lớn)\\s+(?:loa|tiếng)(?:\\s+lên)?\\b") to "tăng âm lượng",
+        Regex("(?i)\\bvặn\\s+nhỏ\\s+(?:loa|tiếng)(?:\\s+lại|\\s+xuống)?\\b") to "giảm âm lượng",
+        Regex("(?i)\\b(?:chí|trỉ)\\s+đường\\b") to "chỉ đường",
+        Regex("(?i)\\b(?:dẩn|giẫn)\\s+đường\\b") to "dẫn đường",
+        Regex("(?i)\\b(nhiệt\\s+độ|kiểm\\s+tra|xem)\\s+nước\\s+mắt\\b") to "$1 nước mát",
+        Regex("(?i)\\b(?:ác\\s+quy|ắc\\s+qui)\\b") to "ắc quy",
+        Regex("(?i)\\bđiện\\s+ấp\\b") to "điện áp",
+        Regex("(?i)\\b(?:cây\\s+sang|cấy\\s+xăng)\\b") to "cây xăng",
+        Regex("(?i)\\bđổ\\s+sang\\b") to "đổ xăng",
+        Regex("(?i)\\b(?:qua\\s+bày|nếch\\s+bài|nét\\s+bài)\\b") to "qua bài",
+        Regex("(?i)\\bđổi\\s+bày\\b") to "đổi bài",
+        Regex("(?i)\\bchuyển\\s+bày\\b") to "chuyển bài",
+        Regex("(?i)\\btạm\\s+(?:rừng|dưng)\\b") to "tạm dừng",
+        Regex("(?i)\\b(?:gợi|cọi)\\s+điện\\b") to "gọi điện",
+        Regex("(?i)\\bbề\\s+màn\\s+hình\\s+chính\\b") to "về màn hình chính",
+        Regex("(?i)\\bmàn\\s+hình\\s+dính\\b") to "màn hình chính"
     )
 
     fun normalizeVietnameseAsrTypos(raw: String): String {
