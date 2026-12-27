@@ -2,13 +2,14 @@ package com.fadil.obdhud.assistant
 
 import android.content.Context
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.SharedHttpClient
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Calendar
 import java.util.Locale
 
@@ -43,27 +44,13 @@ object HeadlessGeminiApiEngine {
         val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm()
 
-        val contents = JSONArray()
-        for ((u, a) in historyTurns) {
-            contents.put(
-                JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", u)))
-                }
-            )
-            contents.put(
-                JSONObject().apply {
-                    put("role", "model")
-                    put("parts", JSONArray().put(JSONObject().put("text", a)))
-                }
-            )
-        }
-        contents.put(
-            JSONObject().apply {
-                put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", "[$driver]: ${userSpoken.trim()}")))
+        val contents = buildList {
+            for ((u, a) in historyTurns) {
+                add(GeminiContentDto(role = "user", parts = listOf(GeminiPartDto(text = u))))
+                add(GeminiContentDto(role = "model", parts = listOf(GeminiPartDto(text = a))))
             }
-        )
+            add(GeminiContentDto(role = "user", parts = listOf(GeminiPartDto(text = "[$driver]: ${userSpoken.trim()}"))))
+        }
 
         for (model in MODELS) {
             val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 340)
@@ -85,11 +72,8 @@ object HeadlessGeminiApiEngine {
         if (apiKey.length < 20) {
             return false to "Key chưa hợp lệ (cần khóa AIza... từ Google AI Studio)."
         }
-        val contents = JSONArray().put(
-            JSONObject().apply {
-                put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", "Trả lời ngắn 2 từ: Đã sẵn sàng")))
-            }
+        val contents = listOf(
+            GeminiContentDto(role = "user", parts = listOf(GeminiPartDto(text = "Trả lời ngắn 2 từ: Đã sẵn sàng")))
         )
         var lastCode = -1
         for (model in MODELS) {
@@ -112,28 +96,70 @@ object HeadlessGeminiApiEngine {
         return false to "Chưa kết nối được tới Gemini ($reason)."
     }
 
+    @Serializable
+    private data class GeminiPartDto(
+        val text: String = "",
+        val thought: Boolean? = null
+    )
+
+    @Serializable
+    private data class GeminiContentDto(
+        val role: String? = null,
+        val parts: List<GeminiPartDto> = emptyList()
+    )
+
+    @Serializable
+    private data class GeminiThinkingConfigDto(
+        val thinkingBudget: Int
+    )
+
+    @Serializable
+    private data class GeminiGenConfigDto(
+        val temperature: Double,
+        val topP: Double,
+        val maxOutputTokens: Int,
+        val thinkingConfig: GeminiThinkingConfigDto? = null
+    )
+
+    @Serializable
+    private data class GeminiGenerateRequestDto(
+        @SerialName("system_instruction") val systemInstruction: GeminiContentDto,
+        val contents: List<GeminiContentDto>,
+        val generationConfig: GeminiGenConfigDto
+    )
+
+    @Serializable
+    private data class GeminiCandidateDto(
+        val content: GeminiContentDto? = null
+    )
+
+    @Serializable
+    private data class GeminiGenerateResponseDto(
+        val candidates: List<GeminiCandidateDto> = emptyList()
+    )
+
+    private val geminiJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
     private fun buildPayloadJson(
         model: String,
         systemPrompt: String,
-        contents: JSONArray,
+        contents: List<GeminiContentDto>,
         maxOutputTokens: Int
     ): String {
-        val genCfg = JSONObject().apply {
-            put("temperature", 0.72)
-            put("topP", 0.9)
-            put("maxOutputTokens", maxOutputTokens)
-            if (model.startsWith("gemini-2.5")) {
-                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-            }
-        }
-        return JSONObject().apply {
-            put(
-                "system_instruction",
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+        val req = GeminiGenerateRequestDto(
+            systemInstruction = GeminiContentDto(parts = listOf(GeminiPartDto(text = systemPrompt))),
+            contents = contents,
+            generationConfig = GeminiGenConfigDto(
+                temperature = 0.72,
+                topP = 0.9,
+                maxOutputTokens = maxOutputTokens,
+                thinkingConfig = if (model.startsWith("gemini-2.5")) GeminiThinkingConfigDto(0) else null
             )
-            put("contents", contents)
-            put("generationConfig", genCfg)
-        }.toString()
+        )
+        return geminiJson.encodeToString(GeminiGenerateRequestDto.serializer(), req)
     }
 
     private fun buildCarPersonaPrompt(
@@ -247,36 +273,27 @@ object HeadlessGeminiApiEngine {
     }
 
     private fun callGeminiEndpoint(model: String, apiKey: String, payloadJson: String): Pair<String?, Int> {
-        var conn: HttpURLConnection? = null
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 4_000
-                readTimeout = 6_500
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            val request = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                .post(payloadJson.toRequestBody(SharedHttpClient.JSON_MEDIA_TYPE))
+                .build()
+            val client = SharedHttpClient.withTimeouts(4_000L, 6_500L)
+            client.newCall(request).execute().use { resp ->
+                val code = resp.code
+                if (!resp.isSuccessful) return null to code
+                val body = resp.body?.string().orEmpty()
+                val parsed = geminiJson.decodeFromString(GeminiGenerateResponseDto.serializer(), body)
+                val parts = parsed.candidates.firstOrNull()?.content?.parts.orEmpty()
+                val sb = StringBuilder()
+                for (p in parts) {
+                    if (p.thought == true) continue
+                    if (p.text.isNotBlank()) sb.append(p.text).append(" ")
+                }
+                sb.toString().trim().takeIf { it.isNotBlank() } to code
             }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payloadJson) }
-            val code = conn.responseCode
-            if (code !in 200..299) return null to code
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val root = JSONObject(body)
-            val candidates = root.optJSONArray("candidates") ?: return null to code
-            if (candidates.length() == 0) return null to code
-            val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return null to code
-            val sb = StringBuilder()
-            for (i in 0 until parts.length()) {
-                val p = parts.optJSONObject(i) ?: continue
-                if (p.optBoolean("thought", false)) continue
-                val t = p.optString("text").orEmpty()
-                if (t.isNotBlank()) sb.append(t).append(" ")
-            }
-            sb.toString().trim().takeIf { it.isNotBlank() } to code
         } catch (_: Throwable) {
             null to -1
-        } finally {
-            runCatching { conn?.disconnect() }
         }
     }
 

@@ -51,9 +51,11 @@ class HeadUnitSensorHub(context: Context) {
     val hasImuHardware: Boolean
         get() = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null || sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
     private var usingLinearAccel = false
+    private var usingHardwareGravity = false
     private val gravity = FloatArray(3)
     private var gravityInit = false
 
+    @Volatile private var currentSpeedKmh: Int = 0
     @Volatile private var currentG: Double = 0.0
     @Volatile private var peakBrakeG: Double = 0.0
     @Volatile private var peakCornerG: Double = 0.0
@@ -84,6 +86,13 @@ class HeadUnitSensorHub(context: Context) {
                 hasGyroSample = true
                 return
             }
+            if (event.sensor.type == Sensor.TYPE_GRAVITY) {
+                gravity[0] = event.values[0]
+                gravity[1] = event.values[1]
+                gravity[2] = event.values[2]
+                gravityInit = true
+                return
+            }
             val ax: Float
             val ay: Float
             val az: Float
@@ -92,16 +101,18 @@ class HeadUnitSensorHub(context: Context) {
                 ay = event.values[1]
                 az = event.values[2]
             } else {
-                val alpha = 0.85f
-                if (!gravityInit) {
-                    gravity[0] = event.values[0]
-                    gravity[1] = event.values[1]
-                    gravity[2] = event.values[2]
-                    gravityInit = true
-                } else {
-                    gravity[0] = alpha * gravity[0] + (1f - alpha) * event.values[0]
-                    gravity[1] = alpha * gravity[1] + (1f - alpha) * event.values[1]
-                    gravity[2] = alpha * gravity[2] + (1f - alpha) * event.values[2]
+                if (!usingHardwareGravity || !gravityInit) {
+                    val alpha = 0.85f
+                    if (!gravityInit) {
+                        gravity[0] = event.values[0]
+                        gravity[1] = event.values[1]
+                        gravity[2] = event.values[2]
+                        gravityInit = true
+                    } else {
+                        gravity[0] = alpha * gravity[0] + (1f - alpha) * event.values[0]
+                        gravity[1] = alpha * gravity[1] + (1f - alpha) * event.values[1]
+                        gravity[2] = alpha * gravity[2] + (1f - alpha) * event.values[2]
+                    }
                 }
                 ax = event.values[0] - gravity[0]
                 ay = event.values[1] - gravity[1]
@@ -115,19 +126,23 @@ class HeadUnitSensorHub(context: Context) {
 
             smoothedLatAx = smoothedLatAx * 0.75 + ax.toDouble() * 0.25
             currentG = gTotal
-            // Trên màn hình đặt dọc/nghiêng táp-lô: trục ngang là X, trục tiến/lùi là Z hoặc Y
-            val brakeProxy = maxOf(gLong, gTotal * 0.85)
-            if (brakeProxy > peakBrakeG) peakBrakeG = brakeProxy
-            if (gLat > peakCornerG) peakCornerG = gLat
+            // Chỉ ghi nhận đỉnh G-force và sự kiện phanh gấp/cua gắt/đường xóc khi xe thực sự đang chạy (>= 15 km/h),
+            // tránh báo nhầm khi đóng sập cửa xe hoặc chạm mạnh vào màn hình lúc đang đỗ 0 km/h.
+            if (currentSpeedKmh >= 15) {
+                // Trên màn hình đặt dọc/nghiêng táp-lô: trục ngang là X, trục tiến/lùi là Z hoặc Y
+                val brakeProxy = maxOf(gLong, gTotal * 0.85)
+                if (brakeProxy > peakBrakeG) peakBrakeG = brakeProxy
+                if (gLat > peakCornerG) peakCornerG = gLat
 
-            if (brakeProxy >= 0.58) {
-                lastHardBrakeMs = now
-            }
-            if (gLat >= 0.52) {
-                lastSharpCornerMs = now
-            }
-            if (gVert >= 0.85) {
-                lastRoughRoadMs = now
+                if (brakeProxy >= 0.58) {
+                    lastHardBrakeMs = now
+                }
+                if (gLat >= 0.52) {
+                    lastSharpCornerMs = now
+                }
+                if (gVert >= 0.85) {
+                    lastRoughRoadMs = now
+                }
             }
         }
 
@@ -147,6 +162,13 @@ class HeadUnitSensorHub(context: Context) {
             if (accel != null) {
                 usingLinearAccel = false
                 runCatching { sm.registerListener(sensorListener, accel, SensorManager.SENSOR_DELAY_NORMAL) }
+                val grav = sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                if (grav != null) {
+                    usingHardwareGravity = true
+                    runCatching { sm.registerListener(sensorListener, grav, SensorManager.SENSOR_DELAY_NORMAL) }
+                } else {
+                    usingHardwareGravity = false
+                }
             }
         }
         val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -159,6 +181,10 @@ class HeadUnitSensorHub(context: Context) {
         if (!started) return
         started = false
         runCatching { sensorManager?.unregisterListener(sensorListener) }
+    }
+
+    fun updateVehicleSpeed(speedKmh: Int?) {
+        currentSpeedKmh = (speedKmh ?: 0).coerceAtLeast(0)
     }
 
     fun resetTripPeaks() {

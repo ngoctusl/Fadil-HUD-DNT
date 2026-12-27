@@ -3,15 +3,14 @@ package com.fadil.obdhud.assistant
 import android.content.Context
 import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.PrefsManager
+import com.fadil.obdhud.data.SharedHttpClient
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TripStats
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -86,13 +85,13 @@ object GroqApiEngine {
         val systemPrompt = buildCarSystemPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm().takeLast(8)
 
-        val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", systemPrompt))
+        val messages = buildList {
+            add(GroqMessageDto(role = "system", content = systemPrompt))
             for ((u, a) in historyTurns) {
-                if (u.isNotBlank()) put(JSONObject().put("role", "user").put("content", u))
-                if (a.isNotBlank()) put(JSONObject().put("role", "assistant").put("content", a))
+                if (u.isNotBlank()) add(GroqMessageDto(role = "user", content = u))
+                if (a.isNotBlank()) add(GroqMessageDto(role = "assistant", content = a))
             }
-            put(JSONObject().put("role", "user").put("content", "[$driver]: $userSpoken"))
+            add(GroqMessageDto(role = "user", content = "[$driver]: $userSpoken"))
         }
 
         // Xây danh sách ứng viên xoay vòng đều qua các key trước, sau đó mới đổi model dự phòng
@@ -169,9 +168,9 @@ object GroqApiEngine {
             return false to "Chưa có Groq API Key hợp lệ (bắt đầu bằng gsk_...)."
         }
         val model = primaryModel.trim().ifBlank { DEFAULT_MODEL }
-        val pingMessages = JSONArray().apply {
-            put(JSONObject().put("role", "user").put("content", "Trả lời đúng 1 chữ: OK"))
-        }
+        val pingMessages = listOf(
+            GroqMessageDto(role = "user", content = "Trả lời đúng 1 chữ: OK")
+        )
 
         var okCount = 0
         val errNotes = mutableListOf<String>()
@@ -197,6 +196,36 @@ object GroqApiEngine {
         }
     }
 
+    @Serializable
+    private data class GroqMessageDto(
+        val role: String,
+        val content: String = ""
+    )
+
+    @Serializable
+    private data class GroqChatRequestDto(
+        val model: String,
+        val messages: List<GroqMessageDto>,
+        val temperature: Double = 0.6,
+        @SerialName("max_tokens") val maxTokens: Int = 260
+    )
+
+    @Serializable
+    private data class GroqChoiceDto(
+        val message: GroqMessageDto? = null
+    )
+
+    @Serializable
+    private data class GroqChatResponseDto(
+        val choices: List<GroqChoiceDto> = emptyList()
+    )
+
+    private val groqJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+    }
+
     private data class CallResult(
         val httpCode: Int,
         val reply: String? = null,
@@ -207,52 +236,43 @@ object GroqApiEngine {
     private fun callChatCompletion(
         apiKey: String,
         model: String,
-        messages: JSONArray,
+        messages: List<GroqMessageDto>,
         maxTokens: Int = 260,
         timeoutMs: Int = 8_500
     ): CallResult {
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(ENDPOINT_CHAT).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5_500
-                readTimeout = timeoutMs
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $apiKey")
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-            }
-            val payload = JSONObject().apply {
-                put("model", model)
-                put("messages", messages)
-                put("temperature", 0.6)
-                put("max_tokens", maxTokens)
-            }.toString()
+            val payload = groqJson.encodeToString(
+                GroqChatRequestDto.serializer(),
+                GroqChatRequestDto(
+                    model = model,
+                    messages = messages,
+                    temperature = 0.6,
+                    maxTokens = maxTokens
+                )
+            )
+            val request = Request.Builder()
+                .url(ENDPOINT_CHAT)
+                .header("Authorization", "Bearer $apiKey")
+                .header("Accept", "application/json")
+                .post(payload.toRequestBody(SharedHttpClient.JSON_MEDIA_TYPE))
+                .build()
 
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
-            val code = conn.responseCode
-            val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = if (stream != null) {
-                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-            } else ""
-
-            if (code in 200..299) {
-                val root = JSONObject(body)
-                val rawContent = root.optJSONArray("choices")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("message")
-                    ?.optString("content", "")
-                    .orEmpty()
-                val cleaned = cleanModelText(rawContent)
-                CallResult(code, reply = cleaned.ifBlank { null })
-            } else {
-                CallResult(code, errorBody = body.take(300), retryAfterSec = retryAfter)
+            val client = SharedHttpClient.withTimeouts(5_500L, timeoutMs.toLong())
+            client.newCall(request).execute().use { resp ->
+                val code = resp.code
+                val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                    val parsed = groqJson.decodeFromString(GroqChatResponseDto.serializer(), body)
+                    val rawContent = parsed.choices.firstOrNull()?.message?.content.orEmpty()
+                    val cleaned = cleanModelText(rawContent)
+                    CallResult(code, reply = cleaned.ifBlank { null })
+                } else {
+                    CallResult(code, errorBody = body.take(300), retryAfterSec = retryAfter)
+                }
             }
         } catch (t: Throwable) {
             CallResult(-1, errorBody = t.message.orEmpty())
-        } finally {
-            runCatching { conn?.disconnect() }
         }
     }
 

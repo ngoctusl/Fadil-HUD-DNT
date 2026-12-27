@@ -16,8 +16,8 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import com.fadil.obdhud.data.SharedHttpClient
+import okhttp3.Request
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -32,6 +32,8 @@ object VoiceModelDownloader {
 
     private const val SILERO_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+    private const val GTCRN_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx"
     private const val CAMPPLUS_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
@@ -40,6 +42,7 @@ object VoiceModelDownloader {
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2"
 
     private const val MIN_SILERO_BYTES = 1_000_000L
+    private const val MIN_GTCRN_BYTES = 350_000L
     private const val MIN_CAMPPLUS_BYTES = 20_000_000L
     private const val MIN_ASR_68M_ARCHIVE_BYTES = 45_000_000L
     private const val MIN_ASR_68M_ENC_BYTES = 50_000_000L
@@ -50,6 +53,7 @@ object VoiceModelDownloader {
 
     data class ModelStatus(
         val sileroReady: Boolean = false,
+        val gtcrnReady: Boolean = false,
         val camPlusReady: Boolean = false,
         val asrReady: Boolean = false,
         val asr68mReady: Boolean = false,
@@ -58,7 +62,7 @@ object VoiceModelDownloader {
         val lastError: String = ""
     ) {
         val voiceIdReady: Boolean get() = sileroReady && camPlusReady
-        val allReady: Boolean get() = sileroReady && camPlusReady && asr68mReady
+        val allReady: Boolean get() = sileroReady && gtcrnReady && camPlusReady && asr68mReady
     }
 
     private val _status = MutableStateFlow(ModelStatus())
@@ -69,6 +73,7 @@ object VoiceModelDownloader {
 
     fun modelDir(context: Context): File = File(context.filesDir, "voice_models").apply { mkdirs() }
     fun sileroFile(context: Context): File = File(modelDir(context), "silero_vad.onnx")
+    fun gtcrnFile(context: Context): File = File(modelDir(context), "gtcrn_simple.onnx")
     fun camPlusFile(context: Context): File = File(modelDir(context), "campplus_sv.onnx")
     fun viAsr68mDir(context: Context): File = File(modelDir(context), "vi_asr_68m").apply { mkdirs() }
     fun viAsrLegacy30mDir(context: Context): File = File(modelDir(context), "vi_asr")
@@ -102,21 +107,23 @@ object VoiceModelDownloader {
 
     fun refreshStatus(context: Context): ModelStatus {
         val sileroOk = isValidFile(sileroFile(context), MIN_SILERO_BYTES)
+        val gtcrnOk = isValidFile(gtcrnFile(context), MIN_GTCRN_BYTES)
         val camOk = isValidFile(camPlusFile(context), MIN_CAMPPLUS_BYTES)
         val asr68Ok = isViAsr68mReady(context)
         val asr30Ok = !asr68Ok && isViAsrLegacy30mReady(context)
         val asrAnyOk = asr68Ok || asr30Ok
         val cur = _status.value
-        val allOk = sileroOk && camOk && asr68Ok
+        val allOk = sileroOk && gtcrnOk && camOk && asr68Ok
         val updated = cur.copy(
             sileroReady = sileroOk,
+            gtcrnReady = gtcrnOk,
             camPlusReady = camOk,
             asrReady = asrAnyOk,
             asr68mReady = asr68Ok,
             lastError = if (allOk) "" else cur.lastError,
             progressText = when {
                 cur.downloading -> cur.progressText
-                allOk -> "Đang dùng bản AI mới nhất (Zipformer Vi 68M • 70.000h + Silero VAD + CAM++)"
+                allOk -> "Đang dùng bộ 4 AI mới nhất (Zipformer Vi 68M + GTCRN khử ồn + Silero VAD + CAM++)"
                 sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
                 asr68Ok -> "Đã lên Zipformer Vi 68M • Chờ tải bổ sung Silero VAD / CAM++"
                 sileroOk && camOk -> "Đã có Silero VAD + CAM++ • Chờ mạng tải Zipformer Vi 68M (~60 MB)"
@@ -156,6 +163,13 @@ object VoiceModelDownloader {
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải Silero VAD: $pct%")
                     }
                     if (!ok) errMsg = "Không tải được Silero VAD (mạng yếu hoặc đứt kết nối)"
+                }
+                if (!isValidFile(gtcrnFile(appCtx), MIN_GTCRN_BYTES)) {
+                    _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI khử ồn khoang lái GTCRN (0.5 MB)...")
+                    val ok = downloadAtomic(GTCRN_URL, gtcrnFile(appCtx), MIN_GTCRN_BYTES) { pct ->
+                        _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI khử ồn GTCRN: $pct%")
+                    }
+                    if (ok) onModelsUpdated()
                 }
                 if (!isValidFile(camPlusFile(appCtx), MIN_CAMPPLUS_BYTES)) {
                     _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI vân giọng CAM++ (28 MB)...")
@@ -276,66 +290,47 @@ object VoiceModelDownloader {
         onProgress: (Int) -> Unit
     ): Boolean {
         val part = File(target.parentFile, "${target.name}.part")
-        var conn: HttpURLConnection? = null
-        try {
-            var currentUrl = urlStr
-            var redirects = 0
-            while (redirects < 8) {
-                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20_000
-                    readTimeout = 60_000
-                    instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Fadil-HUD-DNT/3.32")
-                }
-                val code = c.responseCode
-                if (code in 300..399) {
-                    val loc = c.getHeaderField("Location")
-                    c.disconnect()
-                    if (loc.isNullOrBlank()) return false
-                    currentUrl = if (loc.startsWith("http")) loc else URL(URL(currentUrl), loc).toString()
-                    redirects++
-                } else {
-                    conn = c
-                    break
-                }
-            }
-            val activeConn = conn ?: return false
-            if (activeConn.responseCode !in 200..299) return false
-
-            val totalLen = activeConn.contentLengthLong
-            var downloaded = 0L
-            var lastPct = -1
-            activeConn.inputStream.use { input ->
-                FileOutputStream(part).use { out ->
-                    val buf = ByteArray(32 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        if (totalLen > 0L) {
-                            val pct = ((downloaded * 100L) / totalLen).toInt().coerceIn(0, 100)
-                            if (pct != lastPct && pct % 2 == 0) {
-                                lastPct = pct
-                                onProgress(pct)
+        return try {
+            val request = Request.Builder()
+                .url(urlStr)
+                .header("User-Agent", "Fadil-HUD-DNT/3.55")
+                .get()
+                .build()
+            SharedHttpClient.downloadClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return false
+                val body = resp.body ?: return false
+                val totalLen = body.contentLength()
+                var downloaded = 0L
+                var lastPct = -1
+                body.byteStream().use { input ->
+                    FileOutputStream(part).use { out ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            downloaded += n
+                            if (totalLen > 0L) {
+                                val pct = ((downloaded * 100L) / totalLen).toInt().coerceIn(0, 100)
+                                if (pct != lastPct && pct % 2 == 0) {
+                                    lastPct = pct
+                                    onProgress(pct)
+                                }
                             }
                         }
+                        out.flush()
                     }
-                    out.flush()
                 }
+                if (downloaded < minBytes || (totalLen > 0L && downloaded < totalLen)) {
+                    part.delete()
+                    return false
+                }
+                if (target.exists()) target.delete()
+                part.renameTo(target)
             }
-
-            if (downloaded < minBytes || (totalLen > 0L && downloaded < totalLen)) {
-                part.delete()
-                return false
-            }
-            if (target.exists()) target.delete()
-            return part.renameTo(target)
         } catch (_: Throwable) {
             runCatching { part.delete() }
-            return false
-        } finally {
-            runCatching { conn?.disconnect() }
+            false
         }
     }
 

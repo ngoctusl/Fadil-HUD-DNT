@@ -642,11 +642,12 @@ class ObdForegroundService : Service() {
                 if (!obdLive) {
                     val now = System.currentTimeMillis()
                     val hu = sensorHub.getSnapshot()
-                    val gpsSpd = if (now - gpsTracker.lastFixTimeMs <= 8000L) gpsTracker.currentSpeedKmh else 0
+                    val gpsFresh = (now - gpsTracker.lastFixTimeMs) <= 5_000L
+                    val gpsSpd = if (gpsFresh) gpsTracker.currentSpeedKmh else 0
                     val standaloneRaw = TelemetryData(
                         speedKmh = gpsSpd,
                         altitudeM = gpsTracker.currentAltitudeM,
-                        slopePct = gpsTracker.currentSlopePct,
+                        slopePct = if (gpsFresh) gpsTracker.currentSlopePct else 0.0,
                         isOxproStandalone = true,
                         headingVi = gpsTracker.currentHeadingVi,
                         gpsAccuracyM = gpsTracker.currentAccuracyM,
@@ -747,6 +748,7 @@ class ObdForegroundService : Service() {
         val enriched = withTrend.copy(alertLevel = alertLevel, activeAlertText = alertText)
         _telemetry.value = enriched
         _tripStats.value = trip
+        sensorHub.updateVehicleSpeed(enriched.speedKmh)
         if (::alwaysOnVoiceWatcher.isInitialized) {
             alwaysOnVoiceWatcher.updateVehicleSpeed(enriched.speedKmh)
         }

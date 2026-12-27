@@ -35,6 +35,7 @@ class CompanionMemoryStore(context: Context) {
         val currentDestinationMs: Long = 0L
     )
 
+    private val dbHelper = com.fadil.obdhud.data.FadilHudDatabaseHelper.getInstance(context.applicationContext)
     private val file = File(context.applicationContext.filesDir, "companion_memory.json")
     private val speakerMemoryFile = File(context.applicationContext.filesDir, "companion_speaker_memories.json")
     private val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -44,9 +45,14 @@ class CompanionMemoryStore(context: Context) {
 
     @Synchronized
     fun load(): State {
-        if (!file.exists()) return State()
+        val rawJson = dbHelper.getKv("companion_state_v1") ?: run {
+            if (!file.exists()) return State()
+            val legacy = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return State()
+            if (legacy.isNotBlank()) dbHelper.putKv("companion_state_v1", legacy)
+            legacy
+        }
         return runCatching {
-            val o = JSONObject(file.readText(Charsets.UTF_8))
+            val o = JSONObject(rawJson)
             val arr = o.optJSONArray("recentIds") ?: JSONArray()
             val ids = mutableListOf<String>()
             for (i in 0 until arr.length()) ids.add(arr.optString(i))
@@ -100,12 +106,7 @@ class CompanionMemoryStore(context: Context) {
                 put("currentDestination", st.currentDestination)
                 put("currentDestinationMs", st.currentDestinationMs)
             }
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(o.toString(2), Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(o.toString(2), Charsets.UTF_8)
-                runCatching { tmp.delete() }
-            }
+            dbHelper.putKv("companion_state_v1", o.toString())
         }
     }
 
@@ -376,9 +377,14 @@ class CompanionMemoryStore(context: Context) {
     @Synchronized
     private fun loadAllSpeakerMemories(): MutableMap<String, SpeakerMemoryProfile> {
         val map = linkedMapOf<String, SpeakerMemoryProfile>()
-        if (!speakerMemoryFile.exists()) return map
+        val rawJson = dbHelper.getKv("companion_speaker_memories_v1") ?: run {
+            if (!speakerMemoryFile.exists()) return map
+            val legacy = runCatching { speakerMemoryFile.readText(Charsets.UTF_8) }.getOrNull() ?: return map
+            if (legacy.isNotBlank()) dbHelper.putKv("companion_speaker_memories_v1", legacy)
+            legacy
+        }
         runCatching {
-            val root = JSONObject(speakerMemoryFile.readText())
+            val root = JSONObject(rawJson)
             val keys = root.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
@@ -465,8 +471,8 @@ class CompanionMemoryStore(context: Context) {
                     }
                 )
             }
-            // Lưu dạng văn bản JSON dễ đọc (plain-text readable storage)
-            speakerMemoryFile.writeText(root.toString(2))
+            // Lưu nguyên tử vào SQLite WAL chống hỏng ký ức khi tắt khóa điện ACC đột ngột
+            dbHelper.putKv("companion_speaker_memories_v1", root.toString())
         }
     }
 

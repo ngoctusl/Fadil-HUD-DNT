@@ -128,6 +128,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun loadValues() {
         binding.rbBluetooth.isChecked = prefs.connectionMode == ConnectionMode.BLUETOOTH_SPP
         binding.rbWifi.isChecked = prefs.connectionMode == ConnectionMode.WIFI_TCP
+        binding.rbUsb.isChecked = prefs.connectionMode == ConnectionMode.USB_SERIAL
         binding.tvSelectedBt.text = if (prefs.btDeviceAddress.isNotBlank()) {
             "${prefs.btDeviceName} (${prefs.btDeviceAddress})"
         } else {
@@ -796,8 +797,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun saveAllAndNotifyService() {
-        prefs.connectionMode =
-            if (binding.rbWifi.isChecked) ConnectionMode.WIFI_TCP else ConnectionMode.BLUETOOTH_SPP
+        prefs.connectionMode = when {
+            binding.rbUsb.isChecked -> ConnectionMode.USB_SERIAL
+            binding.rbWifi.isChecked -> ConnectionMode.WIFI_TCP
+            else -> ConnectionMode.BLUETOOTH_SPP
+        }
         prefs.wifiHost = binding.etWifiHost.text.toString().ifBlank { "192.168.0.10" }
         prefs.wifiPort = binding.etWifiPort.text.toString().toIntOrNull() ?: 35000
         prefs.obdProtocol = ObdProtocol.entries[binding.spProtocol.selectedItemPosition]

@@ -230,8 +230,13 @@ class TripTracker {
                 }
             }
         }
+        // --- NHÓM 2.2: Độ cao & Độ dốc (ưu tiên dữ liệu có sẵn trong raw nếu đang Demo, ngược lại lấy GPS) ---
+        val effAltM = raw.altitudeM ?: gpsAltitudeM
+        val effSlopePct = raw.slopePct ?: gpsSlopePct
+
         val thrNow = raw.throttlePct ?: 100.0
-        val coastingDownhill = spdNow >= 35 && thrNow <= 3.0 && curRpm in 900..1999
+        val slopeAllowsDownhill = effSlopePct == null || effSlopePct <= -2.5
+        val coastingDownhill = spdNow >= 35 && thrNow <= 3.0 && curRpm in 900..1999 && slopeAllowsDownhill
         if (coastingDownhill) {
             if (downhillStartMs == 0L) downhillStartMs = now
         } else {
@@ -274,17 +279,13 @@ class TripTracker {
                 if (accelMps2 < -3.8) ecoScoreFloat -= 1.5
             }
             if (curRpm > 3800) ecoScoreFloat -= 0.45 * dtSec
-            if (raw.gForce >= 0.55) ecoScoreFloat -= 0.8 * dtSec
+            if (spdNow >= 15 && raw.gForce >= 0.55) ecoScoreFloat -= 0.8 * dtSec
             if (spdNow in 25..90 && curRpm in 1100..2700 && (load ?: 0.0) < 75.0) {
                 ecoScoreFloat += 0.08 * dtSec
             }
             ecoScoreFloat = ecoScoreFloat.coerceIn(0.0, 100.0)
         }
         prevSpeedKmh = spdNow
-
-        // --- NHÓM 2.2: Độ cao & Độ dốc (ưu tiên dữ liệu có sẵn trong raw nếu đang Demo, ngược lại lấy GPS) ---
-        val effAltM = raw.altitudeM ?: gpsAltitudeM
-        val effSlopePct = raw.slopePct ?: gpsSlopePct
 
         // --- NHÓM 2.3: Theo dõi nổ máy đứng yên (Idling) ---
         if ((curRpm >= 450 || (raw.isOxproStandalone && distanceKm >= 0.2)) && spdNow == 0) {

@@ -189,7 +189,7 @@ class VoiceConversationCoordinator(
         // Khi không bật nhạc: ngưỡng linh hoạt (0.24 neural / 0.42 DSP) để bắt nhạy giọng nhỏ lúc đang chạy xe;
         // Khi đang bật nhạc loa: nâng ngưỡng khớp chủ xe (0.34 neural / 0.50 DSP) để phân biệt dứt khoát giọng chủ xe với giọng ca sĩ!
         val ownerShiftThresh = if (isMusicPlaying) {
-            if (sample.isNeural) 0.46f else 0.58f
+            if (sample.isNeural) 0.36f else 0.50f
         } else {
             if (sample.isNeural) 0.24f else 0.42f
         }
@@ -282,10 +282,10 @@ class VoiceConversationCoordinator(
         // (kể cả khi giọng ca sĩ na ná giọng chủ xe) — chỉ cho qua nếu gọi rõ tên trợ lý ("Fadil ơi"...),
         // nói lệnh điều khiển xe/nhạc trực tiếp ("tắt nhạc", "qua bài", "tăng âm lượng"...), hoặc đang nối tiếp trong 10s!
         if (isMusicPlaying) {
-            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 8_000L &&
+            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 15_000L &&
                 (effectiveProfile?.isOwner == true) &&
                 !isUnextractedSoftVoice &&
-                match.ownerScore >= (if (sample.isNeural) 0.46f else 0.58f)
+                match.ownerScore >= (if (sample.isNeural) 0.36f else 0.50f)
             if (!hasWake && !isDirectCarOrMediaCommand(spoken, strictForMusic = true) && !inStrictMusicFollowUp) {
                 return false
             }

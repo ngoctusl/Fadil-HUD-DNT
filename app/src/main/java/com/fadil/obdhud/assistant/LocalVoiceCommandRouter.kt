@@ -31,7 +31,9 @@ import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.obd.FytSyuCanbusBridge
 import com.fadil.obdhud.service.OxproAccessibilityService
 import com.fadil.obdhud.service.OxproNotificationListenerService
-import java.net.HttpURLConnection
+import com.fadil.obdhud.data.SharedHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1211,9 +1213,13 @@ object LocalVoiceCommandRouter {
             if (!telemetry?.headingVi.isNullOrBlank()) parts.add("đang đi hướng ${telemetry?.headingVi}")
             telemetry?.altitudeM?.let { parts.add("độ cao $it mét") }
             telemetry?.slopePct?.let {
-                val slp = String.format(Locale.US, "%.1f", kotlin.math.abs(it)).replace(".", " phẩy ")
-                val dir = if (it >= 0) "lên dốc" else "xuống dốc"
-                parts.add("$dir $slp phần trăm")
+                if (kotlin.math.abs(it) < 2.0) {
+                    parts.add("đang đi đường bằng")
+                } else {
+                    val slp = String.format(Locale.US, "%.1f", kotlin.math.abs(it)).replace(".", " phẩy ")
+                    val dir = if (it > 0) "lên dốc" else "xuống dốc"
+                    parts.add("$dir $slp phần trăm")
+                }
             }
             val reply = if (parts.isEmpty()) "Chưa bắt được tín hiệu GPS từ màn hình." else parts.joinToString(", ") + "."
             return CommandResult(true, reply, shouldAutoMinimize = false)
@@ -3330,74 +3336,68 @@ object LocalVoiceCommandRouter {
         val videoRendererRegex = REGEX_YT_VIDEO_RENDERER
         val hexEscapedRegex = REGEX_YT_HEX_VIDEO_ID
 
-        var apiConn: HttpURLConnection? = null
+        val ytClient = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         try {
-            val apiUrl = URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
             val body = """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250101.00.00","hl":"vi","gl":"VN"}},"query":"$safeQuery"}"""
-            apiConn = (apiUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 3_500
-                readTimeout = 3_500
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-                setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9")
-            }
-            apiConn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            if (apiConn.responseCode in 200..299) {
-                apiConn.inputStream.bufferedReader().use { reader ->
-                    val sb = StringBuilder(65_536)
-                    val chunk = CharArray(8_192)
-                    while (sb.length < 360_000) {
-                        val n = reader.read(chunk)
-                        if (n <= 0) break
-                        sb.append(chunk, 0, n)
+            val apiReq = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+                .header("User-Agent", ua)
+                .header("Accept-Language", "vi-VN,vi;q=0.9")
+                .post(body.toRequestBody(SharedHttpClient.JSON_MEDIA_TYPE))
+                .build()
+            ytClient.newCall(apiReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    resp.body?.charStream()?.buffered()?.use { reader ->
+                        val sb = StringBuilder(65_536)
+                        val chunk = CharArray(8_192)
+                        while (sb.length < 360_000) {
+                            val n = reader.read(chunk)
+                            if (n <= 0) break
+                            sb.append(chunk, 0, n)
+                            val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+                            if (!vr.isNullOrBlank()) return vr
+                        }
                         val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
                         if (!vr.isNullOrBlank()) return vr
+                        val fallback = REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
+                        if (!fallback.isNullOrBlank()) return fallback
                     }
-                    val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
-                    if (!vr.isNullOrBlank()) return vr
-                    val fallback = REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
-                    if (!fallback.isNullOrBlank()) return fallback
                 }
             }
         } catch (_: Throwable) {
             // Chuyển sang lớp 2
-        } finally {
-            runCatching { apiConn?.disconnect() }
         }
 
         // Lớp 2 (dự phòng): tải HTML Desktop kèm cookie CONSENT=YES+cb
-        var conn: HttpURLConnection? = null
         return try {
-            val url = URL("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3_500
-                readTimeout = 3_500
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-                setRequestProperty("Cookie", "CONSENT=YES+cb; PREF=hl=vi&gl=VN")
-                setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9")
-            }
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.bufferedReader().use { reader ->
-                val sb = StringBuilder(65_536)
-                val chunk = CharArray(8_192)
-                while (sb.length < 380_000) {
-                    val n = reader.read(chunk)
-                    if (n <= 0) break
-                    sb.append(chunk, 0, n)
-                    val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+            val htmlReq = Request.Builder()
+                .url("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+                .header("User-Agent", ua)
+                .header("Cookie", "CONSENT=YES+cb; PREF=hl=vi&gl=VN")
+                .header("Accept-Language", "vi-VN,vi;q=0.9")
+                .get()
+                .build()
+            ytClient.newCall(htmlReq).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.charStream()?.buffered()?.use { reader ->
+                    val sb = StringBuilder(65_536)
+                    val chunk = CharArray(8_192)
+                    while (sb.length < 380_000) {
+                        val n = reader.read(chunk)
+                        if (n <= 0) break
+                        sb.append(chunk, 0, n)
+                        val vr = videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
+                            ?: hexEscapedRegex.find(sb)?.groupValues?.getOrNull(1)
+                        if (!vr.isNullOrBlank()) return vr
+                    }
+                    videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
                         ?: hexEscapedRegex.find(sb)?.groupValues?.getOrNull(1)
-                    if (!vr.isNullOrBlank()) return vr
+                        ?: REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
                 }
-                videoRendererRegex.find(sb)?.groupValues?.getOrNull(1)
-                    ?: hexEscapedRegex.find(sb)?.groupValues?.getOrNull(1)
-                    ?: REGEX_YT_VIDEO_ID.find(sb)?.groupValues?.getOrNull(1)
             }
         } catch (_: Throwable) {
             null
-        } finally {
-            runCatching { conn?.disconnect() }
         }
     }
 

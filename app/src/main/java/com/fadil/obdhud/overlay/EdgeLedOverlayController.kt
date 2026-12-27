@@ -367,6 +367,9 @@ class EdgeLedOverlayController(
         }
 
         lastDirectMusicMs = now
+        if (!com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking) {
+            lastDirectDigitalAudioMs = now
+        }
         lastRealAudioMs = now
         isRestingSilent = false
 
@@ -648,5 +651,17 @@ class EdgeLedOverlayController(
             runCatching { v.release() }
         }
         visualizer = null
+    }
+
+    companion object {
+        @Volatile
+        var lastDirectDigitalAudioMs: Long = 0L
+            private set
+
+        fun isDirectDigitalAudioActive(windowMs: Long = 1_200L): Boolean {
+            if (com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking) return false
+            val ts = lastDirectDigitalAudioMs
+            return ts > 0L && (System.currentTimeMillis() - ts) in 0L..windowMs
+        }
     }
 }

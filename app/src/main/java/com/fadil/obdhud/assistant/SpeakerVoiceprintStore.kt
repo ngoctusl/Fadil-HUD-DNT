@@ -42,12 +42,20 @@ class SpeakerVoiceprintStore(context: Context) {
     )
 
     private val appContext = context.applicationContext
+    private val dbHelper = com.fadil.obdhud.data.FadilHudDatabaseHelper.getInstance(appContext)
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val clipDir: File get() = File(appContext.filesDir, "speaker_clips")
 
     @Synchronized
     fun loadProfiles(): List<VoiceProfile> {
-        val raw = prefs.getString(KEY_PROFILES, "[]") ?: "[]"
+        val rawFromDb = dbHelper.getKv(KV_KEY_PROFILES)
+        val raw = if (!rawFromDb.isNullOrBlank()) {
+            rawFromDb
+        } else {
+            val legacy = prefs.getString(KEY_PROFILES, "[]") ?: "[]"
+            if (legacy.length > 2) dbHelper.putKv(KV_KEY_PROFILES, legacy)
+            legacy
+        }
         val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
         val list = mutableListOf<VoiceProfile>()
         for (i in 0 until arr.length()) {
@@ -705,7 +713,9 @@ class SpeakerVoiceprintStore(context: Context) {
                 }
             )
         }
-        prefs.edit().putString(KEY_PROFILES, arr.toString()).apply()
+        val serialized = arr.toString()
+        dbHelper.putKv(KV_KEY_PROFILES, serialized)
+        prefs.edit().putString(KEY_PROFILES, serialized).apply()
     }
 
     companion object {
@@ -713,6 +723,7 @@ class SpeakerVoiceprintStore(context: Context) {
         private val REGEX_VOICE_INDEX = Regex("""Giọng nói #(\d+)""")
         private const val PREFS_NAME = "fadil_speaker_voiceprints_v1"
         private const val KEY_PROFILES = "voice_profiles_json"
+        private const val KV_KEY_PROFILES = "speaker_voiceprints_v1"
         const val EMBEDDING_DIM = 24
         const val NEURAL_DIM_MIN = 128
         private const val MAX_PROFILES = 12

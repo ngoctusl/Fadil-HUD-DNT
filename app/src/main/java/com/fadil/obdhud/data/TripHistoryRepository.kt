@@ -1,8 +1,9 @@
 package com.fadil.obdhud.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,13 +31,64 @@ data class MonthlySummary(
 )
 
 /**
- * Sổ lịch sử chuyến đi & thống kê tiền xăng theo tháng (lưu JSON cục bộ tại filesDir/trip_history.json).
+ * Sổ lịch sử chuyến đi & thống kê tiền xăng theo tháng (SQLite WAL mode tại `fadil_hud_dnt.db`).
+ * - Chống hỏng dữ liệu khi tắt khóa điện ACC đột ngột trên ô tô.
+ * - Tự động chuyển đổi 1 lần duy nhất từ file `trip_history.json` cũ sang SQLite để không mất dữ liệu cũ.
  */
 class TripHistoryRepository(context: Context) {
 
-    private val file = File(context.applicationContext.filesDir, "trip_history.json")
+    private val appContext = context.applicationContext
+    private val dbHelper = FadilHudDatabaseHelper.getInstance(appContext)
+    private val legacyJsonFile = File(appContext.filesDir, "trip_history.json")
     private val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
     private val dateFmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+
+    init {
+        migrateLegacyJsonIfNeeded()
+    }
+
+    @Synchronized
+    private fun migrateLegacyJsonIfNeeded() {
+        if (!legacyJsonFile.exists()) return
+        runCatching {
+            val arr = JSONArray(legacyJsonFile.readText(Charsets.UTF_8))
+            val db = dbHelper.writableDatabase
+            db.beginTransaction()
+            try {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val cv = ContentValues().apply {
+                        put("timestamp_ms", o.optLong("ts"))
+                        put("month_key", o.optString("month"))
+                        put("date_label", o.optString("date"))
+                        put("distance_km", o.optDouble("km", 0.0))
+                        put("duration_sec", o.optLong("sec", 0L))
+                        put("fuel_liters", o.optDouble("liters", 0.0))
+                        put("fuel_cost_vnd", o.optLong("cost", 0L))
+                        if (o.has("peakEct") && !o.isNull("peakEct")) {
+                            put("peak_ect_c", o.optInt("peakEct"))
+                        } else {
+                            putNull("peak_ect_c")
+                        }
+                        put("eco_score", o.optInt("eco", 100))
+                    }
+                    db.insertWithOnConflict(
+                        FadilHudDatabaseHelper.TABLE_TRIPS,
+                        null,
+                        cv,
+                        SQLiteDatabase.CONFLICT_IGNORE
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            val backup = File(legacyJsonFile.parentFile, "trip_history.json.migrated")
+            if (!legacyJsonFile.renameTo(backup)) {
+                legacyJsonFile.delete()
+            }
+        }
+    }
 
     @Synchronized
     fun saveTrip(stats: TripStats, nowMs: Long = System.currentTimeMillis()): TripRecord {
@@ -52,55 +104,116 @@ class TripHistoryRepository(context: Context) {
             peakEctC = stats.peakEctC,
             ecoScore = stats.ecoScore
         )
-        val existing = loadAll().toMutableList()
-        existing.add(0, record)
-        val trimmed = existing.take(300)
-        persist(trimmed)
+        runCatching {
+            val db = dbHelper.writableDatabase
+            val cv = ContentValues().apply {
+                put("timestamp_ms", record.timestampMs)
+                put("month_key", record.monthKey)
+                put("date_label", record.dateLabel)
+                put("distance_km", record.distanceKm)
+                put("duration_sec", record.durationSec)
+                put("fuel_liters", record.fuelLiters)
+                put("fuel_cost_vnd", record.fuelCostVnd)
+                if (record.peakEctC != null) put("peak_ect_c", record.peakEctC) else putNull("peak_ect_c")
+                put("eco_score", record.ecoScore)
+            }
+            db.insertWithOnConflict(
+                FadilHudDatabaseHelper.TABLE_TRIPS,
+                null,
+                cv,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+            // Giữ tối đa 500 chuyến gần nhất để DB luôn gọn nhẹ
+            db.execSQL(
+                """
+                DELETE FROM ${FadilHudDatabaseHelper.TABLE_TRIPS}
+                WHERE timestamp_ms NOT IN (
+                    SELECT timestamp_ms FROM ${FadilHudDatabaseHelper.TABLE_TRIPS}
+                    ORDER BY timestamp_ms DESC LIMIT 500
+                )
+                """.trimIndent()
+            )
+        }
         return record
     }
 
     @Synchronized
     fun loadAll(): List<TripRecord> {
-        if (!file.exists()) return emptyList()
         return runCatching {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    add(
+            val db = dbHelper.readableDatabase
+            val list = mutableListOf<TripRecord>()
+            db.query(
+                FadilHudDatabaseHelper.TABLE_TRIPS,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "timestamp_ms DESC",
+                "500"
+            ).use { c ->
+                val iTs = c.getColumnIndexOrThrow("timestamp_ms")
+                val iMonth = c.getColumnIndexOrThrow("month_key")
+                val iDate = c.getColumnIndexOrThrow("date_label")
+                val iKm = c.getColumnIndexOrThrow("distance_km")
+                val iSec = c.getColumnIndexOrThrow("duration_sec")
+                val iLiters = c.getColumnIndexOrThrow("fuel_liters")
+                val iCost = c.getColumnIndexOrThrow("fuel_cost_vnd")
+                val iPeak = c.getColumnIndexOrThrow("peak_ect_c")
+                val iEco = c.getColumnIndexOrThrow("eco_score")
+                while (c.moveToNext()) {
+                    list.add(
                         TripRecord(
-                            timestampMs = o.optLong("ts"),
-                            monthKey = o.optString("month"),
-                            dateLabel = o.optString("date"),
-                            distanceKm = o.optDouble("km", 0.0),
-                            durationSec = o.optLong("sec", 0L),
-                            fuelLiters = o.optDouble("liters", 0.0),
-                            fuelCostVnd = o.optLong("cost", 0L),
-                            peakEctC = if (o.has("peakEct") && !o.isNull("peakEct")) o.optInt("peakEct") else null,
-                            ecoScore = o.optInt("eco", 100)
+                            timestampMs = c.getLong(iTs),
+                            monthKey = c.getString(iMonth),
+                            dateLabel = c.getString(iDate),
+                            distanceKm = c.getDouble(iKm),
+                            durationSec = c.getLong(iSec),
+                            fuelLiters = c.getDouble(iLiters),
+                            fuelCostVnd = c.getLong(iCost),
+                            peakEctC = if (c.isNull(iPeak)) null else c.getInt(iPeak),
+                            ecoScore = c.getInt(iEco)
                         )
                     )
                 }
             }
+            list
         }.getOrDefault(emptyList())
     }
 
     fun getMonthlySummaries(): List<MonthlySummary> {
-        return loadAll()
-            .groupBy { it.monthKey }
-            .entries
-            .sortedByDescending { it.key }
-            .map { (month, list) ->
-                val avgEco = if (list.isNotEmpty()) list.map { it.ecoScore }.average().toInt() else 100
-                MonthlySummary(
-                    monthKey = month,
-                    tripCount = list.size,
-                    totalDistanceKm = list.sumOf { it.distanceKm },
-                    totalFuelLiters = list.sumOf { it.fuelLiters },
-                    totalFuelCostVnd = list.sumOf { it.fuelCostVnd },
-                    avgEcoScore = avgEco
-                )
+        return runCatching {
+            val db = dbHelper.readableDatabase
+            val list = mutableListOf<MonthlySummary>()
+            db.rawQuery(
+                """
+                SELECT month_key,
+                       COUNT(*) AS trip_count,
+                       SUM(distance_km) AS total_km,
+                       SUM(fuel_liters) AS total_liters,
+                       SUM(fuel_cost_vnd) AS total_cost,
+                       AVG(eco_score) AS avg_eco
+                FROM ${FadilHudDatabaseHelper.TABLE_TRIPS}
+                GROUP BY month_key
+                ORDER BY month_key DESC
+                """.trimIndent(),
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    list.add(
+                        MonthlySummary(
+                            monthKey = c.getString(0),
+                            tripCount = c.getInt(1),
+                            totalDistanceKm = c.getDouble(2),
+                            totalFuelLiters = c.getDouble(3),
+                            totalFuelCostVnd = c.getLong(4),
+                            avgEcoScore = c.getDouble(5).toInt()
+                        )
+                    )
+                }
             }
+            list
+        }.getOrDefault(emptyList())
     }
 
     fun formatReportText(): String {
@@ -130,33 +243,9 @@ class TripHistoryRepository(context: Context) {
 
     @Synchronized
     fun clearAll() {
-        runCatching { if (file.exists()) file.delete() }
-    }
-
-    private fun persist(list: List<TripRecord>) {
         runCatching {
-            val arr = JSONArray()
-            list.forEach { r ->
-                arr.put(
-                    JSONObject().apply {
-                        put("ts", r.timestampMs)
-                        put("month", r.monthKey)
-                        put("date", r.dateLabel)
-                        put("km", r.distanceKm)
-                        put("sec", r.durationSec)
-                        put("liters", r.fuelLiters)
-                        put("cost", r.fuelCostVnd)
-                        if (r.peakEctC != null) put("peakEct", r.peakEctC) else put("peakEct", JSONObject.NULL)
-                        put("eco", r.ecoScore)
-                    }
-                )
-            }
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(arr.toString(2), Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(arr.toString(2), Charsets.UTF_8)
-                runCatching { tmp.delete() }
-            }
+            dbHelper.writableDatabase.delete(FadilHudDatabaseHelper.TABLE_TRIPS, null, null)
+            if (legacyJsonFile.exists()) legacyJsonFile.delete()
         }
     }
 }

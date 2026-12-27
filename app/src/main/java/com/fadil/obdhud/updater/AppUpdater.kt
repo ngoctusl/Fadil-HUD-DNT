@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -407,24 +409,45 @@ object AppUpdater {
         )
     }
 
-    private fun parseReleaseJson(jsonText: String): ReleaseInfo? {
-        val obj = JSONObject(jsonText)
-        val tag = obj.optString("tag_name", "").trim()
-        if (tag.isBlank()) return null
-        val ver = extractVersionNumber(tag)
-        val cleanNotes = sanitizeChangelog(obj.optString("body", ""))
+    @Serializable
+    private data class GitHubAssetDto(
+        val name: String = "",
+        @SerialName("browser_download_url") val browserDownloadUrl: String = "",
+        val size: Long = -1L,
+        val digest: String? = null
+    )
 
-        val assets = obj.optJSONArray("assets") ?: return null
+    @Serializable
+    private data class GitHubReleaseDto(
+        @SerialName("tag_name") val tagName: String = "",
+        val body: String? = null,
+        val assets: List<GitHubAssetDto> = emptyList()
+    )
+
+    private val releaseJsonParser = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    private fun parseReleaseJson(jsonText: String): ReleaseInfo? {
+        val dto = runCatching {
+            releaseJsonParser.decodeFromString(GitHubReleaseDto.serializer(), jsonText)
+        }.getOrNull() ?: return null
+        val tag = dto.tagName.trim()
+        if (tag.isBlank() || dto.assets.isEmpty()) return null
+        val ver = extractVersionNumber(tag)
+        val cleanNotes = sanitizeChangelog(dto.body.orEmpty())
+
         data class ApkCandidate(val name: String, val url: String, val size: Long, val digest: String?, val priority: Int)
         val candidates = mutableListOf<ApkCandidate>()
         var shaUrl: String? = null
 
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            val name = a.optString("name", "")
-            val url = a.optString("browser_download_url", "")
-            val size = a.optLong("size", -1L)
-            val rawDigest = a.optString("digest", "").trim()
+        for (a in dto.assets) {
+            val name = a.name
+            val url = a.browserDownloadUrl
+            val size = a.size
+            val rawDigest = a.digest.orEmpty().trim()
             val parsedDigest = if (rawDigest.startsWith("sha256:", ignoreCase = true)) {
                 rawDigest.substringAfter(":").trim().takeIf { it.matches(REGEX_SHA256_EXACT) }
             } else null

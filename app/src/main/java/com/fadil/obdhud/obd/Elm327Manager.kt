@@ -119,6 +119,10 @@ class Elm327Manager(
                 _statusDetail.value = "Kết nối Wi-Fi ${prefs.wifiHost}:${prefs.wifiPort}..."
                 WifiTcpTransport(prefs.wifiHost, prefs.wifiPort)
             }
+            ConnectionMode.USB_SERIAL -> {
+                _statusDetail.value = "Kết nối cáp OBD2 USB OTG..."
+                UsbSerialElmTransport(context)
+            }
         }
 
         ioMutex.withLock {

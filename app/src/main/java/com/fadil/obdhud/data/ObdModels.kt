@@ -2,7 +2,8 @@ package com.fadil.obdhud.data
 
 enum class ConnectionMode {
     BLUETOOTH_SPP,
-    WIFI_TCP
+    WIFI_TCP,
+    USB_SERIAL
 }
 
 enum class ConnectionState(val labelVi: String) {

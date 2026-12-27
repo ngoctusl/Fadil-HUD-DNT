@@ -193,19 +193,12 @@ class AmbientCompanionEngine(
         val speed = data.speedKmh ?: 0
         val mcuMutedOrZero = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuMuted ||
             com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume == 0
-        val androidPlaybackMusic = !com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking && runCatching {
-            audioManager?.activePlaybackConfigurations.orEmpty().any { cfg ->
-                val u = cfg.audioAttributes.usage
-                u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME
-            }
-        }.getOrDefault(false)
         val sessionMusic = com.fadil.obdhud.service.OxproNotificationListenerService.isAnyMediaPlayingNow(appContext)
-        val mcuHardwareMusic = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive()
-        val musicActive = (!mcuMutedOrZero && (
-            runCatching { audioManager?.isMusicActive == true }.getOrDefault(false) ||
-            androidPlaybackMusic ||
-            sessionMusic
-        )) || mcuHardwareMusic
+        val directDigitalMusic = com.fadil.obdhud.overlay.EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
+        val amMusicVerified = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false) &&
+            (sessionMusic || directDigitalMusic || currentCabinRms >= 175.0)
+        val mcuHardwareMusic = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive() && currentCabinRms >= 220.0
+        val musicActive = (!mcuMutedOrZero && (amMusicVerified || sessionMusic || directDigitalMusic)) || mcuHardwareMusic
         val who = prefs.resolveActiveOwnerName(appContext)
         val hasLiveMicFeed = running || (lastExternalRmsMs > 0L && (now - lastExternalRmsMs) <= 10_000L)
         val cabinBusyChatting = hasLiveMicFeed && (now - lastLoudVoiceMs < 45_000L) && currentCabinRms >= 750.0
@@ -259,10 +252,11 @@ class AmbientCompanionEngine(
         // NHÓM 1: PHẢN HỒI TỨC THÌ THEO TÌNH HUỐNG LÁI XE (Phanh gấp, Cua gắt, Xóc)
         // =========================================================================
 
-        // 1A. Tiếng động lớn đột ngột + phanh gấp (ưu tiên hỏi thăm an toàn ngay)
+        // 1A. Tiếng động lớn đột ngột + phanh gấp (chỉ kích hoạt khi xe đang chạy hoặc vừa phanh dừng trong <= 5 giây, tránh đóng cửa khi đỗ)
+        val wasMovingForBrake = hasMovedThisTrip && (isCurrentlyMoving || speed >= 15 || (stoppedSinceMs > 0L && now - stoppedSinceMs <= 5_000L))
         val recentSpike = lastSuddenSpikeMs > 0L && (now - lastSuddenSpikeMs) <= 4_000L
         val recentHardBrake = data.hardBrakeEventMs > 0L && (now - data.hardBrakeEventMs) <= 4_500L
-        if (recentSpike && recentHardBrake && now - lastSpikeCheckInMs >= 300_000L) {
+        if (wasMovingForBrake && recentSpike && recentHardBrake && now - lastSpikeCheckInMs >= 300_000L) {
             lastSpikeCheckInMs = now
             lastHandledHardBrakeMs = data.hardBrakeEventMs
             hardBrakeCountThisTrip++
@@ -274,8 +268,8 @@ class AmbientCompanionEngine(
             return
         }
 
-        // 1B. Phanh gấp đơn thuần (nhắc khéo & hỏi thăm)
-        if (recentHardBrake && data.hardBrakeEventMs != lastHandledHardBrakeMs) {
+        // 1B. Phanh gấp đơn thuần (nhắc khéo & hỏi thăm khi xe thực sự đang di chuyển / vừa phanh dừng)
+        if (wasMovingForBrake && recentHardBrake && data.hardBrakeEventMs != lastHandledHardBrakeMs) {
             lastHandledHardBrakeMs = data.hardBrakeEventMs
             hardBrakeCountThisTrip++
             if (canSpeakCategory("hard_brake", now, categoryCooldownMs = 4 * 60_000L, globalCooldownMs = 75_000L)) {
@@ -443,15 +437,18 @@ class AmbientCompanionEngine(
             }
         }
 
-        // 3D. Leo đèo / dốc cao chủ động đồng hành
+        // 3D. Leo đèo / dốc cao chủ động đồng hành (CHỈ báo khi thực sự đang leo dốc >= +4.5% hoặc isHeavyClimb, KHÔNG dựa vào độ cao tuyệt đối >= 600m vì vùng núi Sơn La đường bằng cũng trên 600m!)
         val alt = data.altitudeM ?: 0
-        if (speed >= 15 && (data.isHeavyClimb || alt >= 600)) {
+        val slopeVal = data.slopePct ?: 0.0
+        val isActuallyClimbing = data.isHeavyClimb || slopeVal >= 4.5
+        if (speed >= 15 && isActuallyClimbing) {
             if (canSpeakCategory("mountain_climb", now, categoryCooldownMs = 25 * 60_000L, globalCooldownMs = 210_000L)) {
+                val slopeText = if (slopeVal >= 4.5) " khoảng ${slopeVal.toInt()} phần trăm" else ""
                 val altText = if (alt >= 300) " ở độ cao $alt mét" else ""
                 emitProactive(
                     "mountain_climb",
                     now,
-                    "Mình đang leo dốc$altText rồi $who ạ! $who cứ giữ đều chân ga nhé, em đang canh sát nhiệt độ nước làm mát và vòng tua giúp $who đây."
+                    "Mình đang leo dốc$slopeText$altText rồi $who ạ! $who cứ giữ đều chân ga nhé, em đang canh sát nhiệt độ nước làm mát và vòng tua giúp $who đây."
                 )
                 return
             }

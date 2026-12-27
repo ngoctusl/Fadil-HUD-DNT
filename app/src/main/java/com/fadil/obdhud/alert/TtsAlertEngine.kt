@@ -1126,9 +1126,10 @@ class TtsAlertEngine(
         }
 
         // 12. Trí tuệ Offline màn OXPRO (chạy mượt cả khi CHƯA cắm OBD2 Vgate):
-        // 12A. Cảnh báo đổ dốc dài thuần GPS + IMU (khi chưa có OBD2)
+        // 12A. Cảnh báo đổ dốc dài bằng GPS (chạy cả khi độc lập OXPRO lẫn khi cắm OBD2 nếu xe chưa ghìm máy số L)
         val slopeNow = data.slopePct ?: 0.0
-        if (prefs.downhillAlertEnabled && data.isOxproStandalone && slopeNow <= -6.0 && speed >= 35) {
+        val notEngineBrakingInL = data.isOxproStandalone || (!data.isLongDownhillD && (rpm == null || rpm < 2400))
+        if (prefs.downhillAlertEnabled && notEngineBrakingInL && slopeNow <= -6.0 && speed >= 35) {
             if (gpsDownhillStartMs == 0L) gpsDownhillStartMs = now
             if (now - gpsDownhillStartMs >= 20_000L) {
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
@@ -1597,7 +1598,7 @@ class TtsAlertEngine(
         val elapsedSinceDone = if (activeTts) 0L else (now - lastSpokenEndMs)
         // Không mù quáng trả true khi activeTts == true: AlwaysOnVoiceWatcher thu ngầm lệnh ngắt lời ("Thôi", "Dừng lại", "Tắt nhạc", "Mở cam 360"...)
         // trước khi gọi ngắt TTS -> phải so khớp nội dung thực tế với lastSpokenNorm để chặn đúng giọng vang loa nhưng vẫn cho lệnh chủ xe đi qua!
-        if (!activeTts && !wasInterruptedByBargeIn && elapsedSinceDone < 350L) return true
+        if (!activeTts && !wasInterruptedByBargeIn && elapsedSinceDone < 520L) return true
         if (lastSpokenNorm.isBlank()) return activeTts && !wasInterruptedByBargeIn
         if (!activeTts && elapsedSinceDone > 7_000L) return false
 

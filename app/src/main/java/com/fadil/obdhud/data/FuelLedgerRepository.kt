@@ -1,8 +1,9 @@
 package com.fadil.obdhud.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -10,11 +11,11 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Sổ chi phí xăng & bảo dưỡng tự động (Fuel & Maintenance Ledger - 100% offline):
- * - Lưu lịch sử đổ xăng (ngày, số lít, tiền đổ, ODO thực tế, ghi chú) tại filesDir/fuel_ledger.json.
+ * Sổ chi phí xăng & bảo dưỡng tự động (Fuel & Maintenance Ledger - SQLite WAL mode 100% offline):
+ * - Lưu bền vững lịch sử đổ xăng (ngày, số lít, tiền đổ, ODO thực tế, ghi chú) trong `fadil_hud_dnt.db`.
+ * - Tự động chuyển đổi 1 lần từ file `fuel_ledger.json` cũ sang SQLite để không mất dữ liệu cũ.
  * - Tự tính mức tiêu hao thực tế (L/100km), chi phí mỗi km (đ/km), tổng tiền xăng tháng này.
- * - Tự hiệu chỉnh hệ số VE (fuelVeMultiplier, 0.75..1.35) cho công thức Speed-Density trên xe Fadil 1.4L
- *   giúp đồng hồ báo L/100km tiệm cận thực tế tới ±3%.
+ * - Tự hiệu chỉnh hệ số VE (fuelVeMultiplier, 0.75..1.35) cho công thức Speed-Density trên xe Fadil 1.4L.
  */
 class FuelLedgerRepository(context: Context) {
 
@@ -27,27 +28,81 @@ class FuelLedgerRepository(context: Context) {
     )
 
     private val appContext = context.applicationContext
-    private val file = File(appContext.filesDir, "fuel_ledger.json")
+    private val dbHelper = FadilHudDatabaseHelper.getInstance(appContext)
+    private val legacyJsonFile = File(appContext.filesDir, "fuel_ledger.json")
+
+    init {
+        migrateLegacyJsonIfNeeded()
+    }
+
+    @Synchronized
+    private fun migrateLegacyJsonIfNeeded() {
+        if (!legacyJsonFile.exists()) return
+        runCatching {
+            val arr = JSONArray(legacyJsonFile.readText(Charsets.UTF_8))
+            val db = dbHelper.writableDatabase
+            db.beginTransaction()
+            try {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val cv = ContentValues().apply {
+                        put("timestamp_ms", o.optLong("ts", 0L))
+                        put("liters", o.optDouble("liters", 0.0))
+                        put("total_vnd", o.optLong("vnd", 0L))
+                        put("odo_km", o.optDouble("odo", 0.0))
+                        put("note", o.optString("note", ""))
+                    }
+                    db.insertWithOnConflict(
+                        FadilHudDatabaseHelper.TABLE_FUEL,
+                        null,
+                        cv,
+                        SQLiteDatabase.CONFLICT_IGNORE
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            val backup = File(legacyJsonFile.parentFile, "fuel_ledger.json.migrated")
+            if (!legacyJsonFile.renameTo(backup)) {
+                legacyJsonFile.delete()
+            }
+        }
+    }
 
     @Synchronized
     fun loadAll(): List<FuelEntry> {
-        if (!file.exists()) return emptyList()
         return runCatching {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            val db = dbHelper.readableDatabase
             val list = mutableListOf<FuelEntry>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    FuelEntry(
-                        timestampMs = o.optLong("ts", 0L),
-                        liters = o.optDouble("liters", 0.0),
-                        totalVnd = o.optLong("vnd", 0L),
-                        odoKm = o.optDouble("odo", 0.0),
-                        note = o.optString("note", "")
+            db.query(
+                FadilHudDatabaseHelper.TABLE_FUEL,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "timestamp_ms DESC",
+                "200"
+            ).use { c ->
+                val iTs = c.getColumnIndexOrThrow("timestamp_ms")
+                val iLiters = c.getColumnIndexOrThrow("liters")
+                val iVnd = c.getColumnIndexOrThrow("total_vnd")
+                val iOdo = c.getColumnIndexOrThrow("odo_km")
+                val iNote = c.getColumnIndexOrThrow("note")
+                while (c.moveToNext()) {
+                    list.add(
+                        FuelEntry(
+                            timestampMs = c.getLong(iTs),
+                            liters = c.getDouble(iLiters),
+                            totalVnd = c.getLong(iVnd),
+                            odoKm = c.getDouble(iOdo),
+                            note = c.getString(iNote)
+                        )
                     )
-                )
+                }
             }
-            list.sortedByDescending { it.timestampMs }
+            list
         }.getOrDefault(emptyList())
     }
 
@@ -63,8 +118,7 @@ class FuelLedgerRepository(context: Context) {
         odoKm: Double,
         note: String = ""
     ): String {
-        val current = loadAll().toMutableList()
-        val prev = current.firstOrNull()
+        val prev = loadAll().firstOrNull()
         val entry = FuelEntry(
             timestampMs = System.currentTimeMillis(),
             liters = liters,
@@ -72,9 +126,31 @@ class FuelLedgerRepository(context: Context) {
             odoKm = odoKm,
             note = note.trim()
         )
-        current.add(0, entry)
-        while (current.size > 120) current.removeAt(current.lastIndex)
-        saveAll(current)
+        runCatching {
+            val db = dbHelper.writableDatabase
+            val cv = ContentValues().apply {
+                put("timestamp_ms", entry.timestampMs)
+                put("liters", entry.liters)
+                put("total_vnd", entry.totalVnd)
+                put("odo_km", entry.odoKm)
+                put("note", entry.note)
+            }
+            db.insertWithOnConflict(
+                FadilHudDatabaseHelper.TABLE_FUEL,
+                null,
+                cv,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+            db.execSQL(
+                """
+                DELETE FROM ${FadilHudDatabaseHelper.TABLE_FUEL}
+                WHERE timestamp_ms NOT IN (
+                    SELECT timestamp_ms FROM ${FadilHudDatabaseHelper.TABLE_FUEL}
+                    ORDER BY timestamp_ms DESC LIMIT 200
+                )
+                """.trimIndent()
+            )
+        }
 
         if (odoKm > prefs.totalOdoKm) {
             prefs.totalOdoKm = odoKm.toFloat()
@@ -109,12 +185,24 @@ class FuelLedgerRepository(context: Context) {
 
     fun getCurrentMonthTotalVnd(): Long {
         val cal = Calendar.getInstance()
-        val curY = cal.get(Calendar.YEAR)
-        val curM = cal.get(Calendar.MONTH)
-        return loadAll().filter {
-            val c = Calendar.getInstance().apply { timeInMillis = it.timestampMs }
-            c.get(Calendar.YEAR) == curY && c.get(Calendar.MONTH) == curM
-        }.sumOf { it.totalVnd }
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val monthStartMs = cal.timeInMillis
+        cal.add(Calendar.MONTH, 1)
+        val nextMonthStartMs = cal.timeInMillis
+
+        return runCatching {
+            val db = dbHelper.readableDatabase
+            db.rawQuery(
+                "SELECT COALESCE(SUM(total_vnd), 0) FROM ${FadilHudDatabaseHelper.TABLE_FUEL} WHERE timestamp_ms >= ? AND timestamp_ms < ?",
+                arrayOf(monthStartMs.toString(), nextMonthStartMs.toString())
+            ).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else 0L
+            }
+        }.getOrDefault(0L)
     }
 
     fun formatLedgerReport(prefs: PrefsManager): String {
@@ -157,26 +245,5 @@ class FuelLedgerRepository(context: Context) {
 
     fun formatVnd(amount: Long): String {
         return String.format(Locale.US, "%,d", amount).replace(',', '.')
-    }
-
-    private fun saveAll(entries: List<FuelEntry>) {
-        runCatching {
-            val arr = JSONArray()
-            entries.forEach { e ->
-                arr.put(JSONObject().apply {
-                    put("ts", e.timestampMs)
-                    put("liters", e.liters)
-                    put("vnd", e.totalVnd)
-                    put("odo", e.odoKm)
-                    put("note", e.note)
-                })
-            }
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(arr.toString(2), Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(arr.toString(2), Charsets.UTF_8)
-                runCatching { tmp.delete() }
-            }
-        }
     }
 }

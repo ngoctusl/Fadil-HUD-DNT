@@ -16,7 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
+import com.fadil.obdhud.data.SharedHttpClient
+import okhttp3.Request
 import java.net.URL
 import java.util.Locale
 import kotlin.math.atan2
@@ -776,21 +777,20 @@ object OnlineQuickLookupEngine {
     }
 
     private fun httpGetText(urlStr: String, timeoutMs: Int): String? {
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Fadil-HUD-DNT/3.12 (Android Car HUD)")
-                setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9")
+            val request = Request.Builder()
+                .url(urlStr)
+                .header("User-Agent", "Fadil-HUD-DNT/3.55 (Android Car HUD)")
+                .header("Accept-Language", "vi-VN,vi;q=0.9")
+                .get()
+                .build()
+            val client = SharedHttpClient.withTimeouts(timeoutMs.toLong(), timeoutMs.toLong())
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.string()
             }
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Throwable) {
             null
-        } finally {
-            runCatching { conn?.disconnect() }
         }
     }
 }

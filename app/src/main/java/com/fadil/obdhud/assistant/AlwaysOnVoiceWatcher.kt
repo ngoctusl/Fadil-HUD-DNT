@@ -112,6 +112,7 @@ class AlwaysOnVoiceWatcher(
     }
 
     private val sileroVad = SileroVadOnnx(VoiceModelDownloader.sileroFile(context))
+    private val gtcrnEnhancer = GtcrnSpeechEnhancerOnnx(VoiceModelDownloader.gtcrnFile(context))
     private val camPlus = CamPlusSpeakerOnnx(VoiceModelDownloader.camPlusFile(context))
     private val zipformerAsr = ZipformerViAsrOnnx { VoiceModelDownloader.activeViAsrDir(context) }
 
@@ -134,9 +135,9 @@ class AlwaysOnVoiceWatcher(
             ttsMuteUntilMs = Long.MAX_VALUE
         } else {
             pausedForTts = false
-            // Đồng bộ đuôi vang 350ms với TtsAlertEngine để chủ xe đáp nhanh ngay sau khi Fadil dứt lời không bị mất chữ đầu câu
+            // Đuôi vang 520ms (tính cả độ trễ buffer 100-250ms khi âm thanh đi qua app lọc âm/EQ/DSP trên Android)
             val justBargedIn = (System.currentTimeMillis() - lastBargeInMs) < 1_500L
-            ttsMuteUntilMs = if (justBargedIn) 0L else System.currentTimeMillis() + 350L
+            ttsMuteUntilMs = if (justBargedIn) 0L else System.currentTimeMillis() + 520L
         }
     }
 
@@ -154,6 +155,7 @@ class AlwaysOnVoiceWatcher(
     fun reloadOnnxModels() {
         scope.launch(Dispatchers.IO) {
             sileroVad.init()
+            gtcrnEnhancer.init()
             camPlus.init()
             zipformerAsr.init()
         }
@@ -184,6 +186,7 @@ class AlwaysOnVoiceWatcher(
             prevJob.cancel()
         } else {
             runCatching { sileroVad.close() }
+            runCatching { gtcrnEnhancer.close() }
             runCatching { camPlus.close() }
             runCatching { zipformerAsr.close() }
         }
@@ -222,6 +225,9 @@ class AlwaysOnVoiceWatcher(
         var hpPrevOut = 0f
         var hp2PrevIn = 0f
         var hp2PrevOut = 0f
+        // Trạng thái bộ lọc thông thấp Butterworth bậc 2 (tạo bộ lọc thông dải chuẩn giọng người ~110Hz - 4.4kHz)
+        var lpfZ1 = 0f
+        var lpfZ2 = 0f
         var smoothAgcGain = 1.0f
         var noiseFloor = 90f
 
@@ -254,6 +260,8 @@ class AlwaysOnVoiceWatcher(
             hpPrevOut = 0f
             hp2PrevIn = 0f
             hp2PrevOut = 0f
+            lpfZ1 = 0f
+            lpfZ2 = 0f
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
             recorder = null
@@ -344,10 +352,12 @@ class AlwaysOnVoiceWatcher(
                         }.getOrNull()
                     }
 
-                    // KHÔNG bật AutomaticGainControl phần cứng trên đầu OXPRO/Unisoc UIS7862:
-                    // AGC phần cứng liên tục bơm/hạ độ lợi khi gặp tiếng bass nhạc hoặc ổ gà, làm hỏng bộ đo nền ồn noiseFloor/musicNoiseFloor!
-                    // Đã có chuẩn hóa biên độ mềm toàn câu normalizeUtteranceInPlace sạch và đều hơn nhiều.
-                    agc = null
+                    // Giữ AutomaticGainControl phần cứng để khuếch đại mic lỗ nhỏ trên táp-lô OXPRO (cách người lái 70-90cm) luôn bắt giọng rõ nhạy
+                    if (AutomaticGainControl.isAvailable()) {
+                        agc = runCatching {
+                            AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
                     // KHÔNG bật NoiseSuppressor phần cứng trên đầu OXPRO/FYT (chip Unisoc UIS7862):
                     // Bộ lọc NS 1-mic của HAL thường nuốt luôn giọng người nói xa mic ngay khi xe lăn bánh có tiếng ồn đường!
                     // Đã có bộ lọc thông cao 2 tầng 120Hz + AI Silero VAD chuyên trị tiếng ồn đường sạch hơn nhiều.
@@ -422,36 +432,31 @@ class AlwaysOnVoiceWatcher(
                 }.getOrDefault(false)
                 val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuMuted || FytSyuCanbusBridge.liveMcuVolume == 0
                 val nowMediaMs = System.currentTimeMillis()
+                // Tín hiệu số trực tiếp từ Audio Output Mix (Visualizer(0)): nhận đúng nhạc đang phát kể cả khi đi qua app EQ/DSP lọc âm Android, và = false khi EQ chạy ngầm lúc tạm dừng!
+                val directDigitalMixPlaying = com.fadil.obdhud.overlay.EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
                 if (nowMediaMs - lastOxproMediaCheckMs >= 900L) {
                     lastOxproMediaCheckMs = nowMediaMs
                     val sessionPlaying = com.fadil.obdhud.service.OxproNotificationListenerService.isAnyMediaPlayingNow(context)
-                    // Không cần quyền Thông báo: AudioPlaybackConfiguration (API 26+) phát hiện nhạc chạy ngầm kể cả khi đang mở Vietmap/Google Maps!
-                    val androidMediaPlaybackActive = !com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking && runCatching {
-                        audioManager?.activePlaybackConfigurations.orEmpty().any { cfg ->
-                            val u = cfg.audioAttributes.usage
-                            u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME
-                        }
-                    }.getOrDefault(false)
-                    val mcuHardwareMediaActive = FytSyuCanbusBridge.isMcuMediaSourceActive()
-                    val fgPkg = com.fadil.obdhud.service.OxproAccessibilityService.instance
-                        ?.getLiveActiveWindowPackage().orEmpty().lowercase(java.util.Locale.ROOT)
-                    val isOxproMediaForeground = fgPkg.isNotBlank() && !mcuMutedOrZero && (
-                        fgPkg.contains("youtube") || fgPkg.contains("zing.mp3") || fgPkg.contains("spotify") ||
-                        fgPkg.contains("nhaccuatui") || fgPkg.contains("radio") || fgPkg.contains("btmusic") ||
-                        fgPkg.contains("avmusic") || fgPkg.contains("fyt.music") || fgPkg.contains("syu.radio") ||
-                        fgPkg.contains("syu.music") || fgPkg.contains("syu.bt") || fgPkg.contains("tiktok") ||
-                        fgPkg.contains("vtvgo") || fgPkg.contains("fptplay")
-                    )
-                    cachedOxproExternalMediaActive = ((sessionPlaying || androidMediaPlaybackActive) && !mcuMutedOrZero) ||
-                        mcuHardwareMediaActive ||
-                        isOxproMediaForeground
+                    // Với nguồn phần cứng MCU (Radio/BT A2DP): chỉ tính là đang phát nếu loa thực sự đang có âm lượng nền rõ rệt (rawRms >= 220f), không khóa khi im lặng!
+                    val mcuHardwareAudible = FytSyuCanbusBridge.isMcuMediaSourceActive() && !inSpeech && rawRms >= 220f
+                    cachedOxproExternalMediaActive = ((sessionPlaying || directDigitalMixPlaying) && !mcuMutedOrZero) || mcuHardwareAudible
                 }
-                val rawMusicNow = ((audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero) ||
+                // Khi đầu Android cài thêm phần mềm lọc âm / EQ / DSP: AudioManager.isMusicActive có thể giữ true ngay cả lúc nhạc đã tạm dừng (idle AudioTrack/Effect)!
+                // Do đó nếu chỉ có isMusicActive=true (chưa có MediaSession/Visualizer xác nhận), đối chiếu thêm mức âm thanh thực tế để không khóa nhầm mic lúc xe yên tĩnh.
+                val amMusicFlag = (audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero
+                val amMusicVerified = amMusicFlag && (
                     cachedOxproExternalMediaActive ||
+                    directDigitalMixPlaying ||
+                    rawRms >= 175f ||
+                    musicNoiseFloor >= 165f
+                )
+                val rawMusicNow = amMusicVerified ||
+                    cachedOxproExternalMediaActive ||
+                    (directDigitalMixPlaying && !mcuMutedOrZero) ||
                     FadilMelodyHumEngine.isHumming
                 if (rawMusicNow) lastMusicActiveMs = nowMediaMs
-                // Giữ đuôi 4.5 giây để che trọn đoạn nghỉ giang tấu / chuyển bài trên đầu OXPRO
-                val musicActive = rawMusicNow || (nowMediaMs - lastMusicActiveMs in 1L..4_500L)
+                // Đuôi giữ ngắn 1.5 giây để vừa tránh lọt nhịp vừa cho phép nói chuyện ngay khi vừa tắt/tạm dừng nhạc
+                val musicActive = rawMusicNow || (nowMediaMs - lastMusicActiveMs in 1L..1_500L)
                 // Luôn đẩy khung PCM sang EdgeLedOverlayController: nếu Visualizer(0) có nhạc số thật thì nó tự ưu tiên nhạc số 100%;
                 // còn trên đầu Android ô tô OXPRO/FYT (nơi Visualizer(0) trả về 0 do MCU trộn âm), LED sẽ tự động nháy mượt theo nhạc loa xe!
                 onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
@@ -478,14 +483,23 @@ class AlwaysOnVoiceWatcher(
                     noiseFloor = maxOf(noiseFloor, pendingNudge).coerceIn(14f, 1600f)
                     noiseFloorNudgeRms = 0f
                 }
+                // Bộ lọc thông thấp Butterworth bậc 2 (16kHz): 4.1kHz khi xe chạy (cắt rít gió/lốp/quạt), 4.4kHz khi đứng yên (giữ sắc nét phụ âm s/x/ch/tr)
+                val lpfB0 = if (isDriving) 0.304489f else 0.340448f
+                val lpfB1 = if (isDriving) 0.608979f else 0.680896f
+                val lpfB2 = if (isDriving) 0.304489f else 0.340448f
+                val lpfA1 = if (isDriving) 0.046010f else 0.184214f
+                val lpfA2 = if (isDriving) 0.171947f else 0.177578f
                 for (i in 0 until read) {
                     val x = frameBuf[i].toFloat()
                     val y1 = alpha1 * (hpPrevOut + x - hpPrevIn)
                     hpPrevIn = x
                     hpPrevOut = y1
-                    val y = alpha2 * (hp2PrevOut + y1 - hp2PrevIn)
+                    val yHp = alpha2 * (hp2PrevOut + y1 - hp2PrevIn)
                     hp2PrevIn = y1
-                    hp2PrevOut = y
+                    hp2PrevOut = yHp
+                    val y = lpfB0 * yHp + lpfZ1
+                    lpfZ1 = lpfB1 * yHp - lpfA1 * y + lpfZ2
+                    lpfZ2 = lpfB2 * yHp - lpfA2 * y
                     val scaled = y * sensMult
                     val soft = if (kotlin.math.abs(scaled) > 22000f) {
                         val sign = if (scaled >= 0f) 1f else -1f
@@ -733,12 +747,12 @@ class AlwaysOnVoiceWatcher(
                     // Khi xe đang chạy trên đường ồn (noiseFloor cao 400-1200): giọng người ngồi ghế lái chỉ cộng thêm ~5-15% RMS tổng,
                     // nên khi Silero neural VAD đã tự tin cao (>= 0.48 lúc chạy / >= 0.56 khi có nhạc) -> tin Silero trực tiếp thay vì bị nền ồn lốp chặn mất!
                     val neuralVoiceConfident = if (musicActive) {
-                        sileroProb >= 0.62f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.15f)
+                        sileroProb >= 0.54f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
                     } else {
-                        sileroProb >= 0.46f && rms >= 8f
+                        sileroProb >= 0.42f && rms >= 8f
                     }
                     val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
-                        sileroProb >= 0.54f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.08f)
+                        sileroProb >= 0.48f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.04f)
                     } else if (isDriving) {
                         // Khi xe đang chạy, giọng nói bình thường trên nền ù lốp chỉ tăng RMS tổng ~4-10% -> tin Silero >= 0.35f
                         sileroProb >= 0.35f && rms >= maxOf(8f, noiseFloor * 1.02f)
@@ -774,8 +788,9 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 if (!inSpeech) {
-                    // Lưu bản PCM sạch (chưa qua bơm AGC theo từng khung) vào bộ đệm vòng 320ms cho Zipformer ASR & CAM++
-                    System.arraycopy(cleanSpeechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
+                    // Lưu vào bộ đệm vòng 320ms (khi xe đứng yên dùng speechBuf đã khuếch đại mềm cho giọng nhỏ; khi xe chạy dùng cleanSpeechBuf chống bơm ồn lốp)
+                    val srcBuf = if (isDriving) cleanSpeechBuf else speechBuf
+                    System.arraycopy(srcBuf, 0, preRing[preRingIdx], 0, chunkSamples)
                     preRingIdx = (preRingIdx + 1) % preRingCount
                     if (preRingFilled < preRingCount) preRingFilled++
 
@@ -800,11 +815,12 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
 
-                // Đang gom trọn câu nói (dùng cleanSpeechBuf không bị bơm AGC từng khung để Zipformer nhận chữ cực chuẩn lúc xe chạy!)
+                // Đang gom trọn câu nói (đứng yên: speechBuf rõ giọng nhỏ; chạy xe: cleanSpeechBuf sạch tiếng lốp)
                 if (musicActive) musicSeenInUtterance = true
                 val copyLen = read.coerceAtMost(utteranceBuf.size - utterancePos)
                 if (copyLen > 0) {
-                    System.arraycopy(cleanSpeechBuf, 0, utteranceBuf, utterancePos, copyLen)
+                    val srcBuf = if (isDriving) cleanSpeechBuf else speechBuf
+                    System.arraycopy(srcBuf, 0, utteranceBuf, utterancePos, copyLen)
                     utterancePos += copyLen
                 }
 
@@ -920,8 +936,20 @@ class AlwaysOnVoiceWatcher(
                     emitMicLevel(0f, force = true)
                     scope.launch(Dispatchers.Default) {
                         try {
-                            normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
-                            val spokenText = zipformerAsr.transcribe(pcmSnapshot, capturedLen)?.trim().orEmpty()
+                            // Khử tạp âm khoang lái bằng AI GTCRN 16kHz ONNX trước khi đưa vào Zipformer ASR
+                            // (giữ nguyên pcmSnapshot cho CAM++ để không làm lệch vân giọng chủ xe đã lưu)
+                            val asrPcm = if (gtcrnEnhancer.isReady && (drivingSnapshot || wasMusicPlaying || rmsAtComplete >= 260f)) {
+                                gtcrnEnhancer.enhanceUtterance(pcmSnapshot, capturedLen).also {
+                                    normalizeUtteranceInPlace(it, it.size)
+                                }
+                            } else {
+                                normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
+                                pcmSnapshot
+                            }
+                            if (asrPcm !== pcmSnapshot) {
+                                normalizeUtteranceInPlace(pcmSnapshot, capturedLen)
+                            }
+                            val spokenText = zipformerAsr.transcribe(asrPcm, asrPcm.size)?.trim().orEmpty()
                             if (isMicTestModeActive) {
                                 if (spokenText.isNotBlank()) {
                                     liveTestTranscriptListener?.invoke(spokenText, "Offline AI 68M")
@@ -985,6 +1013,7 @@ class AlwaysOnVoiceWatcher(
             releaseRecorder()
             if (watchJob == null) {
                 runCatching { sileroVad.close() }
+                runCatching { gtcrnEnhancer.close() }
                 runCatching { camPlus.close() }
                 runCatching { zipformerAsr.close() }
             }
