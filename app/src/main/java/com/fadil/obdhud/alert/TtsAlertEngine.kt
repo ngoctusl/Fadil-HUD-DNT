@@ -873,9 +873,12 @@ class TtsAlertEngine(
             }
         }
 
-        // 3. Cảnh báo vòng tua cao kéo dài
+        // 3. Cảnh báo vòng tua cao kéo dài (không báo nhầm "nới ga" khi đang về số L ghìm máy đổ đèo)
         val highRpmLimit = prefs.highRpmAlertThreshold
-        if (prefs.highRpmAlertEnabled && rpm != null && highRpmLimit >= 3500 && rpm >= highRpmLimit) {
+        val slopeForRpm = data.slopePct ?: 0.0
+        val thrForRpm = data.throttlePct ?: 0.0
+        val isEngineBrakingDownhill = slopeForRpm <= -3.5 && thrForRpm <= 15.0 && (rpm ?: 0) < 5500
+        if (prefs.highRpmAlertEnabled && rpm != null && highRpmLimit >= 3500 && rpm >= highRpmLimit && !isEngineBrakingDownhill) {
             highRpmHits++
             if (highRpmHits >= 5) {
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
@@ -982,7 +985,6 @@ class TtsAlertEngine(
                 }
             } else {
                 fuelTrimAbnormalHits = 0
-        cvtSlipStartMs = 0L
             }
         }
 
@@ -1006,9 +1008,10 @@ class TtsAlertEngine(
             }
         }
 
-        // 9. Cảnh báo nổ máy đứng yên quá lâu (Idling Alert)
-        val idleLimitSec = prefs.idlingAlertMinutes * 60L
-        if (prefs.idlingAlertEnabled && data.idlingDurationSec >= idleLimitSec) {
+        // 9. Cảnh báo nổ máy đứng yên quá lâu (không mâu thuẫn với giải nhiệt leo dốc, nới gấp đôi khi nắng gắt >= 36°C)
+        val baseIdleLimitSec = prefs.idlingAlertMinutes * 60L
+        val effectiveIdleLimitSec = if ((data.ambientTempC ?: 0) >= 36) baseIdleLimitSec * 2L else baseIdleLimitSec
+        if (prefs.idlingAlertEnabled && !data.needsCooldownAssist && data.idlingDurationSec >= effectiveIdleLimitSec) {
             val idleMins = data.idlingDurationSec / 60L
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Nổ máy chờ ${idleMins} phút")
@@ -1031,13 +1034,14 @@ class TtsAlertEngine(
             }
         }
 
-        // 11. Tự ghim vị trí đỗ xe & nhắc kiểm tra đồ đạc / phanh tay / tắt đèn khi tắt máy kết thúc chuyến đi
-        if (isEngineRunning && data.tripDurationSec >= 90L) {
+        // 11. Tự ghim vị trí đỗ xe & nhắc kiểm tra đồ đạc / hàng ghế sau / phanh tay khi dừng xe cuối chuyến (cả OBD2 và không OBD2)
+        val requiredStopTicks = if (data.isOxproStandalone) 20 else 2
+        if (isVehicleActive && data.tripDurationSec >= 90L) {
             wasDrivingEngineOn = true
             engineOffStreak = 0
-        } else if (wasDrivingEngineOn && !isEngineRunning && (liveSpd ?: 0) <= 2) {
+        } else if (wasDrivingEngineOn && !isVehicleActive && (liveSpd ?: 0) <= 2) {
             engineOffStreak++
-            if (prefs.exitReminderEnabled && !exitFarewellSpokenThisTrip && engineOffStreak >= 2 && now - lastExitFarewellMs >= 10 * 60_000L) {
+            if (prefs.exitReminderEnabled && !exitFarewellSpokenThisTrip && engineOffStreak >= requiredStopTicks && now - lastExitFarewellMs >= 10 * 60_000L) {
                 exitFarewellSpokenThisTrip = true
                 lastExitFarewellMs = now
                 OnlineQuickLookupEngine.getBestAvailableCoords(appContext)?.let { (lat, lon) ->
@@ -1091,7 +1095,8 @@ class TtsAlertEngine(
         // 11. Giám sát trượt dây đai CVT7 (JF015E) & bảo vệ máy nguội tua cao (v2.9.0)
         val thrPct = data.throttlePct ?: 0.0
         val rpmNow = rpm ?: 0
-        val suspectCvtSlip = speed >= 25 && rpmNow >= 3800 && thrPct < 55.0 && (rpmNow.toDouble() / speed.toDouble()) > 95.0
+        val slopeNow = data.slopePct ?: 0.0
+        val suspectCvtSlip = speed >= 25 && rpmNow >= 3800 && thrPct >= 20.0 && thrPct < 55.0 && slopeNow > -3.5 && slopeNow < 6.0 && (rpmNow.toDouble() / speed.toDouble()) > 95.0
         if (suspectCvtSlip) {
             if (cvtSlipStartMs == 0L) cvtSlipStartMs = now
             if (now - cvtSlipStartMs >= 4000L) {
@@ -1121,9 +1126,8 @@ class TtsAlertEngine(
 
         // 12. Trí tuệ Offline màn OXPRO (chạy mượt cả khi CHƯA cắm OBD2 Vgate):
         // 12A. Cảnh báo đổ dốc dài bằng GPS (chạy cả khi độc lập OXPRO lẫn khi cắm OBD2 nếu xe chưa ghìm máy số L)
-        val slopeNow = data.slopePct ?: 0.0
         val notEngineBrakingInL = data.isOxproStandalone || (!data.isLongDownhillD && (rpm == null || rpm < 2400))
-        if (prefs.downhillAlertEnabled && notEngineBrakingInL && slopeNow <= -6.0 && speed >= 35) {
+        if (prefs.downhillAlertEnabled && notEngineBrakingInL && slopeNow <= -6.0 && speed in 35..70) {
             if (gpsDownhillStartMs == 0L) gpsDownhillStartMs = now
             if (now - gpsDownhillStartMs >= 20_000L) {
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
@@ -1138,8 +1142,9 @@ class TtsAlertEngine(
             gpsDownhillStartMs = 0L
         }
 
-        // 12B. Huấn luyện lái êm bằng gia tốc kế IMU (phanh gấp / cua gắt)
-        if (speed >= 25 && now - lastImuCoachMs >= 180_000L) {
+        // 12B. Huấn luyện lái êm bằng gia tốc kế IMU (bỏ qua khi vừa qua đường xóc/ổ gà 5 giây gần nhất)
+        val recentRoughRoad = data.roughRoadEventMs > 0L && (now - data.roughRoadEventMs) <= 5_000L
+        if (speed >= 25 && !recentRoughRoad && now - lastImuCoachMs >= 180_000L) {
             if (data.hardBrakeEventMs > 0L && now - data.hardBrakeEventMs <= 2000L) {
                 lastImuCoachMs = now
                 activeMessages.add("Phanh gấp (${String.format(Locale.US, "%.2fg", data.gForce)})")
