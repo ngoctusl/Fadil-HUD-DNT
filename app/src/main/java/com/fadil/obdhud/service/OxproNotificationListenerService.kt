@@ -101,6 +101,15 @@ class OxproNotificationListenerService : NotificationListenerService() {
         /**
          * Trả về chuỗi mô tả bài hát đang phát (VD: "Lạc Trôi - Sơn Tùng M-TP (Zing MP3)") hoặc null nếu không có.
          */
+        fun isAnyMediaPlayingNow(context: Context): Boolean {
+            return runCatching {
+                getActiveControllers(context).any { c ->
+                    val st = c.playbackState?.state
+                    st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+                }
+            }.getOrDefault(false)
+        }
+
         fun getActiveMediaSummary(context: Context): String? {
             val controllers = getActiveControllers(context)
             val playing = controllers.firstOrNull { ctrl ->

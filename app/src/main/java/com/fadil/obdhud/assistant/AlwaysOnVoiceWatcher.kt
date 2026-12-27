@@ -99,6 +99,9 @@ class AlwaysOnVoiceWatcher(
     @Volatile private var lastBargeInMs = 0L
     @Volatile private var currentSpeedKmh: Int = 0
     @Volatile private var noiseFloorNudgeRms: Float = 0f
+    private var lastOxproMediaCheckMs: Long = 0L
+    private var cachedOxproExternalMediaActive: Boolean = false
+    private var lastMusicActiveMs: Long = 0L
     private val asrDecodeBusy = AtomicBoolean(false)
     private var watchJob: Job? = null
     @Volatile private var lastTriggerMs = 0L
@@ -417,8 +420,27 @@ class AlwaysOnVoiceWatcher(
                         )
                 }.getOrDefault(false)
                 val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuVolume == 0
-                val musicActive = ((audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero) ||
+                val nowMediaMs = System.currentTimeMillis()
+                if (nowMediaMs - lastOxproMediaCheckMs >= 1_200L) {
+                    lastOxproMediaCheckMs = nowMediaMs
+                    val sessionPlaying = com.fadil.obdhud.service.OxproNotificationListenerService.isAnyMediaPlayingNow(context)
+                    val fgPkg = com.fadil.obdhud.service.OxproAccessibilityService.instance
+                        ?.getLiveActiveWindowPackage().orEmpty().lowercase(java.util.Locale.ROOT)
+                    val isOxproMediaForeground = fgPkg.isNotBlank() && !mcuMutedOrZero && (
+                        fgPkg.contains("youtube") || fgPkg.contains("zing.mp3") || fgPkg.contains("spotify") ||
+                        fgPkg.contains("nhaccuatui") || fgPkg.contains("radio") || fgPkg.contains("btmusic") ||
+                        fgPkg.contains("avmusic") || fgPkg.contains("fyt.music") || fgPkg.contains("syu.radio") ||
+                        fgPkg.contains("syu.music") || fgPkg.contains("syu.bt") || fgPkg.contains("tiktok") ||
+                        fgPkg.contains("vtvgo") || fgPkg.contains("fptplay")
+                    )
+                    cachedOxproExternalMediaActive = (sessionPlaying && !mcuMutedOrZero) || isOxproMediaForeground
+                }
+                val rawMusicNow = ((audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero) ||
+                    cachedOxproExternalMediaActive ||
                     FadilMelodyHumEngine.isHumming
+                if (rawMusicNow) lastMusicActiveMs = nowMediaMs
+                // Giữ đuôi 3 giây để không bị lọt câu hát khi nhạc vừa ngắt nhịp giữa 2 đoạn
+                val musicActive = rawMusicNow || (nowMediaMs - lastMusicActiveMs in 1L..3_000L)
                 // Luôn đẩy khung PCM sang EdgeLedOverlayController: nếu Visualizer(0) có nhạc số thật thì nó tự ưu tiên nhạc số 100%;
                 // còn trên đầu Android ô tô OXPRO/FYT (nơi Visualizer(0) trả về 0 do MCU trộn âm), LED sẽ tự động nháy mượt theo nhạc loa xe!
                 onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)

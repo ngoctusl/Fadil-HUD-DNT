@@ -279,6 +279,16 @@ class VoiceConversationCoordinator(
         val inFollowUpWindow = (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS
         val hasWake = containsWakeWord(spoken)
 
+        // Khi loa OXPRO đang phát nhạc/YouTube/Radio: CHẶN TUYỆT ĐỐI lời bài hát & tiếng nhân vật từ loa
+        // (kể cả khi giọng ca sĩ na ná giọng chủ xe) — chỉ cho qua nếu gọi rõ tên trợ lý ("Fadil ơi"...),
+        // nói lệnh điều khiển xe/nhạc trực tiếp ("tắt nhạc", "qua bài", "tăng âm lượng"...), hoặc đang nối tiếp trong 10s!
+        if (isMusicPlaying) {
+            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 10_000L && (effectiveProfile?.isOwner == true)
+            if (!hasWake && !isDirectCarOrMediaCommand(spoken) && !inStrictMusicFollowUp) {
+                return false
+            }
+        }
+
         if (prefs.wakeWordOnlyMode && !hasWake && !inFollowUpWindow) {
             return false
         }
