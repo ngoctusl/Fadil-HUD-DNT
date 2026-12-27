@@ -87,6 +87,8 @@ object LocalVoiceCommandRouter {
     }
     @Volatile
     private var activeMediaBrowser: MediaBrowser? = null
+    @Volatile
+    private var activeMediaController: MediaController? = null
     private val musicRequestGen = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun tryHandleLocalCommand(
@@ -384,15 +386,18 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // 2. Điều khiển phát nhạc (Zing MP3 / YouTube / MediaSession)
+        // 2. Điều khiển phát nhạc (Zing MP3 / YouTube / MediaSession — ưu tiên chạy nền trực tiếp)
         when {
-            lower.contains("qua bài") || lower.contains("chuyển bài") || lower.contains("bài tiếp") || lower.contains("next") -> {
+            lower.contains("qua bài") || lower.contains("chuyển bài") || lower.contains("bài tiếp") ||
+            lower.contains("bài khác") || lower.contains("đổi bài") || lower.contains("nhạc khác") ||
+            lower.contains("đổi nhạc") || lower.contains("sang bài") || lower.contains("bài mới") ||
+            lower.contains("next") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
-                return CommandResult(true, "Đã chuyển bài tiếp theo.", shouldAutoMinimize = true)
+                return CommandResult(true, "Đã chuyển sang bài khác rồi ạ.", shouldAutoMinimize = true)
             }
             lower.contains("bài trước") || lower.contains("quay lại bài") || lower.contains("lùi bài") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                return CommandResult(true, "Đã quay lại bài trước.", shouldAutoMinimize = true)
+                return CommandResult(true, "Đã quay lại bài trước rồi ạ.", shouldAutoMinimize = true)
             }
             lower.contains("tạm dừng nhạc") || lower.contains("dừng nhạc") || lower.contains("tắt nhạc") -> {
                 sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
@@ -2940,6 +2945,7 @@ object LocalVoiceCommandRouter {
             if (reqGen != musicRequestGen.get()) return@post
             runCatching { activeMediaBrowser?.disconnect() }
             activeMediaBrowser = null
+            activeMediaController = null
 
             var handled = false
             var browserRef: MediaBrowser? = null
@@ -2965,7 +2971,17 @@ object LocalVoiceCommandRouter {
                     val browser = browserRef ?: return
                     runCatching {
                         val controller = MediaController(appCtx, browser.sessionToken)
+                        activeMediaController = controller
                         val isZingPkg = pkg.contains("zing", ignoreCase = true)
+                        val prevTrackTitle = runCatching {
+                            controller.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+                        }.getOrDefault("")
+                        fun didSwitchToNewTrack(): Boolean {
+                            val nowTitle = runCatching {
+                                controller.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+                            }.getOrDefault("")
+                            return nowTitle.isNotBlank() && !nowTitle.equals(prevTrackTitle, ignoreCase = true)
+                        }
 
                         fun isPlaybackActiveNow(): Boolean {
                             val st = runCatching { controller.playbackState?.state }.getOrNull()
@@ -3035,16 +3051,20 @@ object LocalVoiceCommandRouter {
                                 putString(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                             }
                             controller.transportControls.playFromSearch(cleanQuery, extras)
-                            // Nhịp đệm 1.6s: nếu Zing MP3 chưa chịu phát ngay -> gọi thêm prepareFromSearch + play()
+                            // Nhịp đệm 1.5s: nếu Zing MP3 chưa phát HOẶC vẫn đang giữ bài cũ (chưa chịu đổi sang bài mới) -> ép prepareFromSearch + playFromSearch!
                             if (isZingPkg) {
                                 mainHandler.postDelayed({
-                                    if (!isPlaybackActiveNow()) {
+                                    if (reqGen != musicRequestGen.get()) return@postDelayed
+                                    val stuckOnOldSong = prevTrackTitle.isNotBlank() && !didSwitchToNewTrack()
+                                    if (!isPlaybackActiveNow() || stuckOnOldSong) {
                                         runCatching {
+                                            if (stuckOnOldSong) controller.transportControls.pause()
                                             controller.transportControls.prepareFromSearch(cleanQuery, extras)
+                                            controller.transportControls.playFromSearch(cleanQuery, extras)
                                             controller.transportControls.play()
                                         }
                                     }
-                                }, 1_600L)
+                                }, 1_500L)
                             }
                         }
                         // Nhịp chốt sau khi TTS nói xong (~2.4s): phát lại 1 lần nữa nếu TTS vừa chiếm AudioFocus làm Zing MP3 tạm dừng!
@@ -3189,7 +3209,10 @@ object LocalVoiceCommandRouter {
     ) {
         val isZing = pkg.contains("zing", ignoreCase = true)
         if (isZing) {
-            wakeZingAndReturnToBackground(appCtx, pkg, cleanQuery, prevFgPkg)
+            // Zing MP3 TUYỆT ĐỐI chỉ chạy nền — KHÔNG BAO GIỜ mở giao diện app đè lên màn hình lái xe!
+            if (!OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
+                sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+            }
             return
         }
         if (cleanQuery.isNotBlank()) {
@@ -3216,11 +3239,11 @@ object LocalVoiceCommandRouter {
             return true
         }
 
-        // Riêng Zing MP3: nếu không có MediaBrowserService -> đánh thức nhanh rồi tự thu nhỏ về nền ngay!
+        // Riêng Zing MP3: tuyệt đối chỉ điều khiển chạy nền qua MediaSession/MediaKey, không mở giao diện ra màn hình!
         if (isZing) {
-            val prevFg = OxproAccessibilityService.currentForegroundPackage
-                .takeIf { it.isNotBlank() && it != pkg && it != context.packageName }
-            wakeZingAndReturnToBackground(context.applicationContext, pkg, cleanQuery, prevFg)
+            if (!OxproNotificationListenerService.playMediaForPackage(context.applicationContext, pkg)) {
+                sendMediaKey(context.applicationContext, KeyEvent.KEYCODE_MEDIA_PLAY)
+            }
             return true
         }
 
@@ -3494,6 +3517,26 @@ object LocalVoiceCommandRouter {
     }
 
     private fun sendMediaKey(context: Context, keyCode: Int) {
+        // Lớp 1: Điều khiển trực tiếp MediaController đang gắn với Zing MP3 / trình phát nền (không bị app màn hình chính nuốt phím)
+        val directCtrl = activeMediaController
+        if (directCtrl != null) {
+            val ok = runCatching {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> directCtrl.transportControls.skipToNext()
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> directCtrl.transportControls.skipToPrevious()
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> directCtrl.transportControls.pause()
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> directCtrl.transportControls.play()
+                    else -> return@runCatching false
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) return
+        }
+        // Lớp 2: Điều khiển trực tiếp qua MediaSession hệ thống (NotificationListener)
+        if (OxproNotificationListenerService.controlActiveMedia(context.applicationContext, keyCode)) {
+            return
+        }
+        // Lớp 3: Fallback gửi phím cứng MediaKey qua AudioManager
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         runCatching {
             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))

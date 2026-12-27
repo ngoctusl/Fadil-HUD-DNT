@@ -142,6 +142,32 @@ class OxproNotificationListenerService : NotificationListenerService() {
         /**
          * Gửi lệnh phát trực tiếp vào MediaSession đang tồn tại của đúng package (chạy ẩn 100%).
          */
+        fun controlActiveMedia(context: Context, keyCode: Int): Boolean {
+            val controllers = getActiveControllers(context)
+            if (controllers.isEmpty()) return false
+            // Ưu tiên controller đang phát (STATE_PLAYING / STATE_BUFFERING), nếu không có thì điều khiển controller đầu tiên
+            val ordered = controllers.sortedByDescending { c ->
+                val st = c.playbackState?.state
+                when (st) {
+                    PlaybackState.STATE_PLAYING -> 3
+                    PlaybackState.STATE_BUFFERING -> 2
+                    PlaybackState.STATE_PAUSED -> 1
+                    else -> 0
+                }
+            }
+            val target = ordered.firstOrNull() ?: return false
+            return runCatching {
+                when (keyCode) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> target.transportControls.skipToNext()
+                    android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> target.transportControls.skipToPrevious()
+                    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> target.transportControls.pause()
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> target.transportControls.play()
+                    else -> return@runCatching false
+                }
+                true
+            }.getOrDefault(false)
+        }
+
         fun playMediaForPackage(context: Context, targetPkg: String): Boolean {
             if (targetPkg.isBlank()) return false
             var sent = false
