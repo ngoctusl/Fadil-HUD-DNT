@@ -1,0 +1,535 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B1120"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Thanh tiêu đề -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🧪 LAB TEST TÙY CHỌN CHỨC NĂNG"
+                android:textColor="#F8FAFC"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Chọn từng cơ chế -> Thử trực tiếp trên xe -> Đánh dấu ✅/❌ -> Gửi 1 chạm về Gemini"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnLabResetDefault"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:backgroundTint="#334155"
+            android:text="🔄 Reset chuẩn"
+            android:textColor="#F8FAFC"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnLabClose"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:backgroundTint="#475569"
+            android:text="✕ Đóng"
+            android:textColor="#F8FAFC"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 2 cột ngang chuẩn màn hình đầu OXPRO -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- CỘT TRÁI: Tùy chọn & Nút test -->
+        <ScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="10dp"
+            android:layout_weight="1.35">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- 1. ZING MP3 -->
+                <androidx.cardview.widget.CardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    app:cardBackgroundColor="#131C31"
+                    app:cardCornerRadius="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="1. CƠ CHẾ MỞ NHẠC ZING MP3"
+                            android:textColor="#38BDF8"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <RadioGroup
+                            android:id="@+id/rgZingMode"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp">
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode0"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 1 (v3.53.52): MediaBrowserService chạy nền thuần (chờ 6s, gọi 1 lần)"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode1"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 2 (v3.55.08): MediaBrowser + duyệt cây bài hát &amp; gửi nhắc nhịp"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode2"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 3 (v3.53.75): Điều khiển MediaSession + phím Play chạy ẩn"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode3"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 4 (v3.53.72): Đánh thức nhanh Zing rồi tự thu về bản đồ/Home"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode4"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 5 (v3.51.0): Mở thẳng giao diện Zing MP3 + bấm Play"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+                        </RadioGroup>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <EditText
+                                android:id="@+id/etLabZingQuery"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="#1E293B"
+                                android:hint="Tên bài test (trống = mở nhạc bất kỳ)"
+                                android:paddingHorizontal="10dp"
+                                android:singleLine="true"
+                                android:text="Sơn Tùng MTP"
+                                android:textColor="#F8FAFC"
+                                android:textColorHint="#64748B"
+                                android:textSize="13sp" />
+
+                            <Button
+                                android:id="@+id/btnLabTestZing"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="4dp"
+                                android:backgroundTint="#2563EB"
+                                android:text="▶ Thử Zing"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabZingOk"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="4dp"
+                                android:backgroundTint="#15803D"
+                                android:text="✅ Đúng"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabZingFail"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:backgroundTint="#B91C1C"
+                                android:text="❌ Lỗi"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
+
+                <!-- 2. MIC & NGUỒN THU ÂM -->
+                <androidx.cardview.widget.CardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    app:cardBackgroundColor="#131C31"
+                    app:cardCornerRadius="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="2. CƠ CHẾ THU &amp; LỌC MIC KHOANG LÁI"
+                            android:textColor="#34D399"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <RadioGroup
+                            android:id="@+id/rgMicPreset"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp">
+
+                            <RadioButton
+                                android:id="@+id/rbMicPreset0"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Mức 1 (Chuẩn v3.55.10): Silero VAD + GTCRN gọn nhẹ"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbMicPreset1"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Mức 2 (Siêu nhạy xe yên tĩnh): Hạ ngưỡng thấp nhất cho mic lỗ kim OXPRO"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbMicPreset2"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Mức 3 (Chống ồn cao tốc / nhạc to): Nâng ngưỡng chặn tạp âm loa &amp; gầm"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbMicPreset3"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Mức 4 (Chỉ bấm nút / Vô-lăng): Tắt rảnh tay, bấm Mic mới nghe"
+                                android:textColor="#E2E8F0"
+                                android:textSize="13sp" />
+                        </RadioGroup>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Nguồn Mic Android (thử đổi nếu mic đầu OXPRO bị im):"
+                            android:textColor="#94A3B8"
+                            android:textSize="12sp" />
+
+                        <RadioGroup
+                            android:id="@+id/rgMicSource"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <RadioButton
+                                android:id="@+id/rbMicSrc0"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="10dp"
+                                android:text="Tự động"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbMicSrc1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="10dp"
+                                android:text="VOICE_RECOG"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbMicSrc2"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="10dp"
+                                android:text="VOICE_COMM"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbMicSrc3"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="MIC thô"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+                        </RadioGroup>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvLabMicSens"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Độ nhạy Mic: 120%"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <SeekBar
+                                android:id="@+id/sbLabMicSens"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:layout_weight="1"
+                                android:max="250"
+                                android:progress="70" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="horizontal">
+
+                            <CheckBox
+                                android:id="@+id/cbLabAlwaysOn"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Nghe rảnh tay"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+
+                            <CheckBox
+                                android:id="@+id/cbLabBargeIn"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Ngắt lời (Barge-In)"
+                                android:textColor="#E2E8F0"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvLabMicLive"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:background="#0F172A"
+                            android:padding="8dp"
+                            android:text="🎤 Bấm 'Test Mic trực tiếp' rồi nói thử để xem RMS và chữ nhận diện..."
+                            android:textColor="#A7F3D0"
+                            android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnLabTestMic"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#0F766E"
+                                android:text="🎤 Bật Test Mic trực tiếp"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabMicOk"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="4dp"
+                                android:backgroundTint="#15803D"
+                                android:text="✅ Mic ngon"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabMicFail"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:backgroundTint="#B91C1C"
+                                android:text="❌ Mic lỗi"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
+
+                <!-- 3. TEST NHANH CÁC CHỨC NĂNG KHÁC -->
+                <androidx.cardview.widget.CardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    app:cardBackgroundColor="#131C31"
+                    app:cardCornerRadius="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="3. TEST NHANH CÁC CHỨC NĂNG KHÁC (1 CHẠM)"
+                            android:textColor="#FBBF24"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnLabTestYt"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#DC2626"
+                                android:text="▶ YouTube"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabTestNav"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#0284C7"
+                                android:text="🗺️ Dẫn đường"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabTestTts"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#7C3AED"
+                                android:text="🔊 Loa TTS"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabCheckPerms"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#D97706"
+                                android:text="🛡️ Quyền"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- CỘT PHẢI: Nhật ký trực tiếp & Gửi báo cáo về Gemini -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="📋 NHẬT KÝ TEST THỰC TẾ &amp; ĐÁNH DẤU ✅/❌"
+                android:textColor="#E2E8F0"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ScrollView
+                android:id="@+id/svLabLog"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:background="#0F172A"
+                android:padding="10dp">
+
+                <TextView
+                    android:id="@+id/tvLabLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="Sẵn sàng test trên đầu OXPRO..."
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+            </ScrollView>
+
+            <Button
+                android:id="@+id/btnLabSendGemini"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:backgroundTint="#4F46E5"
+                android:text="📤 Gửi kết quả test về Gemini ngay"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

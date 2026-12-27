@@ -54,7 +54,8 @@ class AlwaysOnVoiceWatcher(
     private val onMicLevelChanged: (Float) -> Unit = {},
     private val onVoicePcmFrame: (pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float) -> Unit = { _, _, _, _ -> },
     private val onCabinRmsSample: (Double) -> Unit = {},
-    private val onUnclearUtterance: (rawFragment: String, voicedFrames: Int) -> Unit = { _, _ -> }
+    private val onUnclearUtterance: (rawFragment: String, voicedFrames: Int) -> Unit = { _, _ -> },
+    private val onEarlyVoiceOnset: () -> Unit = {}
 ) {
     enum class MicVisualState {
         OFF,          // Chủ động tắt mic rảnh tay trong Cài đặt
@@ -330,11 +331,16 @@ class AlwaysOnVoiceWatcher(
 
                 if (recorder == null) {
                     // Xoay vòng 3 nguồn mic (VOICE_RECOGNITION -> MIC -> VOICE_COMMUNICATION) để nếu Camera 360 / AVM trên OXPRO khóa 1 luồng thì tự chuyển sang luồng còn sống ngay
-                    val sourceOrder = listOf(
-                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                        MediaRecorder.AudioSource.MIC,
-                        MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                    )
+                    val sourceOrder = when (prefs.micAudioSourceOverride) {
+                        1 -> listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                        2 -> listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                        3 -> listOf(MediaRecorder.AudioSource.MIC)
+                        else -> listOf(
+                            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                            MediaRecorder.AudioSource.MIC,
+                            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        )
+                    }
                     var rec: AudioRecord? = null
                     for (offset in 0 until sourceOrder.size) {
                         val src = sourceOrder[(audioSourceIdx + offset) % sourceOrder.size]
@@ -771,7 +777,19 @@ class AlwaysOnVoiceWatcher(
                         sensMult < 0.95f -> 0.08f
                         else -> 0f
                     }
-                    val vadThresh = (baseVadThresh + sensVadDelta).coerceIn(0.16f, 0.78f)
+                    val labPreset = prefs.micPresetMode
+                    val presetVadDelta = when (labPreset) {
+                        1 -> -0.09f // Siêu nhạy xe yên tĩnh
+                        2 -> 0.10f  // Chống ồn cao tốc / nhạc to
+                        3 -> 0.99f  // Chỉ bấm nút / Vô-lăng (không kích hoạt rảnh tay)
+                        else -> 0f  // Chuẩn gọn v3.55.10
+                    }
+                    val presetRmsMult = when (labPreset) {
+                        1 -> 0.55f
+                        2 -> 1.45f
+                        else -> 1.0f
+                    }
+                    val vadThresh = if (labPreset == 3 && !isMicTestModeActive) 1.05f else (baseVadThresh + sensVadDelta + presetVadDelta).coerceIn(0.12f, 0.85f)
                     // Ngưỡng RMS tối thiểu nghịch đảo theo độ nhạy (50% đòi hỏi tiếng to hơn ~3 lần, 250-350% bắt cả giọng rất nhỏ/xa)
                     val sensRmsScale = (1.0f / (sensMult * sensMult)).coerceIn(0.22f, 3.8f)
                     val baseMinRms = when {
@@ -779,7 +797,7 @@ class AlwaysOnVoiceWatcher(
                         farField -> 14f
                         else -> 30f
                     }
-                    val minRmsGate = (baseMinRms * sensRmsScale).coerceIn(6f, 380f)
+                    val minRmsGate = (baseMinRms * sensRmsScale * presetRmsMult).coerceIn(4f, 450f)
                     // Hệ số vượt nền ồn cũng thay đổi theo độ nhạy để noiseFloor không triệt tiêu thanh trượt
                     val floorMarginAdd = when {
                         sensMult <= 0.60f -> 0.55f

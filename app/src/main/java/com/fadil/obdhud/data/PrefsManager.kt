@@ -875,6 +875,23 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_VOICE_NOTES_JSON, "[]") ?: "[]"
         set(value) = prefs.edit().putString(KEY_VOICE_NOTES_JSON, value).apply()
 
+
+    var zingPlayMode: Int
+        get() = prefs.getInt(KEY_ZING_PLAY_MODE, 0).coerceIn(0, 4)
+        set(value) = prefs.edit().putInt(KEY_ZING_PLAY_MODE, value.coerceIn(0, 4)).apply()
+
+    var micPresetMode: Int
+        get() = prefs.getInt(KEY_MIC_PRESET_MODE, 0).coerceIn(0, 3)
+        set(value) = prefs.edit().putInt(KEY_MIC_PRESET_MODE, value.coerceIn(0, 3)).apply()
+
+    var micAudioSourceOverride: Int
+        get() = prefs.getInt(KEY_MIC_AUDIO_SOURCE_OVERRIDE, 0).coerceIn(0, 3)
+        set(value) = prefs.edit().putInt(KEY_MIC_AUDIO_SOURCE_OVERRIDE, value.coerceIn(0, 3)).apply()
+
+    var labFeatureRatings: String
+        get() = prefs.getString(KEY_LAB_FEATURE_RATINGS, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAB_FEATURE_RATINGS, value).apply()
+
     companion object {
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
@@ -1034,5 +1051,10 @@ class PrefsManager(context: Context) {
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"
         private const val KEY_CAM360_PACKAGE = "cam360_package"
         private const val KEY_VOICE_NOTES_JSON = "voice_notes_json"
+        private const val KEY_ZING_PLAY_MODE = "lab_zing_play_mode"
+        private const val KEY_MIC_PRESET_MODE = "lab_mic_preset_mode"
+        private const val KEY_MIC_AUDIO_SOURCE_OVERRIDE = "lab_mic_audio_source_override"
+        private const val KEY_LAB_FEATURE_RATINGS = "lab_feature_ratings"
+
     }
 }

@@ -313,6 +313,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnOpenCopilot.setOnClickListener {
             startActivity(Intent(this, GeminiWebViewActivity::class.java))
         }
+        binding.btnFeatureLab.setOnClickListener { startActivity(Intent(this, FeatureLabActivity::class.java)) }
         binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 

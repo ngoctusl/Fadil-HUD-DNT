@@ -138,6 +138,13 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name=".ui.FeatureLabActivity"
+            android:exported="false"
+            android:label="Lab Test Chức Năng"
+            android:parentActivityName=".ui.MainActivity"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name=".assistant.GeminiWebViewActivity"
             android:exported="true"
             android:label="Trợ lý Co-Pilot DNT"
