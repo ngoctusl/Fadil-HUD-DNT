@@ -186,12 +186,15 @@ class VoiceConversationCoordinator(
         }
 
         // 2. Phát hiện giọng LẠ (chưa khớp ai hoặc chưa đặt tên)
-        // Khi không bật nhạc: ngưỡng linh hoạt (0.24 neural / 0.42 DSP) để bắt nhạy giọng nhỏ lúc đang chạy xe;
-        // Khi đang bật nhạc loa: nâng ngưỡng khớp chủ xe (0.34 neural / 0.50 DSP) để phân biệt dứt khoát giọng chủ xe với giọng ca sĩ!
-        val ownerShiftThresh = if (isMusicPlaying) {
-            if (sample.isNeural) 0.36f else 0.50f
-        } else {
-            if (sample.isNeural) 0.24f else 0.42f
+        // v3.55.23: Chuẩn hóa lỗi ASR cabin ồn trước khi kiểm tra lệnh điều khiển trong lúc có nhạc,
+        // và hạ ngưỡng voiceprint khi nhạc đã chủ động duck nhỏ (PTT / đang đối thoại) để không tự drop giọng chủ xe.
+        val normalizedSpoken = LocalVoiceCommandRouter.normalizeVietnameseAsrTypos(spoken)
+        val musicDuckedNow = com.fadil.obdhud.alert.SmoothMusicDuckController.isCurrentlyDucked
+        val inMusicFollowUp = (now - lastAssistantReplyMs) <= 20_000L
+        val ownerShiftThresh = when {
+            !isMusicPlaying -> if (sample.isNeural) 0.24f else 0.42f
+            musicDuckedNow -> if (sample.isNeural) 0.26f else 0.44f
+            else -> if (sample.isNeural) 0.36f else 0.50f
         }
         val isUnextractedSoftVoice = sample.pitchHz <= 0f && sample.embedding.all { it == 0f }
         val likelyOwnerVoiceShift = owner != null &&
@@ -214,7 +217,10 @@ class VoiceConversationCoordinator(
             // CHỈ cho qua nếu gọi tên xe, đang trong mạch hội thoại 25s, hoặc là lệnh điều khiển xe/nhạc trực tiếp!
             if (isMusicPlaying) {
                 val directMusicOverride = containsWakeWord(spoken) ||
-                    isDirectCarOrMediaCommand(spoken, strictForMusic = true)
+                    isDirectCarOrMediaCommand(normalizedSpoken, strictForMusic = true) ||
+                    (musicDuckedNow && isMeaningfulSentence(spoken)) ||
+                    (inMusicFollowUp && isMeaningfulSentence(spoken) &&
+                        (owner == null || match.ownerScore >= (if (sample.isNeural) 0.26f else 0.44f)))
                 if (!directMusicOverride) {
                     return false
                 }
@@ -282,18 +288,23 @@ class VoiceConversationCoordinator(
         // (kể cả khi giọng ca sĩ na ná giọng chủ xe) — chỉ cho qua nếu gọi rõ tên trợ lý ("Fadil ơi"...),
         // nói lệnh điều khiển xe/nhạc trực tiếp ("tắt nhạc", "qua bài", "tăng âm lượng"...), hoặc đang nối tiếp trong 10s!
         if (isMusicPlaying) {
+            val verifiedOwnerThresh = if (musicDuckedNow) {
+                if (sample.isNeural) 0.28f else 0.44f
+            } else {
+                if (sample.isNeural) 0.42f else 0.54f
+            }
             val isVerifiedOwnerVoice = (effectiveProfile?.isOwner == true) &&
                 !isUnextractedSoftVoice &&
-                match.ownerScore >= (if (sample.isNeural) 0.42f else 0.54f)
-            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 20_000L &&
-                (effectiveProfile?.isOwner == true) &&
-                !isUnextractedSoftVoice &&
-                match.ownerScore >= (if (sample.isNeural) 0.34f else 0.48f)
-            val ownerDuckedShortCmd = isVerifiedOwnerVoice &&
-                com.fadil.obdhud.alert.SmoothMusicDuckController.isCurrentlyDucked &&
+                match.ownerScore >= verifiedOwnerThresh
+            val inStrictMusicFollowUp = inMusicFollowUp &&
+                ((effectiveProfile?.isOwner == true && !isUnextractedSoftVoice &&
+                    match.ownerScore >= (if (musicDuckedNow) (if (sample.isNeural) 0.26f else 0.44f) else (if (sample.isNeural) 0.34f else 0.48f))) ||
+                    (owner == null && musicDuckedNow))
+            val ownerDuckedShortCmd = musicDuckedNow &&
+                (isVerifiedOwnerVoice || owner == null) &&
                 isMeaningfulSentence(spoken) &&
                 spoken.trim().split(REGEX_WHITESPACE).size <= 14
-            if (!hasWake && !isDirectCarOrMediaCommand(spoken, strictForMusic = true) && !inStrictMusicFollowUp && !ownerDuckedShortCmd) {
+            if (!hasWake && !isDirectCarOrMediaCommand(normalizedSpoken, strictForMusic = true) && !inStrictMusicFollowUp && !ownerDuckedShortCmd) {
                 return false
             }
         }

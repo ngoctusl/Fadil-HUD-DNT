@@ -75,6 +75,31 @@ object LocalVoiceCommandRouter {
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
     private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
+
+    // v3.55.23: Chuẩn hóa các lỗi nghe nhầm kinh điển của ASR offline trong cabin ồn trước khi khớp lệnh local/music-gate
+    private val ASR_TYPO_RULES: List<Pair<Regex, String>> = listOf(
+        Regex("(?i)\\b(?:màn hình|màn)\\s+(?:tính|kính|trình|chích|chỉnh|chín|tỉnh)\\b") to "màn hình chính",
+        Regex("(?i)\\b(?:về|ra)\\s+trang\\s+(?:chú|chữ|chử|trủ)\\b") to "về trang chủ",
+        Regex("(?i)\\b(?:về|ra|bấm|ấn)\\s+hôm\\b") to "về home",
+        Regex("(?i)\\b(?:du|iu|giu|diu|nhu|dư|ju)\\s*t[úuủũụ]p\\b") to "youtube",
+        Regex("(?i)\\b(?:việt|vịt)\\s*(?:mép|mát|mác|máp|mếp)\\b") to "vietmap",
+        Regex("(?i)\\b(?:rinh|dinh|ginh|ring|xinh|rính)\\s*(?:m\\s*p\\s*3|mp3)\\b") to "zing mp3",
+        Regex("(?i)\\b(?:căm|kem|cam)\\s*(?:360|ba\\s*trăm\\s*sáu(?:\\s*mươi)?|ba\\s*sáu(?:\\s*mươi)?)\\b") to "cam 360",
+        Regex("(?i)\\b(?:đối|đội)\\s+bài\\b") to "đổi bài",
+        Regex("(?i)\\bqua\\s+vài\\b") to "qua bài",
+        Regex("(?i)\\bchuyển\\s+vài\\b") to "chuyển bài",
+        Regex("(?i)\\bcái\\s+xăng\\b") to "cây xăng"
+    )
+
+    fun normalizeVietnameseAsrTypos(raw: String): String {
+        var out = raw.trim()
+            .replace(REGEX_ASR_VOL_TYPO, "âm lượng")
+            .replace(REGEX_ASR_BRIGHT_TYPO, "độ sáng")
+        for ((regex, replacement) in ASR_TYPO_RULES) {
+            out = out.replace(regex, replacement)
+        }
+        return out
+    }
     private val REGEX_COMPOUND_SPLIT = Regex("""(?i)\s+(?:và|rồi|sau đó|xong rồi|xong)\s+(?=(?:mở|bật|phát|đóng|tắt|dừng|tạm dừng|tìm|chỉ đường|dẫn đường|nhắc|gọi|tăng|giảm)\b)""")
     private val REGEX_NON_LETTER_SPACE = Regex("""[^\p{L}\s]""")
     private val REGEX_QUERY_LEAD_STRIP = Regex("(?i)^(?:nhưng mà|nhưng|vấn đề là|bây giờ|anh muốn em|em ơi|trợ lý ơi|cho anh|giúp anh|hãy|làm ơn)\\s+")
@@ -105,9 +130,7 @@ object LocalVoiceCommandRouter {
         onAsyncStatus: ((header: String, body: String, speakNow: Boolean) -> Unit)? = null,
         allowCompoundSplit: Boolean = true
     ): CommandResult {
-        val text = rawText.trim()
-            .replace(REGEX_ASR_VOL_TYPO, "âm lượng")
-            .replace(REGEX_ASR_BRIGHT_TYPO, "độ sáng")
+        val text = normalizeVietnameseAsrTypos(rawText)
         val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
 

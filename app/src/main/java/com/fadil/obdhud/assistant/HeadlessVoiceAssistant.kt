@@ -878,12 +878,13 @@ class HeadlessVoiceAssistant(
      *   sổ xăng, nhiệt độ nước, ắc quy, SOS...).
      */
     private fun shouldDelegateToAiFirst(spoken: String): Boolean {
-        val low = spoken.trim().lowercase(Locale("vi", "VN"))
+        val low = LocalVoiceCommandRouter.normalizeVietnameseAsrTypos(spoken).lowercase(Locale("vi", "VN"))
         if (low.isBlank()) return false
 
         // Luôn giữ 0ms cho lệnh nhanh an toàn / điều khiển tức thì / sổ xăng / nhắc dừng xe
         val urgentLocalKeywords = listOf(
-            "dừng nhạc", "tạm dừng", "tắt nhạc", "qua bài", "bài tiếp", "bài trước",
+            "dừng nhạc", "tạm dừng", "tắt nhạc", "qua bài", "đổi bài", "chuyển bài", "bài tiếp", "bài trước",
+            "bật đèn viền", "tắt đèn viền",
             "zing", "mp3", "chạy ẩn", "chạy nền", "dưới nền", "chế độ nền", "nhạc nền", "phát nền", "bản cập nhật", "cài bản mới", "cài cập nhật", "cập nhật ngay", "màn hình chính", "trang chủ", "về home", "góc đánh lái", "độ đánh lái", "góc vô lăng",
             "âm lượng", "tâm lượng", "độ sáng", "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống", "có mạng không", "wifi", "cam 360", "camera 360", "toàn cảnh", "phiên bản", "cập nhật", "bản mới",
             "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ", "màn hình chính", "về home", "nút home", "bấm home", "ấn home", "quay lại", "đa nhiệm", "bảo vệ mắt", "dọn bộ nhớ", "dọn ram", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng",
