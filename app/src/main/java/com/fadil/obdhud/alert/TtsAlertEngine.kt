@@ -1593,11 +1593,13 @@ class TtsAlertEngine(
      */
     fun isLikelySelfEcho(heardRaw: String): Boolean {
         val now = System.currentTimeMillis()
-        if (isSpeakingNow && !wasInterruptedByBargeIn) return true
-        val elapsedSinceDone = now - lastSpokenEndMs
-        // Đuôi vang âm học trong khoang xe chỉ ~350ms; hạ từ 900ms -> 350ms để chủ xe đáp nhanh ngay sau khi Fadil dứt lời không bị nuốt câu!
-        if (!wasInterruptedByBargeIn && elapsedSinceDone < 350L) return true
-        if (elapsedSinceDone > 7_000L || lastSpokenNorm.isBlank()) return false
+        val activeTts = isSpeakingNow
+        val elapsedSinceDone = if (activeTts) 0L else (now - lastSpokenEndMs)
+        // Không mù quáng trả true khi activeTts == true: AlwaysOnVoiceWatcher thu ngầm lệnh ngắt lời ("Thôi", "Dừng lại", "Tắt nhạc", "Mở cam 360"...)
+        // trước khi gọi ngắt TTS -> phải so khớp nội dung thực tế với lastSpokenNorm để chặn đúng giọng vang loa nhưng vẫn cho lệnh chủ xe đi qua!
+        if (!activeTts && !wasInterruptedByBargeIn && elapsedSinceDone < 350L) return true
+        if (lastSpokenNorm.isBlank()) return activeTts && !wasInterruptedByBargeIn
+        if (!activeTts && elapsedSinceDone > 7_000L) return false
 
         val heardNorm = foldSimple(heardRaw)
         if (heardNorm.length < 2) return true
@@ -1632,8 +1634,9 @@ class TtsAlertEngine(
             // Người dùng vừa chủ động ngắt lời kiểu Gemini Live -> chỉ chặn nếu lặp nguyên đoạn dài từ loa (>= 3 từ nội dung & >= 80%)
             return contentHeard.size >= 3 && ratio >= 0.80f
         }
-        return (contentHeard.size >= 2 && ratio >= 0.55f) ||
-            (contentHeard.size == 1 && overlap == 1 && elapsedSinceDone < 2_200L && heardWords.size <= 2)
+        val echoRatioThresh = if (activeTts) 0.45f else 0.55f
+        return (contentHeard.size >= 2 && ratio >= echoRatioThresh) ||
+            (contentHeard.size == 1 && overlap == 1 && (activeTts || elapsedSinceDone < 2_200L) && heardWords.size <= 2)
     }
 
     private fun foldSimple(input: String): String {

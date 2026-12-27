@@ -344,11 +344,10 @@ class AlwaysOnVoiceWatcher(
                         }.getOrNull()
                     }
 
-                    if (AutomaticGainControl.isAvailable()) {
-                        agc = runCatching {
-                            AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
-                        }.getOrNull()
-                    }
+                    // KHÔNG bật AutomaticGainControl phần cứng trên đầu OXPRO/Unisoc UIS7862:
+                    // AGC phần cứng liên tục bơm/hạ độ lợi khi gặp tiếng bass nhạc hoặc ổ gà, làm hỏng bộ đo nền ồn noiseFloor/musicNoiseFloor!
+                    // Đã có chuẩn hóa biên độ mềm toàn câu normalizeUtteranceInPlace sạch và đều hơn nhiều.
+                    agc = null
                     // KHÔNG bật NoiseSuppressor phần cứng trên đầu OXPRO/FYT (chip Unisoc UIS7862):
                     // Bộ lọc NS 1-mic của HAL thường nuốt luôn giọng người nói xa mic ngay khi xe lăn bánh có tiếng ồn đường!
                     // Đã có bộ lọc thông cao 2 tầng 120Hz + AI Silero VAD chuyên trị tiếng ồn đường sạch hơn nhiều.
@@ -961,7 +960,8 @@ class AlwaysOnVoiceWatcher(
                                     embedding = extractedSample.embedding,
                                     pitchHz = extractedSample.pitchHz,
                                     autoLearnNewVoices = shouldAutoCreateUnnamed,
-                                    dspEmbedding = extractedSample.dspEmbedding
+                                    dspEmbedding = extractedSample.dspEmbedding,
+                                    allowAdaptiveUpdate = !wasMusicPlaying
                                 )
                             } else {
                                 SpeakerVoiceprintStore.MatchResult(

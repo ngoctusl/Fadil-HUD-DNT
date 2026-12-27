@@ -107,7 +107,8 @@ class SpeakerVoiceprintStore(context: Context) {
         embedding: FloatArray,
         pitchHz: Float,
         autoLearnNewVoices: Boolean,
-        dspEmbedding: FloatArray? = null
+        dspEmbedding: FloatArray? = null,
+        allowAdaptiveUpdate: Boolean = true
     ): MatchResult {
         val profiles = loadProfiles().toMutableList()
         val now = System.currentTimeMillis()
@@ -224,6 +225,7 @@ class SpeakerVoiceprintStore(context: Context) {
                 bestScore in diversityMin..diversityMax
 
             val updated = when {
+                !allowAdaptiveUpdate -> matched
                 shouldUpgradeToNeural || shouldAppendDiverse -> {
                     // Tự động bổ sung mẫu sắc thái giọng mới cho Chủ xe hoặc nâng cấp liền từ DSP -> Neural 192D mà vẫn giữ nguyên mẫu chiều kia
                     val mergedSame = (sameDimVecs + listOf(embedding.copyOf())).takeLast(maxCentroids)
@@ -251,8 +253,10 @@ class SpeakerVoiceprintStore(context: Context) {
                 }
                 else -> matched.copy(lastHeardMs = now)
             }
-            profiles[bestIdx] = updated
-            saveProfiles(profiles)
+            if (allowAdaptiveUpdate) {
+                profiles[bestIdx] = updated
+                saveProfiles(profiles)
+            }
             return MatchResult(updated, bestScore, newlyAutoEnrolled = false, ownerScore = ownerBestScore)
         }
 
