@@ -3351,18 +3351,17 @@ object LocalVoiceCommandRouter {
             var handled = false
             var browserRef: MediaBrowser? = null
 
-            val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
-                .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
             val timeoutRunnable = Runnable {
                 if (reqGen != musicRequestGen.get()) return@Runnable
                 if (!handled) {
                     handled = true
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
-                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
+                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                 }
             }
-            mainHandler.postDelayed(timeoutRunnable, if (pkg.contains("zing", ignoreCase = true)) 3_500L else 3_000L)
+            // Khôi phục đúng mốc v3.53.52: chờ đủ 6.0s cho Zing MP3 khởi động nguội trên OXPRO
+            mainHandler.postDelayed(timeoutRunnable, if (pkg.contains("zing", ignoreCase = true)) 6_000L else 3_000L)
 
             val callback = object : MediaBrowser.ConnectionCallback() {
                 override fun onConnected() {
@@ -3373,129 +3372,53 @@ object LocalVoiceCommandRouter {
                     runCatching {
                         val controller = MediaController(appCtx, browser.sessionToken)
                         activeMediaController = controller
-                        val isZingPkg = pkg.contains("zing", ignoreCase = true)
-                        val prevTrackTitle = runCatching {
-                            controller.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
-                        }.getOrDefault("")
-                        fun didSwitchToNewTrack(): Boolean {
-                            val nowTitle = runCatching {
-                                controller.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
-                            }.getOrDefault("")
-                            return nowTitle.isNotBlank() && !nowTitle.equals(prevTrackTitle, ignoreCase = true)
-                        }
-
-                        fun isPlaybackActiveNow(): Boolean {
-                            val st = runCatching { controller.playbackState?.state }.getOrNull()
-                            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) return true
-                            if (OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)) return true
-                            // Tránh nhầm giọng đọc TTS của chính trợ lý (STREAM_MUSIC) là nhạc Zing MP3 đang phát!
-                            if (TtsAlertEngine.isAnyTtsSpeaking) return false
-                            return runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                        }
-
-                        // Duyệt cây MediaBrowser chuẩn Android Auto (tối đa 2 tầng) -> gọi playFromMediaId chạy ẩn 100% không bật UI
-                        fun browseAndPlayFirstPlayable(parentId: String, depth: Int) {
-                            if (depth > 2 || parentId.isBlank() || !browser.isConnected) return
-                            runCatching {
-                                browser.subscribe(parentId, object : MediaBrowser.SubscriptionCallback() {
-                                    override fun onChildrenLoaded(pid: String, children: MutableList<MediaBrowser.MediaItem>) {
-                                        runCatching { browser.unsubscribe(pid) }
-                                        if (isPlaybackActiveNow()) return
-                                        val playable = children.firstOrNull { it.isPlayable && !it.mediaId.isNullOrBlank() }
-                                        if (playable != null) {
-                                            runCatching {
-                                                controller.transportControls.playFromMediaId(playable.mediaId!!, null)
-                                            }
-                                            return
-                                        }
-                                        val nextFolder = children.firstOrNull { it.isBrowsable && !it.mediaId.isNullOrBlank() }
-                                        if (nextFolder != null) {
-                                            browseAndPlayFirstPlayable(nextFolder.mediaId!!, depth + 1)
-                                        }
-                                    }
-                                })
-                            }
-                        }
-
                         if (cleanQuery.isBlank()) {
                             controller.transportControls.play()
-                            // Nếu hàng đợi Zing MP3 đang trống sau khi khởi động nguội -> duyệt cây MediaBrowser phát bài có sẵn, rồi dự phòng playFromSearch
+                            // Nếu hàng đợi Zing MP3 đang trống sau khi khởi động nguội -> kích phát playlist nền sau 1.5s
                             mainHandler.postDelayed({
-                                if (!isPlaybackActiveNow()) {
-                                    val rootId = runCatching { browser.root }.getOrNull().orEmpty()
-                                    if (rootId.isNotBlank()) {
-                                        browseAndPlayFirstPlayable(rootId, 0)
-                                    }
-                                    mainHandler.postDelayed({
-                                        if (!isPlaybackActiveNow()) {
-                                            runCatching {
-                                                val seedQuery = "nhạc trẻ hay nhất"
-                                                val extras = Bundle().apply {
-                                                    putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                                                    putString(SearchManager.QUERY, seedQuery)
-                                                    putString(MediaStore.EXTRA_MEDIA_TITLE, seedQuery)
-                                                }
-                                                controller.transportControls.playFromSearch(seedQuery, extras)
-                                            }
+                                if (reqGen != musicRequestGen.get()) return@postDelayed
+                                val stNow = runCatching { controller.playbackState?.state }.getOrNull()
+                                val activeNow = stNow == PlaybackState.STATE_PLAYING ||
+                                    stNow == PlaybackState.STATE_BUFFERING ||
+                                    OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) ||
+                                    (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
+                                if (!activeNow) {
+                                    runCatching {
+                                        val seedQuery = "nhạc trẻ hay nhất"
+                                        val extras = Bundle().apply {
+                                            putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                                            putString(SearchManager.QUERY, seedQuery)
                                         }
-                                    }, 1_100L)
+                                        controller.transportControls.playFromSearch(seedQuery, extras)
+                                    }
                                 }
-                            }, 1_100L)
+                            }, 1_500L)
                         } else {
-                            val isGenre = isGenreOrPlaylistQuery(cleanQuery)
+                            // Gửi playFromSearch ĐÚNG 1 LẦN chuẩn v3.53.52 (không spam pause/retry làm hủy tìm kiếm 4G của Zing MP3)
                             val extras = Bundle().apply {
-                                putString(
-                                    MediaStore.EXTRA_MEDIA_FOCUS,
-                                    if (isGenre) "vnd.android.cursor.item/*" else MediaStore.Audio.Media.ENTRY_CONTENT_TYPE
-                                )
+                                putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
                                 putString(SearchManager.QUERY, cleanQuery)
-                                putString(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                             }
                             controller.transportControls.playFromSearch(cleanQuery, extras)
-                            // Nhịp đệm 1.5s: nếu Zing MP3 chưa phát HOẶC vẫn đang giữ bài cũ (chưa chịu đổi sang bài mới) -> ép prepareFromSearch + playFromSearch!
-                            if (isZingPkg) {
-                                mainHandler.postDelayed({
-                                    if (reqGen != musicRequestGen.get()) return@postDelayed
-                                    val stuckOnOldSong = prevTrackTitle.isNotBlank() && !didSwitchToNewTrack()
-                                    if (!isPlaybackActiveNow() || stuckOnOldSong) {
-                                        runCatching {
-                                            if (stuckOnOldSong) controller.transportControls.pause()
-                                            controller.transportControls.prepareFromSearch(cleanQuery, extras)
-                                            controller.transportControls.playFromSearch(cleanQuery, extras)
-                                            controller.transportControls.play()
-                                        }
-                                    }
-                                }, 1_500L)
-                            }
                         }
-                        // Nhịp chốt sau khi TTS nói xong (~2.4s): phát lại 1 lần nữa nếu TTS vừa chiếm AudioFocus làm Zing MP3 tạm dừng!
+                        // Chờ đủ 6.5s cho Zing MP3 tải & đệm nhạc qua 4G; nếu đang phát thì GIỮ kết nối để không bị Android tắt dịch vụ nền
                         mainHandler.postDelayed({
                             if (reqGen != musicRequestGen.get()) return@postDelayed
-                            if (!isPlaybackActiveNow()) {
-                                runCatching {
-                                    if (cleanQuery.isBlank()) controller.transportControls.play()
-                                    else controller.transportControls.playFromSearch(cleanQuery, Bundle().apply {
-                                        putString(SearchManager.QUERY, cleanQuery)
-                                        putString(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
-                                    })
-                                }
-                                OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
-                            }
-                        }, 2_400L)
-                        // Kiểm tra sau 5.2s: nếu đang phát -> GIỮ nguyên activeMediaBrowser để tránh Android unbind tắt ngang dịch vụ nền Zing MP3!
-                        mainHandler.postDelayed({
-                            if (reqGen != musicRequestGen.get()) return@postDelayed
-                            val playing = isPlaybackActiveNow()
+                            val state = runCatching { controller.playbackState?.state }.getOrNull()
+                            val playing = state == PlaybackState.STATE_PLAYING ||
+                                state == PlaybackState.STATE_BUFFERING ||
+                                OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) ||
+                                (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
                             if (!playing) {
                                 runCatching { browser.disconnect() }
                                 if (activeMediaBrowser === browser) activeMediaBrowser = null
-                                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
+                                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                             }
-                        }, 5_200L)
+                        }, if (pkg.contains("zing", ignoreCase = true)) 6_500L else 4_200L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
-                        fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
+                        fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                     }
                 }
 
@@ -3505,7 +3428,7 @@ object LocalVoiceCommandRouter {
                     mainHandler.removeCallbacks(timeoutRunnable)
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
-                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
+                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                 }
 
                 override fun onConnectionSuspended() {
@@ -3521,112 +3444,26 @@ object LocalVoiceCommandRouter {
                 browser.connect()
             }.onFailure {
                 mainHandler.removeCallbacks(timeoutRunnable)
-                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube, prevFgPkg)
+                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
             }
         }
         return true
-    }
-
-    private fun wakeZingAndReturnToBackground(
-        appCtx: Context,
-        pkg: String,
-        cleanQuery: String,
-        prevFgPkg: String?
-    ) {
-        // Đánh thức nhanh Zing MP3 đang tắt nguội để hệ thống cấp AudioFocus & phát nhạc, rồi lập tức trả về app cũ / Home để chạy ẩn!
-        val woke = if (cleanQuery.isNotBlank()) {
-            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                setPackage(pkg)
-                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                putExtra(SearchManager.QUERY, cleanQuery)
-                putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-            }
-            tryStartActivity(appCtx, searchIntent) || launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
-        } else {
-            launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
-        }
-        if (woke) {
-            val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            var returned = false
-            fun returnToBackgroundNow() {
-                if (returned) return
-                returned = true
-                val returnedToPrev = if (!prevFgPkg.isNullOrBlank()) {
-                    val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
-                    if (prevIntent != null) {
-                        prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                        runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
-                    } else false
-                } else false
-                if (!returnedToPrev) {
-                    CarAppLauncher.goHome(appCtx)
-                }
-            }
-            // Chờ Zing MP3 khởi động nguội qua màn hình chờ tím & chỉ thu nhỏ khi NHẠC THẬT SỰ PHÁT (không bị nhầm với giọng TTS!)
-            val wakeGen = musicRequestGen.get()
-            val startAt = System.currentTimeMillis()
-            var clickedUiPlay = false
-            val pollRunnable = object : Runnable {
-                override fun run() {
-                    if (returned || wakeGen != musicRequestGen.get()) return
-                    val elapsed = System.currentTimeMillis() - startAt
-                    val sessionPlaying = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false)
-                    val realMusicOn = sessionPlaying || (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
-                    if (sessionPlaying && elapsed >= 1_200L) {
-                        returnToBackgroundNow()
-                        return
-                    }
-                    if (realMusicOn && elapsed >= 2_400L) {
-                        returnToBackgroundNow()
-                        return
-                    }
-                    if (elapsed in 1_400L..1_950L || elapsed in 2_800L..3_400L) {
-                        runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }
-                        sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                    }
-                    if (!clickedUiPlay && elapsed >= 2_200L) {
-                        clickedUiPlay = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg) == true }.getOrDefault(false)
-                    }
-                    if (elapsed >= 5_800L) {
-                        returnToBackgroundNow()
-                        return
-                    }
-                    mainHandler.postDelayed(this, 650L)
-                }
-            }
-            mainHandler.postDelayed(pollRunnable, 900L)
-        } else {
-            sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-        }
     }
 
     private fun fallbackAfterMediaBrowserFailure(
         appCtx: Context,
         pkg: String,
         cleanQuery: String,
-        allowFallbackToYouTube: Boolean,
-        prevFgPkg: String? = null
+        allowFallbackToYouTube: Boolean
     ) {
         val isZing = pkg.contains("zing", ignoreCase = true)
         if (isZing) {
-            // Ưu tiên 1: điều khiển chạy ẩn nếu Zing MP3 đã có MediaSession sống
-            if (OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
-                return
+            // Riêng Zing MP3: LUÔN giữ chạy ẩn, tuyệt đối KHÔNG bật giao diện đè bản đồ/HUD
+            if (!OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
+                sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
             }
-            // Ưu tiên 2 (v3.55.38): Zing MP3 đang tắt nguội -> đánh thức nhanh để lấy AudioFocus rồi tự quay lại màn hình cũ chạy nền!
-            RuntimeHealthMonitor.recordEvent("MUSIC_ZING_WAKE", "Zing MP3 chưa có session nền, tự đánh thức để phát: $cleanQuery", autoHealed = true)
-            wakeZingAndReturnToBackground(appCtx, pkg, cleanQuery, prevFgPkg)
             if (allowFallbackToYouTube && cleanQuery.isNotBlank()) {
-                mainHandler.postDelayed({
-                    val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                        (!TtsAlertEngine.isAnyTtsSpeaking && runCatching { am?.isMusicActive == true }.getOrDefault(false))
-                    if (!playing) {
-                        RuntimeHealthMonitor.recordEvent("MUSIC_YT_FALLBACK", "Zing MP3 không phát được, tự chuyển YouTube: $cleanQuery", autoHealed = true)
-                        openYouTube(appCtx, cleanQuery)
-                    }
-                }, 4_200L)
+                openYouTube(appCtx, cleanQuery)
             }
             return
         }
@@ -3649,20 +3486,18 @@ object LocalVoiceCommandRouter {
         val cleanQuery = normalizeMusicSearchQuery(query)
         val isZing = pkg.contains("zing", ignoreCase = true)
 
-        // Ưu tiên 1 (Chuẩn Kiki Auto): LUÔN thử phát nhạc CHẠY NỀN trực tiếp qua MediaBrowserService trước (kể cả khi chỉ nói "mở nhạc Zing MP3" không kèm tên bài -> không che bản đồ!)
+        // Ưu tiên 1 (Chuẩn v3.53.52): phát nhạc CHẠY NỀN trực tiếp qua MediaBrowserService
         if (tryPlayViaBackgroundMediaBrowser(context, pkg, cleanQuery, allowFallbackToYouTube = allowFallbackToYouTube)) {
             return true
         }
 
-        // Riêng Zing MP3: ưu tiên MediaSession chạy nền; nếu chưa có session (đang tắt nguội) thì đánh thức nhanh rồi tự thu nhỏ lại nền!
+        // Riêng Zing MP3: nếu không có MediaBrowserService -> chỉ điều khiển nền / gửi phím PLAY, không bật giao diện
         if (isZing) {
             val appCtx = context.applicationContext
-            if (OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
-                return true
+            if (!OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
+                sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
             }
-            val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
-                .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
-            wakeZingAndReturnToBackground(appCtx, pkg, cleanQuery, prevFgPkg)
+            if (allowFallbackToYouTube && cleanQuery.isNotBlank() && openYouTube(appCtx, cleanQuery)) return true
             return true
         }
 
@@ -3671,23 +3506,20 @@ object LocalVoiceCommandRouter {
             return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
         }
 
-        // Ưu tiên 2 (Nếu app khác không hỗ trợ MediaBrowserService):
-        if (true) {
-            val isGenre = isGenreOrPlaylistQuery(cleanQuery)
-            val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                setPackage(pkg)
-                if (isGenre) {
-                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                    putExtra(SearchManager.QUERY, cleanQuery)
-                } else {
-                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                    putExtra(SearchManager.QUERY, cleanQuery)
-                    putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
-                }
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val isGenre = isGenreOrPlaylistQuery(cleanQuery)
+        val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            setPackage(pkg)
+            if (isGenre) {
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                putExtra(SearchManager.QUERY, cleanQuery)
+            } else {
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                putExtra(SearchManager.QUERY, cleanQuery)
+                putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
             }
-            if (tryStartActivity(context, playIntent)) return true
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        if (tryStartActivity(context, playIntent)) return true
         return launchAppUiWithMediaPlay(context, pkg, sendPlayKey = true)
     }
 
