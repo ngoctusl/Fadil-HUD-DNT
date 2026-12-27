@@ -75,6 +75,8 @@ object LocalVoiceCommandRouter {
     private val REGEX_YT_VIDEO_ID = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
     private val REGEX_ASR_VOL_TYPO = Regex("(?i)\\b(?:tâm lượng|ầm lượng|âm lương|âm lượn|âm nượng|âm lường|ấm lượng)\\b")
     private val REGEX_ASR_BRIGHT_TYPO = Regex("(?i)\\bđộ sang\\b")
+    // v3.55.33: Tách vế sửa sai khi người dùng nói nhầm rồi tự đính chính ngay trong câu ("mở youtube à nhầm mở zing mp3")
+    private val REGEX_SELF_CORRECTION = Regex("(?i)^(.+?)\\b(?:à\\s+nhầm|nhầm\\s+rồi|thôi\\s+nhầm|ủa\\s+lộn|à\\s+lộn|lộn\\s+rồi|không\\s+phải|ý\\s+(?:anh|em|tôi|mình|bác|chú|bà|ông)\\s+là)\\b[\\s,.:;-]+(.+)$")
 
     // v3.55.23: Chuẩn hóa các lỗi nghe nhầm kinh điển của ASR offline trong cabin ồn trước khi khớp lệnh local/music-gate
     private val ASR_TYPO_RULES: List<Pair<Regex, String>> = listOf(
@@ -117,11 +119,51 @@ object LocalVoiceCommandRouter {
         Regex("(?i)\\btạm\\s+(?:rừng|dưng)\\b") to "tạm dừng",
         Regex("(?i)\\b(?:gợi|cọi)\\s+điện\\b") to "gọi điện",
         Regex("(?i)\\bbề\\s+màn\\s+hình\\s+chính\\b") to "về màn hình chính",
-        Regex("(?i)\\bmàn\\s+hình\\s+dính\\b") to "màn hình chính"
+        Regex("(?i)\\bmàn\\s+hình\\s+dính\\b") to "màn hình chính",
+        // v3.55.33: Nói ngọng Bắc/Nam (n/l, s/x, ch/tr, v/d/gi), gọi sai tên app, và nói thiếu cộc lốc
+        Regex("(?i)\\bnên\\s+nhạc\\b") to "mở nhạc",
+        Regex("(?i)\\bnùi\\s+bài\\b") to "lùi bài",
+        Regex("(?i)\\bnớn\\s+tiếng\\b") to "tăng âm lượng",
+        Regex("(?i)\\bbản\\s+nồ\\b") to "bản đồ",
+        Regex("(?i)\\bmở\\s+nạc\\b") to "mở nhạc",
+        Regex("(?i)\\bcây\\s+săng\\b") to "cây xăng",
+        Regex("(?i)\\bđổ\\s+săng\\b") to "đổ xăng",
+        Regex("(?i)\\bsăng\\s+còn\\b") to "xăng còn",
+        Regex("(?i)\\bhết\\s+săng\\b") to "hết xăng",
+        Regex("(?i)\\btruyển\\s+bài\\b") to "chuyển bài",
+        Regex("(?i)\\btrang\\s+trủ\\b") to "trang chủ",
+        Regex("(?i)\\bdô\\s+youtube\\b") to "mở youtube",
+        Regex("(?i)\\bdô\\s+zing\\b") to "mở zing",
+        Regex("(?i)\\bdề\\s+nhà\\b") to "về nhà",
+        Regex("(?i)\\bdặn\\s+(?:nhỏ|nhỏ\\s+loa|nhỏ\\s+tiếng)(?:\\s+(?:loa|tiếng))?(?:\\s+(?:lại|xuống))?\\b") to "giảm âm lượng",
+        Regex("(?i)\\bdặn\\s+(?:to|lớn)(?:\\s+(?:loa|tiếng))?(?:\\s+lên)?\\b") to "tăng âm lượng",
+        Regex("(?i)\\bmở\\s+(?:rinh|dờ\\s*inh)\\b") to "mở zing mp3",
+        Regex("(?i)\\b(?:gúc\\s*gồ|gu\\s*gồ)\\s*(?:mép|map|máp)\\b") to "google maps",
+        Regex("(?i)\\b(?:(?:camera|cam)\\s+xung\\s+quanh|cam\\s+lùi)\\b") to "cam 360",
+        Regex("(?i)\\bbài\\s+sau\\b") to "bài tiếp theo",
+        Regex("(?i)(?<!zoom\\s)(?<!phóng\\s)\\bto\\s+lên\\b") to "tăng âm lượng",
+        Regex("(?i)(?<!zoom\\s)(?<!thu\\s)\\bnhỏ\\s+(?:lại|xuống)\\b") to "giảm âm lượng"
     )
 
     fun normalizeVietnameseAsrTypos(raw: String): String {
         var out = raw.trim()
+        val corrMatch = REGEX_SELF_CORRECTION.find(out)
+        if (corrMatch != null) {
+            val prevPart = corrMatch.groupValues[1].trim().lowercase(Locale("vi", "VN"))
+            val correctedPart = corrMatch.groupValues[2].trim()
+            if (correctedPart.length >= 4) {
+                val corrLow = correctedPart.lowercase(Locale("vi", "VN"))
+                out = if ((prevPart.contains("chỉ đường") || prevPart.contains("dẫn đường")) &&
+                    !corrLow.contains("chỉ đường") && !corrLow.contains("dẫn đường") &&
+                    (corrLow.startsWith("về ") || corrLow.startsWith("đến ") || corrLow.startsWith("tới ") || corrLow.startsWith("ra "))
+                ) {
+                    "chỉ đường $correctedPart"
+                } else {
+                    correctedPart
+                }
+            }
+        }
+        out = out
             .replace(REGEX_ASR_VOL_TYPO, "âm lượng")
             .replace(REGEX_ASR_BRIGHT_TYPO, "độ sáng")
         for ((regex, replacement) in ASR_TYPO_RULES) {

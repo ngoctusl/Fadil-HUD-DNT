@@ -631,8 +631,12 @@ class VoiceConversationCoordinator(
             // vẫn chặn lời bài hát dài lê thê & các cụm trùng lời nhạc Việt sau khi bỏ dấu!
             if (words.size > 12) return false
             val padded = " $f "
+            // v3.55.33: Chặn tuyệt đối lời bài hát, tin tức VTV, phim, quảng cáo và chuyện phiếm hành khách lọt vào mic khi đang mở nhạc
+            if (MEDIA_BLEED_BLOCKERS.any { b -> padded.contains(" $b ") }) return false
             if (STRICT_MUSIC_COMMANDS.any { cmd -> padded.contains(" $cmd ") }) return true
-            if (words.size in 2..12 && STRICT_MUSIC_ACTION_PREFIXES.any { p -> f.startsWith("$p ") }) return true
+            if (words.size in 2..12 && STRICT_MUSIC_ACTION_PREFIXES.any { p -> f.startsWith("$p ") }) {
+                return STRICT_MUSIC_TARGETS.any { t -> padded.contains(" $t ") }
+            }
             return false
         }
         return listOf(
@@ -817,6 +821,20 @@ class VoiceConversationCoordinator(
             "nhạc nền", "tiếng vỗ tay", "tiếng cười",
             "subtitles by", "thank you for watching", "thanks for watching",
             "amara.org", "mbc news", "ghiền mì gõ", "người dịch"
+        )
+        private val MEDIA_BLEED_BLOCKERS = listOf(
+            "hotline", "dat hang", "khuyen mai", "giam gia", "tang truong", "ban tin", "thoi su",
+            "phat song", "trai tim", "hy vong", "qua cau", "sang ngang", "mai toc", "nghe tieng mua",
+            "xem nhu", "doi thay", "bat mi", "bi quyet", "chi duong loi", "kinh te", "tap sau",
+            "chuyen doi so", "dong gop y kien", "cua so", "cua xe", "dieu hoa", "quat ghe sau",
+            "dat mua", "toan quoc", "truyen hinh", "doi bong", "qua khu"
+        )
+        private val STRICT_MUSIC_TARGETS = listOf(
+            "nhac", "bai", "zing", "youtube", "spotify", "radio", "fm", "vietmap", "google",
+            "ban do", "map", "maps", "cam", "camera", "man hinh", "trang chu", "home",
+            "am luong", "loa", "tieng", "do sang", "den led", "vien led", "hud",
+            "ung dung", "app", "ram", "bo nho", "zalo", "facebook", "cai dat",
+            "xang", "lop", "ac quy", "nuoc mat", "nhiet do", "toc do", "thoi tiet", "may gio", "cuu ho"
         )
         private val STRICT_MUSIC_ACTION_PREFIXES = listOf(
             "mo", "bat", "tat", "dong", "thoat", "phat", "xem", "nghe",
