@@ -26,6 +26,7 @@ import com.fadil.obdhud.data.CarKnowledgeRepository
 import com.fadil.obdhud.data.FuelLedgerRepository
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.diagnostics.RuntimeHealthMonitor
 import com.fadil.obdhud.service.ObdForegroundService
 import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.obd.FytSyuCanbusBridge
@@ -54,7 +55,7 @@ object LocalVoiceCommandRouter {
         val shouldAutoMinimize: Boolean = false
     )
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val CMD_REGEX = Regex("\\[CMD[\\s:_]+([A-Za-z0-9_]+)(?:\\s*:\\s*([^\\]]*))?\\]", RegexOption.IGNORE_CASE)
     private val REGEX_DUCK_PCT = Regex("""(?<!\d)(\d{1,3})\s*(%|phần trăm)?(?![\p{L}\p{N}])""")
     private val REGEX_SPLIT_TWO = Regex("""(?i)(?:chia đôi|chia màn hình|mở song song)\s+(.+?)\s+(?:và|với|cùng)\s+(.+)""")
@@ -198,7 +199,36 @@ object LocalVoiceCommandRouter {
         rawText: String,
         telemetry: TelemetryData? = null,
         onAsyncStatus: ((header: String, body: String, speakNow: Boolean) -> Unit)? = null
-    ): CommandResult = tryHandleLocalCommandInternal(context, rawText, telemetry, onAsyncStatus, allowCompoundSplit = true)
+    ): CommandResult {
+        val normalized = normalizeVietnameseAsrTypos(rawText)
+        return try {
+            val res = tryHandleLocalCommandInternal(context, rawText, telemetry, onAsyncStatus, allowCompoundSplit = true)
+            if (res.handled) {
+                val isFail = RuntimeHealthMonitor.isCommandFailureReply(res.spokenReply)
+                RuntimeHealthMonitor.recordCommandVerification(
+                    context = context,
+                    rawCommand = rawText,
+                    normalizedCommand = normalized,
+                    success = !isFail,
+                    detail = res.spokenReply.ifBlank { "(Phản hồi trống sau khi thực thi lệnh)" }
+                )
+            }
+            res
+        } catch (t: Throwable) {
+            val errDetail = "${t.javaClass.simpleName}: ${t.message ?: "không rõ"}"
+            RuntimeHealthMonitor.recordCommandVerification(
+                context = context,
+                rawCommand = rawText,
+                normalizedCommand = normalized,
+                success = false,
+                detail = "Ngoại lệ khi thực thi lệnh: $errDetail"
+            )
+            CommandResult(
+                handled = true,
+                spokenReply = "Lệnh vừa rồi gặp trục trặc kỹ thuật, em đã ghi nhận và gửi báo lỗi về Gemini để sửa ạ."
+            )
+        }
+    }
 
     private fun tryHandleLocalCommandInternal(
         context: Context,
@@ -2641,6 +2671,14 @@ object LocalVoiceCommandRouter {
             }
         }.getOrElse { err ->
             LiveToolExecutionResult(false, "Lỗi khi thực thi lệnh $name: ${err.message ?: "không rõ"}")
+        }.also { toolRes ->
+            RuntimeHealthMonitor.recordCommandVerification(
+                context = context,
+                rawCommand = "LIVE_TOOL:$name($safeArgs)",
+                normalizedCommand = name,
+                success = toolRes.ok,
+                detail = toolRes.summary
+            )
         }
     }
 

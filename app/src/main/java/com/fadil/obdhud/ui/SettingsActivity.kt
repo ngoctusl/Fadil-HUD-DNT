@@ -848,6 +848,43 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnRunDiagnostics.setOnClickListener {
+            binding.btnRunDiagnostics.isEnabled = false
+            binding.btnRunDiagnostics.text = "🩺 Đang tự kiểm tra phần cứng & logic..."
+            Thread {
+                val report = com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.runInAppSelfDiagnostics(this)
+                runOnUiThread {
+                    binding.btnRunDiagnostics.isEnabled = true
+                    binding.btnRunDiagnostics.text = "🩺 Tự kiểm tra hệ thống & Nhật ký lỗi thực tế"
+                    AlertDialog.Builder(this)
+                        .setTitle("Báo cáo Tự kiểm tra & Lỗi thực tế")
+                        .setMessage(report)
+                        .setPositiveButton("Gửi lỗi về Gemini") { _, _ ->
+                            val sent = com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.reportErrorToGemini(
+                                context = this,
+                                category = "MANUAL_DIAGNOSTICS",
+                                source = "Tự kiểm tra hệ thống trong Cài đặt",
+                                detail = report,
+                                forceSend = true
+                            )
+                            if (!sent) {
+                                android.widget.Toast.makeText(this, "Chưa có mạng, đã lưu báo lỗi để tự gửi về Gemini khi có 4G/WiFi!", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        .setNeutralButton("Sao chép") { _, _ ->
+                            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilDiagnostics", report))
+                            android.widget.Toast.makeText(this, "Đã sao chép báo cáo kiểm tra vào bộ nhớ tạm!", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Xóa log cũ") { _, _ ->
+                            com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.clearLogs(this)
+                            com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.clearSafeMode(this)
+                            android.widget.Toast.makeText(this, "Đã xóa nhật ký lỗi cũ & đặt lại Safe Mode.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        .show()
+                }
+            }.start()
+        }
         binding.btnSaveSettings.setOnClickListener { saveAllAndNotifyService() }
         binding.btnBack.setOnClickListener { finish() }
     }

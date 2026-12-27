@@ -27,6 +27,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.databinding.ActivityGeminiCopilotBinding
+import com.fadil.obdhud.diagnostics.RuntimeHealthMonitor
 import com.fadil.obdhud.service.ObdForegroundService
 import org.json.JSONObject
 
@@ -52,6 +53,8 @@ class GeminiWebViewActivity : AppCompatActivity() {
     private var partialCommitRunnable: Runnable? = null
 
     private var isWaitingGemini = false
+    @Volatile private var pendingBugReportPrompt: String? = null
+    @Volatile private var pendingBugReportAutoReturn: Boolean = false
     private var lastResponseCountBeforeSend = 0
     private var lastReplyTextBeforeSend = ""
     private var lastSentUserPrompt = ""
@@ -104,17 +107,39 @@ class GeminiWebViewActivity : AppCompatActivity() {
             ensureWarmRecognizer()
         }
 
-        val initialPrompt = intent?.getStringExtra(EXTRA_INITIAL_PROMPT)?.trim().orEmpty()
-        if (initialPrompt.isNotBlank()) {
-            mainHandler.postDelayed({ handleSpokenInput(initialPrompt) }, 900L)
-        } else if (shouldAutoListen(intent)) {
-            mainHandler.postDelayed({ ensureMicAndListen() }, 120L)
+        val bugPrompt = intent?.getStringExtra(EXTRA_BUG_REPORT_PROMPT)?.trim().orEmpty()
+        if (bugPrompt.isNotBlank()) {
+            pendingBugReportPrompt = bugPrompt
+            pendingBugReportAutoReturn = intent?.getBooleanExtra(EXTRA_BUG_REPORT_AUTO_RETURN, true) ?: true
+            binding.tvCopilotStatus.text = "🐞 Đang mở luồng Gemini để gửi báo lỗi..."
+            mainHandler.postDelayed({ dispatchPendingBugReport() }, 1_600L)
+        } else {
+            val initialPrompt = intent?.getStringExtra(EXTRA_INITIAL_PROMPT)?.trim().orEmpty()
+            if (initialPrompt.isNotBlank()) {
+                mainHandler.postDelayed({ handleSpokenInput(initialPrompt) }, 900L)
+            } else if (shouldAutoListen(intent)) {
+                mainHandler.postDelayed({ ensureMicAndListen() }, 120L)
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val bugPrompt = intent.getStringExtra(EXTRA_BUG_REPORT_PROMPT)?.trim().orEmpty()
+        if (bugPrompt.isNotBlank()) {
+            val bugUrl = intent.getStringExtra(EXTRA_BUG_REPORT_URL)?.trim().orEmpty()
+                .ifBlank { RuntimeHealthMonitor.GEMINI_BUG_REPORT_URL }
+            pendingBugReportPrompt = bugPrompt
+            pendingBugReportAutoReturn = intent.getBooleanExtra(EXTRA_BUG_REPORT_AUTO_RETURN, true)
+            binding.tvCopilotStatus.text = "🐞 Đang mở luồng Gemini để gửi báo lỗi..."
+            val currentUrl = binding.webGeminiCopilot.url.orEmpty()
+            if (!currentUrl.contains("62156165b7813cfe")) {
+                binding.webGeminiCopilot.loadUrl(bugUrl)
+            }
+            mainHandler.postDelayed({ dispatchPendingBugReport() }, 1_400L)
+            return
+        }
         val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT)?.trim().orEmpty()
         if (initialPrompt.isNotBlank()) {
             mainHandler.postDelayed({ handleSpokenInput(initialPrompt) }, 450L)
@@ -169,10 +194,17 @@ class GeminiWebViewActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 CookieManager.getInstance().flush()
+                if (pendingBugReportPrompt != null) {
+                    mainHandler.postDelayed({ dispatchPendingBugReport() }, 600L)
+                }
             }
         }
 
-        val targetUrl = prefs.geminiChatUrl.ifBlank { DEFAULT_GEMINI_URL }
+        val bugReportUrl = intent?.getStringExtra(EXTRA_BUG_REPORT_URL)?.trim().orEmpty()
+        val targetUrl = when {
+            bugReportUrl.isNotBlank() -> bugReportUrl
+            else -> prefs.geminiChatUrl.ifBlank { DEFAULT_GEMINI_URL }
+        }
         binding.webGeminiCopilot.loadUrl(targetUrl)
     }
 
@@ -401,7 +433,27 @@ class GeminiWebViewActivity : AppCompatActivity() {
         sendPromptToGeminiWeb(finalPrompt, speakReply = true)
     }
 
-    private fun sendPromptToGeminiWeb(prompt: String, speakReply: Boolean, retryCount: Int = 0) {
+    private fun dispatchPendingBugReport() {
+        val prompt = pendingBugReportPrompt ?: return
+        val autoReturn = pendingBugReportAutoReturn
+        pendingBugReportPrompt = null
+        binding.tvCopilotStatus.text = "🐞 Đang gửi báo lỗi trực tiếp về Gemini..."
+        sendPromptToGeminiWeb(
+            prompt = prompt,
+            speakReply = false,
+            retryCount = 0,
+            isBugReport = true,
+            autoReturnOnSuccess = autoReturn
+        )
+    }
+
+    private fun sendPromptToGeminiWeb(
+        prompt: String,
+        speakReply: Boolean,
+        retryCount: Int = 0,
+        isBugReport: Boolean = false,
+        autoReturnOnSuccess: Boolean = false
+    ) {
         val escaped = JSONObject.quote(prompt)
         val js = """
             (function() {
@@ -436,14 +488,23 @@ class GeminiWebViewActivity : AppCompatActivity() {
                 val unquoted = JSONObject("{\"v\":$raw}").getString("v")
                 JSONObject(unquoted)
             }.getOrNull()
+            val maxRetries = if (isBugReport) 14 else 8
             if (parsed == null || !parsed.optBoolean("ok", false)) {
-                if (retryCount < 8 && !isDestroyed) {
-                    binding.tvCopilotStatus.text = "✨ Đang chờ trang Gemini sẵn sàng (${retryCount + 1}/8)..."
-                    mainHandler.postDelayed({ sendPromptToGeminiWeb(prompt, speakReply, retryCount + 1) }, 700L)
+                if (retryCount < maxRetries && !isDestroyed) {
+                    binding.tvCopilotStatus.text = if (isBugReport) {
+                        "🐞 Đang chờ luồng Gemini sẵn sàng (${retryCount + 1}/$maxRetries)..."
+                    } else {
+                        "✨ Đang chờ trang Gemini sẵn sàng (${retryCount + 1}/$maxRetries)..."
+                    }
+                    mainHandler.postDelayed({
+                        sendPromptToGeminiWeb(prompt, speakReply, retryCount + 1, isBugReport, autoReturnOnSuccess)
+                    }, 700L)
                     return@evaluateJavascript
                 }
                 binding.tvCopilotStatus.text = "Chưa thấy ô nhập Gemini. Hãy đăng nhập Gemini Pro bên dưới."
-                speakViaService("Em chưa kết nối được với Gemini Pro, kiểm tra lại đăng nhập trên màn hình giúp em nhé!", queueAdd = false)
+                if (!isBugReport) {
+                    speakViaService("Em chưa kết nối được với Gemini Pro, kiểm tra lại đăng nhập trên màn hình giúp em nhé!", queueAdd = false)
+                }
                 return@evaluateJavascript
             }
             lastResponseCountBeforeSend = parsed.optInt("count", 0)
@@ -453,8 +514,17 @@ class GeminiWebViewActivity : AppCompatActivity() {
             hasStartedStreamingSpeech = false
             stableTicks = 0
             pollStartMs = System.currentTimeMillis()
-            isWaitingGemini = true
-            if (speakReply) {
+            isWaitingGemini = !isBugReport
+            if (isBugReport) {
+                RuntimeHealthMonitor.markBugReportSent(this)
+                binding.tvCopilotStatus.text = "✅ Đã gửi báo lỗi trực tiếp về Gemini để yêu cầu chỉnh sửa!"
+                Toast.makeText(this, "Đã gửi báo lỗi về Gemini để yêu cầu chỉnh sửa!", Toast.LENGTH_SHORT).show()
+                if (autoReturnOnSuccess) {
+                    mainHandler.postDelayed({
+                        if (!isDestroyed) moveTaskToBack(true)
+                    }, 2_500L)
+                }
+            } else if (speakReply) {
                 mainHandler.postDelayed({ pollGeminiReply() }, INITIAL_POLL_DELAY_MS)
             }
         }
@@ -618,6 +688,9 @@ class GeminiWebViewActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_AUTO_LISTEN = "extra_auto_listen"
         const val EXTRA_INITIAL_PROMPT = "extra_initial_prompt"
+        const val EXTRA_BUG_REPORT_URL = "extra_bug_report_url"
+        const val EXTRA_BUG_REPORT_PROMPT = "extra_bug_report_prompt"
+        const val EXTRA_BUG_REPORT_AUTO_RETURN = "extra_bug_report_auto_return"
         const val DEFAULT_GEMINI_URL = "https://gemini.google.com/app"
         private const val PARTIAL_FAST_COMMIT_MS = 2_400L
         private const val INITIAL_POLL_DELAY_MS = 350L

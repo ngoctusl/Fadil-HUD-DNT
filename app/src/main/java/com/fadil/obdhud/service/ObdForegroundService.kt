@@ -279,6 +279,11 @@ class ObdForegroundService : Service() {
         super.onCreate()
         com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         isRunning = true
+        mainHandler.postDelayed({
+            if (isRunning) {
+                com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.flushPendingBugReportsIfOnline(this)
+            }
+        }, 12_000L)
         prefs = PrefsManager(this).apply { ensureCleanVoiceDefaultsV35522() }
         ttsEngine = TtsAlertEngine(this, prefs)
         smoothMusicDuckController = SmoothMusicDuckController(this, prefs)
@@ -954,6 +959,7 @@ class ObdForegroundService : Service() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.recordEvent("LOW_RAM", "Hệ thống báo thiếu RAM (level=$level), tự xả bộ nhớ đệm", autoHealed = true)
             runCatching { System.gc() }
         }
     }

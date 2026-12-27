@@ -435,6 +435,7 @@ class AlwaysOnVoiceWatcher(
                 val read = activeRec.read(frameBuf, 0, frameBuf.size)
                 if (read < 0) {
                     // Mic bị Camera 360 / hệ thống thu hồi -> xoay sang nguồn mic kế tiếp & tự kết nối lại ngay
+                    com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.recordEvent("MIC_RECOVERY", "Mic bị thu hồi (read=$read), tự xoay nguồn mic", autoHealed = true)
                     shortReadStreak = 0
                     audioSourceIdx = (audioSourceIdx + 1) % 4
                     releaseRecorder()
@@ -576,6 +577,7 @@ class AlwaysOnVoiceWatcher(
                         zeroFramesStreak = 0
                         val nowMs = System.currentTimeMillis()
                         if (nowMs - lastZeroRecoveryMs >= 2_500L) {
+                            com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.recordEvent("MIC_RECOVERY", "Mic trả về toàn 0 (>3.5s), tự khởi tạo lại luồng thu", autoHealed = true)
                             lastZeroRecoveryMs = nowMs
                             audioSourceIdx = (audioSourceIdx + 1) % 4
                             releaseRecorder()
