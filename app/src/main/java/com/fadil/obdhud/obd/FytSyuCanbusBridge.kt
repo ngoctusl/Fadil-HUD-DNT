@@ -46,10 +46,14 @@ object FytSyuCanbusBridge {
     private const val U_STEERING_CANDIDATES = 100
 
     // Mã cập nhật chuẩn FYT/SYU Main/Sound (Module 0 / 4)
+    private const val U_MAIN_APP_ID = 0
     private const val U_MAIN_BACKCAR = 12
     private const val U_MAIN_BRIGHT_LEVEL = 17
     private const val U_SOUND_VOL = 2
     private const val U_SOUND_MUTE = 3
+
+    // Mã nguồn phát âm thanh gốc của MCU FYT/SYU (Radio, BT Music A2DP, AUX, Audio/Video Player)
+    private val MCU_MEDIA_APP_IDS = setOf(1, 3, 5, 8, 9, 10)
 
     @Volatile var isConnected: Boolean = false
         private set
@@ -78,10 +82,21 @@ object FytSyuCanbusBridge {
 
     @Volatile var liveMcuVolume: Int? = null
         private set
+    @Volatile var liveMcuMuted: Boolean = false
+        private set
+    @Volatile var liveMcuAppId: Int? = null
+        private set
     @Volatile var liveMcuBrightness: Int? = null
         private set
     @Volatile var liveReverseState: Boolean? = null
         private set
+
+    fun isMcuMediaSourceActive(): Boolean {
+        if (!isConnected) return false
+        if (liveMcuMuted || liveMcuVolume == 0) return false
+        val appId = liveMcuAppId ?: return false
+        return appId in MCU_MEDIA_APP_IDS
+    }
 
     private var boundContext: Context? = null
     private var toolkitBinder: IBinder? = null
@@ -178,14 +193,28 @@ object FytSyuCanbusBridge {
                 logEvent("CAN[$updateCode]=${ints.take(3).joinToString(",")}")
             }
             MODULE_SOUND -> {
-                if (updateCode == U_SOUND_VOL && v0 in 0..40) {
-                    liveMcuVolume = v0
-                    com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuVolume = v0
-                    logEvent("SND_VOL=$v0")
+                when (updateCode) {
+                    U_SOUND_VOL -> {
+                        if (v0 in 0..40) {
+                            liveMcuVolume = v0
+                            com.fadil.obdhud.service.OxproAccessibilityService.lastKnownMcuVolume = v0
+                            logEvent("SND_VOL=$v0")
+                        }
+                    }
+                    U_SOUND_MUTE -> {
+                        liveMcuMuted = (v0 != 0)
+                        logEvent("SND_MUTE=$v0")
+                    }
                 }
             }
             MODULE_MAIN -> {
                 when (updateCode) {
+                    U_MAIN_APP_ID -> {
+                        if (v0 in 0..64) {
+                            liveMcuAppId = v0
+                            logEvent("MAIN_APP=$v0")
+                        }
+                    }
                     U_MAIN_BACKCAR -> {
                         liveReverseState = (v0 != 0)
                         logEvent("MAIN_REV=$v0")
@@ -227,6 +256,7 @@ object FytSyuCanbusBridge {
                 registerModuleCallback(mod, soundCallback, U_SOUND_MUTE)
             }
             mainModule?.let { mod ->
+                registerModuleCallback(mod, mainCallback, U_MAIN_APP_ID)
                 registerModuleCallback(mod, mainCallback, U_MAIN_BACKCAR)
                 registerModuleCallback(mod, mainCallback, U_MAIN_BRIGHT_LEVEL)
             }

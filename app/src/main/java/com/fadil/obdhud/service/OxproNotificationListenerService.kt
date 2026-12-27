@@ -102,10 +102,27 @@ class OxproNotificationListenerService : NotificationListenerService() {
          * Trả về chuỗi mô tả bài hát đang phát (VD: "Lạc Trôi - Sơn Tùng M-TP (Zing MP3)") hoặc null nếu không có.
          */
         fun isAnyMediaPlayingNow(context: Context): Boolean {
-            return runCatching {
+            val sessionActive = runCatching {
                 getActiveControllers(context).any { c ->
                     val st = c.playbackState?.state
                     st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+                }
+            }.getOrDefault(false)
+            if (sessionActive) return true
+            // Dự phòng cho các app nhạc/radio trên OXPRO không cập nhật PlaybackState nhưng có thông báo media đang chạy
+            return runCatching {
+                val svc = instance ?: return@runCatching false
+                svc.activeNotifications.orEmpty().any { sbn ->
+                    val n = sbn.notification ?: return@any false
+                    val isOngoing = (n.flags and Notification.FLAG_ONGOING_EVENT) != 0
+                    val isTransport = n.category == Notification.CATEGORY_TRANSPORT ||
+                        n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+                    val pkg = sbn.packageName?.lowercase(Locale.ROOT).orEmpty()
+                    val isKnownMediaPkg = pkg.contains("zing.mp3") || pkg.contains("youtube") ||
+                        pkg.contains("spotify") || pkg.contains("nhaccuatui") ||
+                        pkg.contains("radio") || pkg.contains("btmusic") ||
+                        pkg.contains("syu.music") || pkg.contains("syu.radio") || pkg.contains("syu.bt")
+                    isOngoing && (isTransport || isKnownMediaPkg)
                 }
             }.getOrDefault(false)
         }

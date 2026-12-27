@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -202,6 +203,7 @@ class AlwaysOnVoiceWatcher(
 
         val frameBuf = ShortArray(chunkSamples)
         val speechBuf = ShortArray(chunkSamples)
+        val cleanSpeechBuf = ShortArray(chunkSamples)
         // Bộ đệm vòng 10 khung (~320ms) giữ nguyên âm tiết đầu tiên trước khi VAD kịp bật
         val preRingCount = 10
         val preRing = Array(preRingCount) { ShortArray(chunkSamples) }
@@ -419,11 +421,19 @@ class AlwaysOnVoiceWatcher(
                             audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0
                         )
                 }.getOrDefault(false)
-                val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuVolume == 0
+                val mcuMutedOrZero = FytSyuCanbusBridge.liveMcuMuted || FytSyuCanbusBridge.liveMcuVolume == 0
                 val nowMediaMs = System.currentTimeMillis()
-                if (nowMediaMs - lastOxproMediaCheckMs >= 1_200L) {
+                if (nowMediaMs - lastOxproMediaCheckMs >= 900L) {
                     lastOxproMediaCheckMs = nowMediaMs
                     val sessionPlaying = com.fadil.obdhud.service.OxproNotificationListenerService.isAnyMediaPlayingNow(context)
+                    // Không cần quyền Thông báo: AudioPlaybackConfiguration (API 26+) phát hiện nhạc chạy ngầm kể cả khi đang mở Vietmap/Google Maps!
+                    val androidMediaPlaybackActive = !com.fadil.obdhud.alert.TtsAlertEngine.isAnyTtsSpeaking && runCatching {
+                        audioManager?.activePlaybackConfigurations.orEmpty().any { cfg ->
+                            val u = cfg.audioAttributes.usage
+                            u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME
+                        }
+                    }.getOrDefault(false)
+                    val mcuHardwareMediaActive = FytSyuCanbusBridge.isMcuMediaSourceActive()
                     val fgPkg = com.fadil.obdhud.service.OxproAccessibilityService.instance
                         ?.getLiveActiveWindowPackage().orEmpty().lowercase(java.util.Locale.ROOT)
                     val isOxproMediaForeground = fgPkg.isNotBlank() && !mcuMutedOrZero && (
@@ -433,14 +443,16 @@ class AlwaysOnVoiceWatcher(
                         fgPkg.contains("syu.music") || fgPkg.contains("syu.bt") || fgPkg.contains("tiktok") ||
                         fgPkg.contains("vtvgo") || fgPkg.contains("fptplay")
                     )
-                    cachedOxproExternalMediaActive = (sessionPlaying && !mcuMutedOrZero) || isOxproMediaForeground
+                    cachedOxproExternalMediaActive = ((sessionPlaying || androidMediaPlaybackActive) && !mcuMutedOrZero) ||
+                        mcuHardwareMediaActive ||
+                        isOxproMediaForeground
                 }
                 val rawMusicNow = ((audioManager?.isMusicActive == true) && !streamMutedOrZero && !mcuMutedOrZero) ||
                     cachedOxproExternalMediaActive ||
                     FadilMelodyHumEngine.isHumming
                 if (rawMusicNow) lastMusicActiveMs = nowMediaMs
-                // Giữ đuôi 3 giây để không bị lọt câu hát khi nhạc vừa ngắt nhịp giữa 2 đoạn
-                val musicActive = rawMusicNow || (nowMediaMs - lastMusicActiveMs in 1L..3_000L)
+                // Giữ đuôi 4.5 giây để che trọn đoạn nghỉ giang tấu / chuyển bài trên đầu OXPRO
+                val musicActive = rawMusicNow || (nowMediaMs - lastMusicActiveMs in 1L..4_500L)
                 // Luôn đẩy khung PCM sang EdgeLedOverlayController: nếu Visualizer(0) có nhạc số thật thì nó tự ưu tiên nhạc số 100%;
                 // còn trên đầu Android ô tô OXPRO/FYT (nơi Visualizer(0) trả về 0 do MCU trộn âm), LED sẽ tự động nháy mượt theo nhạc loa xe!
                 onVoicePcmFrame(frameBuf, read, rawRms, noiseFloor)
@@ -450,16 +462,17 @@ class AlwaysOnVoiceWatcher(
                 val farField = prefs.farFieldCabinMicEnabled
                 val isDriving = currentSpeedKmh >= 15
                 val sensMult = (prefs.micSensitivityPercent / 100f).coerceIn(0.5f, 3.5f)
-                // Lọc thông cao 2 tầng thích ứng tốc độ: khi xe đang chạy (>=15 km/h) cắt sâu dải ù lốp/mặt đường (~210Hz) để Silero & Zipformer nghe rõ giọng người
+                // Lọc thông cao 2 tầng tối ưu giọng nam & tiếng Việt (~120Hz khi xe chạy >=15 km/h):
+                // Cắt sạch tiếng ù lốp/gầm 20-85Hz nhưng KHÔNG làm hụt tần số gốc giọng nam (110-180Hz) & thanh huyền/nặng!
                 val alpha1 = when {
-                    isDriving -> 0.915f
-                    farField -> 0.945f
-                    else -> 0.960f
+                    isDriving -> 0.952f
+                    farField -> 0.956f
+                    else -> 0.965f
                 }
                 val alpha2 = when {
-                    isDriving -> 0.925f
-                    farField -> 0.945f
-                    else -> 0.965f
+                    isDriving -> 0.958f
+                    farField -> 0.960f
+                    else -> 0.968f
                 }
                 val pendingNudge = noiseFloorNudgeRms
                 if (pendingNudge > 0f) {
@@ -480,7 +493,9 @@ class AlwaysOnVoiceWatcher(
                         val over = (kotlin.math.abs(scaled) - 22000f) / 10767f
                         sign * (22000f + 10767f * kotlin.math.tanh(over.toDouble()).toFloat())
                     } else scaled
-                    speechBuf[i] = soft.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    val sample16 = soft.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    speechBuf[i] = sample16
+                    cleanSpeechBuf[i] = sample16
                 }
 
                 val rms = computeRms(speechBuf, read)
@@ -700,9 +715,9 @@ class AlwaysOnVoiceWatcher(
                     // Khi xe đang chạy trên đường ồn (noiseFloor cao 400-1200): giọng người ngồi ghế lái chỉ cộng thêm ~5-15% RMS tổng,
                     // nên khi Silero neural VAD đã tự tin cao (>= 0.48 lúc chạy / >= 0.56 khi có nhạc) -> tin Silero trực tiếp thay vì bị nền ồn lốp chặn mất!
                     val neuralVoiceConfident = if (musicActive) {
-                        sileroProb >= 0.56f && rms >= minRmsGate
+                        sileroProb >= 0.62f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.15f)
                     } else {
-                        sileroProb >= 0.48f && rms >= 8f
+                        sileroProb >= 0.46f && rms >= 8f
                     }
                     val highConfSoftVoice = neuralVoiceConfident || if (musicActive) {
                         sileroProb >= 0.50f && rms >= maxOf(minRmsGate, musicNoiseFloor * 1.04f)
@@ -738,8 +753,8 @@ class AlwaysOnVoiceWatcher(
                 }
 
                 if (!inSpeech) {
-                    // Lưu liên tục vào bộ đệm vòng 320ms
-                    System.arraycopy(speechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
+                    // Lưu bản PCM sạch (chưa qua bơm AGC theo từng khung) vào bộ đệm vòng 320ms cho Zipformer ASR & CAM++
+                    System.arraycopy(cleanSpeechBuf, 0, preRing[preRingIdx], 0, chunkSamples)
                     preRingIdx = (preRingIdx + 1) % preRingCount
                     if (preRingFilled < preRingCount) preRingFilled++
 
@@ -764,11 +779,11 @@ class AlwaysOnVoiceWatcher(
                     continue
                 }
 
-                // Đang gom trọn câu nói
+                // Đang gom trọn câu nói (dùng cleanSpeechBuf không bị bơm AGC từng khung để Zipformer nhận chữ cực chuẩn lúc xe chạy!)
                 if (musicActive) musicSeenInUtterance = true
                 val copyLen = read.coerceAtMost(utteranceBuf.size - utterancePos)
                 if (copyLen > 0) {
-                    System.arraycopy(speechBuf, 0, utteranceBuf, utterancePos, copyLen)
+                    System.arraycopy(cleanSpeechBuf, 0, utteranceBuf, utterancePos, copyLen)
                     utterancePos += copyLen
                 }
 
@@ -831,7 +846,12 @@ class AlwaysOnVoiceWatcher(
                     utterancePos >= chunkSamples * 90 -> END_OF_SPEECH_SILENCE_LONG_FRAMES
                     else -> END_OF_SPEECH_SILENCE_FRAMES
                 }
-                val utteranceComplete = silenceFrames >= effectiveEndSilenceFrames || utterancePos >= maxUtteranceSamples - chunkSamples
+                val drivingLongCut = isDriving && !musicActive &&
+                    utterancePos >= chunkSamples * 170 &&
+                    (silenceFrames >= 10 || (sileroProb != null && sileroProb < 0.38f))
+                val utteranceComplete = silenceFrames >= effectiveEndSilenceFrames ||
+                    drivingLongCut ||
+                    utterancePos >= maxUtteranceSamples - chunkSamples
                 if (utteranceComplete) {
                     val rawCapturedLen = utterancePos
                     val voicedEndPos = lastVoicedUtterancePos

@@ -189,7 +189,7 @@ class VoiceConversationCoordinator(
         // Khi không bật nhạc: ngưỡng linh hoạt (0.24 neural / 0.42 DSP) để bắt nhạy giọng nhỏ lúc đang chạy xe;
         // Khi đang bật nhạc loa: nâng ngưỡng khớp chủ xe (0.34 neural / 0.50 DSP) để phân biệt dứt khoát giọng chủ xe với giọng ca sĩ!
         val ownerShiftThresh = if (isMusicPlaying) {
-            if (sample.isNeural) 0.34f else 0.50f
+            if (sample.isNeural) 0.46f else 0.58f
         } else {
             if (sample.isNeural) 0.24f else 0.42f
         }
@@ -214,8 +214,7 @@ class VoiceConversationCoordinator(
             // CHỈ cho qua nếu gọi tên xe, đang trong mạch hội thoại 25s, hoặc là lệnh điều khiển xe/nhạc trực tiếp!
             if (isMusicPlaying) {
                 val directMusicOverride = containsWakeWord(spoken) ||
-                    (now - lastAssistantReplyMs) <= FOLLOW_UP_WINDOW_MS ||
-                    isDirectCarOrMediaCommand(spoken)
+                    isDirectCarOrMediaCommand(spoken, strictForMusic = true)
                 if (!directMusicOverride) {
                     return false
                 }
@@ -283,8 +282,11 @@ class VoiceConversationCoordinator(
         // (kể cả khi giọng ca sĩ na ná giọng chủ xe) — chỉ cho qua nếu gọi rõ tên trợ lý ("Fadil ơi"...),
         // nói lệnh điều khiển xe/nhạc trực tiếp ("tắt nhạc", "qua bài", "tăng âm lượng"...), hoặc đang nối tiếp trong 10s!
         if (isMusicPlaying) {
-            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 10_000L && (effectiveProfile?.isOwner == true)
-            if (!hasWake && !isDirectCarOrMediaCommand(spoken) && !inStrictMusicFollowUp) {
+            val inStrictMusicFollowUp = (now - lastAssistantReplyMs) <= 8_000L &&
+                (effectiveProfile?.isOwner == true) &&
+                !isUnextractedSoftVoice &&
+                match.ownerScore >= (if (sample.isNeural) 0.46f else 0.58f)
+            if (!hasWake && !isDirectCarOrMediaCommand(spoken, strictForMusic = true) && !inStrictMusicFollowUp) {
                 return false
             }
         }
@@ -552,13 +554,22 @@ class VoiceConversationCoordinator(
         return f in STOP_ASSISTANT_PHRASES
     }
 
-    private fun isDirectCarOrMediaCommand(text: String): Boolean {
+    private fun isDirectCarOrMediaCommand(text: String, strictForMusic: Boolean = false): Boolean {
         val f = foldVi(text)
+        if (f.isBlank()) return false
+        val words = f.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
+        if (strictForMusic) {
+            // Lệnh xe/nhạc trực tiếp khi đang bật nhạc luôn ngắn gọn (<= 7 từ), KHÔNG phải câu hát dài 8-15 từ;
+            // đồng thời loại bỏ hoàn toàn các cụm trùng lời nhạc Việt sau khi bỏ dấu ("nước mắt"->nuoc mat, "mây gió"->may gio, "im lặng"->im lang, "nhớ tiếng"->nho tieng, "tô lên"->to len)!
+            if (words.size > 7) return false
+            val padded = " $f "
+            return STRICT_MUSIC_COMMANDS.any { cmd -> padded.contains(" $cmd ") }
+        }
         return listOf(
             "tat nhac", "dung nhac", "tam dung", "ngung nhac", "bai tiep", "chuyen bai", "qua bai", "bai truoc",
             "nho tieng", "giam am luong", "to len", "tang am luong", "im lang", "tat tieng",
             "mo nhac", "bat nhac", "zing", "youtube", "vietmap", "chi duong", "dan duong",
-            "cam 360", "camera 360", "tat cam", "mo cam", "toc do", "nhiet do", "nuoc mat", "ac quy", "xang", "may gio", "thoi tiet"
+            "cam 360", "camera 360", "tat cam", "mo cam", "toc do", "nhiet do", "nuoc lam mat", "ac quy", "bao nhieu xang", "may gio roi", "thoi tiet"
         ).any { f.contains(it) }
     }
 
@@ -727,6 +738,16 @@ class VoiceConversationCoordinator(
 
         private val SHORT_VALID_SINGLE_WORDS = setOf(
             "co", "khong", "ok", "thoi", "dung", "tiep", "hat", "tho", "bat", "tat"
+        )
+
+        private val STRICT_MUSIC_COMMANDS = listOf(
+            "tat nhac", "dung nhac", "ngung nhac", "tam dung nhac", "tat loa", "tat tieng",
+            "chuyen bai", "qua bai", "bai tiep theo", "bai truoc", "next bai",
+            "tang am luong", "giam am luong", "van to", "van nho", "to tieng len", "nho tieng xuong", "nho tieng lai",
+            "mo nhac", "bat nhac", "mo zing", "mo youtube", "mo vietmap", "mo ban do",
+            "mo cam 360", "tat cam 360", "mo camera 360", "tat camera 360",
+            "chi duong den", "dan duong den", "chi duong di", "dan duong di",
+            "nuoc lam mat", "may gio roi", "bay gio may gio", "toc do bao nhieu", "con bao nhieu xang", "ac quy bao nhieu"
         )
 
         private val WAKE_WORDS = listOf(
