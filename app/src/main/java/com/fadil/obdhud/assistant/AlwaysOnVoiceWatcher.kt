@@ -1090,11 +1090,8 @@ class AlwaysOnVoiceWatcher(
                                 if (spokenText.length >= 2) asrSourceTag = "Offline AI 68M (AEC)"
                             }
                             // Tầng 3: Cứu hộ siêu nhận dạng Cloud Whisper 809M (Groq) / Gemini Audio khi xe ồn hoặc mở nhạc làm offline đọc thiếu/rỗng
-                            val offlineWordCount = spokenText.split(REGEX_WHITESPACE).count { it.isNotBlank() }
-                            val shouldTryCloudRescue = CloudWhisperAsrRescue.isAvailable(context) && (
-                                spokenText.length < 2 ||
-                                ((wasMusicPlaying || drivingSnapshot) && (spokenText.length < 4 || offlineWordCount < 2))
-                            )
+                            // Chỉ gọi Cloud Whisper cứu hộ khi Zipformer offline trả về RỖNG (< 2 ký tự) -> tuyệt đối không làm khựng lệnh ngắn!
+                            val shouldTryCloudRescue = spokenText.length < 2 && CloudWhisperAsrRescue.isAvailable(context)
                             if (shouldTryCloudRescue) {
                                 val cloudInput = if (asrPcm !== pcmSnapshot && spokenText.length < 2) asrPcm else pcmSnapshot
                                 val rescued = CloudWhisperAsrRescue.transcribePcm(context, cloudInput, cloudInput.size)

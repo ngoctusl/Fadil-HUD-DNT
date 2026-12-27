@@ -619,17 +619,17 @@ class PrefsManager(context: Context) {
 
     /** Ưu tiên bộ lọc ồn sâu DPDFNet8/4 AI (3.54M tham số, 8 khối DPRNN) thay cho GTCRN nhẹ khi xe chạy hoặc mở nhạc. */
     var dpdfNetHeavyEnhancerEnabled: Boolean
-        get() = prefs.getBoolean("dpdfnet_heavy_enhancer_enabled", true)
+        get() = prefs.getBoolean("dpdfnet_heavy_enhancer_enabled", false)
         set(value) = prefs.edit().putBoolean("dpdfnet_heavy_enhancer_enabled", value).apply()
 
     /** Tự động khuếch đại giọng nói ở xa (WebRTC-style AGC2 + giới hạn mềm tanh chống vỡ tiếng). */
     var adaptiveAgc2Enabled: Boolean
-        get() = prefs.getBoolean("adaptive_agc2_enabled", true)
+        get() = prefs.getBoolean("adaptive_agc2_enabled", false)
         set(value) = prefs.edit().putBoolean("adaptive_agc2_enabled", value).apply()
 
     /** Tự động cứu hộ nhận dạng giọng nói bằng Cloud Whisper 809M (Groq) / Gemini Audio khi ồn hoặc mở nhạc lớn. */
     var cloudWhisperRescueEnabled: Boolean
-        get() = prefs.getBoolean("cloud_whisper_rescue_enabled", true)
+        get() = prefs.getBoolean("cloud_whisper_rescue_enabled", false)
         set(value) = prefs.edit().putBoolean("cloud_whisper_rescue_enabled", value).apply()
 
     /** Tọa độ nút Home thật trên đầu OXPRO X360 do người dùng chấm 1 lần (rawX, rawY; <= 0 là chưa chấm). */

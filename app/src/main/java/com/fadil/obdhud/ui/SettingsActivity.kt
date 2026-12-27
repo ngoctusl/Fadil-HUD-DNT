@@ -1074,7 +1074,7 @@ class SettingsActivity : AppCompatActivity() {
         val camLabel = if (st.camPlusReady) "✅ CAM++" else "❌ CAM++"
         val detail = when {
             st.downloading && st.progressText.isNotBlank() -> "⏳ ${st.progressText}"
-            st.allReady -> "✅ AI Giọng nói: Đang dùng bộ 5 AI tối đa (Zipformer 68M • ${if (st.dpdfNet8Ready) "DPDFNet8" else "DPDFNet4"} • GTCRN • VAD • CAM++)"
+            st.allReady -> if (st.dpdfNet8Ready || st.dpdfNet4Ready) "✅ AI Giọng nói: Zipformer 68M • GTCRN • ${if (st.dpdfNet8Ready) "DPDFNet8" else "DPDFNet4"} • VAD • CAM++" else "✅ AI Giọng nói: Bộ 4 AI siêu nhanh (Zipformer 68M • GTCRN • VAD • CAM++)"
             st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
             else -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel"
         }

@@ -70,7 +70,7 @@ object VoiceModelDownloader {
         val lastError: String = ""
     ) {
         val voiceIdReady: Boolean get() = sileroReady && camPlusReady
-        val allReady: Boolean get() = sileroReady && gtcrnReady && (dpdfNet8Ready || dpdfNet4Ready) && camPlusReady && asr68mReady
+        val allReady: Boolean get() = sileroReady && gtcrnReady && camPlusReady && asr68mReady
     }
 
     private val _status = MutableStateFlow(ModelStatus())
@@ -126,7 +126,7 @@ object VoiceModelDownloader {
         val asr30Ok = !asr68Ok && isViAsrLegacy30mReady(context)
         val asrAnyOk = asr68Ok || asr30Ok
         val cur = _status.value
-        val allOk = sileroOk && gtcrnOk && dpdf8Ok && camOk && asr68Ok
+        val allOk = sileroOk && gtcrnOk && camOk && asr68Ok
         val updated = cur.copy(
             sileroReady = sileroOk,
             gtcrnReady = gtcrnOk,
@@ -138,7 +138,7 @@ object VoiceModelDownloader {
             lastError = if (allOk) "" else cur.lastError,
             progressText = when {
                 cur.downloading -> cur.progressText
-                allOk -> "Đang dùng bộ 5 AI tối đa (Zipformer 68M + DPDFNet8 + GTCRN + Silero VAD + CAM++)"
+                allOk -> if (dpdf8Ok) "Đang dùng bộ AI đầy đủ (Zipformer 68M + GTCRN + DPDFNet8 + Silero VAD + CAM++)" else "Đang dùng bộ 4 AI siêu nhanh (Zipformer 68M + GTCRN + Silero VAD + CAM++)"
                 sileroOk && gtcrnOk && dpdfOk && camOk && asr68Ok -> "Đang dùng DPDFNet4 • Chờ mạng nâng cấp DPDFNet8 (13.9 MB)"
                 sileroOk && camOk && asr30Ok -> "Đang dùng Zipformer 30M • Chờ mạng nâng cấp bản 68M (~60 MB)"
                 asr68Ok && sileroOk && camOk && !gtcrnOk -> "Đã có Zipformer 68M + VAD + CAM++ • Chờ tải AI khử ồn GTCRN (0.5 MB)"
@@ -189,7 +189,7 @@ object VoiceModelDownloader {
                     if (!ok && errMsg.isBlank()) errMsg = "Không tải được AI khử ồn GTCRN (mạng yếu hoặc đứt kết nối)"
                     if (ok) onModelsUpdated()
                 }
-                if (!isValidFile(dpdfNet8File(appCtx), MIN_DPDFNET8_BYTES)) {
+                if (com.fadil.obdhud.data.PrefsManager(appCtx).dpdfNetHeavyEnhancerEnabled && !isValidFile(dpdfNet8File(appCtx), MIN_DPDFNET8_BYTES)) {
                     _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn tối đa DPDFNet8 (13.9 MB)...")
                     val ok8 = downloadAtomic(DPDFNET8_URL, dpdfNet8File(appCtx), MIN_DPDFNET8_BYTES) { pct ->
                         _status.value = _status.value.copy(downloading = true, progressText = "Đang tải AI lọc ồn DPDFNet8: $pct%")
