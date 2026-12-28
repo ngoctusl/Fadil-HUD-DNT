@@ -102,11 +102,16 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (Khuyên dùng ✅): Phát nền tức thì -> ngủ nguội mới đánh thức rồi thu nền",
-        "Cách 2 (Nhanh 2.5s): Đánh thức chớp Zing + bấm Play -> tự thu nền ngay",
-        "Cách 3 (Thuần nền): MediaSession + MediaButton (chỉ chạy khi Zing đang mở nền)",
-        "Cách 4 (Chuẩn OXPRO ✅): Đánh thức Zing -> bấm Play -> tự thu nền về màn cũ",
-        "Cách 5 (Mở giao diện ✅): Mở thẳng giao diện Zing MP3 + bấm Play"
+        "Cách 1 (Thông minh): Phát nền trước -> ngủ nguội mới đánh thức rồi thu nền",
+        "Cách 2 (Chớp 2.5s): Đánh thức nhanh Zing + bấm Play -> thu nền ngay",
+        "Cách 3 (Thuần nền): MediaSession + MediaButton (khi Zing đang mở nền)",
+        "Cách 4 (Chuẩn OXPRO): Đánh thức Zing -> bấm Play -> thu về màn cũ",
+        "Cách 5 (Mở giao diện): Mở tìm bài Zing MP3 + bấm Play",
+        "Cách 6 (DeepLink): Mở thẳng zingmp3:// / zingmp3.vn + bấm bài đầu",
+        "Cách 7 (Ép chạy nền): Start PlayerService + bắn MediaButton 2 nhịp",
+        "Cách 8 (Trang chủ + Soi nút): Mở Zing + Trợ năng tự bấm Play & in cây nút",
+        "Cách 9 (ẨN 100% - Đúng bài): MediaSession.playFromSearch vượt MediaBrowser",
+        "Cách 10 (ẨN 100% - Đúng bài): Gửi Search Intent thẳng vào PlayerService + playFromUri"
     )
 
     private val micPresetLabels = listOf(
@@ -194,6 +199,11 @@ class FeatureLabActivity : AppCompatActivity() {
             2 -> binding.rbZingMode2.isChecked = true
             3 -> binding.rbZingMode3.isChecked = true
             4 -> binding.rbZingMode4.isChecked = true
+            5 -> binding.rbZingMode5.isChecked = true
+            6 -> binding.rbZingMode6.isChecked = true
+            7 -> binding.rbZingMode7.isChecked = true
+            8 -> binding.rbZingMode8.isChecked = true
+            9 -> binding.rbZingMode9.isChecked = true
             else -> binding.rbZingMode0.isChecked = true
         }
         when (prefs.micPresetMode) {
@@ -289,10 +299,22 @@ class FeatureLabActivity : AppCompatActivity() {
                 binding.rbZingMode2.id -> 2
                 binding.rbZingMode3.id -> 3
                 binding.rbZingMode4.id -> 4
+                binding.rbZingMode5.id -> 5
+                binding.rbZingMode6.id -> 6
+                binding.rbZingMode7.id -> 7
+                binding.rbZingMode8.id -> 8
+                binding.rbZingMode9.id -> 9
                 else -> 0
             }
             prefs.zingPlayMode = mode
             appendLog("🎵 Chọn Zing MP3 -> ${zingModeLabels[mode]}")
+        }
+
+        binding.btnLabInspectZing.setOnClickListener {
+            appendLog("🔍 Đang soi cấu trúc & quyền điều khiển Zing MP3 trên đầu OXPRO...")
+            LocalVoiceCommandRouter.inspectZingCapabilitiesFromLab(applicationContext) { msg ->
+                mainHandler.post { appendLog("   $msg") }
+            }
         }
 
         binding.btnLabTestZing.setOnClickListener {

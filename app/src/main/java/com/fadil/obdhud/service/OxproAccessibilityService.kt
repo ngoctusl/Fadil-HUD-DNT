@@ -2100,6 +2100,38 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Tóm tắt nhanh các nút/chữ đang hiển thị trên cửa sổ ứng dụng (dùng cho Lab Test soi UI Zing MP3).
+     */
+    fun dumpVisibleUiSummary(targetPkg: String): String {
+        val root = rootInActiveWindow ?: return "root=null (chưa có cửa sổ)"
+        val pkg = root.packageName?.toString().orEmpty()
+        if (!pkg.equals(targetPkg, ignoreCase = true)) return "fgPkg=$pkg (khác $targetPkg)"
+        val items = mutableListOf<String>()
+        val q = ArrayDeque<AccessibilityNodeInfo>()
+        q.add(root)
+        var visited = 0
+        while (q.isNotEmpty() && visited < 220 && items.size < 18) {
+            val n = q.removeFirst()
+            visited++
+            if (n.isVisibleToUser) {
+                val vid = n.viewIdResourceName?.substringAfterLast('/')?.take(28).orEmpty()
+                val txt = n.text?.toString()?.trim()?.take(24).orEmpty()
+                val desc = n.contentDescription?.toString()?.trim()?.take(24).orEmpty()
+                val label = when {
+                    txt.isNotBlank() && vid.isNotBlank() -> "$txt(#$vid)"
+                    desc.isNotBlank() && vid.isNotBlank() -> "@$desc(#$vid)"
+                    txt.isNotBlank() -> txt
+                    vid.isNotBlank() && n.isClickable -> "#$vid"
+                    else -> ""
+                }
+                if (label.isNotBlank() && label !in items) items.add(label)
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return "fg=$pkg | UI=[${items.joinToString(", ")}]"
+    }
+
+    /**
      * Kiểm tra trên TẤT CẢ các cửa sổ (kể cả overlay hệ thống) xem Camera 360 / AVM có đang hiển thị không.
      */
     fun hasAnyCamera360Window(): Boolean {

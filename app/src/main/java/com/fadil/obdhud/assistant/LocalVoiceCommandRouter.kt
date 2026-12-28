@@ -3726,7 +3726,7 @@ object LocalVoiceCommandRouter {
                 }
                 logPlayCheckAfter(6_200L, "Cách 4")
             }
-            else -> {
+            4 -> {
                 onLog("Cách 5 (v3.55.56): Mở thẳng giao diện Zing MP3 + gọi PlayerService + bấm Play")
                 val ok = if (cleanQuery.isNotBlank()) {
                     val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
@@ -3762,7 +3762,230 @@ object LocalVoiceCommandRouter {
                 }
                 logPlayCheckAfter(5_500L, "Cách 5")
             }
+            5 -> {
+                val encoded = runCatching { java.net.URLEncoder.encode(cleanQuery.ifBlank { "Sơn Tùng MTP" }, "UTF-8") }.getOrDefault("Son+Tung+MTP")
+                val urls = listOf(
+                    "zingmp3://search?q=$encoded",
+                    "https://zingmp3.vn/tim-kiem/tat-ca?q=$encoded"
+                )
+                onLog("Cách 6 (v3.55.64 - DeepLink Zing): Thử mở DeepLink tìm bài rồi bấm Play...")
+                var launchedUrl: String? = null
+                for (u in urls) {
+                    val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (tryStartActivity(appCtx, dl)) {
+                        launchedUrl = u
+                        break
+                    }
+                }
+                onLog("🔗 DeepLink mở được=${launchedUrl ?: "KHÔNG CÓ"}")
+                if (launchedUrl == null) {
+                    launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                }
+                mainHandler.postDelayed({
+                    val tap = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
+                    val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                    val btn = if (!sess && !tap) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                    val ui = runCatching { OxproAccessibilityService.instance?.dumpVisibleUiSummary(pkg) }.getOrNull() ?: "Accessibility=TẮT"
+                    onLog("🎯 Cách 6 (2.2s): TapPlay=$tap | Session=$sess | Btn=$btn | $ui")
+                }, 2_200L)
+                mainHandler.postDelayed({
+                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                    if (!playing) {
+                        val tap2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
+                        sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                        onLog("🎯 Cách 6 nhịp 2 (4.0s): TapPlay=$tap2")
+                    }
+                }, 4_000L)
+                logPlayCheckAfter(6_000L, "Cách 6")
+            }
+            6 -> {
+                onLog("Cách 7 (v3.55.64 - Ép chạy nền PlayerService): startService + bắn MediaButton 2 nhịp (PLAY + HEADSETHOOK)")
+                val svcComp = findMediaBrowserService(appCtx, pkg)
+                val svcStarted = if (svcComp != null) {
+                    val svcIntent = Intent().setComponent(svcComp)
+                    runCatching {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            appCtx.startForegroundService(svcIntent)
+                        } else {
+                            appCtx.startService(svcIntent)
+                        }
+                        "OK(${svcComp.shortClassName})"
+                    }.getOrElse { "ERR(${it.javaClass.simpleName}: ${it.message})" }
+                } else "NO_SERVICE"
+                onLog("⚙️ Start PlayerService=$svcStarted")
+                mainHandler.postDelayed({
+                    val s1 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                    val b1 = sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                    onLog("🎯 Cách 7 nhịp 1 (0.6s): Session=$s1 | PlayBtn=$b1")
+                }, 600L)
+                mainHandler.postDelayed({
+                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                    if (!playing) {
+                        val b2 = sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_HEADSETHOOK, onLog)
+                        val b3 = sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, onLog)
+                        onLog("🎯 Cách 7 nhịp 2 (2.2s): HeadsetHook=$b2 | PlayPause=$b3")
+                    }
+                }, 2_200L)
+                logPlayCheckAfter(4_500L, "Cách 7")
+            }
+            7 -> {
+                onLog("Cách 8 (v3.55.64 - Mở thẳng trang chủ Zing + Soi & bấm nút Play bằng Trợ năng)")
+                val launch = appCtx.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
+                val ok = launch != null && tryStartActivity(appCtx, launch)
+                onLog("🚀 Mở trang chủ Zing=$ok, chờ 2.5s để soi UI & bấm Play...")
+                if (ok) {
+                    mainHandler.postDelayed({
+                        val ui = runCatching { OxproAccessibilityService.instance?.dumpVisibleUiSummary(pkg) }.getOrNull() ?: "Accessibility=TẮT"
+                        onLog("👀 $ui")
+                        val tap = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
+                        val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                        val btn = if (!sess && !tap) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                        onLog("🎯 Cách 8 nhịp 1 (2.5s): TapPlay=$tap | Session=$sess | Btn=$btn")
+                    }, 2_500L)
+                    mainHandler.postDelayed({
+                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                        if (!playing) {
+                            val tap2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, "") == true }.getOrDefault(false)
+                            sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                            onLog("🎯 Cách 8 nhịp 2 (4.2s): TapPlay=$tap2")
+                        }
+                    }, 4_200L)
+                }
+                logPlayCheckAfter(6_000L, "Cách 8")
+            }
+            8 -> {
+                val q = cleanQuery.ifBlank { "Sơn Tùng MTP" }
+                onLog("Cách 9 (v3.55.64 - ẨN 100%): MediaSessionManager.playFromSearch('$q') — vượt qua MediaBrowserService")
+                val ctrls = runCatching { OxproNotificationListenerService.getActiveControllers(appCtx) }.getOrDefault(emptyList())
+                val zingCtrl = ctrls.firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }
+                onLog("🎛️ ActiveControllers=${ctrls.map { it.packageName }} | ZingCtrl=${zingCtrl != null}")
+                if (zingCtrl != null) {
+                    val extras = Bundle().apply {
+                        putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                        putString(SearchManager.QUERY, q)
+                        putString(MediaStore.EXTRA_MEDIA_TITLE, q)
+                    }
+                    val ok = runCatching {
+                        zingCtrl.transportControls.prepareFromSearch(q, extras)
+                        zingCtrl.transportControls.playFromSearch(q, extras)
+                        true
+                    }.getOrElse { onLog("❌ playFromSearch err: ${it.message}"); false }
+                    onLog("🚀 Gửi playFromSearch ẩn=$ok (chờ 2.0s kiểm tra metadata bài hát)...")
+                    mainHandler.postDelayed({
+                        val metaTitle = runCatching { zingCtrl.metadata?.description?.title?.toString() }.getOrNull() ?: "(rỗng)"
+                        val st = runCatching { zingCtrl.playbackState?.state }.getOrNull()
+                        onLog("🎵 Sau 2s: State=$st | Bài hiện tại='$metaTitle'")
+                        if (st != PlaybackState.STATE_PLAYING && st != PlaybackState.STATE_BUFFERING) {
+                            runCatching { zingCtrl.transportControls.play() }
+                        }
+                    }, 2_000L)
+                } else {
+                    onLog("⚠️ Zing chưa có MediaSession đang hoạt động -> thử đánh thức nền qua MediaButtonReceiver trước...")
+                    sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                    mainHandler.postDelayed({
+                        val c2 = runCatching { OxproNotificationListenerService.getActiveControllers(appCtx) }
+                            .getOrDefault(emptyList())
+                            .firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }
+                        if (c2 != null) {
+                            val extras = Bundle().apply {
+                                putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                                putString(SearchManager.QUERY, q)
+                                putString(MediaStore.EXTRA_MEDIA_TITLE, q)
+                            }
+                            runCatching { c2.transportControls.playFromSearch(q, extras) }
+                            onLog("🚀 Đã bám được MediaSession sau đánh thức nền -> gửi playFromSearch('$q')")
+                        } else {
+                            onLog("❌ Vẫn chưa có MediaSession của Zing (cần mở Zing 1 lần hoặc bật Quyền đọc Thông báo).")
+                        }
+                    }, 2_200L)
+                }
+                logPlayCheckAfter(5_000L, "Cách 9")
+            }
+            else -> {
+                val q = cleanQuery.ifBlank { "Sơn Tùng MTP" }
+                val enc = runCatching { java.net.URLEncoder.encode(q, "UTF-8") }.getOrDefault("Son+Tung+MTP")
+                onLog("Cách 10 (v3.55.64 - ẨN 100%): Gửi Intent MEDIA_PLAY_FROM_SEARCH thẳng vào PlayerService + playFromUri('$q')")
+                val svcComp = findMediaBrowserService(appCtx, pkg)
+                val svcRes = if (svcComp != null) {
+                    val svcIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                        component = svcComp
+                        setPackage(pkg)
+                        putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                        putExtra(SearchManager.QUERY, q)
+                        putExtra(MediaStore.EXTRA_MEDIA_TITLE, q)
+                    }
+                    runCatching {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            appCtx.startForegroundService(svcIntent)
+                        } else {
+                            appCtx.startService(svcIntent)
+                        }
+                        "OK(${svcComp.shortClassName})"
+                    }.getOrElse { "ERR(${it.javaClass.simpleName}: ${it.message})" }
+                } else "NO_SERVICE"
+                onLog("⚙️ ServiceSearchIntent=$svcRes")
+                mainHandler.postDelayed({
+                    val zingCtrl = runCatching { OxproNotificationListenerService.getActiveControllers(appCtx) }
+                        .getOrDefault(emptyList())
+                        .firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }
+                    if (zingCtrl != null) {
+                        val extras = Bundle().apply {
+                            putString(SearchManager.QUERY, q)
+                            putString(MediaStore.EXTRA_MEDIA_TITLE, q)
+                        }
+                        runCatching { zingCtrl.transportControls.playFromUri(android.net.Uri.parse("zingmp3://search?q=$enc"), extras) }
+                        runCatching { zingCtrl.transportControls.playFromSearch(q, extras) }
+                        val metaTitle = runCatching { zingCtrl.metadata?.description?.title?.toString() }.getOrNull() ?: "(rỗng)"
+                        onLog("🎯 Gửi playFromUri + playFromSearch ẩn | Bài hiện tại='$metaTitle'")
+                    } else {
+                        val btn = sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                        onLog("🎯 Chưa có MediaSession -> gửi TargetedMediaBtn=$btn")
+                    }
+                }, 1_500L)
+                logPlayCheckAfter(4_500L, "Cách 10")
+            }
         }
+    }
+
+    fun inspectZingCapabilitiesFromLab(context: Context, onLog: (String) -> Unit) {
+        val appCtx = context.applicationContext
+        val pkg = findInstalledZingPackage(appCtx)
+        val accOn = OxproAccessibilityService.instance != null
+        val notifOn = runCatching {
+            val flat = android.provider.Settings.Secure.getString(appCtx.contentResolver, "enabled_notification_listeners").orEmpty()
+            flat.contains(appCtx.packageName)
+        }.getOrDefault(false)
+        onLog("🔍 Quyền nền: Accessibility=$accOn | NotificationListener=$notifOn | FgPkg=${OxproAccessibilityService.currentForegroundPackage.ifBlank { "(rỗng)" }}")
+        if (pkg == null) {
+            onLog("❌ Không tìm thấy gói Zing MP3 trên máy.")
+            return
+        }
+        val ver = runCatching { appCtx.packageManager.getPackageInfo(pkg, 0).versionName }.getOrNull() ?: "?"
+        val dlZing = runCatching {
+            appCtx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zingmp3://search?q=test")).setPackage(pkg), 0)
+                .mapNotNull { it.activityInfo?.name }
+        }.getOrDefault(emptyList())
+        val dlWeb = runCatching {
+            appCtx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=test")).setPackage(pkg), 0)
+                .mapNotNull { it.activityInfo?.name }
+        }.getOrDefault(emptyList())
+        val mbRecvs = runCatching {
+            appCtx.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0)
+                .mapNotNull { it.activityInfo?.name }
+        }.getOrDefault(emptyList())
+        val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        onLog("📦 Zing=$pkg (v$ver) | MusicActive=${am?.isMusicActive == true} | SessionPlaying=${OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)}")
+        onLog("🔗 zingmp3:// -> ${dlZing.ifEmpty { listOf("NONE") }}")
+        onLog("🌐 zingmp3.vn -> ${dlWeb.ifEmpty { listOf("NONE") }}")
+        onLog("📡 MediaBtnRecvs -> ${mbRecvs.ifEmpty { listOf("NONE") }}")
     }
 
     private fun openZingMp3(context: Context, query: String): Boolean {

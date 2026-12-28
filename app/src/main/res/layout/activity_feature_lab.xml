@@ -108,41 +108,81 @@
                                 android:id="@+id/rbZingMode0"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 1 (v3.53.52): MediaBrowserService chạy nền thuần (chờ 6s, gọi 1 lần)"
+                                android:text="Cách 1 (Thông minh): Phát nền trước -> ngủ nguội mới đánh thức rồi thu nền"
                                 android:textColor="#E2E8F0"
-                                android:textSize="13sp" />
+                                android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode1"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 2 (v3.55.08): MediaBrowser + duyệt cây bài hát &amp; gửi nhắc nhịp"
+                                android:text="Cách 2 (Chớp 2.5s): Đánh thức nhanh Zing + bấm Play -> thu nền ngay"
                                 android:textColor="#E2E8F0"
-                                android:textSize="13sp" />
+                                android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode2"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 3 (v3.53.75): Điều khiển MediaSession + phím Play chạy ẩn"
+                                android:text="Cách 3 (Thuần nền): MediaSession + MediaButton (khi Zing đang chạy nền)"
                                 android:textColor="#E2E8F0"
-                                android:textSize="13sp" />
+                                android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode3"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 4 (v3.53.72): Đánh thức nhanh Zing rồi tự thu về bản đồ/Home"
+                                android:text="Cách 4 (Chuẩn OXPRO): Đánh thức Zing -> bấm Play -> thu về màn cũ"
                                 android:textColor="#E2E8F0"
-                                android:textSize="13sp" />
+                                android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode4"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 5 (v3.51.0): Mở thẳng giao diện Zing MP3 + bấm Play"
+                                android:text="Cách 5 (Mở giao diện): Mở tìm bài Zing MP3 + bấm Play"
                                 android:textColor="#E2E8F0"
-                                android:textSize="13sp" />
+                                android:textSize="12.5sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode5"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 6 (MỚI - DeepLink): Mở thẳng link tìm kiếm zingmp3:// + bấm bài đầu"
+                                android:textColor="#93C5FD"
+                                android:textSize="12.5sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode6"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 7 (MỚI - Ép chạy nền): Start PlayerService + bắn MediaButton 2 nhịp"
+                                android:textColor="#93C5FD"
+                                android:textSize="12.5sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode7"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 8 (MỚI - Trang chủ + Soi nút): Mở Zing + Trợ năng tự bấm Play &amp; in cây nút"
+                                android:textColor="#93C5FD"
+                                android:textSize="12.5sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode8"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 9 (ẨN 100% - Đúng bài): MediaSession.playFromSearch vượt MediaBrowser"
+                                android:textColor="#6EE7B7"
+                                android:textSize="12.5sp" />
+
+                            <RadioButton
+                                android:id="@+id/rbZingMode9"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cách 10 (ẨN 100% - Đúng bài): Gửi Search Intent thẳng vào PlayerService + playFromUri"
+                                android:textColor="#6EE7B7"
+                                android:textSize="12.5sp" />
                         </RadioGroup>
 
                         <LinearLayout
@@ -174,6 +214,16 @@
                                 android:layout_marginEnd="4dp"
                                 android:backgroundTint="#2563EB"
                                 android:text="▶ Thử Zing"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btnLabInspectZing"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="4dp"
+                                android:backgroundTint="#475569"
+                                android:text="🔍 Soi"
                                 android:textColor="#FFFFFF"
                                 android:textSize="12sp" />
 
