@@ -957,7 +957,7 @@ class ObdForegroundService : Service() {
         if (!prefs.autoNightMoodEnabled) return
         val now = System.currentTimeMillis()
         val gpsFresh = (now - gpsTracker.lastFixTimeMs) <= 5_000L
-        val absSlope = kotlin.math.abs(gpsTracker.currentSlopePct)
+        val absSlope = kotlin.math.abs(gpsTracker.currentSlopePct ?: 0.0)
         if (gpsFresh && absSlope >= 4.0) {
             lastSteepSlopeMs = now
         }
