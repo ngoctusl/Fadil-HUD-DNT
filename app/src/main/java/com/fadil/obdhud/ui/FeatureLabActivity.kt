@@ -49,7 +49,10 @@ class FeatureLabActivity : AppCompatActivity() {
         val shortName: String,
         val dpdf: Boolean,
         val dsp: Boolean,
-        val aec2ch: Boolean
+        val aec2ch: Boolean,
+        val audioSource: Int = 0,     // 0=Auto, 1=VOICE_RECOGNITION, 2=VOICE_COMMUNICATION (HW AEC), 3=MIC
+        val sensitivityPct: Int = 120,
+        val micPreset: Int = 0        // 0=Mức1 chuẩn, 1=Mức2 siêu nhạy, 2=Mức3 chống ồn xe chạy
     )
 
     private data class MusicCancelResult(
@@ -67,18 +70,27 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val musicCancelPresets = listOf(
-        MusicCancelPreset(0, "CĐ1: Gọn nhẹ (Silero+GTCRN)", dpdf = false, dsp = false, aec2ch = false),
-        MusicCancelPreset(1, "CĐ2: + DSP/AGC2", dpdf = false, dsp = true, aec2ch = false),
-        MusicCancelPreset(2, "CĐ3: + DPDFNet lọc mạnh", dpdf = true, dsp = true, aec2ch = false),
-        MusicCancelPreset(3, "CĐ4: Full + AEC2Ch 2 kênh", dpdf = true, dsp = true, aec2ch = true)
+        MusicCancelPreset(0, "CĐ1: Gọn nhẹ (Auto 120%)", dpdf = false, dsp = false, aec2ch = false, audioSource = 0, sensitivityPct = 120, micPreset = 0),
+        MusicCancelPreset(1, "CĐ2: DPDFNet ĐỘC LẬP (tắt DSP, 150%)", dpdf = true, dsp = false, aec2ch = false, audioSource = 1, sensitivityPct = 150, micPreset = 0),
+        MusicCancelPreset(2, "CĐ3: AEC Phần cứng (VOICE_COMM + GTCRN 140%)", dpdf = false, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 140, micPreset = 0),
+        MusicCancelPreset(3, "CĐ4: AEC Phần cứng (VOICE_COMM + DPDFNet 160%)", dpdf = true, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 160, micPreset = 0),
+        MusicCancelPreset(4, "CĐ5: AEC Phần cứng + Nhạy cao 200% + DPDFNet", dpdf = true, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 200, micPreset = 1),
+        MusicCancelPreset(5, "CĐ6: MIC thô + DPDFNet (tắt DSP, 180%)", dpdf = true, dsp = false, aec2ch = false, audioSource = 3, sensitivityPct = 180, micPreset = 0),
+        MusicCancelPreset(6, "CĐ7: Chống ồn cao (Mức 3) + GTCRN 180%", dpdf = false, dsp = false, aec2ch = false, audioSource = 1, sensitivityPct = 180, micPreset = 2),
+        MusicCancelPreset(7, "CĐ8: AEC Phần cứng + Siêu nhạy (Mức 2) 170%", dpdf = false, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 170, micPreset = 1)
     )
 
     private val musicCancelModeLabels = listOf(
-        "Chế độ 1 (11s): Gọn nhẹ (Silero + GTCRN)",
-        "Chế độ 2 (11s): + DSP/AGC2 ổn định gain",
-        "Chế độ 3 (11s): + DPDFNet AI lọc nhạc mạnh",
-        "Chế độ 4 (11s): Full + AEC2Ch khử nhạc 2 kênh",
-        "⚡ So sánh 2 pha cả 4 chế độ (Im lặng 5s + Nói 6s/mức)"
+        "CĐ1 (11s): Gọn nhẹ gốc (Silero + GTCRN, 120%)",
+        "CĐ2 (11s - MỚI): DPDFNet ĐỘC LẬP (tắt DSP, 150%)",
+        "CĐ3 (11s - MỚI): AEC Phần cứng VOICE_COMM + GTCRN (140%)",
+        "CĐ4 (11s - MỚI): AEC Phần cứng VOICE_COMM + DPDFNet (160%)",
+        "CĐ5 (11s - MỚI): AEC Phần cứng + Nhạy cao 200% + DPDFNet",
+        "CĐ6 (11s - MỚI): MIC thô + DPDFNet (tắt DSP, 180%)",
+        "CĐ7 (11s - MỚI): Chống ồn cao (Mức 3) + GTCRN (180%)",
+        "CĐ8 (11s - MỚI): AEC Phần cứng + Siêu nhạy (Mức 2, 170%)",
+        "⚡ So sánh NHANH 4 cách mới nhất (CĐ2, CĐ3, CĐ4, CĐ5 — ~48s)",
+        "⚡ So sánh TOÀN BỘ 8 chế độ (Im lặng 5s + Nói 6s/mức — ~96s)"
     )
 
     private var isMicTesting = false
@@ -91,6 +103,9 @@ class FeatureLabActivity : AppCompatActivity() {
     private var musicCancelSavedDpdf = false
     private var musicCancelSavedDsp = false
     private var musicCancelSavedAec = false
+    private var musicCancelSavedAudioSrc = 0
+    private var musicCancelSavedSens = 120
+    private var musicCancelSavedMicPreset = 0
     private var musicCancelInSpeakPhase = false
     private var musicCancelFrames = 0
     private var musicCancelSpeechFrames = 0
@@ -251,7 +266,7 @@ class FeatureLabActivity : AppCompatActivity() {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
         binding.spLabMusicCancelMode.adapter = mcAdapter
-        binding.spLabMusicCancelMode.setSelection(4)
+        binding.spLabMusicCancelMode.setSelection(8)
         binding.cbLabReplyDuringMusic.isChecked = prefs.replyWhileMusicPlayingEnabled
 
         val ttsDuckPct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
@@ -653,11 +668,28 @@ class FeatureLabActivity : AppCompatActivity() {
         prefs.labEnableDpdfNet = p.dpdf
         prefs.labEnableCarMicDsp = p.dsp
         prefs.twoChannelMusicAecEnabled = p.aec2ch
+        prefs.micAudioSourceOverride = p.audioSource
+        prefs.micSensitivityPercent = p.sensitivityPct.coerceIn(50, 300)
+        prefs.micPresetMode = p.micPreset.coerceIn(0, 3)
         isBindingUi = true
         try {
             binding.cbLabDpdfNet.isChecked = p.dpdf
             binding.cbLabCarMicDsp.isChecked = p.dsp
             binding.cbLabTwoChAec.isChecked = p.aec2ch
+            when (prefs.micAudioSourceOverride) {
+                0 -> binding.rbMicSrc0.isChecked = true
+                1 -> binding.rbMicSrc1.isChecked = true
+                2 -> binding.rbMicSrc2.isChecked = true
+                3 -> binding.rbMicSrc3.isChecked = true
+            }
+            when (prefs.micPresetMode) {
+                0 -> binding.rbMicPreset0.isChecked = true
+                1 -> binding.rbMicPreset1.isChecked = true
+                2 -> binding.rbMicPreset2.isChecked = true
+                3 -> binding.rbMicPreset3.isChecked = true
+            }
+            binding.sbLabMicSens.progress = (prefs.micSensitivityPercent - 50).coerceIn(0, 250)
+            binding.tvLabMicSens.text = "Độ nhạy Mic: ${prefs.micSensitivityPercent}%"
         } finally {
             isBindingUi = false
         }
@@ -669,13 +701,16 @@ class FeatureLabActivity : AppCompatActivity() {
         musicCancelSavedDpdf = prefs.labEnableDpdfNet
         musicCancelSavedDsp = prefs.labEnableCarMicDsp
         musicCancelSavedAec = prefs.twoChannelMusicAecEnabled
+        musicCancelSavedAudioSrc = prefs.micAudioSourceOverride
+        musicCancelSavedSens = prefs.micSensitivityPercent
+        musicCancelSavedMicPreset = prefs.micPresetMode
         musicCancelQueue.clear()
         musicCancelResults.clear()
-        musicCancelIsAutoSuite = (sel == 4)
-        if (musicCancelIsAutoSuite) {
-            musicCancelPresets.forEach { musicCancelQueue.addLast(it) }
-        } else {
-            musicCancelQueue.addLast(musicCancelPresets.getOrElse(sel) { musicCancelPresets.first() })
+        musicCancelIsAutoSuite = (sel == 8 || sel == 9)
+        when (sel) {
+            8 -> listOf(1, 2, 3, 4).forEach { idx -> musicCancelQueue.addLast(musicCancelPresets[idx]) }
+            9 -> musicCancelPresets.forEach { musicCancelQueue.addLast(it) }
+            else -> musicCancelQueue.addLast(musicCancelPresets.getOrElse(sel) { musicCancelPresets.first() })
         }
 
         val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
@@ -684,7 +719,12 @@ class FeatureLabActivity : AppCompatActivity() {
         AlwaysOnVoiceWatcher.isMicTestModeActive = true
         binding.btnLabTestMusicCancel.text = "⏹ Dừng đo"
         val playTag = if (musicCancelWasMusicPlaying) "Nhạc ĐANG PHÁT" else "⚠️ Chưa thấy nhạc phát"
-        appendLog("🎧 Bắt đầu Test khử nhạc nền (${if (musicCancelIsAutoSuite) "So sánh cả 4 chế độ" else musicCancelQueue.first().shortName}) | $playTag | Nhạy=${prefs.micSensitivityPercent}%")
+        val suiteLabel = when (sel) {
+            8 -> "So sánh nhanh 4 cách mới (CĐ2..CĐ5)"
+            9 -> "So sánh toàn bộ 8 chế độ"
+            else -> musicCancelQueue.first().shortName
+        }
+        appendLog("🎧 Bắt đầu Test khử nhạc nền ($suiteLabel) | $playTag")
         runNextMusicCancelStep()
     }
 
@@ -701,7 +741,7 @@ class FeatureLabActivity : AppCompatActivity() {
         AlwaysOnVoiceWatcher.liveTestTranscriptListener = null
 
         val stepIdx = musicCancelResults.size + 1
-        val totalSteps = if (musicCancelIsAutoSuite) musicCancelPresets.size else 1
+        val totalSteps = musicCancelResults.size + 1 + musicCancelQueue.size
         binding.tvLabMusicCancelStatus.text = "⏳ [$stepIdx/$totalSteps] Nạp ${next.shortName} (chờ 1.5s ổn định)..."
 
         val settleRunnable = Runnable {
@@ -820,7 +860,7 @@ class FeatureLabActivity : AppCompatActivity() {
 
         if (cancelled) {
             applyMusicCancelPresetToUiAndPrefs(
-                MusicCancelPreset(-1, "Khôi phục", musicCancelSavedDpdf, musicCancelSavedDsp, musicCancelSavedAec)
+                MusicCancelPreset(-1, "Khôi phục", musicCancelSavedDpdf, musicCancelSavedDsp, musicCancelSavedAec, musicCancelSavedAudioSrc, musicCancelSavedSens, musicCancelSavedMicPreset)
             )
             binding.tvLabMusicCancelStatus.text = "⏹ Đã dừng đo & khôi phục cấu hình lọc trước đó."
             appendLog("⏹ Đã dừng Test khử nhạc nền.")
@@ -849,7 +889,7 @@ class FeatureLabActivity : AppCompatActivity() {
                 appendLog("🎧 $summary")
             } else {
                 applyMusicCancelPresetToUiAndPrefs(
-                    MusicCancelPreset(-1, "Khôi phục", musicCancelSavedDpdf, musicCancelSavedDsp, musicCancelSavedAec)
+                    MusicCancelPreset(-1, "Khôi phục", musicCancelSavedDpdf, musicCancelSavedDsp, musicCancelSavedAec, musicCancelSavedAudioSrc, musicCancelSavedSens, musicCancelSavedMicPreset)
                 )
                 val summary = "⚠️ Cả 4 chế độ đều CHƯA nghe được giọng bạn khi có nhạc — thử tăng Độ nhạy Mic (lên 160–220%) rồi đo lại!"
                 binding.tvLabMusicCancelStatus.text = summary
