@@ -25,7 +25,13 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import android.view.LayoutInflater
+import android.widget.EditText
+import android.widget.Switch
+import android.widget.TextView
+import com.fadil.obdhud.R
 import com.fadil.obdhud.data.ConnectionMode
+import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.EdgeLedMode
 import com.fadil.obdhud.data.HudStyle
@@ -572,6 +578,28 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowAdvConn.visibility = if (show) View.VISIBLE else View.GONE
             binding.btnToggleAdvConn.text = if (show) "Ẩn tùy chọn nâng cao ▴" else "Tùy chọn Wi-Fi & Nâng cao ▾"
         }
+
+        fun updateDemoBtnLabel() {
+            val running = ObdForegroundService.activeInstance?.isDemoRunning() == true
+            binding.btnConnDemoToggle.text = if (running) "⏹ Tắt Mô phỏng OBD2" else "🧪 Bật Mô phỏng OBD2"
+        }
+        updateDemoBtnLabel()
+        binding.btnConnDemoToggle.setOnClickListener {
+            val svc = ObdForegroundService.activeInstance
+            if (svc != null) {
+                val running = svc.toggleDemoMode()
+                updateDemoBtnLabel()
+                Toast.makeText(
+                    this,
+                    if (running) "Đang mô phỏng leo đèo (tự test HUD & giọng nói)" else "Đã tắt chế độ mô phỏng",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TOGGLE_DEMO))
+                Toast.makeText(this, "Đã gửi lệnh bật/tắt chế độ mô phỏng", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnConnCustomPid.setOnClickListener { showCustomPidDialog() }
         binding.btnToggleAdvAlert.setOnClickListener {
             val show = binding.rowAdvAlert.visibility != View.VISIBLE
             binding.rowAdvAlert.visibility = if (show) View.VISIBLE else View.GONE
@@ -2046,6 +2074,94 @@ class SettingsActivity : AppCompatActivity() {
     override fun onDestroy() {
         runCatching { keyTestExecutor.shutdownNow() }
         super.onDestroy()
+    }
+
+
+    private fun showCustomPidDialog() {
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_custom_pid, null)
+        val swEnable = view.findViewById<Switch>(R.id.swCustomPidEnable)
+        val etName = view.findViewById<EditText>(R.id.etCustomPidName)
+        val etHeader = view.findViewById<EditText>(R.id.etCustomPidHeader)
+        val etCmd = view.findViewById<EditText>(R.id.etCustomPidCmd)
+        val etFormula = view.findViewById<EditText>(R.id.etCustomPidFormula)
+        val etUnit = view.findViewById<EditText>(R.id.etCustomPidUnit)
+        val tvTestResult = view.findViewById<TextView>(R.id.tvCustomPidTestResult)
+
+        val current = prefs.customPidConfig
+        swEnable.isChecked = current.enabled
+        etName.setText(current.name)
+        etHeader.setText(current.header)
+        etCmd.setText(current.command)
+        etFormula.setText(current.formula)
+        etUnit.setText(current.unit)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("PID Mở rộng tùy chỉnh (VD: Dầu CVT 221940)")
+            .setView(view)
+            .setNeutralButton("Quét PID ẩn tự động", null)
+            .setNegativeButton("Thử đọc mã này", null)
+            .setPositiveButton("Lưu") { _, _ ->
+                prefs.customPidConfig = CustomPidConfig(
+                    enabled = swEnable.isChecked,
+                    name = etName.text.toString(),
+                    header = etHeader.text.toString(),
+                    command = etCmd.text.toString(),
+                    formula = etFormula.text.toString(),
+                    unit = etUnit.text.toString()
+                )
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
+                Toast.makeText(this, "Đã lưu PID mở rộng", Toast.LENGTH_SHORT).show()
+            }
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                val cfg = CustomPidConfig(
+                    enabled = true,
+                    name = etName.text.toString(),
+                    header = etHeader.text.toString(),
+                    command = etCmd.text.toString(),
+                    formula = etFormula.text.toString(),
+                    unit = etUnit.text.toString()
+                )
+                tvTestResult.text = "Đang gửi ${cfg.command}..."
+                lifecycleScope.launch {
+                    val svc = ObdForegroundService.activeInstance
+                    if (svc == null) {
+                        tvTestResult.text = "Dịch vụ OBD2 chưa chạy."
+                        return@launch
+                    }
+                    val (raw, parsed) = svc.testCustomPid(cfg)
+                    tvTestResult.text = "Phản hồi thô: $raw\nGiá trị tính được: ${parsed ?: "Không giải mã được"}"
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                tvTestResult.text = "Đang quét danh sách PID ẩn cho Fadil / Opel Karl..."
+                lifecycleScope.launch {
+                    val svc = ObdForegroundService.activeInstance
+                    if (svc == null) {
+                        tvTestResult.text = "Dịch vụ OBD2 chưa chạy."
+                        return@launch
+                    }
+                    val results = svc.scanHiddenPids()
+                    val found = results.filter { it.supported }
+                    if (found.isEmpty()) {
+                        tvTestResult.text = "Không có PID mở rộng nào phản hồi trên adapter/chế độ hiện tại."
+                    } else {
+                        val first = found.first().candidate.config
+                        swEnable.isChecked = true
+                        etName.setText(first.name)
+                        etHeader.setText(first.header)
+                        etCmd.setText(first.command)
+                        etFormula.setText(first.formula)
+                        etUnit.setText(first.unit)
+                        tvTestResult.text = "Tìm thấy ${found.size} PID hỗ trợ:\n" +
+                            found.joinToString("\n") { "• ${it.candidate.config.name} (${it.candidate.config.command}) = ${it.parsedValue}" }
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
 }

@@ -67,23 +67,6 @@
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/btnDemoToggle"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginEnd="6dp"
-            android:backgroundTint="#0F766E"
-            android:text="Mô phỏng"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnCustomPid"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginEnd="6dp"
-            android:text="PID mở rộng"
-            android:textSize="13sp" />
-
-        <Button
             android:id="@+id/btnDriveMood"
             android:layout_width="wrap_content"
             android:layout_height="44dp"

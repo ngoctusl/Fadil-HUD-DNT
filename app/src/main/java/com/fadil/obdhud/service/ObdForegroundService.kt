@@ -279,6 +279,7 @@ class ObdForegroundService : Service() {
         super.onCreate()
         com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         isRunning = true
+        activeInstance = this
         mainHandler.postDelayed({
             if (isRunning) {
                 com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.flushPendingBugReportsIfOnline(this)
@@ -846,6 +847,9 @@ class ObdForegroundService : Service() {
             ACTION_REFRESH_OVERLAY -> {
                 overlayController.refreshPreferences()
             }
+            ACTION_TOGGLE_DEMO -> {
+                toggleDemoMode()
+            }
             ACTION_REFRESH_PREFS -> {
                 overlayController.refreshPreferences()
                 edgeLedController.refreshPreferences()
@@ -1002,6 +1006,7 @@ class ObdForegroundService : Service() {
         ttsEngine.shutdown()
         serviceScope.cancel()
         isRunning = false
+        if (activeInstance === this) activeInstance = null
         super.onDestroy()
     }
 
@@ -1351,6 +1356,8 @@ class ObdForegroundService : Service() {
         const val ACTION_START = "com.fadil.obdhud.ACTION_START"
         const val ACTION_ACC_WAKE = "com.fadil.obdhud.ACTION_ACC_WAKE"
         @Volatile var isRunning: Boolean = false
+        @Volatile var activeInstance: ObdForegroundService? = null
+        const val ACTION_TOGGLE_DEMO = "com.fadil.obdhud.ACTION_TOGGLE_DEMO"
         @Volatile var lastAccWakeMs: Long = 0L
         @Volatile var onAccWakeAutoHideUi: (() -> Unit)? = null
         const val ACTION_STOP = "com.fadil.obdhud.ACTION_STOP"

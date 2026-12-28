@@ -105,6 +105,12 @@
                 <Spinner android:id="@+id/spProtocol" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@color/card_dark" android:padding="8dp" />
                 <Switch android:id="@+id/swAutoBoot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Tự động chạy khi khởi động xe / màn hình" android:textColor="@color/text_primary" />
                 <Switch android:id="@+id/swSilentAutoStartHideUi" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Chạy ngầm khi khởi động (không bật giao diện app ra màn hình)" android:textColor="@color/text_primary" />
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="Mô phỏng &amp; PID mở rộng (OBD2 nâng cao)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
+                    <Button android:id="@+id/btnConnDemoToggle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:layout_weight="1" android:backgroundTint="#0F766E" android:text="🧪 Bật Mô phỏng OBD2" android:textSize="12sp" />
+                    <Button android:id="@+id/btnConnCustomPid" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:backgroundTint="#334155" android:text="⚙️ PID mở rộng (CVT...)" android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- TAB 2: CỬA SỔ NỔI HUD -->
