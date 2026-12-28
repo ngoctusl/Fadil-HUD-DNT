@@ -3619,8 +3619,42 @@ object LocalVoiceCommandRouter {
                                     }, 2_800L)
                                 }
                             } else {
-                                onLog("⚠️ Không lấy được ID bài từ mạng -> dự phòng mở Zing & kích phát...")
-                                launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
+                                val expandedQ = expandZingSearchQuery(cleanQuery)
+                                val encQ = runCatching { java.net.URLEncoder.encode(expandedQ, "UTF-8") }.getOrDefault(expandedQ)
+                                val allResultsUrl = "https://zingmp3.vn/tim-kiem/tat-ca?q=$encQ"
+                                onLog("🔎 Không có gợi ý nhanh -> mở thẳng trang 'Tất cả kết quả' Zing: '$expandedQ'...")
+                                val allIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(allResultsUrl)).apply {
+                                    setPackage(pkg)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                val okAll = tryStartActivity(launchCtx, allIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
+                                onLog("🚀 Mở trang Tất cả kết quả Zing=$okAll -> tự bấm bài đầu tiên...")
+                                if (okAll) {
+                                    mainHandler.postDelayed({
+                                        val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, expandedQ) == true }.getOrDefault(false)
+                                        if (!tapped) {
+                                            val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                            if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                                        }
+                                    }, 1_800L)
+                                    mainHandler.postDelayed({
+                                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                                        if (!playing) {
+                                            runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, expandedQ) == true }
+                                        } else {
+                                            val returned = if (!prevFgPkg.isNullOrBlank()) {
+                                                val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
+                                                if (prevIntent != null) {
+                                                    prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                                                    runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
+                                                } else false
+                                            } else false
+                                            if (!returned) CarAppLauncher.goHome(appCtx)
+                                            onLog("🔙 Đã thu Zing xuống nền sau khi phát từ Tất cả kết quả.")
+                                        }
+                                    }, 3_600L)
+                                }
                             }
                             logPlayCheckAfter(5_200L, "Cách 1")
                         }
@@ -4007,11 +4041,22 @@ object LocalVoiceCommandRouter {
         val url: String
     )
 
+    private fun expandZingSearchQuery(raw: String): String {
+        var q = raw.trim().replace(Regex("\\s+"), " ")
+        if (q.isBlank()) return ""
+        // Chuẩn hóa chữ viết tắt tiếng Việt phổ biến để Zing tìm đúng tất cả kết quả (vd: "guitar k lời" -> "guitar không lời")
+        q = q.replace(Regex("(?i)(^|\\s)(k|ko|kh|khong)(?=\\s|$)"), "$1không")
+        q = q.replace(Regex("(?i)(^|\\s)(dc|đc)(?=\\s|$)"), "$1được")
+        q = q.replace(Regex("(?i)(^|\\s)vs(?=\\s|$)"), "$1với")
+        q = q.replace(Regex("(?i)(^|\\s)ng(?=\\s|$)"), "$1người")
+        return q.replace(Regex("\\s+"), " ").trim()
+    }
+
     private fun fetchFirstZingSong(query: String): ZingSongMatch? {
-        val q = query.trim()
-        if (q.isBlank()) return null
-        val encoded = runCatching { java.net.URLEncoder.encode(q, "UTF-8") }.getOrNull() ?: return null
-        val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+        val expanded = expandZingSearchQuery(query)
+        if (expanded.isBlank()) return null
+        val encoded = runCatching { java.net.URLEncoder.encode(expanded, "UTF-8") }.getOrNull() ?: return null
+        val client = SharedHttpClient.withTimeouts(3_800L, 3_800L)
         val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
         fun normFold(s: String): String {
@@ -4021,13 +4066,37 @@ object LocalVoiceCommandRouter {
                 .replace(Regex("\\s+"), " ")
                 .trim()
         }
-        val qNorm = normFold(q)
+        val qNorm = normFold(expanded)
         val qTokens = qNorm.split(" ").filter { it.length >= 2 }
+        val preferPlaylist = isGenreOrPlaylistQuery(expanded) ||
+            qNorm.contains("khong loi") || qNorm.contains("guitar") || qNorm.contains("piano")
 
-        // Lớp 1: ac.mp3.zing.vn/complete (lấy 12 kết quả và chấm điểm khớp tên bài + ca sĩ để không lấy nhầm bài lạ)
+        fun scoreCandidate(title: String, artist: String, isPlaylist: Boolean, rankIdx: Int): Int {
+            val tNorm = normFold(title)
+            val aNorm = normFold(artist)
+            val combined = "$tNorm $aNorm".trim()
+            var score = (15 - rankIdx).coerceAtLeast(0)
+            if (qNorm.isNotBlank()) {
+                if (tNorm == qNorm) score += 160
+                else if (tNorm.contains(qNorm)) score += 120
+                if (aNorm == qNorm) score += 150
+                else if (aNorm.contains(qNorm)) score += 110
+                for (tok in qTokens) {
+                    if (tNorm.contains(tok)) score += 18
+                    if (aNorm.contains(tok)) score += 16
+                }
+                if (qTokens.isNotEmpty() && qTokens.all { combined.contains(it) }) {
+                    score += 60
+                }
+            }
+            if (preferPlaylist && isPlaylist) score += 35
+            return score
+        }
+
+        // Lớp 1: ac.mp3.zing.vn/complete lấy CẢ bài hát + album + playlist (tìm theo tất cả kết quả)
         runCatching {
             val req = Request.Builder()
-                .url("https://ac.mp3.zing.vn/complete?type=song&num=12&query=$encoded")
+                .url("https://ac.mp3.zing.vn/complete?type=song,album,playlist&num=12&query=$encoded")
                 .header("User-Agent", ua)
                 .header("Referer", "https://zingmp3.vn/")
                 .get()
@@ -4042,38 +4111,37 @@ object LocalVoiceCommandRouter {
                         var bestScore = Int.MIN_VALUE
                         if (dataArr != null) {
                             for (i in 0 until dataArr.length()) {
-                                val songs = dataArr.optJSONObject(i)?.optJSONArray("song") ?: continue
-                                for (k in 0 until songs.length()) {
-                                    val s = songs.optJSONObject(k) ?: continue
-                                    val id = s.optString("id").trim()
-                                    if (id.isBlank()) continue
-                                    val title = s.optString("name").trim().ifBlank { q }
-                                    val artist = s.optString("artist").trim()
-                                    val tNorm = normFold(title)
-                                    val aNorm = normFold(artist)
-                                    val combined = "$tNorm $aNorm".trim()
-                                    var score = (12 - k) // ưu tiên nhẹ thứ tự gốc của Zing
-                                    if (qNorm.isNotBlank()) {
-                                        if (tNorm == qNorm) score += 160
-                                        else if (tNorm.contains(qNorm)) score += 120
-                                        if (aNorm == qNorm) score += 150
-                                        else if (aNorm.contains(qNorm)) score += 110
-                                        for (tok in qTokens) {
-                                            if (tNorm.contains(tok)) score += 18
-                                            if (aNorm.contains(tok)) score += 16
-                                        }
-                                        if (qTokens.isNotEmpty() && qTokens.all { combined.contains(it) }) {
-                                            score += 60
+                                val item = dataArr.optJSONObject(i) ?: continue
+                                // 1a. Bài hát
+                                val songs = item.optJSONArray("song")
+                                if (songs != null) {
+                                    for (k in 0 until songs.length()) {
+                                        val s = songs.optJSONObject(k) ?: continue
+                                        val id = s.optString("id").trim()
+                                        if (id.isBlank()) continue
+                                        val title = s.optString("name").trim().ifBlank { expanded }
+                                        val artist = s.optString("artist").trim()
+                                        val sc = scoreCandidate(title, artist, isPlaylist = false, rankIdx = k)
+                                        if (sc > bestScore) {
+                                            bestScore = sc
+                                            bestMatch = ZingSongMatch(id, title, artist, "https://zingmp3.vn/bai-hat/-/$id.html")
                                         }
                                     }
-                                    if (score > bestScore) {
-                                        bestScore = score
-                                        bestMatch = ZingSongMatch(
-                                            id = id,
-                                            title = title,
-                                            artist = artist,
-                                            url = "https://zingmp3.vn/bai-hat/-/$id.html"
-                                        )
+                                }
+                                // 1b. Album / Playlist (cực hữu ích cho nhạc không lời, guitar, liên khúc, bolero...)
+                                for (key in listOf("album", "playlist")) {
+                                    val pls = item.optJSONArray(key) ?: continue
+                                    for (k in 0 until pls.length()) {
+                                        val p = pls.optJSONObject(k) ?: continue
+                                        val id = p.optString("id").trim()
+                                        if (id.isBlank()) continue
+                                        val title = p.optString("name").trim().ifBlank { expanded }
+                                        val artist = p.optString("artist").trim()
+                                        val sc = scoreCandidate(title, artist, isPlaylist = true, rankIdx = k)
+                                        if (sc > bestScore) {
+                                            bestScore = sc
+                                            bestMatch = ZingSongMatch(id, title, artist, "https://zingmp3.vn/album/-/$id.html")
+                                        }
                                     }
                                 }
                             }
@@ -4084,10 +4152,10 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // Lớp 2: ac.zingmp3.vn/v1/web/ac-suggestions (dự phòng)
+        // Lớp 2: ac.zingmp3.vn/v1/web/ac-suggestions (lấy cả bài hát type=1 lẫn playlist/album type=3,4)
         runCatching {
             val req = Request.Builder()
-                .url("https://ac.zingmp3.vn/v1/web/ac-suggestions?num=5&query=$encoded")
+                .url("https://ac.zingmp3.vn/v1/web/ac-suggestions?num=12&query=$encoded")
                 .header("User-Agent", ua)
                 .header("Referer", "https://zingmp3.vn/")
                 .get()
@@ -4098,34 +4166,60 @@ object LocalVoiceCommandRouter {
                     if (raw.isNotBlank()) {
                         val dataObj = org.json.JSONObject(raw).optJSONObject("data")
                         val items = dataObj?.optJSONArray("items")
+                        var bestMatch: ZingSongMatch? = null
+                        var bestScore = Int.MIN_VALUE
                         if (items != null) {
                             for (i in 0 until items.length()) {
                                 val block = items.optJSONObject(i) ?: continue
                                 val suggestions = block.optJSONArray("suggestions") ?: continue
                                 for (j in 0 until suggestions.length()) {
                                     val s = suggestions.optJSONObject(j) ?: continue
-                                    if (s.optInt("type", -1) == 1) {
+                                    val type = s.optInt("type", -1)
+                                    if (type == 1 || type == 3 || type == 4) {
                                         val id = s.optString("id").trim()
                                         val link = s.optString("link").trim()
+                                        val isPl = type == 3 || type == 4 || link.contains("/album/") || link.contains("/playlist/")
                                         val finalUrl = when {
                                             link.startsWith("http") -> link
                                             link.startsWith("/") -> "https://zingmp3.vn$link"
+                                            id.isNotBlank() && isPl -> "https://zingmp3.vn/album/-/$id.html"
                                             id.isNotBlank() -> "https://zingmp3.vn/bai-hat/-/$id.html"
                                             else -> ""
                                         }
                                         if (finalUrl.isNotBlank()) {
-                                            val title = s.optString("title").trim().ifBlank { q }
-                                            return ZingSongMatch(
-                                                id = id.ifBlank { "LINK" },
-                                                title = title,
-                                                artist = "",
-                                                url = finalUrl
-                                            )
+                                            val title = s.optString("title").trim().ifBlank { expanded }
+                                            val sc = scoreCandidate(title, "", isPlaylist = isPl, rankIdx = j)
+                                            if (sc > bestScore) {
+                                                bestScore = sc
+                                                bestMatch = ZingSongMatch(id.ifBlank { "LINK" }, title, "", finalUrl)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        if (bestMatch != null) return bestMatch
+                    }
+                }
+            }
+        }
+
+        // Lớp 3: Quét thẳng trang "Tất cả kết quả" của Zing MP3 (tim-kiem/tat-ca) để rút link bài hát/album đầu tiên
+        runCatching {
+            val req = Request.Builder()
+                .url("https://zingmp3.vn/tim-kiem/tat-ca?q=$encoded")
+                .header("User-Agent", ua)
+                .header("Accept-Language", "vi-VN,vi;q=0.9")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val html = resp.body?.string().orEmpty()
+                    val m = Regex("""/(bai-hat|album)/[^"'\s<>]+/([A-Z0-9]{6,12})\.html""").find(html)
+                    if (m != null) {
+                        val path = m.value
+                        val id = m.groupValues[2]
+                        return ZingSongMatch(id, expanded, "", "https://zingmp3.vn$path")
                     }
                 }
             }

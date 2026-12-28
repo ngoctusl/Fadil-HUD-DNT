@@ -2061,6 +2061,14 @@ class OxproAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         val pkg = root.packageName?.toString().orEmpty()
         if (!pkg.equals(targetPkg, ignoreCase = true)) return false
+        // Nếu Zing MP3 đang dừng ở màn hình gợi ý tìm kiếm có nút "Xem tất cả kết quả" -> bấm mở danh sách đầy đủ rồi bấm bài đầu tiên!
+        val seeAllNode = findNodeByTextKeywords(root, listOf("xem tất cả kết quả", "tất cả kết quả", "see all results"))
+        if (seeAllNode != null && seeAllNode.isVisibleToUser && clickNodeOrTapBounds(seeAllNode)) {
+            mainHandler.postDelayed({
+                tryClickPlayInMusicApp(targetPkg, queryHint)
+            }, 1_400L)
+            return true
+        }
         val keywords = listOf("phát tất cả", "phát ngẫu nhiên", "tiếp tục phát", "phát ngay", "nghe ngay", "play all", "play")
         val byText = findNodeByTextKeywords(root, keywords)
         if (byText != null && byText.isVisibleToUser && clickNodeOrTapBounds(byText)) {
