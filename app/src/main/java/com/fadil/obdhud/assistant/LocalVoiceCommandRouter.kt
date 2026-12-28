@@ -3566,8 +3566,12 @@ object LocalVoiceCommandRouter {
             appCtx.packageManager.queryIntentActivities(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg), 0)
                 .mapNotNull { it.activityInfo?.name }
         }.getOrDefault(emptyList())
+        val mbRecvs = runCatching {
+            appCtx.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0)
+                .mapNotNull { it.activityInfo?.name }
+        }.getOrDefault(emptyList())
         onLog("📦 Zing: $pkg (v$zingVer) | Query='${cleanQuery.ifBlank { "(rỗng)" }}'")
-        onLog("🔎 Services=${mbSvcs.ifEmpty { listOf("NONE") }} | SearchActs=${searchActs.ifEmpty { listOf("NONE") }}")
+        onLog("🔎 Services=${mbSvcs.ifEmpty { listOf("NONE") }} | SearchActs=${searchActs.ifEmpty { listOf("NONE") }} | MediaBtnRecvs=${mbRecvs.ifEmpty { listOf("NONE") }}")
 
         fun logPlayCheckAfter(delayMs: Long, tag: String) {
             mainHandler.postDelayed({
@@ -3580,8 +3584,16 @@ object LocalVoiceCommandRouter {
         when (mode) {
             0 -> {
                 val comp = findMediaBrowserService(appCtx, pkg)
-                onLog("Cách 1 (v3.53.52): MediaBrowserService=${comp?.className ?: "KHÔNG CÓ"}")
+                onLog("Cách 1 (v3.55.57): MediaBrowserService=${comp?.className ?: "KHÔNG CÓ"} + kích MediaButtonReceiver nền")
                 tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false, onDiagnostic = onLog)
+                mainHandler.postDelayed({
+                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                    if (!playing) {
+                        val sent = sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                        onLog("🔁 Cách 1 dự phòng sau 3.5s: TargetedMediaButton=$sent")
+                    }
+                }, 3_500L)
                 logPlayCheckAfter(7_000L, "Cách 1")
             }
             1 -> {
@@ -3637,7 +3649,8 @@ object LocalVoiceCommandRouter {
                             }.onFailure { onLog("❌ Lỗi MediaController: ${it.message}") }
                         }
                         override fun onConnectionFailed() {
-                            onLog("❌ Zing từ chối kết nối MediaBrowserService.")
+                            onLog("❌ Zing từ chối kết nối MediaBrowserService -> chuyển gửi MediaButtonReceiver nền.")
+                            sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
                         }
                     }
                     val b = MediaBrowser(appCtx, comp, cb, null)
@@ -3649,9 +3662,10 @@ object LocalVoiceCommandRouter {
             }
             2 -> {
                 val okSession = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
-                onLog("Cách 3 (v3.53.75): MediaSession.play=$okSession -> gửi thêm KEYCODE_MEDIA_PLAY")
-                if (!okSession) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                logPlayCheckAfter(3_000L, "Cách 3")
+                val okTargeted = if (!okSession) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                onLog("Cách 3 (v3.55.57): MediaSession.play=$okSession | TargetedMediaButton=$okTargeted")
+                if (!okSession && !okTargeted) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                logPlayCheckAfter(3_500L, "Cách 3")
             }
             3 -> {
                 val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
@@ -3690,8 +3704,9 @@ object LocalVoiceCommandRouter {
                         tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false, onDiagnostic = onLog)
                         val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) }.getOrDefault(false)
                         val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                        if (!sess) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                        onLog("🎯 Nhịp 1 (1.8s): TapPlay=$tapped | MediaSessionPlay=$sess")
+                        val btn = if (!sess && !tapped) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                        if (!sess && !btn) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                        onLog("🎯 Nhịp 1 (1.8s): TapPlay=$tapped | MediaSessionPlay=$sess | TargetedBtn=$btn")
                     }, 1_800L)
                     mainHandler.postDelayed({
                         if (!isZingPlayingNow()) {
@@ -3728,8 +3743,9 @@ object LocalVoiceCommandRouter {
                         tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false, onDiagnostic = onLog)
                         val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) }.getOrDefault(false)
                         val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                        if (!sess) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
-                        onLog("🎯 Nhịp 1 (2.0s): TapPlay=$tapped | MediaSessionPlay=$sess")
+                        val btn = if (!sess && !tapped) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                        if (!sess && !btn) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
+                        onLog("🎯 Nhịp 1 (2.0s): TapPlay=$tapped | MediaSessionPlay=$sess | TargetedBtn=$btn")
                     }, 2_000L)
                     mainHandler.postDelayed({
                         val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
@@ -3990,6 +4006,47 @@ object LocalVoiceCommandRouter {
 
     private fun tryStartActivity(context: Context, intent: Intent): Boolean {
         return CarAppLauncher.startSafe(context, intent)
+    }
+
+    /**
+     * Gửi trực tiếp broadcast ACTION_MEDIA_BUTTON tới đúng MediaButtonReceiver của gói nhạc (Zing MP3...)
+     * để đánh thức PlayerService chạy nền kể cả khi MediaBrowserService bị từ chối hoặc chưa có MediaSession.
+     */
+    private fun sendTargetedMediaButtonToPackage(
+        context: Context,
+        pkg: String,
+        keyCode: Int,
+        onDiagnostic: ((String) -> Unit)? = null
+    ): Boolean {
+        val receivers = runCatching {
+            context.packageManager.queryBroadcastReceivers(
+                Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0
+            )
+        }.getOrDefault(emptyList())
+        if (receivers.isEmpty()) {
+            onDiagnostic?.invoke("⚠️ Gói $pkg không khai báo MediaButtonReceiver.")
+            return false
+        }
+        val target = receivers.first().activityInfo ?: return false
+        val comp = ComponentName(target.packageName, target.name)
+        val now = android.os.SystemClock.uptimeMillis()
+        val ok = runCatching {
+            val downIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                component = comp
+                setPackage(pkg)
+                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            }
+            val upIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                component = comp
+                setPackage(pkg)
+                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now + 40L, KeyEvent.ACTION_UP, keyCode, 0))
+            }
+            context.sendBroadcast(downIntent)
+            context.sendBroadcast(upIntent)
+            true
+        }.getOrDefault(false)
+        onDiagnostic?.invoke("📡 Gửi MediaButton(${keyCode}) -> ${target.name}: $ok")
+        return ok
     }
 
     private fun sendMediaKey(context: Context, keyCode: Int) {

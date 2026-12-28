@@ -245,14 +245,10 @@ class TtsAlertEngine(
     private var lastGpsDownhillWarnMs = 0L
     private var steepDownhillStartMs = 0L
     private var lastSteepDownhillWarnMs = 0L
-    private var engineBrakeSteepStartMs = 0L
-    private var lastEngineBrakePraiseMs = 0L
-    private var longUphillClimbStartMs = 0L
-    private var longUphillClimbQualified = false
-    private var lastUphillPraiseMs = 0L
-    private var longDownhillSafeStartMs = 0L
-    private var longDownhillSafeQualified = false
-    private var lastDownhillSafePraiseMs = 0L
+    private var prevSlopeForDownhill = 0.0
+    private var longPassStartMs = 0L
+    private var longPassQualified = false
+    private var lastMountainPraiseMs = 0L
     private var lastImuCoachMs = 0L
     private var lastHeadUnitOverheatMs = 0L
     private var lastLowFuelWarnMs = 0L
@@ -1187,96 +1183,76 @@ class TtsAlertEngine(
         }
 
         // 12. Trí tuệ Offline màn OXPRO (chạy mượt cả khi CHƯA cắm OBD2 Vgate):
-        // 12A. Cảnh báo đổ dốc đa tầng bằng GPS (dốc dài <= -6%, dốc rất gắt <= -10%, dốc quá gắt <= -13%)
+        // 12A. Cảnh báo đổ dốc tinh gọn, hạn chế nói thừa và CHẶN báo trễ khi dốc đang thoải dần/sắp hết
         val isEngineBrakingInL = !data.isOxproStandalone && (rpm != null && rpm >= 2400 && (data.throttlePct ?: 100.0) <= 18.0)
         val notEngineBrakingInL = data.isOxproStandalone || (!data.isLongDownhillD && !isEngineBrakingInL)
+        // Chỉ phát giọng nói nếu dốc đang duy trì hoặc gắt thêm (KHÔNG đang giảm độ dốc nhanh về 0%)
+        val slopeStillHoldingOrSteepening = slopeNow <= prevSlopeForDownhill + 1.2
+        val lastAnyDownhillMs = maxOf(lastDownhillSpokenMs, lastGpsDownhillWarnMs, lastSteepDownhillWarnMs)
 
-        // Tầng 2 & 3: Dốc rất gắt (<= -10%, >= 15 km/h, xác nhận 8s) & Dốc quá gắt (<= -13%, >= 12 km/h, xác nhận 5s)
+        // Tầng gắt (<= -10%, >= 15 km/h, xác nhận nhanh 4s) & quá gắt (<= -13%, >= 12 km/h, xác nhận nhanh 3s)
         val isExtremeDownhill = slopeNow <= -13.0 && speed >= 12
         val isVerySteepDownhill = slopeNow <= -10.0 && speed >= 15
         if (prefs.downhillAlertEnabled && notEngineBrakingInL && (isExtremeDownhill || isVerySteepDownhill)) {
             if (steepDownhillStartMs == 0L) steepDownhillStartMs = now
-            val confirmMs = if (isExtremeDownhill) 5_000L else 8_000L
-            val warnCooldown = if (isExtremeDownhill) 120_000L else 150_000L
+            val confirmMs = if (isExtremeDownhill) 3_000L else 4_000L
+            val warnCooldown = if (isExtremeDownhill) 180_000L else 300_000L
             if (now - steepDownhillStartMs >= confirmMs) {
                 if (isExtremeDownhill) {
                     overallLevel = AlertLevel.DANGER
-                    activeMessages.add(String.format(Locale.US, "Dốc quá gắt %.1f%% (Về số L ngay)", slopeNow))
+                    activeMessages.add(String.format(Locale.US, "Dốc quá gắt %.1f%% (Về số L)", slopeNow))
                 } else {
                     if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
-                    activeMessages.add(String.format(Locale.US, "Dốc rất gắt %.1f%% (Về số L)", slopeNow))
+                    activeMessages.add(String.format(Locale.US, "Dốc gắt %.1f%% (Về số L)", slopeNow))
                 }
-                if (now - lastSteepDownhillWarnMs >= warnCooldown) {
+                if (slopeStillHoldingOrSteepening && now - lastAnyDownhillMs >= warnCooldown) {
                     val pctInt = kotlin.math.abs(slopeNow).toInt()
                     if (isExtremeDownhill) {
-                        speak("${activeOwnerName()} ơi dốc phía trước quá gắt hơn $pctInt phần trăm đấy! Về số L ghìm máy ngay, rà phanh ngắt quãng và giữ chắc tay lái nhé!", urgent = true)
+                        speak("${activeOwnerName()} ơi dốc quá gắt hơn $pctInt phần trăm, về số L ghìm máy ngay nhé!", urgent = true)
                     } else {
-                        speak("${activeOwnerName()} ơi đoạn này dốc khá gắt khoảng $pctInt phần trăm rồi, về số L ghìm máy sớm và rà phanh ngắt quãng cho đỡ nóng má phanh nhé!")
+                        speak("${activeOwnerName()} ơi dốc gắt khoảng $pctInt phần trăm, về số L ghìm máy cho đỡ nóng phanh nhé!")
                     }
                     lastSteepDownhillWarnMs = now
                     lastGpsDownhillWarnMs = now
+                    lastDownhillSpokenMs = now
                 }
             }
         } else {
             steepDownhillStartMs = 0L
         }
 
-        // Tầng 1: Đổ dốc dài (<= -6%, 35..70 km/h, 20s)
-        if (prefs.downhillAlertEnabled && notEngineBrakingInL && !isVerySteepDownhill && slopeNow <= -6.0 && speed in 35..70) {
+        // Tầng đổ dốc dài vừa (<= -7.5%, 35..70 km/h, xác nhận 10s, khóa lặp chung 5 phút)
+        if (prefs.downhillAlertEnabled && notEngineBrakingInL && !isVerySteepDownhill && slopeNow <= -7.5 && speed in 35..70) {
             if (gpsDownhillStartMs == 0L) gpsDownhillStartMs = now
-            if (now - gpsDownhillStartMs >= 20_000L) {
+            if (now - gpsDownhillStartMs >= 10_000L) {
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                 activeMessages.add(String.format(Locale.US, "Đổ dốc %.1f%% (Về số L)", slopeNow))
-                if (now - lastGpsDownhillWarnMs >= 180_000L) {
+                if (slopeStillHoldingOrSteepening && now - lastAnyDownhillMs >= 300_000L) {
                     val pctInt = kotlin.math.abs(slopeNow).toInt()
-                    speak("${activeOwnerName()} ơi đoạn này đổ dốc dài khoảng $pctInt phần trăm đấy, giữ khoảng cách với xe trước và về số L ghìm máy cho đỡ nóng phanh nhé!")
+                    speak("${activeOwnerName()} ơi đoạn này đổ dốc khoảng $pctInt phần trăm, về số L ghìm máy cho êm phanh nhé!")
                     lastGpsDownhillWarnMs = now
+                    lastDownhillSpokenMs = now
                 }
             }
         } else {
             gpsDownhillStartMs = 0L
         }
 
-        // 12A-Bonus: Mốc động viên nhẹ khi đi đèo dốc (chống lặp dài 15-25 phút)
-        if (prefs.downhillAlertEnabled && isEngineBrakingInL && slopeNow <= -10.0 && speed >= 12) {
-            if (engineBrakeSteepStartMs == 0L) engineBrakeSteepStartMs = now
-            if (now - engineBrakeSteepStartMs >= 12_000L && now - lastEngineBrakePraiseMs >= 900_000L && overallLevel == AlertLevel.NORMAL) {
-                speak("${activeOwnerName()} đang về số L đổ dốc gắt chuẩn bài lắm rồi, cứ giữ đều tốc độ và chú ý góc cua nhé!")
-                lastEngineBrakePraiseMs = now
+        // 1 mốc động viên duy nhất, tiết chế: chỉ khen khi vừa vượt trọn con đèo thực sự dài (>= 90s liên tục |slope| >= 6%, khóa lặp 30 phút)
+        if (kotlin.math.abs(slopeNow) >= 6.0 && speed >= 15) {
+            if (longPassStartMs == 0L) longPassStartMs = now
+            if (now - longPassStartMs >= 90_000L) longPassQualified = true
+        } else if (kotlin.math.abs(slopeNow) < 2.2 && speed >= 15) {
+            if (longPassQualified && overallLevel == AlertLevel.NORMAL && now - lastMountainPraiseMs >= 1_800_000L) {
+                speak("${activeOwnerName()} vừa qua trọn đoạn đèo dài rất êm và an toàn rồi, tiếp tục giữ phong độ nhé!")
+                lastMountainPraiseMs = now
             }
-        } else {
-            engineBrakeSteepStartMs = 0L
+            longPassStartMs = 0L
+            longPassQualified = false
+        } else if (kotlin.math.abs(slopeNow) < 3.5) {
+            longPassStartMs = 0L
         }
-
-        // Động viên sau khi vừa leo xong con dốc dài (>= +6% liên tục >= 45s rồi lên đường bằng)
-        if (slopeNow >= 6.0 && speed >= 12) {
-            if (longUphillClimbStartMs == 0L) longUphillClimbStartMs = now
-            if (now - longUphillClimbStartMs >= 45_000L) longUphillClimbQualified = true
-        } else if (kotlin.math.abs(slopeNow) < 2.5 && speed >= 15) {
-            if (longUphillClimbQualified && overallLevel == AlertLevel.NORMAL && now - lastUphillPraiseMs >= 1_200_000L) {
-                speak("${activeOwnerName()} vừa leo qua con dốc dài khá mượt rồi, giữ nhẹ ga cho máy thở đều một chút nhé!")
-                lastUphillPraiseMs = now
-            }
-            longUphillClimbStartMs = 0L
-            longUphillClimbQualified = false
-        } else if (slopeNow < 3.0) {
-            longUphillClimbStartMs = 0L
-        }
-
-        // Động viên sau khi đổ đèo dài an toàn (<= -6% liên tục >= 45s rồi xuống đường bằng)
-        if (slopeNow <= -6.0 && speed >= 15) {
-            if (longDownhillSafeStartMs == 0L) longDownhillSafeStartMs = now
-            if (now - longDownhillSafeStartMs >= 45_000L) longDownhillSafeQualified = true
-        } else if (slopeNow > -2.5 && speed >= 15) {
-            if (longDownhillSafeQualified && overallLevel == AlertLevel.NORMAL && now - lastDownhillSafePraiseMs >= 1_500_000L) {
-                speak("Đoạn đổ đèo vừa rồi ${activeOwnerName()} chạy êm và an toàn lắm rồi, tiếp tục giữ phong độ nhé!")
-                lastDownhillSafePraiseMs = now
-            }
-            longDownhillSafeStartMs = 0L
-            longDownhillSafeQualified = false
-        } else if (slopeNow > -3.5) {
-            longDownhillSafeStartMs = 0L
-        }
+        prevSlopeForDownhill = slopeNow
 
         // 12B. Huấn luyện lái êm bằng gia tốc kế IMU (bỏ qua khi vừa qua đường xóc/ổ gà 5 giây gần nhất)
         val recentRoughRoad = data.roughRoadEventMs > 0L && (now - data.roughRoadEventMs) <= 5_000L
