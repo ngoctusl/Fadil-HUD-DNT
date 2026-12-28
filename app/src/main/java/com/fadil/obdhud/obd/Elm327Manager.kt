@@ -406,7 +406,7 @@ class Elm327Manager(
         }
     }
 
-    private fun saveObdCapabilityMatrix(t: ObdTelemetry, customCfg: CustomPidConfig) {
+    private fun saveObdCapabilityMatrix(t: TelemetryData, customCfg: CustomPidConfig) {
         val autoLines = mutableListOf<String>()
         val manualLines = mutableListOf<String>()
 
@@ -460,18 +460,11 @@ class Elm327Manager(
 
         val ts = java.text.SimpleDateFormat("HH:mm dd/MM", java.util.Locale.getDefault()).format(java.util.Date())
         val sb = StringBuilder()
-        sb.append("Cập nhật lần cuối: ").append(ts).append("
-
-")
-        sb.append("✅ TỰ ĐỘNG GIÁM SÁT & NHẮC NHỞ QUA OBD2:
-")
-        autoLines.forEach { sb.append(it).append("
-") }
-        sb.append("
-🛠️ KHÔNG CÓ QUA OBD2 (CẦN KIỂM TRA THỦ CÔNG):
-")
-        manualLines.forEach { sb.append(it).append("
-") }
+        sb.append("Cập nhật lần cuối: ").append(ts).append("\n\n")
+        sb.append("✅ TỰ ĐỘNG GIÁM SÁT & NHẮC NHỞ QUA OBD2:\n")
+        autoLines.forEach { sb.append(it).append("\n") }
+        sb.append("\n🛠️ KHÔNG CÓ QUA OBD2 (CẦN KIỂM TRA THỦ CÔNG):\n")
+        manualLines.forEach { sb.append(it).append("\n") }
         prefs.obdCapabilityMatrix = sb.toString().trim()
     }
 
