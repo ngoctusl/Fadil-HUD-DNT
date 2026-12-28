@@ -110,7 +110,7 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (Thông minh): Phát nền trước -> ngủ nguội mới đánh thức rồi thu nền",
+        "Cách 1 (✅ ĐÃ KHÓA CHUẨN OXPRO): Tra link bài hát Zing -> tự phát -> tự thu nền 2.8s",
         "Cách 2 (Chớp 2.5s): Đánh thức nhanh Zing + bấm Play -> thu nền ngay",
         "Cách 3 (Thuần nền): MediaSession + MediaButton (khi Zing đang mở nền)",
         "Cách 4 (Chuẩn OXPRO): Đánh thức Zing -> bấm Play -> thu về màn cũ",

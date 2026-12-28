@@ -3494,10 +3494,9 @@ object LocalVoiceCommandRouter {
         val cleanQuery = normalizeMusicSearchQuery(query)
         val isZing = pkg.contains("zing", ignoreCase = true)
 
-        // Riêng Zing MP3: đi thẳng qua engine đã xác thực trên đầu OXPRO (MediaSession + MediaButtonReceiver nền -> đánh thức nhanh nếu ngủ nguội)
+        // Riêng Zing MP3: KHÓA CỨNG Cách 1 (v3.55.69 đã xác thực trên OXPRO: tra link bài hát trực tiếp -> tự phát -> tự thu nền)
         if (isZing) {
-            val zingMode = runCatching { PrefsManager(context).zingPlayMode }.getOrDefault(0)
-            testZingModeFromLab(context, zingMode, cleanQuery) { }
+            testZingModeFromLab(context, 0, cleanQuery) { }
             return true
         }
 
@@ -3597,7 +3596,7 @@ object LocalVoiceCommandRouter {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                                 }
                                 val ok = tryStartActivity(launchCtx, dl)
-                                onLog("🚀 Mở link bài trực tiếp vào Zing=$ok -> tự thu nền sau 3.4s...")
+                                onLog("🚀 Mở link bài trực tiếp vào Zing=$ok -> tự thu nền sau 2.8s...")
                                 if (ok) {
                                     mainHandler.postDelayed({
                                         val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
@@ -3617,7 +3616,7 @@ object LocalVoiceCommandRouter {
                                         } else false
                                         if (!returned) CarAppLauncher.goHome(appCtx)
                                         onLog("🔙 Đã thu Zing xuống nền.")
-                                    }, 3_400L)
+                                    }, 2_800L)
                                 }
                             } else {
                                 onLog("⚠️ Không lấy được ID bài từ mạng -> dự phòng mở Zing & kích phát...")
@@ -4015,10 +4014,20 @@ object LocalVoiceCommandRouter {
         val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
         val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-        // Lớp 1: ac.mp3.zing.vn/complete (cực nhanh, không cần chữ ký)
+        fun normFold(s: String): String {
+            val nfd = java.text.Normalizer.normalize(s.lowercase(Locale.ROOT).replace('đ', 'd'), java.text.Normalizer.Form.NFD)
+            return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+        val qNorm = normFold(q)
+        val qTokens = qNorm.split(" ").filter { it.length >= 2 }
+
+        // Lớp 1: ac.mp3.zing.vn/complete (lấy 12 kết quả và chấm điểm khớp tên bài + ca sĩ để không lấy nhầm bài lạ)
         runCatching {
             val req = Request.Builder()
-                .url("https://ac.mp3.zing.vn/complete?type=song&num=5&query=$encoded")
+                .url("https://ac.mp3.zing.vn/complete?type=song&num=12&query=$encoded")
                 .header("User-Agent", ua)
                 .header("Referer", "https://zingmp3.vn/")
                 .get()
@@ -4029,16 +4038,37 @@ object LocalVoiceCommandRouter {
                     if (raw.isNotBlank()) {
                         val rootObj = org.json.JSONObject(raw)
                         val dataArr = rootObj.optJSONArray("data")
+                        var bestMatch: ZingSongMatch? = null
+                        var bestScore = Int.MIN_VALUE
                         if (dataArr != null) {
                             for (i in 0 until dataArr.length()) {
                                 val songs = dataArr.optJSONObject(i)?.optJSONArray("song") ?: continue
-                                if (songs.length() > 0) {
-                                    val s = songs.optJSONObject(0) ?: continue
+                                for (k in 0 until songs.length()) {
+                                    val s = songs.optJSONObject(k) ?: continue
                                     val id = s.optString("id").trim()
-                                    if (id.isNotBlank()) {
-                                        val title = s.optString("name").trim().ifBlank { q }
-                                        val artist = s.optString("artist").trim()
-                                        return ZingSongMatch(
+                                    if (id.isBlank()) continue
+                                    val title = s.optString("name").trim().ifBlank { q }
+                                    val artist = s.optString("artist").trim()
+                                    val tNorm = normFold(title)
+                                    val aNorm = normFold(artist)
+                                    val combined = "$tNorm $aNorm".trim()
+                                    var score = (12 - k) // ưu tiên nhẹ thứ tự gốc của Zing
+                                    if (qNorm.isNotBlank()) {
+                                        if (tNorm == qNorm) score += 160
+                                        else if (tNorm.contains(qNorm)) score += 120
+                                        if (aNorm == qNorm) score += 150
+                                        else if (aNorm.contains(qNorm)) score += 110
+                                        for (tok in qTokens) {
+                                            if (tNorm.contains(tok)) score += 18
+                                            if (aNorm.contains(tok)) score += 16
+                                        }
+                                        if (qTokens.isNotEmpty() && qTokens.all { combined.contains(it) }) {
+                                            score += 60
+                                        }
+                                    }
+                                    if (score > bestScore) {
+                                        bestScore = score
+                                        bestMatch = ZingSongMatch(
                                             id = id,
                                             title = title,
                                             artist = artist,
@@ -4048,6 +4078,7 @@ object LocalVoiceCommandRouter {
                                 }
                             }
                         }
+                        if (bestMatch != null) return bestMatch
                     }
                 }
             }
