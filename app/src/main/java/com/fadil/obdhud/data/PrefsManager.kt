@@ -918,6 +918,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_WIDGET_SCALE_PERCENT, 100).coerceIn(60, 160)
         set(value) = prefs.edit().putInt(KEY_WIDGET_SCALE_PERCENT, value.coerceIn(60, 160)).apply()
 
+
+    var labLogHistory: String
+        get() = prefs.getString(KEY_LAB_LOG_HISTORY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAB_LOG_HISTORY, value).apply()
+
     companion object {
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
@@ -1087,6 +1092,8 @@ class PrefsManager(context: Context) {
         private const val KEY_LAB_PREFER_GOOGLE_MAPS = "lab_prefer_google_maps"
         private const val KEY_LAB_BYPASS_VOICE_GATES = "lab_bypass_voice_gates"
         private const val KEY_WIDGET_SCALE_PERCENT = "widget_scale_percent"
+        private const val KEY_LAB_LOG_HISTORY = "lab_log_history"
+
 
 
 

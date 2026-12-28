@@ -843,6 +843,9 @@ class ObdForegroundService : Service() {
                 edgeLedController.refreshPreferences()
                 edgeLedController.triggerWelcomeSweep()
             }
+            ACTION_REFRESH_OVERLAY -> {
+                overlayController.refreshPreferences()
+            }
             ACTION_REFRESH_PREFS -> {
                 overlayController.refreshPreferences()
                 edgeLedController.refreshPreferences()
@@ -1353,6 +1356,7 @@ class ObdForegroundService : Service() {
         const val ACTION_STOP = "com.fadil.obdhud.ACTION_STOP"
         const val ACTION_TOGGLE_OVERLAY = "com.fadil.obdhud.ACTION_TOGGLE_OVERLAY"
         const val ACTION_SHOW_OVERLAY = "com.fadil.obdhud.ACTION_SHOW_OVERLAY"
+        const val ACTION_REFRESH_OVERLAY = "com.fadil.obdhud.ACTION_REFRESH_OVERLAY"
         const val ACTION_REFRESH_PREFS = "com.fadil.obdhud.ACTION_REFRESH_PREFS"
         const val ACTION_RECONNECT = "com.fadil.obdhud.ACTION_RECONNECT"
         const val ACTION_RELOAD_VOICE_MODELS = "com.fadil.obdhud.ACTION_RELOAD_VOICE_MODELS"

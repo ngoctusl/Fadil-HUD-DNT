@@ -179,6 +179,9 @@ class AlwaysOnVoiceWatcher(
         scope.launch(Dispatchers.IO) {
             sileroVad.init()
             gtcrnEnhancer.init()
+            if (prefs.labEnableDpdfNet) {
+                dpdfNetEnhancer.init()
+            }
             camPlus.init()
             zipformerAsr.init()
         }
@@ -210,6 +213,7 @@ class AlwaysOnVoiceWatcher(
         } else {
             runCatching { sileroVad.close() }
             runCatching { gtcrnEnhancer.close() }
+            runCatching { dpdfNetEnhancer.close() }
             runCatching { camPlus.close() }
             runCatching { zipformerAsr.close() }
         }
@@ -271,6 +275,7 @@ class AlwaysOnVoiceWatcher(
         var maxSileroProbInUtterance = 0f
         var idleVadFrames = 0
         var audioSourceIdx = 0
+        var activeAudioSourceOverride = prefs.micAudioSourceOverride
 
         fun releaseRecorder() {
             runCatching { aec?.release() }
@@ -332,6 +337,16 @@ class AlwaysOnVoiceWatcher(
                     reportMicState(pausedState)
                     delay(160L)
                     continue
+                }
+
+                val desiredSrcOverride = prefs.micAudioSourceOverride
+                if (desiredSrcOverride != activeAudioSourceOverride) {
+                    activeAudioSourceOverride = desiredSrcOverride
+                    audioSourceIdx = 0
+                    if (recorder != null) {
+                        releaseRecorder()
+                        resetCapture()
+                    }
                 }
 
                 if (recorder == null) {

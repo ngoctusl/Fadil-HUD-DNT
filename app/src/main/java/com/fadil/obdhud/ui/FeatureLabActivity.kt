@@ -45,6 +45,12 @@ class FeatureLabActivity : AppCompatActivity() {
     private val logLines = mutableListOf<String>()
     private val ratings = linkedMapOf<String, String>()
     private var isMicTesting = false
+    private var isBindingUi = false
+    private val overlayRefreshRunnable = Runnable {
+        runCatching {
+            startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_OVERLAY))
+        }
+    }
 
     private val zingModeLabels = listOf(
         "Cách 1 (v3.53.52): MediaBrowserService chạy nền thuần",
@@ -75,6 +81,11 @@ class FeatureLabActivity : AppCompatActivity() {
         prefs = PrefsManager(this)
 
         loadSavedRatings()
+        val savedLogs = prefs.labLogHistory.trim()
+        if (savedLogs.isNotBlank()) {
+            logLines.clear()
+            logLines.addAll(savedLogs.lines().takeLast(80))
+        }
         bindInitialState()
         bindListeners()
         VoiceConversationCoordinator.onDropLogged = { reason, spoken ->
@@ -83,8 +94,23 @@ class FeatureLabActivity : AppCompatActivity() {
         appendLog("Mở Lab Test (v${BuildConfig.VERSION_NAME}). Zing=${zingModeLabels.getOrElse(prefs.zingPlayMode) { "?" }} | Mic=${micPresetLabels.getOrElse(prefs.micPresetMode) { "?" }}")
     }
 
+    override fun onResume() {
+        super.onResume()
+        val savedLogs = prefs.labLogHistory.trim()
+        if (savedLogs.isNotBlank()) {
+            val latest = savedLogs.lines().takeLast(80)
+            if (latest != logLines) {
+                logLines.clear()
+                logLines.addAll(latest)
+                binding.tvLabLog.text = logLines.joinToString("\n")
+                binding.svLabLog.post { binding.svLabLog.fullScroll(android.view.View.FOCUS_DOWN) }
+            }
+        }
+    }
+
     override fun onDestroy() {
         VoiceConversationCoordinator.onDropLogged = null
+        mainHandler.removeCallbacksAndMessages(null)
         stopLiveMicTest()
         super.onDestroy()
     }
@@ -107,6 +133,8 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private fun bindInitialState() {
+        isBindingUi = true
+        try {
         when (prefs.zingPlayMode) {
             0 -> binding.rbZingMode0.isChecked = true
             1 -> binding.rbZingMode1.isChecked = true
@@ -164,6 +192,9 @@ class FeatureLabActivity : AppCompatActivity() {
         val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
         binding.sbLabWidgetScale.progress = wScale - 60
         binding.tvLabWidgetScale.text = "Kích cỡ Widget: $wScale%"
+        } finally {
+            isBindingUi = false
+        }
     }
 
     private fun bindListeners() {
@@ -188,15 +219,18 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.labPreferGoogleMaps = false
             prefs.labBypassVoiceGates = false
             prefs.widgetScalePercent = 100
-            refreshOverlayLive()
+            refreshServicePrefsLive()
             ratings.clear()
             saveRatings()
+            logLines.clear()
+            prefs.labLogHistory = ""
             bindInitialState()
             appendLog("🔄 Đã đặt lại toàn bộ về chuẩn gốc (Zing v3.53.52 + Mic v3.55.10, tắt lọc nặng).")
             Toast.makeText(this, "Đã reset về chuẩn v3.55.41", Toast.LENGTH_SHORT).show()
         }
 
         binding.rgZingMode.setOnCheckedChangeListener { _, checkedId ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             val mode = when (checkedId) {
                 binding.rbZingMode0.id -> 0
                 binding.rbZingMode1.id -> 1
@@ -213,8 +247,15 @@ class FeatureLabActivity : AppCompatActivity() {
             val mode = prefs.zingPlayMode
             val query = binding.etLabZingQuery.text?.toString()?.trim().orEmpty()
             appendLog("▶ Đang thử [${zingModeLabels[mode]}] với bài: '${query.ifBlank { "(bất kỳ)" }}'...")
-            LocalVoiceCommandRouter.testZingModeFromLab(this, mode, query) { msg ->
-                mainHandler.post { appendLog("   $msg") }
+            val appCtx = applicationContext
+            LocalVoiceCommandRouter.testZingModeFromLab(appCtx, mode, query) { msg ->
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        appendLog("   $msg")
+                    } else {
+                        appendLogPersistedOnly(appCtx, "   $msg")
+                    }
+                }
             }
         }
 
@@ -235,6 +276,7 @@ class FeatureLabActivity : AppCompatActivity() {
         }
 
         binding.rgMicPreset.setOnCheckedChangeListener { _, checkedId ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             val preset = when (checkedId) {
                 binding.rbMicPreset0.id -> 0
                 binding.rbMicPreset1.id -> 1
@@ -247,6 +289,7 @@ class FeatureLabActivity : AppCompatActivity() {
         }
 
         binding.rgMicSource.setOnCheckedChangeListener { _, checkedId ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             val src = when (checkedId) {
                 binding.rbMicSrc0.id -> 0
                 binding.rbMicSrc1.id -> 1
@@ -283,36 +326,45 @@ class FeatureLabActivity : AppCompatActivity() {
         })
 
         binding.cbLabAlwaysOn.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.alwaysOnVoiceEnabled = checked
+            refreshServicePrefsLive()
             appendLog("🎙️ Nghe rảnh tay -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
         binding.cbLabBargeIn.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.bargeInPriorityListenEnabled = checked
             appendLog("🗣️ Ngắt lời (Barge-In) -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
         binding.cbLabDpdfNet.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.labEnableDpdfNet = checked
+            if (checked) refreshServicePrefsLive()
             appendLog("🧠 Lọc AI DPDFNet -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
         binding.cbLabCarMicDsp.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.labEnableCarMicDsp = checked
             appendLog("🎛️ Tiền xử lý DSP/AGC2 -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
         binding.cbLabTwoChAec.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.twoChannelMusicAecEnabled = checked
             appendLog("🎧 Khử vọng nhạc 2 kênh (AEC) -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
         binding.cbLabReplyDuringMusic.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.replyWhileMusicPlayingEnabled = checked
             appendLog("🎶 Trả lời khi đang phát nhạc -> ${if (checked) "BẬT" else "TẮT"}")
         }
 
         binding.cbLabTtsDuck.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.ttsDuckMusicEnabled = checked
             appendLog("🔉 Hạ nhạc khi TTS -> ${if (checked) "BẬT (${prefs.ttsDuckMusicPercent}%)" else "TẮT"}")
         }
@@ -329,6 +381,7 @@ class FeatureLabActivity : AppCompatActivity() {
         })
 
         binding.cbLabVoiceDuck.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.voiceDuckMusicEnabled = checked
             appendLog("🔉 Hạ nhạc khi Mic nghe -> ${if (checked) "BẬT (${prefs.voiceDuckMusicPercent}%)" else "TẮT"}")
         }
@@ -345,6 +398,7 @@ class FeatureLabActivity : AppCompatActivity() {
         })
 
         binding.rgNavApp.setOnCheckedChangeListener { _, checkedId ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             val preferGoogle = checkedId == binding.rbNavGoogle.id
             prefs.labPreferGoogleMaps = preferGoogle
             appendLog("🗺️ Bản đồ ưu tiên -> ${if (preferGoogle) "Google Maps" else "Vietmap Live"}")
@@ -355,6 +409,7 @@ class FeatureLabActivity : AppCompatActivity() {
             val curIdx = all.indexOf(prefs.ttsVoicePreset).coerceAtLeast(0)
             val next = all[(curIdx + 1) % all.size]
             prefs.ttsVoicePreset = next
+            refreshServicePrefsLive()
             binding.tvLabTtsPreset.text = "Giọng đọc TTS: ${next.name}"
             appendLog("🗣️ Đổi giọng đọc TTS -> ${next.name}")
         }
@@ -411,6 +466,7 @@ class FeatureLabActivity : AppCompatActivity() {
         }
 
         binding.cbLabBypassGates.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
             prefs.labBypassVoiceGates = checked
             appendLog("⚡ Bỏ qua cổng chặn giọng nói -> ${if (checked) "BẬT (nghe là xử lý ngay)" else "TẮT (chuẩn)"}")
         }
@@ -460,6 +516,11 @@ class FeatureLabActivity : AppCompatActivity() {
 
 
     private fun refreshOverlayLive() {
+        mainHandler.removeCallbacks(overlayRefreshRunnable)
+        mainHandler.postDelayed(overlayRefreshRunnable, 80L)
+    }
+
+    private fun refreshServicePrefsLive() {
         runCatching {
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_REFRESH_PREFS))
         }
@@ -541,11 +602,24 @@ class FeatureLabActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    private fun appendLogPersistedOnly(appCtx: Context, msg: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val p = PrefsManager(appCtx)
+        val cur = p.labLogHistory.trim().lines().filter { it.isNotBlank() }.toMutableList()
+        cur.add("[$time] $msg")
+        while (cur.size > 80) cur.removeAt(0)
+        p.labLogHistory = cur.joinToString("\n")
+    }
+
     private fun appendLog(msg: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         logLines.add("[$time] $msg")
-        if (logLines.size > 80) logLines.removeAt(0)
-        binding.tvLabLog.text = logLines.joinToString("\n")
-        binding.svLabLog.post { binding.svLabLog.fullScroll(android.view.View.FOCUS_DOWN) }
+        while (logLines.size > 80) logLines.removeAt(0)
+        val joined = logLines.joinToString("\n")
+        prefs.labLogHistory = joined
+        if (!isFinishing && !isDestroyed) {
+            binding.tvLabLog.text = joined
+            binding.svLabLog.post { binding.svLabLog.fullScroll(android.view.View.FOCUS_DOWN) }
+        }
     }
 }

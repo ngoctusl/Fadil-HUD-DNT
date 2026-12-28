@@ -466,6 +466,7 @@ class VoiceConversationCoordinator(
         // === XỬ LÝ KHI KHÔNG ĐANG PHÁT TTS ===
         // Lọc bỏ triệt để tiếng ồn/từ đệm vô nghĩa (chỉ hỏi lại nếu chủ xe chủ động gọi rõ tên xe mà phần sau bị nhiễu)
         if (!hasWake && isNoiseOrMeaninglessFragment(cleanedText)) {
+            recordDrop("Tiếng ồn/từ đệm ngắn không có từ khóa", spoken)
             return false
         }
         val isRecognizedOwnerOrSingleDriver = (effectiveProfile?.isOwner == true) || (owner == null)
@@ -476,10 +477,12 @@ class VoiceConversationCoordinator(
         val allowOpenHandsFree = !prefs.wakeWordOnlyMode && isMeaningfulSentence(cleanedText) &&
             (isRecognizedOwnerOrSingleDriver || !prefs.onlyReplyNamedVoices || effectiveProfile?.isNamed == true)
         if (!hasWake && !inFollowUpWindow && !allowOpenHandsFree && isGarbledFragment(cleanedText)) {
+            recordDrop("Câu bị vỡ chữ/nhiễu (garbled)", spoken)
             return false
         }
         val dispatchNorm = foldVi(cleanedText)
         if (dispatchNorm.isNotBlank() && dispatchNorm == lastDispatchedUtteranceNorm && (now - lastDispatchedUtteranceMs) < 2_200L) {
+            recordDrop("Trùng câu vừa xử lý (<2.2s)", spoken)
             return false
         }
         lastDispatchedUtteranceNorm = dispatchNorm

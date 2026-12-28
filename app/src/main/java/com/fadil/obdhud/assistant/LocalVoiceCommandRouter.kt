@@ -3335,7 +3335,8 @@ object LocalVoiceCommandRouter {
         context: Context,
         pkg: String,
         cleanQuery: String,
-        allowFallbackToYouTube: Boolean
+        allowFallbackToYouTube: Boolean,
+        onDiagnostic: ((String) -> Unit)? = null
     ): Boolean {
         val component = findMediaBrowserService(context, pkg) ?: return false
         val appCtx = context.applicationContext
@@ -3355,6 +3356,7 @@ object LocalVoiceCommandRouter {
                 if (reqGen != musicRequestGen.get()) return@Runnable
                 if (!handled) {
                     handled = true
+                    onDiagnostic?.invoke("⏱️ Hết thời gian kết nối MediaBrowserService (timeout).")
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
                     fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
@@ -3369,6 +3371,7 @@ object LocalVoiceCommandRouter {
                     handled = true
                     mainHandler.removeCallbacks(timeoutRunnable)
                     val browser = browserRef ?: return
+                    onDiagnostic?.invoke("✅ Đã kết nối MediaBrowserService (root='${runCatching { browser.root }.getOrNull().orEmpty()}').")
                     runCatching {
                         val controller = MediaController(appCtx, browser.sessionToken)
                         activeMediaController = controller
@@ -3404,7 +3407,10 @@ object LocalVoiceCommandRouter {
                         // Chờ đủ 6.5s cho Zing MP3 tải & đệm nhạc qua 4G; nếu đang phát thì GIỮ kết nối để không bị Android tắt dịch vụ nền
                         mainHandler.postDelayed({
                             if (reqGen != musicRequestGen.get()) return@postDelayed
-                            val state = runCatching { controller.playbackState?.state }.getOrNull()
+                            val pbState = runCatching { controller.playbackState }.getOrNull()
+                            val state = pbState?.state
+                            val errMsg = pbState?.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                            onDiagnostic?.invoke("🎛️ PlaybackState=${state ?: "null"}${if (errMsg != null) " | err='$errMsg'" else ""}")
                             val playing = state == PlaybackState.STATE_PLAYING ||
                                 state == PlaybackState.STATE_BUFFERING ||
                                 OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) ||
@@ -3425,6 +3431,7 @@ object LocalVoiceCommandRouter {
                 override fun onConnectionFailed() {
                     if (handled) return
                     handled = true
+                    onDiagnostic?.invoke("❌ MediaBrowserService từ chối kết nối (onConnectionFailed).")
                     mainHandler.removeCallbacks(timeoutRunnable)
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
@@ -3550,7 +3557,17 @@ object LocalVoiceCommandRouter {
         }
         val cleanQuery = normalizeMusicSearchQuery(query)
         val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        onLog("📦 Gói Zing: $pkg | Từ khóa: '${cleanQuery.ifBlank { "(rỗng)" }}'")
+        val zingVer = runCatching { appCtx.packageManager.getPackageInfo(pkg, 0).versionName }.getOrNull() ?: "?"
+        val mbSvcs = runCatching {
+            appCtx.packageManager.queryIntentServices(Intent("android.media.browse.MediaBrowserService").setPackage(pkg), 0)
+                .mapNotNull { it.serviceInfo?.name }
+        }.getOrDefault(emptyList())
+        val searchActs = runCatching {
+            appCtx.packageManager.queryIntentActivities(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg), 0)
+                .mapNotNull { it.activityInfo?.name }
+        }.getOrDefault(emptyList())
+        onLog("📦 Zing: $pkg (v$zingVer) | Query='${cleanQuery.ifBlank { "(rỗng)" }}'")
+        onLog("🔎 Services=${mbSvcs.ifEmpty { listOf("NONE") }} | SearchActs=${searchActs.ifEmpty { listOf("NONE") }}")
 
         fun logPlayCheckAfter(delayMs: Long, tag: String) {
             mainHandler.postDelayed({
@@ -3564,8 +3581,8 @@ object LocalVoiceCommandRouter {
             0 -> {
                 val comp = findMediaBrowserService(appCtx, pkg)
                 onLog("Cách 1 (v3.53.52): MediaBrowserService=${comp?.className ?: "KHÔNG CÓ"}")
-                tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false)
-                logPlayCheckAfter(5_500L, "Cách 1")
+                tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false, onDiagnostic = onLog)
+                logPlayCheckAfter(7_000L, "Cách 1")
             }
             1 -> {
                 val comp = findMediaBrowserService(appCtx, pkg)
@@ -3597,9 +3614,10 @@ object LocalVoiceCommandRouter {
                                             override fun onChildrenLoaded(pid: String, children: MutableList<MediaBrowser.MediaItem>) {
                                                 runCatching { b.unsubscribe(pid) }
                                                 val item = children.firstOrNull { it.isPlayable && !it.mediaId.isNullOrBlank() }
-                                                if (item != null) {
+                                                val mid = item?.mediaId
+                                                if (item != null && !mid.isNullOrBlank()) {
                                                     onLog("📂 Chọn bài đầu từ cây Zing: ${item.description.title}")
-                                                    runCatching { ctrl.transportControls.playFromMediaId(item.mediaId!!, null) }
+                                                    runCatching { ctrl.transportControls.playFromMediaId(mid, null) }
                                                 }
                                             }
                                         })
