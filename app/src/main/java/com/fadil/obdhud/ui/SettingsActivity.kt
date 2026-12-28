@@ -270,11 +270,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(duckStep * 5)
         updateTtsDuckSliderState(prefs.ttsDuckMusicEnabled)
 
-        binding.swVoiceDuckMusic.isChecked = prefs.voiceDuckMusicEnabled
-        val voiceDuckStep = (prefs.voiceDuckMusicPercent / 5).coerceIn(0, 20)
-        binding.sbVoiceDuckMusic.progress = voiceDuckStep
-        binding.tvVoiceDuckMusicLabel.text = formatVoiceDuckLabel(voiceDuckStep * 5)
-        updateVoiceDuckSliderState(prefs.voiceDuckMusicEnabled)
         suppressMusicAecSwitchCallback = true
         binding.swTwoChannelMusicAec.isChecked = prefs.twoChannelMusicAecEnabled && ObdForegroundService.isMusicAecCaptureActive
         suppressMusicAecSwitchCallback = false
@@ -689,21 +684,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbTtsDuckMusic.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(p * 5)
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        binding.swVoiceDuckMusic.setOnCheckedChangeListener { _, isChecked ->
-            prefs.voiceDuckMusicEnabled = isChecked
-            updateVoiceDuckSliderState(isChecked)
-        }
-
-        binding.sbVoiceDuckMusic.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                val pct = (p * 5).coerceIn(0, 100)
-                binding.tvVoiceDuckMusicLabel.text = formatVoiceDuckLabel(pct)
-                if (fromUser) prefs.voiceDuckMusicPercent = pct
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1767,8 +1747,6 @@ class SettingsActivity : AppCompatActivity() {
         prefs.replyWhileMusicPlayingEnabled = binding.swReplyWhileMusicPlaying.isChecked
         prefs.ttsDuckMusicEnabled = binding.swTtsDuckMusic.isChecked
         prefs.ttsDuckMusicPercent = (binding.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
-        prefs.voiceDuckMusicEnabled = binding.swVoiceDuckMusic.isChecked
-        prefs.voiceDuckMusicPercent = (binding.sbVoiceDuckMusic.progress * 5).coerceIn(0, 100)
     }
 
     private fun updateTtsDuckSliderState(enabled: Boolean) {
@@ -1799,20 +1777,6 @@ class SettingsActivity : AppCompatActivity() {
             "Không hỗ trợ (yêu cầu Android 10 trở lên)"
         } else {
             ObdForegroundService.getMusicAecStatusSummary()
-        }
-    }
-
-    private fun updateVoiceDuckSliderState(enabled: Boolean) {
-        binding.sbVoiceDuckMusic.isEnabled = enabled
-        binding.llVoiceDuckPercentContainer.alpha = if (enabled) 1.0f else 0.45f
-    }
-
-    private fun formatVoiceDuckLabel(percent: Int): String {
-        val p = percent.coerceIn(0, 100)
-        return when {
-            p == 0 -> "Mức nhạc khi mic nghe người nói: 0% (Hạ êm về im lặng)"
-            p >= 100 -> "Mức nhạc khi mic nghe người nói: 100% (Giữ nguyên)"
-            else -> "Mức nhạc khi mic nghe người nói: ${p}% (Hạ êm xuống còn ${p}%)"
         }
     }
 

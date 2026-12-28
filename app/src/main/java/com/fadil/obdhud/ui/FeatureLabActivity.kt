@@ -235,10 +235,6 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.cbLabTtsDuck.text = "Hạ nhạc khi TTS: $ttsDuckPct%"
         binding.sbLabTtsDuck.progress = ttsDuckPct
 
-        val voiceDuckPct = prefs.voiceDuckMusicPercent.coerceIn(0, 100)
-        binding.cbLabVoiceDuck.isChecked = prefs.voiceDuckMusicEnabled
-        binding.cbLabVoiceDuck.text = "Hạ nhạc khi Mic: $voiceDuckPct%"
-        binding.sbLabVoiceDuck.progress = voiceDuckPct
 
         if (prefs.labPreferGoogleMaps) {
             binding.rbNavGoogle.isChecked = true
@@ -272,8 +268,6 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.replyWhileMusicPlayingEnabled = true
             prefs.ttsDuckMusicEnabled = true
             prefs.ttsDuckMusicPercent = 35
-            prefs.voiceDuckMusicEnabled = true
-            prefs.voiceDuckMusicPercent = 35
             prefs.labPreferGoogleMaps = false
             prefs.labBypassVoiceGates = false
             prefs.widgetScalePercent = 100
@@ -435,23 +429,6 @@ class FeatureLabActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 appendLog("🔉 Mức hạ nhạc khi TTS -> ${prefs.ttsDuckMusicPercent}%")
-            }
-        })
-
-        binding.cbLabVoiceDuck.setOnCheckedChangeListener { _, checked ->
-            if (isBindingUi) return@setOnCheckedChangeListener
-            prefs.voiceDuckMusicEnabled = checked
-            appendLog("🔉 Hạ nhạc khi Mic nghe -> ${if (checked) "BẬT (${prefs.voiceDuckMusicPercent}%)" else "TẮT"}")
-        }
-
-        binding.sbLabVoiceDuck.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                binding.cbLabVoiceDuck.text = "Hạ nhạc khi Mic: $progress%"
-                if (fromUser) prefs.voiceDuckMusicPercent = progress
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                appendLog("🔉 Mức hạ nhạc khi Mic -> ${prefs.voiceDuckMusicPercent}%")
             }
         })
 
@@ -814,7 +791,7 @@ class FeatureLabActivity : AppCompatActivity() {
             sb.appendLine("- Câu bị chặn gần nhất:")
             drops.forEach { sb.appendLine("  $it") }
         }
-        sb.appendLine("- Hạ nhạc & Dẫn đường & TTS: TtsDuck=${prefs.ttsDuckMusicEnabled}(${prefs.ttsDuckMusicPercent}%) | VoiceDuck=${prefs.voiceDuckMusicEnabled}(${prefs.voiceDuckMusicPercent}%) | Bản đồ=${if (prefs.labPreferGoogleMaps) "Google Maps" else "Vietmap Live"} | Giọng=${prefs.ttsVoicePreset.name}")
+        sb.appendLine("- Hạ nhạc & Dẫn đường & TTS: TtsDuck=${prefs.ttsDuckMusicEnabled}(${prefs.ttsDuckMusicPercent}%) | Bản đồ=${if (prefs.labPreferGoogleMaps) "Google Maps" else "Vietmap Live"} | Giọng=${prefs.ttsVoicePreset.name}")
         if (ratings.isNotEmpty()) {
             sb.appendLine("- Đánh dấu thực tế của chủ xe:")
             ratings.forEach { (k, v) -> sb.appendLine("  + $k => $v") }

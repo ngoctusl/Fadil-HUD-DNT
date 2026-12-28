@@ -289,34 +289,6 @@
                             android:max="20" />
                     </LinearLayout>
                     <Switch
-                        android:id="@+id/swVoiceDuckMusic"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="Hạ nhỏ nhạc từ từ khi mic phát hiện người nói"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp" />
-                    <LinearLayout
-                        android:id="@+id/llVoiceDuckPercentContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:orientation="vertical">
-                        <TextView
-                            android:id="@+id/tvVoiceDuckMusicLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Mức nhạc khi mic nghe người nói: 25% (Hạ êm xuống còn 25%)"
-                            android:textColor="#E2E8F0"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
-                        <SeekBar
-                            android:id="@+id/sbVoiceDuckMusic"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:max="20" />
-                    </LinearLayout>
-                    <Switch
                         android:id="@+id/swTwoChannelMusicAec"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

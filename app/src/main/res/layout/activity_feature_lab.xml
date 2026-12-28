@@ -601,29 +601,6 @@
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <CheckBox
-                                android:id="@+id/cbLabVoiceDuck"
-                                android:layout_width="150dp"
-                                android:layout_height="wrap_content"
-                                android:text="Hạ nhạc khi Mic: 35%"
-                                android:textColor="#E2E8F0"
-                                android:textSize="12sp" />
-
-                            <SeekBar
-                                android:id="@+id/sbLabVoiceDuck"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:max="100"
-                                android:progress="35" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">

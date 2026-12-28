@@ -604,8 +604,8 @@ class PrefsManager(context: Context) {
 
     /** Tự động giảm nhỏ nhạc êm ái theo từng nấc khi micro phát hiện người nói. */
     var voiceDuckMusicEnabled: Boolean
-        get() = prefs.getBoolean("voice_duck_music_enabled", true)
-        set(value) = prefs.edit().putBoolean("voice_duck_music_enabled", value).apply()
+        get() = false
+        set(_) = Unit
 
     /** Mức âm lượng nhạc hạ êm xuống khi micro phát hiện người nói (0% = im lặng, 5..95% = hạ xuống %, 100% = giữ nguyên). */
     var voiceDuckMusicPercent: Int
