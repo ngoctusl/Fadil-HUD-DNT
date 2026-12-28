@@ -3586,26 +3586,47 @@ object LocalVoiceCommandRouter {
                     .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
                 if (cleanQuery.isNotBlank()) {
                     onLog("Cách 1 (v3.55.68 - Thông minh): Đang lấy link bài hát trực tiếp trên Zing cho '$cleanQuery'...")
+                    val accReady = OxproAccessibilityService.instance != null
                     routerIoExecutor.execute {
-                        val match = runCatching { fetchFirstZingSong(cleanQuery) }.getOrNull()
+                        val match = runCatching { fetchFirstZingSong(cleanQuery, allowPlaylistPreferred = accReady) }.getOrNull()
                         mainHandler.post {
                             if (match != null) {
-                                onLog("🎯 Khớp bài Zing: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} (${match.id})")
+                                val kindLabel = if (match.isPlaylist) "Playlist/Album" else "Bài hát"
+                                onLog("🎯 Khớp $kindLabel Zing: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} (${match.id})")
                                 val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
                                     setPackage(pkg)
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                                 }
                                 val ok = tryStartActivity(launchCtx, dl)
-                                onLog("🚀 Mở link bài trực tiếp vào Zing=$ok -> tự thu nền sau 2.8s...")
+                                val bgDelayMs = if (match.isPlaylist) 3_800L else 2_800L
+                                onLog("🚀 Mở link $kindLabel vào Zing=$ok -> tự thu nền sau ${bgDelayMs / 1000.0}s...")
                                 if (ok) {
-                                    mainHandler.postDelayed({
-                                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                                        if (!playing) {
-                                            val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                            if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                        }
-                                    }, 2_000L)
+                                    if (match.isPlaylist) {
+                                        // Trang Playlist/Album không tự phát (kể cả khi thanh dưới đang có bài cũ) -> chủ động bấm nút "Phát ngẫu nhiên / Phát tất cả"
+                                        mainHandler.postDelayed({
+                                            val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
+                                            onLog("▶️ Bấm phát Playlist nhịp 1 (1.8s): TapPlay=$tapped")
+                                            if (!tapped) {
+                                                mainHandler.postDelayed({
+                                                    val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
+                                                    if (!tapped2) {
+                                                        val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                                        if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                                                    }
+                                                    onLog("▶️ Bấm phát Playlist nhịp 2 (3.0s): TapPlay=$tapped2")
+                                                }, 1_200L)
+                                            }
+                                        }, 1_800L)
+                                    } else {
+                                        mainHandler.postDelayed({
+                                            val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                                            if (!playing) {
+                                                val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                                if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                                            }
+                                        }, 2_000L)
+                                    }
                                     mainHandler.postDelayed({
                                         val returned = if (!prevFgPkg.isNullOrBlank()) {
                                             val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
@@ -3616,7 +3637,7 @@ object LocalVoiceCommandRouter {
                                         } else false
                                         if (!returned) CarAppLauncher.goHome(appCtx)
                                         onLog("🔙 Đã thu Zing xuống nền.")
-                                    }, 2_800L)
+                                    }, bgDelayMs)
                                 }
                             } else {
                                 val expandedQ = expandZingSearchQuery(cleanQuery)
@@ -3823,7 +3844,7 @@ object LocalVoiceCommandRouter {
                 val q = cleanQuery.ifBlank { "Lạc Trôi Sơn Tùng MTP" }
                 onLog("Cách 6 (v3.55.68 - Link bài hát trực tiếp): Đang tra ID bài '$q' trên Zing MP3 (KHÔNG cần Trợ năng)...")
                 routerIoExecutor.execute {
-                    val match = runCatching { fetchFirstZingSong(q) }.getOrNull()
+                    val match = runCatching { fetchFirstZingSong(q, allowPlaylistPreferred = OxproAccessibilityService.instance != null) }.getOrNull()
                     mainHandler.post {
                         if (match != null) {
                             onLog("🎯 Tìm thấy bài: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} | URL=${match.url}")
@@ -4038,7 +4059,8 @@ object LocalVoiceCommandRouter {
         val id: String,
         val title: String,
         val artist: String,
-        val url: String
+        val url: String,
+        val isPlaylist: Boolean = false
     )
 
     private fun expandZingSearchQuery(raw: String): String {
@@ -4052,7 +4074,7 @@ object LocalVoiceCommandRouter {
         return q.replace(Regex("\\s+"), " ").trim()
     }
 
-    private fun fetchFirstZingSong(query: String): ZingSongMatch? {
+    private fun fetchFirstZingSong(query: String, allowPlaylistPreferred: Boolean = false): ZingSongMatch? {
         val expanded = expandZingSearchQuery(query)
         if (expanded.isBlank()) return null
         val encoded = runCatching { java.net.URLEncoder.encode(expanded, "UTF-8") }.getOrNull() ?: return null
@@ -4068,8 +4090,9 @@ object LocalVoiceCommandRouter {
         }
         val qNorm = normFold(expanded)
         val qTokens = qNorm.split(" ").filter { it.length >= 2 }
-        val preferPlaylist = isGenreOrPlaylistQuery(expanded) ||
-            qNorm.contains("khong loi") || qNorm.contains("guitar") || qNorm.contains("piano")
+        val explicitPlaylistAsk = listOf("playlist", "album", "tuyen tap", "lien khuc", "top 100")
+            .any { qNorm.contains(it) }
+        val preferPlaylist = allowPlaylistPreferred && explicitPlaylistAsk
 
         fun scoreCandidate(title: String, artist: String, isPlaylist: Boolean, rankIdx: Int): Int {
             val tNorm = normFold(title)
@@ -4089,7 +4112,13 @@ object LocalVoiceCommandRouter {
                     score += 60
                 }
             }
-            if (preferPlaylist && isPlaylist) score += 35
+            // Ưu tiên Bài hát (/bai-hat/...) vì Zing tự phát 100% không cần Trợ năng (và tự nối tiếp bài cùng thể loại);
+            // chỉ ưu tiên Playlist khi chủ xe gọi rõ playlist/album VÀ Trợ năng đang bật để bấm "Phát tất cả / Phát ngẫu nhiên".
+            if (isPlaylist) {
+                score += if (preferPlaylist) 45 else -90
+            } else {
+                score += 40
+            }
             return score
         }
 
@@ -4140,7 +4169,7 @@ object LocalVoiceCommandRouter {
                                         val sc = scoreCandidate(title, artist, isPlaylist = true, rankIdx = k)
                                         if (sc > bestScore) {
                                             bestScore = sc
-                                            bestMatch = ZingSongMatch(id, title, artist, "https://zingmp3.vn/album/-/$id.html")
+                                            bestMatch = ZingSongMatch(id, title, artist, "https://zingmp3.vn/album/-/$id.html", isPlaylist = true)
                                         }
                                     }
                                 }
@@ -4191,7 +4220,7 @@ object LocalVoiceCommandRouter {
                                             val sc = scoreCandidate(title, "", isPlaylist = isPl, rankIdx = j)
                                             if (sc > bestScore) {
                                                 bestScore = sc
-                                                bestMatch = ZingSongMatch(id.ifBlank { "LINK" }, title, "", finalUrl)
+                                                bestMatch = ZingSongMatch(id.ifBlank { "LINK" }, title, "", finalUrl, isPlaylist = isPl)
                                             }
                                         }
                                     }
@@ -4219,7 +4248,7 @@ object LocalVoiceCommandRouter {
                     if (m != null) {
                         val path = m.value
                         val id = m.groupValues[2]
-                        return ZingSongMatch(id, expanded, "", "https://zingmp3.vn$path")
+                        return ZingSongMatch(id, expanded, "", "https://zingmp3.vn$path", isPlaylist = path.startsWith("/album/"))
                     }
                 }
             }

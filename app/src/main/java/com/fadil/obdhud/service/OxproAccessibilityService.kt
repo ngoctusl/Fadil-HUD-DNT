@@ -2069,7 +2069,7 @@ class OxproAccessibilityService : AccessibilityService() {
             }, 1_400L)
             return true
         }
-        val keywords = listOf("phát tất cả", "phát ngẫu nhiên", "tiếp tục phát", "phát ngay", "nghe ngay", "play all", "play")
+        val keywords = listOf("phát ngẫu nhiên", "phát tất cả", "tiếp tục phát", "phát ngay", "nghe ngay", "play all", "shuffle play", "play")
         val byText = findNodeByTextKeywords(root, keywords)
         if (byText != null && byText.isVisibleToUser && clickNodeOrTapBounds(byText)) {
             return true
