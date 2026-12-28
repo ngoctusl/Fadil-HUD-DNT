@@ -2057,28 +2057,44 @@ class OxproAccessibilityService : AccessibilityService() {
     /**
      * Bấm nhanh nút Phát trong Zing MP3 nếu app vừa khởi động nguội vào giao diện nhưng chưa tự phát nhạc.
      */
-    fun tryClickPlayInMusicApp(targetPkg: String): Boolean {
+    fun tryClickPlayInMusicApp(targetPkg: String, queryHint: String = ""): Boolean {
         val root = rootInActiveWindow ?: return false
         val pkg = root.packageName?.toString().orEmpty()
         if (!pkg.equals(targetPkg, ignoreCase = true)) return false
-        val keywords = listOf("phát tất cả", "phát ngẫu nhiên", "tiếp tục phát", "phát ngay", "play all", "play")
+        val keywords = listOf("phát tất cả", "phát ngẫu nhiên", "tiếp tục phát", "phát ngay", "nghe ngay", "play all", "play")
         val byText = findNodeByTextKeywords(root, keywords)
         if (byText != null && byText.isVisibleToUser && clickNodeOrTapBounds(byText)) {
             return true
         }
+        val queryTokens = queryHint.trim().lowercase(Locale("vi", "VN"))
+            .split(Regex("\s+")).filter { it.length >= 2 }
+        var firstSongMatch: AccessibilityNodeInfo? = null
         val q = ArrayDeque<AccessibilityNodeInfo>()
         q.add(root)
         var visited = 0
-        while (q.isNotEmpty() && visited < 200) {
+        while (q.isNotEmpty() && visited < 260) {
             val n = q.removeFirst()
             visited++
             val vid = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
             val desc = n.contentDescription?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
+            val txt = n.text?.toString()?.lowercase(Locale("vi", "VN")).orEmpty()
             if ((vid.contains("btn_play") || vid.contains("play_pause") || vid.contains("iv_play") ||
+                    vid.contains("play_all") || vid.contains("fab_play") ||
                     desc == "phát" || desc == "play") && n.isVisibleToUser) {
                 if (clickNodeOrTapBounds(n)) return true
             }
+            if (firstSongMatch == null && queryTokens.isNotEmpty() && txt.isNotBlank() &&
+                n.isVisibleToUser && n.className?.toString()?.contains("EditText", ignoreCase = true) != true) {
+                val rect = Rect()
+                n.getBoundsInScreen(rect)
+                if (rect.top >= 170 && rect.height() in 24..220 && queryTokens.any { txt.contains(it) }) {
+                    firstSongMatch = n
+                }
+            }
             for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        if (firstSongMatch != null && clickNodeOrTapBounds(firstSongMatch)) {
+            return true
         }
         return false
     }
