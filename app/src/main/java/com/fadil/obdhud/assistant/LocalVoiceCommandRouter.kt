@@ -3702,7 +3702,7 @@ object LocalVoiceCommandRouter {
                     }
                     mainHandler.postDelayed({
                         tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false, onDiagnostic = onLog)
-                        val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) }.getOrDefault(false)
+                        val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
                         val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
                         val btn = if (!sess && !tapped) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
                         if (!sess && !btn) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
@@ -3710,7 +3710,7 @@ object LocalVoiceCommandRouter {
                     }, 1_800L)
                     mainHandler.postDelayed({
                         if (!isZingPlayingNow()) {
-                            val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) }.getOrDefault(false)
+                            val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
                             val sess2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
                             sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
                             onLog("🎯 Nhịp 2 (3.5s): TapPlay=$tapped2 | MediaSessionPlay=$sess2")
@@ -3741,7 +3741,7 @@ object LocalVoiceCommandRouter {
                 if (ok) {
                     mainHandler.postDelayed({
                         tryPlayViaBackgroundMediaBrowser(appCtx, pkg, cleanQuery, allowFallbackToYouTube = false, onDiagnostic = onLog)
-                        val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) }.getOrDefault(false)
+                        val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
                         val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
                         val btn = if (!sess && !tapped) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
                         if (!sess && !btn) sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
@@ -3751,7 +3751,7 @@ object LocalVoiceCommandRouter {
                         val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
                             runCatching { am?.isMusicActive == true }.getOrDefault(false)
                         if (!playing) {
-                            val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) }.getOrDefault(false)
+                            val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
                             val sess2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
                             sendMediaKey(appCtx, KeyEvent.KEYCODE_MEDIA_PLAY)
                             onLog("🎯 Nhịp 2 (3.8s): TapPlay=$tapped2 | MediaSessionPlay=$sess2")

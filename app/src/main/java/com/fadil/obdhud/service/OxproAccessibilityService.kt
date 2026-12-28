@@ -2067,7 +2067,7 @@ class OxproAccessibilityService : AccessibilityService() {
             return true
         }
         val queryTokens = queryHint.trim().lowercase(Locale("vi", "VN"))
-            .split(Regex("\s+")).filter { it.length >= 2 }
+            .split(Regex("\\s+")).filter { it.length >= 2 }
         var firstSongMatch: AccessibilityNodeInfo? = null
         val q = ArrayDeque<AccessibilityNodeInfo>()
         q.add(root)
