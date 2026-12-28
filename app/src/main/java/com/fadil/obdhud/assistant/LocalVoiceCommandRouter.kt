@@ -3548,6 +3548,7 @@ object LocalVoiceCommandRouter {
         query: String,
         onLog: (String) -> Unit
     ) {
+        val launchCtx = context
         val appCtx = context.applicationContext
         val pkg = findInstalledZingPackage(appCtx)
         if (pkg == null) {
@@ -3604,7 +3605,7 @@ object LocalVoiceCommandRouter {
                             }
                             tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                         } else {
-                            launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                            launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                         }
                         if (woke) {
                             mainHandler.postDelayed({
@@ -3642,7 +3643,7 @@ object LocalVoiceCommandRouter {
                     }
                     tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 } else {
-                    launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 }
                 if (woke) {
                     mainHandler.postDelayed({
@@ -3684,9 +3685,9 @@ object LocalVoiceCommandRouter {
                         putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     }
-                    tryStartActivity(appCtx, searchIntent) || launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 } else {
-                    launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 }
                 onLog("🚀 Đã đánh thức Zing=$woke, chờ Zing tải (1.8s) rồi gọi PlayerService + bấm Play...")
                 if (woke) {
@@ -3737,9 +3738,9 @@ object LocalVoiceCommandRouter {
                         putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    tryStartActivity(appCtx, searchIntent) || launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 } else {
-                    launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 }
                 onLog("🚀 Mở thẳng Zing=$ok, chờ 2.0s để bấm Play & kết nối PlayerService...")
                 if (ok) {
@@ -3783,7 +3784,7 @@ object LocalVoiceCommandRouter {
                 }
                 onLog("🔗 DeepLink mở được=${launchedUrl ?: "KHÔNG CÓ"}")
                 if (launchedUrl == null) {
-                    launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 }
                 mainHandler.postDelayed({
                     val tap = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
