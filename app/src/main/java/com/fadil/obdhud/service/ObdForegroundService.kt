@@ -1068,7 +1068,7 @@ class ObdForegroundService : Service() {
     }
 
     suspend fun scanHiddenPids(): List<PidScanResult> {
-        return HiddenPidScanner.CANDIDATES.map { cand ->
+        return HiddenPidScanner.candidatesForCar(prefs.selectedCarId).map { cand ->
             val (raw, parsed) = testCustomPid(cand.config)
             val ok = parsed != null && !PidParser.isErrorResponse(raw)
             PidScanResult(cand, raw, parsed, ok)

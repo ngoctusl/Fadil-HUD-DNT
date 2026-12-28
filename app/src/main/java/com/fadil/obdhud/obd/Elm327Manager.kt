@@ -411,17 +411,19 @@ class Elm327Manager(
     private suspend fun queryCustomPidInternal(cfg: CustomPidConfig): Double? {
         return ioMutex.withLock {
             val t = transport ?: return@withLock null
+            val cleanHdr = cfg.header.trim().uppercase()
+            val restoreHdr = if (cleanHdr.length > 3) "18DB33F1" else "7DF"
             try {
-                if (cfg.header.isNotBlank()) {
-                    t.sendCommand("ATSH${cfg.header}", 1500L)
+                if (cleanHdr.isNotBlank()) {
+                    t.sendCommand("ATSH$cleanHdr", 1500L)
                 }
                 val raw = t.sendCommand(cfg.command, 2000L)
-                if (cfg.header.isNotBlank()) {
-                    t.sendCommand("ATSH7DF", 1500L) // Khôi phục header broadcast chuẩn OBD2
+                if (cleanHdr.isNotBlank()) {
+                    t.sendCommand("ATSH$restoreHdr", 1500L) // Khôi phục header broadcast 11-bit/29-bit
                 }
                 PidParser.parseCustomPid(raw, cfg.command, cfg.formula)
             } catch (_: Exception) {
-                runCatching { if (cfg.header.isNotBlank()) t.sendCommand("ATSH7DF", 1500L) }
+                runCatching { if (cleanHdr.isNotBlank()) t.sendCommand("ATSH$restoreHdr", 1500L) }
                 null
             }
         }
@@ -434,14 +436,16 @@ class Elm327Manager(
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 val t = transport ?: throw IOException("Chưa kết nối tới ELM327")
-                if (header.isNotBlank()) {
-                    t.sendCommand("ATSH${header.trim().uppercase()}", 1500L)
+                val cleanHdr = header.trim().uppercase()
+                val restoreHdr = if (cleanHdr.length > 3) "18DB33F1" else "7DF"
+                if (cleanHdr.isNotBlank()) {
+                    t.sendCommand("ATSH$cleanHdr", 1500L)
                 }
                 try {
                     t.sendCommand(command, timeoutMs)
                 } finally {
-                    if (header.isNotBlank()) {
-                        runCatching { t.sendCommand("ATSH7DF", 1500L) }
+                    if (cleanHdr.isNotBlank()) {
+                        runCatching { t.sendCommand("ATSH$restoreHdr", 1500L) }
                     }
                 }
             }

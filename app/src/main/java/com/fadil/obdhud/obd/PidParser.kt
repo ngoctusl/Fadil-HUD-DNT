@@ -11,21 +11,32 @@ object PidParser {
     private val BUS_INIT_OK_REGEX = Regex("BUS INIT[^\r\n]*")
     private val NON_HEX_REGEX = Regex("[^0-9A-F]")
     private val ATRV_VOLT_REGEX = Regex("""(\d{1,2}\.\d{1,2})""")
+    private val ISOTP_FRAME_PREFIX = Regex("""^[0-9A-F]{1,2}:""")
+    private val ISOTP_LEN_LINE = Regex("""^[0-9A-F]{3}$""")
+    private val UDS_NEG_RESP_REGEX = Regex("""(?:^|\s)7F\s*[0-9A-F]{2}\s*[0-9A-F]{2}(?:\s|$)""")
 
     fun isErrorResponse(raw: String): Boolean {
-        val upper = raw.uppercase()
-        return upper.isBlank() || ERROR_TOKENS.any { upper.contains(it) }
+        val upper = raw.uppercase().trim()
+        if (upper.isBlank() || ERROR_TOKENS.any { upper.contains(it) }) return true
+        val compact = upper.replace(" ", "")
+        if (compact.startsWith("7F") && compact.length == 6 && compact.all { it in '0'..'9' || it in 'A'..'F' }) return true
+        return UDS_NEG_RESP_REGEX.containsMatchIn(upper)
     }
 
     /**
-     * Trích xuất các byte dữ liệu (A, B, C, D...) sau header phản hồi (ví dụ "41 05").
+     * Trích xuất các byte dữ liệu (A..H) sau header phản hồi (ví dụ "41 05", "62 19 40", "61 82").
+     * Hỗ trợ ghép khung ISO-TP đa dòng (0:..., 1:..., 2:...) cho xe Toyota, Hyundai/Kia, Honda, Ford/Mazda.
      */
     fun extractBytes(raw: String, expectedPrefixHex: String): List<Int>? {
         if (isErrorResponse(raw)) return null
-        val cleaned = raw.uppercase()
+        val normalizedLines = raw.uppercase()
             .replace("SEARCHING...", "")
             .replace(BUS_INIT_OK_REGEX, "")
-            .replace(NON_HEX_REGEX, "")
+            .split('\r', '\n')
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !ISOTP_LEN_LINE.matches(it) }
+            .map { line -> ISOTP_FRAME_PREFIX.replaceFirst(line, "") }
+        val cleaned = normalizedLines.joinToString("").replace(NON_HEX_REGEX, "")
         val prefix = expectedPrefixHex.uppercase().replace(" ", "")
         val idx = cleaned.indexOf(prefix)
         if (idx < 0) return null
@@ -151,7 +162,11 @@ object PidParser {
             'A' to (bytes.getOrNull(0)?.toDouble() ?: 0.0),
             'B' to (bytes.getOrNull(1)?.toDouble() ?: 0.0),
             'C' to (bytes.getOrNull(2)?.toDouble() ?: 0.0),
-            'D' to (bytes.getOrNull(3)?.toDouble() ?: 0.0)
+            'D' to (bytes.getOrNull(3)?.toDouble() ?: 0.0),
+            'E' to (bytes.getOrNull(4)?.toDouble() ?: 0.0),
+            'F' to (bytes.getOrNull(5)?.toDouble() ?: 0.0),
+            'G' to (bytes.getOrNull(6)?.toDouble() ?: 0.0),
+            'H' to (bytes.getOrNull(7)?.toDouble() ?: 0.0)
         )
         return runCatching { SimpleFormulaEvaluator.evaluate(formula, vars) }.getOrNull()
     }
@@ -203,7 +218,7 @@ object SimpleFormulaEvaluator {
                 if (peek() == ')') pos++
                 return v
             }
-            if (ch in 'A'..'D') {
+            if (ch in 'A'..'H') {
                 pos++
                 return vars[ch] ?: 0.0
             }

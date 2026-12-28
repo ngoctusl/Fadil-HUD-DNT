@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
     private var collectJobs = mutableListOf<Job>()
     private var lastScannedDtcItems: List<DtcItem> = emptyList()
     private val offlineDtcRepo by lazy { DtcOfflineRepository(this) }
-    private var lastDtcText: String = "Kho 247 mã lỗi & hướng dẫn xử lý offline (Fadil/GM/CVT). Bấm 'Quét lỗi' khi cắm Vgate hoặc 'Tra mã' để tra cứu ngay."
+    private var lastDtcText: String = "Kho 308 mã lỗi & hướng dẫn xử lý offline (đa hãng: Fadil/GM, Toyota, Hyundai/Kia, Honda, Ford/Mazda, Mitsubishi...). Bấm 'Quét lỗi' khi cắm Vgate hoặc 'Tra mã' để tra cứu ngay."
     private var showingAlertLogTab = false
     private var updatePromptShown = false
 

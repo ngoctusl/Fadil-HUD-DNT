@@ -833,7 +833,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:lineSpacingExtra="3dp"
-                    android:text="Kho 247 mã lỗi &amp; hướng dẫn xử lý offline (Fadil/GM/CVT). Bấm 'Quét lỗi' khi cắm Vgate hoặc 'Tra mã' để tra cứu ngay."
+                    android:text="Kho 308 mã lỗi &amp; hướng dẫn xử lý offline (đa hãng: Fadil/GM, Toyota, Hyundai/Kia, Honda, Ford/Mazda, Mitsubishi...). Bấm 'Quét lỗi' khi cắm Vgate hoặc 'Tra mã' để tra cứu ngay."
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
             </ScrollView>
