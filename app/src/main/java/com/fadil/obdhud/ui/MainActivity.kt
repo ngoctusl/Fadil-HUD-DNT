@@ -236,22 +236,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnToggleOverlay.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Vui lòng cấp quyền hiển thị trên ứng dụng khác", Toast.LENGTH_LONG).show()
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                }.onFailure {
-                    Toast.makeText(this, "Đầu Android không mở được mục Cấp quyền hiển thị nổi, vui lòng bật thủ công trong Cài đặt.", Toast.LENGTH_LONG).show()
-                }
-                return@setOnClickListener
-            }
-            val svc = obdService ?: run { startAndBindObdService(); return@setOnClickListener }
-            val nowShowing = !svc.isOverlayShowing()
-            svc.setOverlayVisible(nowShowing)
-            binding.btnToggleOverlay.text = if (nowShowing) "Ẩn HUD" else "HUD nổi"
-        }
-
         binding.btnGarageReport.setOnClickListener { showGarageReportDialog() }
         binding.btnMonthlyReport.setOnClickListener {
             val report = obdService?.getMonthlyTripReport() ?: "Chưa kết nối dịch vụ OBD"
@@ -365,7 +349,6 @@ class MainActivity : AppCompatActivity() {
         collectJobs.forEach { it.cancel() }
         collectJobs.clear()
 
-        binding.btnToggleOverlay.text = if (svc.isOverlayShowing()) "Ẩn HUD" else "HUD nổi"
 
         collectJobs += lifecycleScope.launch {
             svc.connectionState.collect { state ->

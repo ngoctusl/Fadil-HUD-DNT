@@ -600,6 +600,33 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         binding.btnConnCustomPid.setOnClickListener { showCustomPidDialog() }
+
+        fun updateHudToggleBtnLabel() {
+            val showing = ObdForegroundService.activeInstance?.isOverlayShowing() == true
+            binding.btnHudToggleOverlay.text = if (showing) "🙈 Ẩn HUD nổi" else "🪟 Hiện HUD nổi"
+        }
+        updateHudToggleBtnLabel()
+        binding.btnHudToggleOverlay.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Vui lòng cấp quyền hiển thị trên ứng dụng khác", Toast.LENGTH_LONG).show()
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    Toast.makeText(this, "Đầu Android không mở được mục Cấp quyền hiển thị nổi, vui lòng bật thủ công trong Cài đặt.", Toast.LENGTH_LONG).show()
+                }
+                return@setOnClickListener
+            }
+            val svc = ObdForegroundService.activeInstance
+            if (svc != null) {
+                val nowShowing = !svc.isOverlayShowing()
+                svc.setOverlayVisible(nowShowing)
+                updateHudToggleBtnLabel()
+                Toast.makeText(this, if (nowShowing) "Đã bật HUD nổi" else "Đã ẩn HUD nổi", Toast.LENGTH_SHORT).show()
+            } else {
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_SHOW_OVERLAY))
+                Toast.makeText(this, "Đã gửi lệnh bật HUD nổi", Toast.LENGTH_SHORT).show()
+            }
+        }
         binding.btnToggleAdvAlert.setOnClickListener {
             val show = binding.rowAdvAlert.visibility != View.VISIBLE
             binding.rowAdvAlert.visibility = if (show) View.VISIBLE else View.GONE
