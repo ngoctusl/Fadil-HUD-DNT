@@ -44,7 +44,56 @@ class FeatureLabActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val logLines = mutableListOf<String>()
     private val ratings = linkedMapOf<String, String>()
+    private data class MusicCancelPreset(
+        val id: Int,
+        val shortName: String,
+        val dpdf: Boolean,
+        val dsp: Boolean,
+        val aec2ch: Boolean
+    )
+
+    private data class MusicCancelResult(
+        val preset: MusicCancelPreset,
+        val avgRms: Int,
+        val peakRms: Int,
+        val falseWakePct: Int,
+        val leakedCount: Int,
+        val dropsCount: Int,
+        val frames: Int
+    )
+
+    private val musicCancelPresets = listOf(
+        MusicCancelPreset(0, "CĐ1: Gọn nhẹ (Silero+GTCRN)", dpdf = false, dsp = false, aec2ch = false),
+        MusicCancelPreset(1, "CĐ2: + DSP/AGC2", dpdf = false, dsp = true, aec2ch = false),
+        MusicCancelPreset(2, "CĐ3: + DPDFNet lọc mạnh", dpdf = true, dsp = true, aec2ch = false),
+        MusicCancelPreset(3, "CĐ4: Full + AEC2Ch 2 kênh", dpdf = true, dsp = true, aec2ch = true)
+    )
+
+    private val musicCancelModeLabels = listOf(
+        "Chế độ 1 (8s): Gọn nhẹ (Silero + GTCRN)",
+        "Chế độ 2 (8s): + DSP/AGC2 ổn định gain",
+        "Chế độ 3 (8s): + DPDFNet AI lọc nhạc mạnh",
+        "Chế độ 4 (8s): Full + AEC2Ch khử nhạc 2 kênh",
+        "⚡ Tự động đo & so sánh cả 4 chế độ (32s) -> tự chọn tốt nhất"
+    )
+
     private var isMicTesting = false
+    private var isMusicCancelTesting = false
+    private var musicCancelStepRunnable: Runnable? = null
+    private var musicCancelQueue = ArrayDeque<MusicCancelPreset>()
+    private var musicCancelActivePreset: MusicCancelPreset? = null
+    private var musicCancelResults = mutableListOf<MusicCancelResult>()
+    private var musicCancelIsAutoSuite = false
+    private var musicCancelSavedDpdf = false
+    private var musicCancelSavedDsp = false
+    private var musicCancelSavedAec = false
+    private var musicCancelFrames = 0
+    private var musicCancelSpeechFrames = 0
+    private var musicCancelRmsSum = 0.0
+    private var musicCancelRmsPeak = 0.0
+    private var musicCancelTranscripts = mutableListOf<String>()
+    private var musicCancelDrops = 0
+    private var musicCancelWasMusicPlaying = false
     private var isBindingUi = false
     private val overlayRefreshRunnable = Runnable {
         runCatching {
@@ -53,11 +102,11 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (v3.53.52): MediaBrowserService chạy nền thuần",
-        "Cách 2 (v3.55.08): MediaBrowser + duyệt cây & nhắc nhịp",
-        "Cách 3 (v3.53.75): MediaSession + phím Play chạy ẩn",
-        "Cách 4 (v3.53.72): Đánh thức nhanh Zing rồi tự thu nền",
-        "Cách 5 (v3.51.0): Mở thẳng giao diện Zing + bấm Play"
+        "Cách 1 (Khuyên dùng ✅): Phát nền tức thì -> ngủ nguội mới đánh thức rồi thu nền",
+        "Cách 2 (Nhanh 2.5s): Đánh thức chớp Zing + bấm Play -> tự thu nền ngay",
+        "Cách 3 (Thuần nền): MediaSession + MediaButton (chỉ chạy khi Zing đang mở nền)",
+        "Cách 4 (Chuẩn OXPRO ✅): Đánh thức Zing -> bấm Play -> tự thu nền về màn cũ",
+        "Cách 5 (Mở giao diện ✅): Mở thẳng giao diện Zing MP3 + bấm Play"
     )
 
     private val micPresetLabels = listOf(
@@ -89,7 +138,10 @@ class FeatureLabActivity : AppCompatActivity() {
         bindInitialState()
         bindListeners()
         VoiceConversationCoordinator.onDropLogged = { reason, spoken ->
-            mainHandler.post { appendLog("🚫 BỊ CHẶN ($reason): “$spoken”") }
+            mainHandler.post {
+                if (isMusicCancelTesting) musicCancelDrops++
+                appendLog("🚫 BỊ CHẶN ($reason): “$spoken”")
+            }
         }
         appendLog("Mở Lab Test (v${BuildConfig.VERSION_NAME}). Zing=${zingModeLabels.getOrElse(prefs.zingPlayMode) { "?" }} | Mic=${micPresetLabels.getOrElse(prefs.micPresetMode) { "?" }}")
     }
@@ -111,6 +163,7 @@ class FeatureLabActivity : AppCompatActivity() {
     override fun onDestroy() {
         VoiceConversationCoordinator.onDropLogged = null
         mainHandler.removeCallbacksAndMessages(null)
+        finishMusicCancelTest(cancelled = true)
         stopLiveMicTest()
         super.onDestroy()
     }
@@ -170,6 +223,11 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.cbLabDpdfNet.isChecked = prefs.labEnableDpdfNet
         binding.cbLabCarMicDsp.isChecked = prefs.labEnableCarMicDsp
         binding.cbLabTwoChAec.isChecked = prefs.twoChannelMusicAecEnabled
+        val mcAdapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, musicCancelModeLabels).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        binding.spLabMusicCancelMode.adapter = mcAdapter
+        binding.spLabMusicCancelMode.setSelection(4)
         binding.cbLabReplyDuringMusic.isChecked = prefs.replyWhileMusicPlayingEnabled
 
         val ttsDuckPct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
@@ -415,7 +473,17 @@ class FeatureLabActivity : AppCompatActivity() {
         }
 
         binding.btnLabTestMic.setOnClickListener {
+            if (isMusicCancelTesting) finishMusicCancelTest(cancelled = true)
             if (isMicTesting) stopLiveMicTest() else startLiveMicTest()
+        }
+
+        binding.btnLabTestMusicCancel.setOnClickListener {
+            if (isMusicCancelTesting) {
+                finishMusicCancelTest(cancelled = true)
+            } else {
+                if (isMicTesting) stopLiveMicTest()
+                startMusicCancelTest()
+            }
         }
 
         binding.btnLabMicOk.setOnClickListener {
@@ -559,6 +627,179 @@ class FeatureLabActivity : AppCompatActivity() {
         AlwaysOnVoiceWatcher.liveTestTranscriptListener = null
         binding.btnLabTestMic.text = "🎤 Bật Test Mic trực tiếp"
         appendLog("⏹ Đã dừng Test Mic trực tiếp.")
+    }
+
+    private fun applyMusicCancelPresetToUiAndPrefs(p: MusicCancelPreset) {
+        prefs.labEnableDpdfNet = p.dpdf
+        prefs.labEnableCarMicDsp = p.dsp
+        prefs.twoChannelMusicAecEnabled = p.aec2ch
+        isBindingUi = true
+        try {
+            binding.cbLabDpdfNet.isChecked = p.dpdf
+            binding.cbLabCarMicDsp.isChecked = p.dsp
+            binding.cbLabTwoChAec.isChecked = p.aec2ch
+        } finally {
+            isBindingUi = false
+        }
+        refreshServicePrefsLive()
+    }
+
+    private fun startMusicCancelTest() {
+        val sel = binding.spLabMusicCancelMode.selectedItemPosition
+        musicCancelSavedDpdf = prefs.labEnableDpdfNet
+        musicCancelSavedDsp = prefs.labEnableCarMicDsp
+        musicCancelSavedAec = prefs.twoChannelMusicAecEnabled
+        musicCancelQueue.clear()
+        musicCancelResults.clear()
+        musicCancelIsAutoSuite = (sel == 4)
+        if (musicCancelIsAutoSuite) {
+            musicCancelPresets.forEach { musicCancelQueue.addLast(it) }
+        } else {
+            musicCancelQueue.addLast(musicCancelPresets.getOrElse(sel) { musicCancelPresets.first() })
+        }
+
+        val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+        musicCancelWasMusicPlaying = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+        isMusicCancelTesting = true
+        AlwaysOnVoiceWatcher.isMicTestModeActive = true
+        binding.btnLabTestMusicCancel.text = "⏹ Dừng đo"
+        val playTag = if (musicCancelWasMusicPlaying) "Nhạc ĐANG PHÁT" else "⚠️ Chưa thấy nhạc phát"
+        appendLog("🎧 Bắt đầu Test khử nhạc nền (${if (musicCancelIsAutoSuite) "So sánh cả 4 chế độ" else musicCancelQueue.first().shortName}) | $playTag | Nhạy=${prefs.micSensitivityPercent}%")
+        runNextMusicCancelStep()
+    }
+
+    private fun runNextMusicCancelStep() {
+        if (!isMusicCancelTesting) return
+        val next = musicCancelQueue.removeFirstOrNull()
+        if (next == null) {
+            finishMusicCancelTest(cancelled = false)
+            return
+        }
+        musicCancelActivePreset = next
+        applyMusicCancelPresetToUiAndPrefs(next)
+        AlwaysOnVoiceWatcher.liveTestLevelListener = null
+        AlwaysOnVoiceWatcher.liveTestTranscriptListener = null
+
+        val stepIdx = musicCancelResults.size + 1
+        val totalSteps = if (musicCancelIsAutoSuite) musicCancelPresets.size else 1
+        binding.tvLabMusicCancelStatus.text = "⏳ [$stepIdx/$totalSteps] Nạp ${next.shortName} (chờ 1.5s ổn định)..."
+
+        val settleRunnable = Runnable {
+            if (!isMusicCancelTesting) return@Runnable
+            musicCancelFrames = 0
+            musicCancelSpeechFrames = 0
+            musicCancelRmsSum = 0.0
+            musicCancelRmsPeak = 0.0
+            musicCancelTranscripts.clear()
+            musicCancelDrops = 0
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+
+            AlwaysOnVoiceWatcher.liveTestLevelListener = { _, rms, inSpeech ->
+                mainHandler.post {
+                    if (!isMusicCancelTesting) return@post
+                    musicCancelFrames++
+                    val r = rms.toDouble()
+                    musicCancelRmsSum += r
+                    if (r > musicCancelRmsPeak) musicCancelRmsPeak = r
+                    if (inSpeech) musicCancelSpeechFrames++
+                    val pct = if (musicCancelFrames > 0) (musicCancelSpeechFrames * 100) / musicCancelFrames else 0
+                    if (runCatching { am?.isMusicActive == true }.getOrDefault(false)) musicCancelWasMusicPlaying = true
+                    binding.tvLabMusicCancelStatus.text = "⏳ [$stepIdx/$totalSteps] ${next.shortName} | RMS=${r.toInt()} | Báo giọng=$pct% | Lọt=${musicCancelTranscripts.size}"
+                }
+            }
+            AlwaysOnVoiceWatcher.liveTestTranscriptListener = { text, engineTag ->
+                mainHandler.post {
+                    if (!isMusicCancelTesting) return@post
+                    val clean = text.trim()
+                    if (clean.isNotEmpty()) {
+                        musicCancelTranscripts.add("[$engineTag] $clean")
+                        appendLog("   ⚠️ [${next.shortName}] Lọt chữ [$engineTag]: “$clean”")
+                    }
+                }
+            }
+
+            val measureDone = Runnable {
+                if (!isMusicCancelTesting) return@Runnable
+                val avgRms = if (musicCancelFrames > 0) (musicCancelRmsSum / musicCancelFrames).toInt() else 0
+                val peakRms = musicCancelRmsPeak.toInt()
+                val falseWakePct = if (musicCancelFrames > 0) (musicCancelSpeechFrames * 100) / musicCancelFrames else 0
+                val res = MusicCancelResult(
+                    preset = next,
+                    avgRms = avgRms,
+                    peakRms = peakRms,
+                    falseWakePct = falseWakePct,
+                    leakedCount = musicCancelTranscripts.size,
+                    dropsCount = musicCancelDrops,
+                    frames = musicCancelFrames
+                )
+                musicCancelResults.add(res)
+                val verdict = when {
+                    res.frames == 0 -> "⚠️ KHÔNG TÍN HIỆU"
+                    res.falseWakePct < 10 && res.leakedCount == 0 -> "✅ ĐẠT"
+                    res.falseWakePct <= 30 && res.leakedCount <= 1 -> "⚠️ KHÁ"
+                    else -> "❌ LỌT NHẠC"
+                }
+                appendLog("   📊 [${next.shortName}] $verdict | RMS TB=${res.avgRms}/Đỉnh=${res.peakRms} | Báo giọng=${res.falseWakePct}% | Lọt=${res.leakedCount} | Chặn=${res.dropsCount}")
+                runNextMusicCancelStep()
+            }
+            musicCancelStepRunnable = measureDone
+            mainHandler.postDelayed(measureDone, 8_000L)
+        }
+        musicCancelStepRunnable = settleRunnable
+        mainHandler.postDelayed(settleRunnable, 1_500L)
+    }
+
+    private fun finishMusicCancelTest(cancelled: Boolean) {
+        if (!isMusicCancelTesting) return
+        musicCancelStepRunnable?.let { mainHandler.removeCallbacks(it) }
+        musicCancelStepRunnable = null
+        isMusicCancelTesting = false
+        musicCancelQueue.clear()
+        musicCancelActivePreset = null
+        AlwaysOnVoiceWatcher.isMicTestModeActive = false
+        AlwaysOnVoiceWatcher.liveTestLevelListener = null
+        AlwaysOnVoiceWatcher.liveTestTranscriptListener = null
+        binding.btnLabTestMusicCancel.text = "▶ Chạy Test khử nhạc"
+
+        if (cancelled) {
+            applyMusicCancelPresetToUiAndPrefs(
+                MusicCancelPreset(-1, "Khôi phục", musicCancelSavedDpdf, musicCancelSavedDsp, musicCancelSavedAec)
+            )
+            binding.tvLabMusicCancelStatus.text = "⏹ Đã dừng đo & khôi phục cấu hình lọc trước đó."
+            appendLog("⏹ Đã dừng Test khử nhạc nền.")
+            return
+        }
+
+        if (musicCancelResults.isEmpty()) {
+            binding.tvLabMusicCancelStatus.text = "⚠️ Không có dữ liệu đo."
+            return
+        }
+
+        val ranked = musicCancelResults.sortedWith(
+            compareBy<MusicCancelResult>(
+                { if (it.frames == 0) 1 else 0 },
+                { it.leakedCount },
+                { it.falseWakePct },
+                { it.avgRms }
+            )
+        )
+        val best = ranked.first()
+        if (musicCancelIsAutoSuite) {
+            applyMusicCancelPresetToUiAndPrefs(best.preset)
+            val summary = "🏆 TỐT NHẤT: ${best.preset.shortName} (Báo giọng=${best.falseWakePct}%, Lọt=${best.leakedCount}, RMS TB=${best.avgRms}) — Đã tự áp dụng!"
+            binding.tvLabMusicCancelStatus.text = summary
+            appendLog("🎧 $summary")
+        } else {
+            val verdict = when {
+                best.frames == 0 -> "⚠️ KHÔNG TÍN HIỆU MIC"
+                best.falseWakePct < 10 && best.leakedCount == 0 -> "✅ ĐẠT (Khử nhạc sạch)"
+                best.falseWakePct <= 30 && best.leakedCount <= 1 -> "⚠️ KHÁ (Còn lọt nhẹ)"
+                else -> "❌ CHƯA ĐẠT (Nhạc lọt vào mic)"
+            }
+            val summary = "${best.preset.shortName}: $verdict | RMS TB=${best.avgRms}/Đỉnh=${best.peakRms} | Báo giọng=${best.falseWakePct}% | Lọt=${best.leakedCount}"
+            binding.tvLabMusicCancelStatus.text = summary
+            appendLog("🎧 KẾT QUẢ: $summary")
+        }
     }
 
     private fun buildGeminiReportText(): String {
