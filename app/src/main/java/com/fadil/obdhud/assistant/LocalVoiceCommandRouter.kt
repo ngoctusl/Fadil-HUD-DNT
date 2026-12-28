@@ -3585,49 +3585,71 @@ object LocalVoiceCommandRouter {
             0 -> {
                 val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
                     .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
-                val okSession = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
-                val okTargeted = if (!okSession) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                onLog("Cách 1 (v3.55.60 - Thông minh OXPRO): MediaSession=$okSession | TargetedMediaBtn=$okTargeted")
-                mainHandler.postDelayed({
-                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                    if (playing) {
-                        onLog("✅ Zing đã phát 100% chạy nền (không bật giao diện)!")
-                    } else {
-                        onLog("⚡ Zing đang ngủ nguội (chưa mở nền) -> đánh thức nhanh rồi tự thu nền về ${prevFgPkg ?: "Home"}...")
-                        val woke = if (cleanQuery.isNotBlank()) {
-                            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                                setPackage(pkg)
-                                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                                putExtra(SearchManager.QUERY, cleanQuery)
-                                putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                if (cleanQuery.isNotBlank()) {
+                    onLog("Cách 1 (v3.55.68 - Thông minh): Đang lấy link bài hát trực tiếp trên Zing cho '$cleanQuery'...")
+                    routerIoExecutor.execute {
+                        val match = runCatching { fetchFirstZingSong(cleanQuery) }.getOrNull()
+                        mainHandler.post {
+                            if (match != null) {
+                                onLog("🎯 Khớp bài Zing: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} (${match.id})")
+                                val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
+                                    setPackage(pkg)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                                }
+                                val ok = tryStartActivity(launchCtx, dl)
+                                onLog("🚀 Mở link bài trực tiếp vào Zing=$ok -> tự thu nền sau 3.4s...")
+                                if (ok) {
+                                    mainHandler.postDelayed({
+                                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                                        if (!playing) {
+                                            val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                            if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                                        }
+                                    }, 2_000L)
+                                    mainHandler.postDelayed({
+                                        val returned = if (!prevFgPkg.isNullOrBlank()) {
+                                            val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
+                                            if (prevIntent != null) {
+                                                prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                                                runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
+                                            } else false
+                                        } else false
+                                        if (!returned) CarAppLauncher.goHome(appCtx)
+                                        onLog("🔙 Đã thu Zing xuống nền.")
+                                    }, 3_400L)
+                                }
+                            } else {
+                                onLog("⚠️ Không lấy được ID bài từ mạng -> dự phòng mở Zing & kích phát...")
+                                launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                             }
-                            tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
-                        } else {
-                            launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
-                        }
-                        if (woke) {
-                            mainHandler.postDelayed({
-                                val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                val b2 = if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                                if (!s2 && !b2) runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }
-                            }, 1_500L)
-                            mainHandler.postDelayed({
-                                val returned = if (!prevFgPkg.isNullOrBlank()) {
-                                    val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
-                                    if (prevIntent != null) {
-                                        prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                                        runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
-                                    } else false
-                                } else false
-                                if (!returned) CarAppLauncher.goHome(appCtx)
-                                onLog("🔙 Đã tự thu Zing xuống nền (từ lần sau sẽ phát 100% chạy nền).")
-                            }, 2_800L)
+                            logPlayCheckAfter(5_200L, "Cách 1")
                         }
                     }
-                }, 1_200L)
-                logPlayCheckAfter(5_200L, "Cách 1")
+                } else {
+                    val okSession = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
+                    val okTargeted = if (!okSession) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                    onLog("Cách 1 (v3.55.68 - Không tên bài): MediaSession=$okSession | TargetedMediaBtn=$okTargeted")
+                    mainHandler.postDelayed({
+                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                        if (playing) {
+                            onLog("✅ Zing đã phát 100% chạy nền!")
+                        } else {
+                            onLog("⚡ Zing đang ngủ nguội -> mở nhanh rồi thu nền...")
+                            val woke = launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
+                            if (woke) {
+                                mainHandler.postDelayed({
+                                    val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                    val b2 = if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                                    if (!s2 && !b2) runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, "") == true }
+                                }, 1_500L)
+                                mainHandler.postDelayed({ CarAppLauncher.goHome(appCtx) }, 2_800L)
+                            }
+                        }
+                    }, 1_200L)
+                    logPlayCheckAfter(5_200L, "Cách 1")
+                }
             }
             1 -> {
                 val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
@@ -3765,44 +3787,45 @@ object LocalVoiceCommandRouter {
                 logPlayCheckAfter(5_500L, "Cách 5")
             }
             5 -> {
-                val encoded = runCatching { java.net.URLEncoder.encode(cleanQuery.ifBlank { "Sơn Tùng MTP" }, "UTF-8") }.getOrDefault("Son+Tung+MTP")
-                val urls = listOf(
-                    "zingmp3://search?q=$encoded",
-                    "https://zingmp3.vn/tim-kiem/tat-ca?q=$encoded"
-                )
-                onLog("Cách 6 (v3.55.64 - DeepLink Zing): Thử mở DeepLink tìm bài rồi bấm Play...")
-                var launchedUrl: String? = null
-                for (u in urls) {
-                    val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).apply {
-                        setPackage(pkg)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    if (tryStartActivity(launchCtx, dl)) {
-                        launchedUrl = u
-                        break
+                val q = cleanQuery.ifBlank { "Lạc Trôi Sơn Tùng MTP" }
+                onLog("Cách 6 (v3.55.68 - Link bài hát trực tiếp): Đang tra ID bài '$q' trên Zing MP3 (KHÔNG cần Trợ năng)...")
+                routerIoExecutor.execute {
+                    val match = runCatching { fetchFirstZingSong(q) }.getOrNull()
+                    mainHandler.post {
+                        if (match != null) {
+                            onLog("🎯 Tìm thấy bài: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} | URL=${match.url}")
+                            val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
+                                setPackage(pkg)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            val resolved = runCatching { dl.resolveActivity(appCtx.packageManager)?.shortClassName }.getOrNull()
+                            val ok = tryStartActivity(launchCtx, dl)
+                            onLog("🚀 Mở thẳng bài hát vào Zing=$ok (Activity=${resolved ?: "NULL"})")
+                        } else {
+                            onLog("⚠️ Không tra được ID bài qua API -> thử mở DeepLink tìm kiếm...")
+                            val encoded = runCatching { java.net.URLEncoder.encode(q, "UTF-8") }.getOrDefault("Son+Tung+MTP")
+                            val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=$encoded")).apply {
+                                setPackage(pkg)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            val ok = tryStartActivity(launchCtx, dl)
+                            onLog("🔗 DeepLink tìm kiếm=$ok")
+                        }
+                        mainHandler.postDelayed({
+                            val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                            if (playing) {
+                                onLog("✅ Zing ĐÃ TỰ PHÁT NHẠC NGAY từ link bài hát!")
+                            } else {
+                                val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                val btn = if (!sess) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                                val tap = if (!sess && !btn) runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, q) == true }.getOrDefault(false) else false
+                                onLog("🎯 Cách 6 kích bổ sung (2.8s): Session=$sess | Btn=$btn | TapPlay=$tap")
+                            }
+                        }, 2_800L)
+                        logPlayCheckAfter(5_500L, "Cách 6")
                     }
                 }
-                onLog("🔗 DeepLink mở được=${launchedUrl ?: "KHÔNG CÓ"}")
-                if (launchedUrl == null) {
-                    launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
-                }
-                mainHandler.postDelayed({
-                    val tap = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
-                    val sess = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                    val btn = if (!sess && !tap) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                    val ui = runCatching { OxproAccessibilityService.instance?.dumpVisibleUiSummary(pkg) }.getOrNull() ?: "Accessibility=TẮT"
-                    onLog("🎯 Cách 6 (2.2s): TapPlay=$tap | Session=$sess | Btn=$btn | $ui")
-                }, 2_200L)
-                mainHandler.postDelayed({
-                    val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                        runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                    if (!playing) {
-                        val tap2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }.getOrDefault(false)
-                        sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                        onLog("🎯 Cách 6 nhịp 2 (4.0s): TapPlay=$tap2")
-                    }
-                }, 4_000L)
-                logPlayCheckAfter(6_000L, "Cách 6")
             }
             6 -> {
                 onLog("Cách 7 (v3.55.64 - Ép chạy nền PlayerService): startService + bắn MediaButton 2 nhịp (PLAY + HEADSETHOOK)")
@@ -3965,29 +3988,118 @@ object LocalVoiceCommandRouter {
             val flat = android.provider.Settings.Secure.getString(appCtx.contentResolver, "enabled_notification_listeners").orEmpty()
             flat.contains(appCtx.packageName)
         }.getOrDefault(false)
-        onLog("🔍 Quyền nền: Accessibility=$accOn | NotificationListener=$notifOn | FgPkg=${OxproAccessibilityService.currentForegroundPackage.ifBlank { "(rỗng)" }}")
         if (pkg == null) {
             onLog("❌ Không tìm thấy gói Zing MP3 trên máy.")
             return
         }
         val ver = runCatching { appCtx.packageManager.getPackageInfo(pkg, 0).versionName }.getOrNull() ?: "?"
-        val dlZing = runCatching {
-            appCtx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zingmp3://search?q=test")).setPackage(pkg), 0)
-                .mapNotNull { it.activityInfo?.name }
-        }.getOrDefault(emptyList())
-        val dlWeb = runCatching {
-            appCtx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=test")).setPackage(pkg), 0)
-                .mapNotNull { it.activityInfo?.name }
-        }.getOrDefault(emptyList())
-        val mbRecvs = runCatching {
-            appCtx.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0)
-                .mapNotNull { it.activityInfo?.name }
-        }.getOrDefault(emptyList())
+        val dlWebOk = runCatching {
+            appCtx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zingmp3.vn/bai-hat/-/ZW78F08D.html")).setPackage(pkg), 0).isNotEmpty()
+        }.getOrDefault(false)
         val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        onLog("📦 Zing=$pkg (v$ver) | MusicActive=${am?.isMusicActive == true} | SessionPlaying=${OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)}")
-        onLog("🔗 zingmp3:// -> ${dlZing.ifEmpty { listOf("NONE") }}")
-        onLog("🌐 zingmp3.vn -> ${dlWeb.ifEmpty { listOf("NONE") }}")
-        onLog("📡 MediaBtnRecvs -> ${mbRecvs.ifEmpty { listOf("NONE") }}")
+        onLog("🔍 Quyền: Trợ năng=$accOn | Đọc thông báo=$notifOn | Zing=$pkg(v$ver)")
+        onLog("📦 Đang phát: MusicActive=${am?.isMusicActive == true} | Session=${OxproNotificationListenerService.isPackagePlaying(appCtx, pkg)} | LinkBaiHat=$dlWebOk")
+    }
+
+    private data class ZingSongMatch(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val url: String
+    )
+
+    private fun fetchFirstZingSong(query: String): ZingSongMatch? {
+        val q = query.trim()
+        if (q.isBlank()) return null
+        val encoded = runCatching { java.net.URLEncoder.encode(q, "UTF-8") }.getOrNull() ?: return null
+        val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+        // Lớp 1: ac.mp3.zing.vn/complete (cực nhanh, không cần chữ ký)
+        runCatching {
+            val req = Request.Builder()
+                .url("https://ac.mp3.zing.vn/complete?type=song&num=5&query=$encoded")
+                .header("User-Agent", ua)
+                .header("Referer", "https://zingmp3.vn/")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isNotBlank()) {
+                        val rootObj = org.json.JSONObject(raw)
+                        val dataArr = rootObj.optJSONArray("data")
+                        if (dataArr != null) {
+                            for (i in 0 until dataArr.length()) {
+                                val songs = dataArr.optJSONObject(i)?.optJSONArray("song") ?: continue
+                                if (songs.length() > 0) {
+                                    val s = songs.optJSONObject(0) ?: continue
+                                    val id = s.optString("id").trim()
+                                    if (id.isNotBlank()) {
+                                        val title = s.optString("name").trim().ifBlank { q }
+                                        val artist = s.optString("artist").trim()
+                                        return ZingSongMatch(
+                                            id = id,
+                                            title = title,
+                                            artist = artist,
+                                            url = "https://zingmp3.vn/bai-hat/-/$id.html"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lớp 2: ac.zingmp3.vn/v1/web/ac-suggestions (dự phòng)
+        runCatching {
+            val req = Request.Builder()
+                .url("https://ac.zingmp3.vn/v1/web/ac-suggestions?num=5&query=$encoded")
+                .header("User-Agent", ua)
+                .header("Referer", "https://zingmp3.vn/")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isNotBlank()) {
+                        val dataObj = org.json.JSONObject(raw).optJSONObject("data")
+                        val items = dataObj?.optJSONArray("items")
+                        if (items != null) {
+                            for (i in 0 until items.length()) {
+                                val block = items.optJSONObject(i) ?: continue
+                                val suggestions = block.optJSONArray("suggestions") ?: continue
+                                for (j in 0 until suggestions.length()) {
+                                    val s = suggestions.optJSONObject(j) ?: continue
+                                    if (s.optInt("type", -1) == 1) {
+                                        val id = s.optString("id").trim()
+                                        val link = s.optString("link").trim()
+                                        val finalUrl = when {
+                                            link.startsWith("http") -> link
+                                            link.startsWith("/") -> "https://zingmp3.vn$link"
+                                            id.isNotBlank() -> "https://zingmp3.vn/bai-hat/-/$id.html"
+                                            else -> ""
+                                        }
+                                        if (finalUrl.isNotBlank()) {
+                                            val title = s.optString("title").trim().ifBlank { q }
+                                            return ZingSongMatch(
+                                                id = id.ifBlank { "LINK" },
+                                                title = title,
+                                                artist = "",
+                                                url = finalUrl
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return null
     }
 
     private fun openZingMp3(context: Context, query: String): Boolean {

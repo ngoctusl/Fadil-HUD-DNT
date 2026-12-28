@@ -159,8 +159,14 @@ class FeatureLabActivity : AppCompatActivity() {
         appendLog("Mở Lab Test (v${BuildConfig.VERSION_NAME}). Zing=${zingModeLabels.getOrElse(prefs.zingPlayMode) { "?" }} | Mic=${micPresetLabels.getOrElse(prefs.micPresetMode) { "?" }}")
     }
 
+    private fun refreshAccessibilityWarningBanner() {
+        val accOn = com.fadil.obdhud.service.OxproAccessibilityService.instance != null
+        binding.btnLabEnableAccessibility.visibility = if (accOn) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
     override fun onResume() {
         super.onResume()
+        refreshAccessibilityWarningBanner()
         val savedLogs = prefs.labLogHistory.trim()
         if (savedLogs.isNotBlank()) {
             val latest = savedLogs.lines().takeLast(80)
@@ -317,6 +323,13 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.zingPlayMode = mode
             appendLog("🎵 Chọn Zing MP3 -> ${zingModeLabels[mode]}")
         }
+
+        binding.btnLabEnableAccessibility.setOnClickListener {
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+        refreshAccessibilityWarningBanner()
 
         binding.btnLabInspectZing.setOnClickListener {
             appendLog("🔍 Đang soi cấu trúc & quyền điều khiển Zing MP3 trên đầu OXPRO...")
@@ -874,7 +887,7 @@ class FeatureLabActivity : AppCompatActivity() {
             sb.appendLine("- Đánh dấu thực tế của chủ xe:")
             ratings.forEach { (k, v) -> sb.appendLine("  + $k => $v") }
         }
-        val recentLogs = logLines.takeLast(14)
+        val recentLogs = logLines.takeLast(35)
         if (recentLogs.isNotEmpty()) {
             sb.appendLine("- Log test gần nhất:")
             recentLogs.forEach { sb.appendLine("  $it") }

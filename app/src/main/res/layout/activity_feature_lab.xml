@@ -148,8 +148,9 @@
                                 android:id="@+id/rbZingMode5"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 6 (MỚI - DeepLink): Mở thẳng link tìm kiếm zingmp3:// + bấm bài đầu"
-                                android:textColor="#93C5FD"
+                                android:text="Cách 6 (ĐỘT PHÁ - Link bài trực tiếp): Tra ID bài Zing -> mở zingmp3.vn tự phát (KHÔNG cần Trợ năng)"
+                                android:textColor="#34D399"
+                                android:textStyle="bold"
                                 android:textSize="12.5sp" />
 
                             <RadioButton
@@ -185,6 +186,31 @@
                                 android:textSize="12.5sp" />
                         </RadioGroup>
 
+                        <Button
+                            android:id="@+id/btnLabEnableAccessibility"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:backgroundTint="#B45309"
+                            android:text="⚠️ Quyền Trợ năng đang TẮT (bấm để bật lại cho Cách 4/5/8)"
+                            android:textColor="#FEF3C7"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
+
+                        <EditText
+                            android:id="@+id/etLabZingQuery"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="6dp"
+                            android:background="#1E293B"
+                            android:hint="Tên bài test (trống = mở nhạc bất kỳ)"
+                            android:paddingHorizontal="10dp"
+                            android:singleLine="true"
+                            android:text="Lạc Trôi Sơn Tùng MTP"
+                            android:textColor="#F8FAFC"
+                            android:textColorHint="#64748B"
+                            android:textSize="13sp" />
+
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -192,35 +218,22 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
-                            <EditText
-                                android:id="@+id/etLabZingQuery"
-                                android:layout_width="0dp"
-                                android:layout_height="40dp"
-                                android:layout_marginEnd="6dp"
-                                android:layout_weight="1"
-                                android:background="#1E293B"
-                                android:hint="Tên bài test (trống = mở nhạc bất kỳ)"
-                                android:paddingHorizontal="10dp"
-                                android:singleLine="true"
-                                android:text="Sơn Tùng MTP"
-                                android:textColor="#F8FAFC"
-                                android:textColorHint="#64748B"
-                                android:textSize="13sp" />
-
                             <Button
                                 android:id="@+id/btnLabTestZing"
-                                android:layout_width="wrap_content"
-                                android:layout_height="40dp"
-                                android:layout_marginEnd="4dp"
+                                android:layout_width="0dp"
+                                android:layout_height="42dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1.5"
                                 android:backgroundTint="#2563EB"
-                                android:text="▶ Thử Zing"
+                                android:text="▶ THỬ PHÁT ZING"
                                 android:textColor="#FFFFFF"
-                                android:textSize="12sp" />
+                                android:textStyle="bold"
+                                android:textSize="12.5sp" />
 
                             <Button
                                 android:id="@+id/btnLabInspectZing"
                                 android:layout_width="wrap_content"
-                                android:layout_height="40dp"
+                                android:layout_height="42dp"
                                 android:layout_marginEnd="4dp"
                                 android:backgroundTint="#475569"
                                 android:text="🔍 Soi"
@@ -230,7 +243,7 @@
                             <Button
                                 android:id="@+id/btnLabZingOk"
                                 android:layout_width="wrap_content"
-                                android:layout_height="40dp"
+                                android:layout_height="42dp"
                                 android:layout_marginEnd="4dp"
                                 android:backgroundTint="#15803D"
                                 android:text="✅ Đúng"
@@ -240,7 +253,7 @@
                             <Button
                                 android:id="@+id/btnLabZingFail"
                                 android:layout_width="wrap_content"
-                                android:layout_height="40dp"
+                                android:layout_height="42dp"
                                 android:backgroundTint="#B91C1C"
                                 android:text="❌ Lỗi"
                                 android:textColor="#FFFFFF"
