@@ -558,7 +558,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="🎧 TEST KHỬ NHẠC NỀN (4 CHẾ ĐỘ + ĐO SO SÁNH TỰ ĐỘNG)"
+                                android:text="🎧 TEST KHỬ NHẠC NỀN 2 PHA (IM LẶNG 5s + NÓI THỬ 6s)"
                                 android:textColor="#C4B5FD"
                                 android:textSize="12sp"
                                 android:textStyle="bold" />
@@ -594,7 +594,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Bật nhạc Zing rồi chọn 1 chế độ (8s) hoặc chọn Tự động so sánh cả 4 chế độ (32s), giữ im lặng để đo chuẩn."
+                                    android:text="Mỗi chế độ đo 2 pha khi nhạc đang bật: Pha 1 im lặng 5s (đo chặn nhạc) -> nghe tiếng BÍP -> Pha 2 nói thử 6s (đo độ nghe rõ giọng)."
                                     android:textColor="#CBD5E1"
                                     android:textSize="11.5sp" />
                             </LinearLayout>

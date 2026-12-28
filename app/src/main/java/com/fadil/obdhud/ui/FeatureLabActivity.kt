@@ -56,11 +56,15 @@ class FeatureLabActivity : AppCompatActivity() {
         val preset: MusicCancelPreset,
         val avgRms: Int,
         val peakRms: Int,
-        val falseWakePct: Int,
-        val leakedCount: Int,
+        val silentFalseWakePct: Int,
+        val silentLeakedCount: Int,
+        val speakDetectPct: Int,
+        val speakHeardTexts: List<String>,
         val dropsCount: Int,
         val frames: Int
-    )
+    ) {
+        val heardUser: Boolean get() = speakHeardTexts.isNotEmpty()
+    }
 
     private val musicCancelPresets = listOf(
         MusicCancelPreset(0, "CĐ1: Gọn nhẹ (Silero+GTCRN)", dpdf = false, dsp = false, aec2ch = false),
@@ -70,11 +74,11 @@ class FeatureLabActivity : AppCompatActivity() {
     )
 
     private val musicCancelModeLabels = listOf(
-        "Chế độ 1 (8s): Gọn nhẹ (Silero + GTCRN)",
-        "Chế độ 2 (8s): + DSP/AGC2 ổn định gain",
-        "Chế độ 3 (8s): + DPDFNet AI lọc nhạc mạnh",
-        "Chế độ 4 (8s): Full + AEC2Ch khử nhạc 2 kênh",
-        "⚡ Tự động đo & so sánh cả 4 chế độ (32s) -> tự chọn tốt nhất"
+        "Chế độ 1 (11s): Gọn nhẹ (Silero + GTCRN)",
+        "Chế độ 2 (11s): + DSP/AGC2 ổn định gain",
+        "Chế độ 3 (11s): + DPDFNet AI lọc nhạc mạnh",
+        "Chế độ 4 (11s): Full + AEC2Ch khử nhạc 2 kênh",
+        "⚡ So sánh 2 pha cả 4 chế độ (Im lặng 5s + Nói 6s/mức)"
     )
 
     private var isMicTesting = false
@@ -87,11 +91,15 @@ class FeatureLabActivity : AppCompatActivity() {
     private var musicCancelSavedDpdf = false
     private var musicCancelSavedDsp = false
     private var musicCancelSavedAec = false
+    private var musicCancelInSpeakPhase = false
     private var musicCancelFrames = 0
     private var musicCancelSpeechFrames = 0
+    private var musicCancelSpeakFrames = 0
+    private var musicCancelSpeakDetectFrames = 0
     private var musicCancelRmsSum = 0.0
     private var musicCancelRmsPeak = 0.0
-    private var musicCancelTranscripts = mutableListOf<String>()
+    private var musicCancelSilentLeaks = mutableListOf<String>()
+    private var musicCancelSpeakHeard = mutableListOf<String>()
     private var musicCancelDrops = 0
     private var musicCancelWasMusicPlaying = false
     private var isBindingUi = false
@@ -685,64 +693,101 @@ class FeatureLabActivity : AppCompatActivity() {
 
         val settleRunnable = Runnable {
             if (!isMusicCancelTesting) return@Runnable
+            musicCancelInSpeakPhase = false
             musicCancelFrames = 0
             musicCancelSpeechFrames = 0
+            musicCancelSpeakFrames = 0
+            musicCancelSpeakDetectFrames = 0
             musicCancelRmsSum = 0.0
             musicCancelRmsPeak = 0.0
-            musicCancelTranscripts.clear()
+            musicCancelSilentLeaks.clear()
+            musicCancelSpeakHeard.clear()
             musicCancelDrops = 0
             val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
 
             AlwaysOnVoiceWatcher.liveTestLevelListener = { _, rms, inSpeech ->
                 mainHandler.post {
                     if (!isMusicCancelTesting) return@post
-                    musicCancelFrames++
                     val r = rms.toDouble()
-                    musicCancelRmsSum += r
-                    if (r > musicCancelRmsPeak) musicCancelRmsPeak = r
-                    if (inSpeech) musicCancelSpeechFrames++
-                    val pct = if (musicCancelFrames > 0) (musicCancelSpeechFrames * 100) / musicCancelFrames else 0
                     if (runCatching { am?.isMusicActive == true }.getOrDefault(false)) musicCancelWasMusicPlaying = true
-                    binding.tvLabMusicCancelStatus.text = "⏳ [$stepIdx/$totalSteps] ${next.shortName} | RMS=${r.toInt()} | Báo giọng=$pct% | Lọt=${musicCancelTranscripts.size}"
+                    if (!musicCancelInSpeakPhase) {
+                        musicCancelFrames++
+                        musicCancelRmsSum += r
+                        if (r > musicCancelRmsPeak) musicCancelRmsPeak = r
+                        if (inSpeech) musicCancelSpeechFrames++
+                        val pct = if (musicCancelFrames > 0) (musicCancelSpeechFrames * 100) / musicCancelFrames else 0
+                        binding.tvLabMusicCancelStatus.text = "🤫 [$stepIdx/$totalSteps] PHA 1 (5s IM LẶNG) ${next.shortName} | RMS=${r.toInt()} | Nhầm=$pct% | Lọt=${musicCancelSilentLeaks.size}"
+                    } else {
+                        musicCancelSpeakFrames++
+                        if (inSpeech) musicCancelSpeakDetectFrames++
+                        val spPct = if (musicCancelSpeakFrames > 0) (musicCancelSpeakDetectFrames * 100) / musicCancelSpeakFrames else 0
+                        binding.tvLabMusicCancelStatus.text = "🗣️ [$stepIdx/$totalSteps] PHA 2 (6s NÓI NGAY!) ${next.shortName} | Bắt giọng=$spPct% | Nghe=${musicCancelSpeakHeard.size} câu"
+                    }
                 }
             }
             AlwaysOnVoiceWatcher.liveTestTranscriptListener = { text, engineTag ->
                 mainHandler.post {
                     if (!isMusicCancelTesting) return@post
                     val clean = text.trim()
-                    if (clean.isNotEmpty()) {
-                        musicCancelTranscripts.add("[$engineTag] $clean")
-                        appendLog("   ⚠️ [${next.shortName}] Lọt chữ [$engineTag]: “$clean”")
+                    val isUnclearHint = clean.startsWith("(Có tiếng nhưng chưa rõ")
+                    if (clean.isNotEmpty() && !isUnclearHint) {
+                        if (!musicCancelInSpeakPhase) {
+                            musicCancelSilentLeaks.add("[$engineTag] $clean")
+                            appendLog("   ⚠️ [${next.shortName} - Pha 1 Im lặng] Lọt nhạc [$engineTag]: “$clean”")
+                        } else {
+                            musicCancelSpeakHeard.add(clean)
+                            appendLog("   🗣️ [${next.shortName} - Pha 2 Nói] Nghe được [$engineTag]: “$clean”")
+                        }
                     }
                 }
             }
 
-            val measureDone = Runnable {
+            // Sau 5 giây im lặng -> kêu tiếng BÍP nhẹ (STREAM_MUSIC) chuyển sang Pha 2 (6 giây nói thử)
+            val startSpeakPhase = Runnable {
                 if (!isMusicCancelTesting) return@Runnable
-                val avgRms = if (musicCancelFrames > 0) (musicCancelRmsSum / musicCancelFrames).toInt() else 0
-                val peakRms = musicCancelRmsPeak.toInt()
-                val falseWakePct = if (musicCancelFrames > 0) (musicCancelSpeechFrames * 100) / musicCancelFrames else 0
-                val res = MusicCancelResult(
-                    preset = next,
-                    avgRms = avgRms,
-                    peakRms = peakRms,
-                    falseWakePct = falseWakePct,
-                    leakedCount = musicCancelTranscripts.size,
-                    dropsCount = musicCancelDrops,
-                    frames = musicCancelFrames
-                )
-                musicCancelResults.add(res)
-                val verdict = when {
-                    res.frames == 0 -> "⚠️ KHÔNG TÍN HIỆU"
-                    res.falseWakePct < 10 && res.leakedCount == 0 -> "✅ ĐẠT"
-                    res.falseWakePct <= 30 && res.leakedCount <= 1 -> "⚠️ KHÁ"
-                    else -> "❌ LỌT NHẠC"
+                musicCancelInSpeakPhase = true
+                runCatching {
+                    val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 75)
+                    tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 160)
+                    mainHandler.postDelayed({ runCatching { tg.release() } }, 300L)
                 }
-                appendLog("   📊 [${next.shortName}] $verdict | RMS TB=${res.avgRms}/Đỉnh=${res.peakRms} | Báo giọng=${res.falseWakePct}% | Lọt=${res.leakedCount} | Chặn=${res.dropsCount}")
-                runNextMusicCancelStep()
+                binding.tvLabMusicCancelStatus.text = "🗣️ [$stepIdx/$totalSteps] BÍP! NÓI THỬ NGAY (6s): 'Nhiệt độ nước' hoặc 'Mở nhạc'!"
+                appendLog("   🔔 [${next.shortName}] Chuyển Pha 2 (6s): hãy nói thử 1 câu xuyên qua nhạc...")
+
+                val measureDone = Runnable {
+                    if (!isMusicCancelTesting) return@Runnable
+                    val avgRms = if (musicCancelFrames > 0) (musicCancelRmsSum / musicCancelFrames).toInt() else 0
+                    val peakRms = musicCancelRmsPeak.toInt()
+                    val silentFalsePct = if (musicCancelFrames > 0) (musicCancelSpeechFrames * 100) / musicCancelFrames else 0
+                    val speakDetectPct = if (musicCancelSpeakFrames > 0) (musicCancelSpeakDetectFrames * 100) / musicCancelSpeakFrames else 0
+                    val res = MusicCancelResult(
+                        preset = next,
+                        avgRms = avgRms,
+                        peakRms = peakRms,
+                        silentFalseWakePct = silentFalsePct,
+                        silentLeakedCount = musicCancelSilentLeaks.size,
+                        speakDetectPct = speakDetectPct,
+                        speakHeardTexts = musicCancelSpeakHeard.toList(),
+                        dropsCount = musicCancelDrops,
+                        frames = musicCancelFrames
+                    )
+                    musicCancelResults.add(res)
+                    val verdict = when {
+                        res.frames == 0 -> "⚠️ KHÔNG TÍN HIỆU"
+                        !res.heardUser -> "❌ ĐIẾC MIC (chặn luôn giọng nói)"
+                        res.silentFalseWakePct < 20 && res.silentLeakedCount == 0 -> "✅ ĐẠT CHUẨN (Chặn nhạc + Nghe rõ)"
+                        res.silentFalseWakePct <= 45 -> "⚠️ KHÁ (Nghe được, còn lọt nhẹ)"
+                        else -> "❌ LỌT NHẠC NHIỀU"
+                    }
+                    val heardPreview = res.speakHeardTexts.joinToString(" / ").ifBlank { "(không nghe được)" }
+                    appendLog("   📊 [${next.shortName}] $verdict | Im lặng: nhầm=${res.silentFalseWakePct}%, lọt=${res.silentLeakedCount} | Lúc nói: bắt=${res.speakDetectPct}%, nghe='$heardPreview'")
+                    runNextMusicCancelStep()
+                }
+                musicCancelStepRunnable = measureDone
+                mainHandler.postDelayed(measureDone, 6_000L)
             }
-            musicCancelStepRunnable = measureDone
-            mainHandler.postDelayed(measureDone, 8_000L)
+            musicCancelStepRunnable = startSpeakPhase
+            mainHandler.postDelayed(startSpeakPhase, 5_000L)
         }
         musicCancelStepRunnable = settleRunnable
         mainHandler.postDelayed(settleRunnable, 1_500L)
@@ -776,26 +821,37 @@ class FeatureLabActivity : AppCompatActivity() {
 
         val ranked = musicCancelResults.sortedWith(
             compareBy<MusicCancelResult>(
-                { if (it.frames == 0) 1 else 0 },
-                { it.leakedCount },
-                { it.falseWakePct },
-                { it.avgRms }
+                { if (it.frames == 0) 2 else if (!it.heardUser) 1 else 0 },
+                { it.silentLeakedCount },
+                { it.silentFalseWakePct },
+                { -it.speakDetectPct }
             )
         )
         val best = ranked.first()
         if (musicCancelIsAutoSuite) {
-            applyMusicCancelPresetToUiAndPrefs(best.preset)
-            val summary = "🏆 TỐT NHẤT: ${best.preset.shortName} (Báo giọng=${best.falseWakePct}%, Lọt=${best.leakedCount}, RMS TB=${best.avgRms}) — Đã tự áp dụng!"
-            binding.tvLabMusicCancelStatus.text = summary
-            appendLog("🎧 $summary")
+            if (best.heardUser) {
+                applyMusicCancelPresetToUiAndPrefs(best.preset)
+                val summary = "🏆 TỐT NHẤT: ${best.preset.shortName} (Im lặng: nhầm=${best.silentFalseWakePct}%, lọt=${best.silentLeakedCount} | Nghe rõ: '${best.speakHeardTexts.first()}') — Đã tự áp dụng!"
+                binding.tvLabMusicCancelStatus.text = summary
+                appendLog("🎧 $summary")
+            } else {
+                applyMusicCancelPresetToUiAndPrefs(
+                    MusicCancelPreset(-1, "Khôi phục", musicCancelSavedDpdf, musicCancelSavedDsp, musicCancelSavedAec)
+                )
+                val summary = "⚠️ Cả 4 chế độ đều CHƯA nghe được giọng bạn khi có nhạc — thử tăng Độ nhạy Mic (lên 160–220%) rồi đo lại!"
+                binding.tvLabMusicCancelStatus.text = summary
+                appendLog("🎧 $summary")
+            }
         } else {
             val verdict = when {
                 best.frames == 0 -> "⚠️ KHÔNG TÍN HIỆU MIC"
-                best.falseWakePct < 10 && best.leakedCount == 0 -> "✅ ĐẠT (Khử nhạc sạch)"
-                best.falseWakePct <= 30 && best.leakedCount <= 1 -> "⚠️ KHÁ (Còn lọt nhẹ)"
-                else -> "❌ CHƯA ĐẠT (Nhạc lọt vào mic)"
+                !best.heardUser -> "❌ ĐIẾC MIC (chặn nhạc nhưng chặn luôn giọng bạn — hãy tăng Độ nhạy Mic!)"
+                best.silentFalseWakePct < 20 && best.silentLeakedCount == 0 -> "✅ ĐẠT CHUẨN (Chặn nhạc + Nghe rõ)"
+                best.silentFalseWakePct <= 45 -> "⚠️ KHÁ (Nghe được, còn lọt nhẹ)"
+                else -> "❌ LỌT NHẠC NHIỀU"
             }
-            val summary = "${best.preset.shortName}: $verdict | RMS TB=${best.avgRms}/Đỉnh=${best.peakRms} | Báo giọng=${best.falseWakePct}% | Lọt=${best.leakedCount}"
+            val heardStr = best.speakHeardTexts.joinToString(" / ").ifBlank { "(không nghe được)" }
+            val summary = "${best.preset.shortName}: $verdict | Im lặng: nhầm=${best.silentFalseWakePct}%, lọt=${best.silentLeakedCount} | Nghe='$heardStr'"
             binding.tvLabMusicCancelStatus.text = summary
             appendLog("🎧 KẾT QUẢ: $summary")
         }
