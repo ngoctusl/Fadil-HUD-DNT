@@ -936,16 +936,28 @@ object CarAppLauncher {
 
     fun startSafe(context: Context, intent: Intent): Boolean {
         OxproSystemController.cancelPendingCloseApp()
-        val appCtxForCam = context.applicationContext
-        exitCamera360OverlayIfActive(appCtxForCam, intent)
+        val appCtx = context.applicationContext
+        // Kiểm tra trước xem Intent có Activity thật sự khớp không (tránh PendingIntent nuốt lỗi trả true giả)
         val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        // 1. Ưu tiên khởi chạy từ AccessibilityService (được Android 10–14 miễn chặn BAL & vượt khóa STOP_APP_SWITCHES sau khi đóng app!)
+        val resolved = runCatching { prepared.resolveActivity(appCtx.packageManager) }.getOrNull()
+        if (resolved == null) {
+            return false
+        }
+        exitCamera360OverlayIfActive(appCtx, prepared)
+        // 0. Nếu đang gọi từ một Activity hiện hữu trên màn hình (như Lab Test) -> mở trực tiếp ngay, miễn hoàn toàn chặn BAL
+        if (context is android.app.Activity && !context.isFinishing && !context.isDestroyed) {
+            val directOk = runCatching {
+                context.startActivity(prepared)
+                true
+            }.getOrDefault(false)
+            if (directOk) return true
+        }
+        // 1. Ưu tiên khởi chạy từ AccessibilityService (được Android 10–14 miễn chặn BAL & vượt khóa STOP_APP_SWITCHES)
         val acc = OxproAccessibilityService.instance
         if (acc != null && acc.startActivityFromAccessibility(prepared)) {
             return true
         }
         // 2. Dự phòng qua PendingIntent (kèm BAL opt-in Android 14+ & miễn chặn khi có cửa sổ nổi SYSTEM_ALERT_WINDOW)
-        val appCtx = context.applicationContext
         val reqCode = ((System.currentTimeMillis() and 0x7FFF).toInt()) + 2000
         val piSent = sendPendingActivityBalSafe(appCtx, reqCode, prepared)
         if (piSent) return true

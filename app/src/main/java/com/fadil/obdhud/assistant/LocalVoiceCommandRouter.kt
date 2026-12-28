@@ -3340,6 +3340,7 @@ object LocalVoiceCommandRouter {
     ): Boolean {
         val component = findMediaBrowserService(context, pkg) ?: return false
         val appCtx = context.applicationContext
+        val launchCtx = context
         val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         val reqGen = musicRequestGen.incrementAndGet()
@@ -3601,7 +3602,7 @@ object LocalVoiceCommandRouter {
                                 putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                             }
-                            tryStartActivity(appCtx, searchIntent) || launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                            tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                         } else {
                             launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
                         }
@@ -3639,7 +3640,7 @@ object LocalVoiceCommandRouter {
                         putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     }
-                    tryStartActivity(appCtx, searchIntent) || launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
+                    tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
                 } else {
                     launchAppUiWithMediaPlay(appCtx, pkg, sendPlayKey = true)
                 }
@@ -3775,7 +3776,7 @@ object LocalVoiceCommandRouter {
                         setPackage(pkg)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    if (tryStartActivity(appCtx, dl)) {
+                    if (tryStartActivity(launchCtx, dl)) {
                         launchedUrl = u
                         break
                     }
@@ -3838,7 +3839,7 @@ object LocalVoiceCommandRouter {
                 val launch = appCtx.packageManager.getLaunchIntentForPackage(pkg)?.apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 }
-                val ok = launch != null && tryStartActivity(appCtx, launch)
+                val ok = launch != null && tryStartActivity(launchCtx, launch)
                 onLog("🚀 Mở trang chủ Zing=$ok, chờ 2.5s để soi UI & bấm Play...")
                 if (ok) {
                     mainHandler.postDelayed({

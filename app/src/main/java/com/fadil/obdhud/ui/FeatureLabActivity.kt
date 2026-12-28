@@ -330,7 +330,7 @@ class FeatureLabActivity : AppCompatActivity() {
             val query = binding.etLabZingQuery.text?.toString()?.trim().orEmpty()
             appendLog("▶ Đang thử [${zingModeLabels[mode]}] với bài: '${query.ifBlank { "(bất kỳ)" }}'...")
             val appCtx = applicationContext
-            LocalVoiceCommandRouter.testZingModeFromLab(appCtx, mode, query) { msg ->
+            LocalVoiceCommandRouter.testZingModeFromLab(this, mode, query) { msg ->
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed) {
                         appendLog("   $msg")
