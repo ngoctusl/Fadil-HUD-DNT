@@ -99,6 +99,7 @@ class ObdForegroundService : Service() {
     private val tripTracker = TripTracker()
     private lateinit var csvLogger: TripCsvLogger
     private var lastPersistedTripKm = 0.0
+    private var lastSteepSlopeMs = 0L
     private lateinit var demoSimulator: DemoSimulator
     private lateinit var gpsTracker: GpsElevationTracker
     private lateinit var speedAutoVol: SpeedAutoVolumeController
@@ -954,12 +955,25 @@ class ObdForegroundService : Service() {
 
     private fun applyAutoNightMoodIfEnabled() {
         if (!prefs.autoNightMoodEnabled) return
+        val now = System.currentTimeMillis()
+        val gpsFresh = (now - gpsTracker.lastFixTimeMs) <= 5_000L
+        val absSlope = kotlin.math.abs(gpsTracker.currentSlopePct)
+        if (gpsFresh && absSlope >= 4.0) {
+            lastSteepSlopeMs = now
+        }
+        val inMountainPass = lastSteepSlopeMs > 0L &&
+            ((gpsFresh && absSlope >= 2.5) || (now - lastSteepSlopeMs) < 120_000L)
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val isNight = hour >= 18 || hour < 6
-        val targetMood = if (isNight) DriveMood.NIGHT_CALM else prefs.dayDriveMood
+        val targetMood = when {
+            inMountainPass -> DriveMood.MOUNTAIN
+            isNight -> DriveMood.NIGHT_CALM
+            else -> DriveMood.CHILL
+        }
         if (prefs.driveMood != targetMood) {
             prefs.applyDriveMood(targetMood)
             edgeLedController.refreshPreferences()
+            overlayController.refreshPreferences()
         }
     }
 

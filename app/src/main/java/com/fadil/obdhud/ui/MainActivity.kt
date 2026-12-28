@@ -284,19 +284,35 @@ class MainActivity : AppCompatActivity() {
         binding.btnScanDtc.setOnClickListener { runDtcScan() }
         binding.btnLookupDtc.setOnClickListener { showOfflineDtcLookupDialog() }
         binding.btnClearDtc.setOnClickListener { showClearDtcConfirmDialog() }
-        binding.btnDriveMood.text = prefs.driveMood.shortLabel
+        fun renderDriveMoodButton() {
+            binding.btnDriveMood.text = if (prefs.autoNightMoodEnabled) {
+                "🤖 ${prefs.driveMood.shortLabel}"
+            } else {
+                prefs.driveMood.shortLabel
+            }
+        }
+        renderDriveMoodButton()
         binding.btnDriveMood.setOnClickListener {
             val all = DriveMood.entries
-            val next = all[(all.indexOf(prefs.driveMood) + 1) % all.size]
-            prefs.applyDriveMood(next)
-            binding.btnDriveMood.text = next.shortLabel
-            startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_APPLY_MOOD))
-            startService(
-                Intent(this, ObdForegroundService::class.java)
-                    .setAction(ObdForegroundService.ACTION_SPEAK_TEXT)
-                    .putExtra(ObdForegroundService.EXTRA_SPEAK_TEXT, "Dạ em đổi sang không gian ${next.labelVi} rồi đấy ạ!")
-            )
-            Toast.makeText(this, "Đã chuyển chế độ: ${next.labelVi}", Toast.LENGTH_SHORT).show()
+            if (prefs.autoNightMoodEnabled) {
+                prefs.autoNightMoodEnabled = false
+                val next = all[(all.indexOf(prefs.driveMood) + 1) % all.size]
+                prefs.applyDriveMood(next)
+                renderDriveMoodButton()
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_APPLY_MOOD))
+                Toast.makeText(this, "Khóa thủ công: ${next.labelVi}", Toast.LENGTH_SHORT).show()
+            } else if (prefs.driveMood == all.last()) {
+                prefs.autoNightMoodEnabled = true
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_APPLY_MOOD))
+                renderDriveMoodButton()
+                Toast.makeText(this, "Đã bật lại Tự động (ngày/đêm/đèo dốc)", Toast.LENGTH_SHORT).show()
+            } else {
+                val next = all[(all.indexOf(prefs.driveMood) + 1) % all.size]
+                prefs.applyDriveMood(next)
+                renderDriveMoodButton()
+                startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_APPLY_MOOD))
+                Toast.makeText(this, "Khóa thủ công: ${next.labelVi}", Toast.LENGTH_SHORT).show()
+            }
         }
         binding.btnOpenCopilot.setOnClickListener {
             startActivity(Intent(this, GeminiWebViewActivity::class.java))
