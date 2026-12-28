@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import android.media.projection.MediaProjectionManager
+import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -77,7 +80,9 @@ class FeatureLabActivity : AppCompatActivity() {
         MusicCancelPreset(4, "CĐ5: AEC Phần cứng + Nhạy cao 200% + DPDFNet", dpdf = true, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 200, micPreset = 1),
         MusicCancelPreset(5, "CĐ6: MIC thô + DPDFNet (tắt DSP, 180%)", dpdf = true, dsp = false, aec2ch = false, audioSource = 3, sensitivityPct = 180, micPreset = 0),
         MusicCancelPreset(6, "CĐ7: Chống ồn cao (Mức 3) + GTCRN 180%", dpdf = false, dsp = false, aec2ch = false, audioSource = 1, sensitivityPct = 180, micPreset = 2),
-        MusicCancelPreset(7, "CĐ8: AEC Phần cứng + Siêu nhạy (Mức 2) 170%", dpdf = false, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 170, micPreset = 1)
+        MusicCancelPreset(7, "CĐ8: AEC Phần cứng + Siêu nhạy (Mức 2) 170%", dpdf = false, dsp = false, aec2ch = false, audioSource = 2, sensitivityPct = 170, micPreset = 1),
+        MusicCancelPreset(8, "CĐ9: HƯỚNG 1 THẬT (AudioPlaybackCapture AEC + GTCRN 150%)", dpdf = false, dsp = false, aec2ch = true, audioSource = 1, sensitivityPct = 150, micPreset = 0),
+        MusicCancelPreset(9, "CĐ10: HƯỚNG 1 THẬT (AudioPlaybackCapture AEC + DPDFNet 160%)", dpdf = true, dsp = false, aec2ch = true, audioSource = 1, sensitivityPct = 160, micPreset = 0)
     )
 
     private val musicCancelModeLabels = listOf(
@@ -89,8 +94,10 @@ class FeatureLabActivity : AppCompatActivity() {
         "CĐ6 (11s - MỚI): MIC thô + DPDFNet (tắt DSP, 180%)",
         "CĐ7 (11s - MỚI): Chống ồn cao (Mức 3) + GTCRN (180%)",
         "CĐ8 (11s - MỚI): AEC Phần cứng + Siêu nhạy (Mức 2, 170%)",
-        "⚡ So sánh NHANH 4 cách mới nhất (CĐ2, CĐ3, CĐ4, CĐ5 — ~48s)",
-        "⚡ So sánh TOÀN BỘ 8 chế độ (Im lặng 5s + Nói 6s/mức — ~96s)"
+        "🔥 CĐ9 (HƯỚNG 1 THẬT): AudioPlaybackCapture AEC 2 kênh + GTCRN (150%)",
+        "🔥 CĐ10 (HƯỚNG 1 THẬT): AudioPlaybackCapture AEC 2 kênh + DPDFNet (160%)",
+        "⚡ So sánh NHANH 2 mức Hướng 1 (CĐ9 + CĐ10 — ~24s)",
+        "⚡ So sánh TOÀN BỘ 10 chế độ (~120s)"
     )
 
     private var isMicTesting = false
@@ -106,6 +113,62 @@ class FeatureLabActivity : AppCompatActivity() {
     private var musicCancelSavedAudioSrc = 0
     private var musicCancelSavedSens = 120
     private var musicCancelSavedMicPreset = 0
+    private var pendingMusicCancelTestAfterAecGrant = false
+
+    private val labMusicAecProjectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+            prefs.twoChannelMusicAecEnabled = true
+            isBindingUi = true
+            binding.cbLabTwoChAec.isChecked = true
+            isBindingUi = false
+            val svcIntent = Intent(this, ObdForegroundService::class.java).apply {
+                action = ObdForegroundService.ACTION_START_MUSIC_AEC_CAPTURE
+                putExtra(ObdForegroundService.EXTRA_PROJECTION_RESULT_CODE, res.resultCode)
+                putExtra(ObdForegroundService.EXTRA_PROJECTION_DATA, res.data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svcIntent)
+            } else {
+                startService(svcIntent)
+            }
+            appendLog("✅ Đã cấp quyền AudioPlaybackCapture (MediaProjection) -> đang nối luồng nhạc tham chiếu...")
+            mainHandler.postDelayed({
+                appendLog("📡 Trạng thái AEC 2 kênh: ${ObdForegroundService.getMusicAecStatusSummary()}")
+                if (pendingMusicCancelTestAfterAecGrant) {
+                    pendingMusicCancelTestAfterAecGrant = false
+                    startMusicCancelTest()
+                }
+            }, 1_400L)
+        } else {
+            pendingMusicCancelTestAfterAecGrant = false
+            prefs.twoChannelMusicAecEnabled = false
+            isBindingUi = true
+            binding.cbLabTwoChAec.isChecked = ObdForegroundService.isMusicAecCaptureActive
+            isBindingUi = false
+            appendLog("❌ Chưa cấp quyền MediaProjection -> không thể chạy AEC 2 kênh (AudioPlaybackCapture).")
+        }
+    }
+
+    private fun requestMusicAecMediaProjection(startTestAfterGrant: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            appendLog("❌ Đầu xe đang dưới Android 10 (API ${Build.VERSION.SDK_INT}) -> không hỗ trợ AudioPlaybackCapture.")
+            return
+        }
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (mpm == null) {
+            appendLog("❌ Hệ thống không có MediaProjectionManager.")
+            return
+        }
+        pendingMusicCancelTestAfterAecGrant = startTestAfterGrant
+        runCatching {
+            labMusicAecProjectionLauncher.launch(mpm.createScreenCaptureIntent())
+        }.onFailure {
+            pendingMusicCancelTestAfterAecGrant = false
+            appendLog("❌ Lỗi mở hộp thoại xin quyền MediaProjection: ${it.message}")
+        }
+    }
     private var musicCancelInSpeakPhase = false
     private var musicCancelFrames = 0
     private var musicCancelSpeechFrames = 0
@@ -463,8 +526,22 @@ class FeatureLabActivity : AppCompatActivity() {
 
         binding.cbLabTwoChAec.setOnCheckedChangeListener { _, checked ->
             if (isBindingUi) return@setOnCheckedChangeListener
-            prefs.twoChannelMusicAecEnabled = checked
-            appendLog("🎧 Khử vọng nhạc 2 kênh (AEC) -> ${if (checked) "BẬT" else "TẮT"}")
+            if (checked) {
+                if (ObdForegroundService.isMusicAecCaptureActive) {
+                    prefs.twoChannelMusicAecEnabled = true
+                    refreshServicePrefsLive()
+                    appendLog("🎧 Khử vọng nhạc 2 kênh (AEC) -> BẬT | ${ObdForegroundService.getMusicAecStatusSummary()}")
+                } else {
+                    appendLog("🎧 Đang xin quyền AudioPlaybackCapture (MediaProjection) để bật AEC 2 kênh thật...")
+                    requestMusicAecMediaProjection(startTestAfterGrant = false)
+                }
+            } else {
+                prefs.twoChannelMusicAecEnabled = false
+                runCatching {
+                    startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_STOP_MUSIC_AEC_CAPTURE))
+                }
+                appendLog("🎧 Khử vọng nhạc 2 kênh (AEC) -> TẮT")
+            }
         }
 
         binding.cbLabReplyDuringMusic.setOnCheckedChangeListener { _, checked ->
@@ -706,10 +783,16 @@ class FeatureLabActivity : AppCompatActivity() {
         musicCancelSavedMicPreset = prefs.micPresetMode
         musicCancelQueue.clear()
         musicCancelResults.clear()
-        musicCancelIsAutoSuite = (sel == 8 || sel == 9)
+        val needsProjection = (sel == 8 || sel == 9 || sel == 10 || sel == 11)
+        if (needsProjection && !ObdForegroundService.isMusicAecCaptureActive) {
+            appendLog("📡 Chế độ Hướng 1 cần cấp quyền AudioPlaybackCapture (MediaProjection) 1 lần -> đang mở hộp thoại...")
+            requestMusicAecMediaProjection(startTestAfterGrant = true)
+            return
+        }
+        musicCancelIsAutoSuite = (sel == 10 || sel == 11)
         when (sel) {
-            8 -> listOf(1, 2, 3, 4).forEach { idx -> musicCancelQueue.addLast(musicCancelPresets[idx]) }
-            9 -> musicCancelPresets.forEach { musicCancelQueue.addLast(it) }
+            10 -> listOf(8, 9).forEach { idx -> musicCancelQueue.addLast(musicCancelPresets[idx]) }
+            11 -> musicCancelPresets.forEach { musicCancelQueue.addLast(it) }
             else -> musicCancelQueue.addLast(musicCancelPresets.getOrElse(sel) { musicCancelPresets.first() })
         }
 
@@ -720,11 +803,14 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.btnLabTestMusicCancel.text = "⏹ Dừng đo"
         val playTag = if (musicCancelWasMusicPlaying) "Nhạc ĐANG PHÁT" else "⚠️ Chưa thấy nhạc phát"
         val suiteLabel = when (sel) {
-            8 -> "So sánh nhanh 4 cách mới (CĐ2..CĐ5)"
-            9 -> "So sánh toàn bộ 8 chế độ"
+            10 -> "So sánh nhanh 2 mức Hướng 1 (CĐ9 + CĐ10)"
+            11 -> "So sánh toàn bộ 10 chế độ"
             else -> musicCancelQueue.first().shortName
         }
         appendLog("🎧 Bắt đầu Test khử nhạc nền ($suiteLabel) | $playTag")
+        if (ObdForegroundService.isMusicAecCaptureActive) {
+            appendLog("📡 Telemetry AEC 2 kênh: ${ObdForegroundService.getMusicAecStatusSummary()}")
+        }
         runNextMusicCancelStep()
     }
 
