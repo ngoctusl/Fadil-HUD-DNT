@@ -179,6 +179,7 @@ class TtsAlertEngine(
     private var ectAlertState: AlertLevel = AlertLevel.NORMAL
     private var lastEctSpokenMs: Long = 0L
     private var lastRapidHeatSpokenMs: Long = 0L
+    private var lastCustomPidSpokenMs: Long = 0L
 
     private var voltRunningLowActive = false
     private var voltOverActive = false
@@ -784,6 +785,57 @@ class TtsAlertEngine(
                 if (now - lastRapidHeatSpokenMs >= cooldownMs * 2) {
                     speak("${activeOwnerName()} ơi thân nhiệt em đang tăng khá nhanh, lên $ect độ C rồi, để ý giúp em một chút nhé!")
                     lastRapidHeatSpokenMs = now
+                }
+            }
+        }
+
+        // 1B. Cảnh báo tự động cho PID mở rộng (Nhiệt độ dầu hộp số CVT/AT/DCT, dầu máy, tuổi thọ dầu...)
+        val customVal = data.customPidValue
+        val customLabel = data.customPidLabel.trim()
+        val customUnit = data.customPidUnit.trim()
+        if (customVal != null && customLabel.isNotBlank()) {
+            val lowerLbl = customLabel.lowercase(Locale.ROOT)
+            val isTempPid = customUnit.contains("C", ignoreCase = true) ||
+                lowerLbl.contains("nhiệt") || lowerLbl.contains("temp") ||
+                lowerLbl.contains("cvt") || lowerLbl.contains("atf") || lowerLbl.contains("dầu số") || lowerLbl.contains("dầu máy")
+            val isOilLifePid = (lowerLbl.contains("tuổi thọ") || lowerLbl.contains("oil life")) &&
+                (customUnit.contains("%") || lowerLbl.contains("dầu") || lowerLbl.contains("nhớt"))
+            if (isTempPid) {
+                val valInt = customVal.toInt()
+                if (customVal >= 125.0) {
+                    overallLevel = AlertLevel.DANGER
+                    activeMessages.add("$customLabel quá nóng (${valInt}°C)")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "$customLabel quá nóng ($valInt°C)",
+                        technicalDetail = "$customLabel đang lên tới $valInt độ C (ngưỡng nguy hiểm từ 125 độ). ${activeOwnerName()} nên giảm ga, tấp vào nơi an toàn để máy nổ không tải cho dầu giải nhiệt, tránh hại hộp số ạ."
+                    )
+                    if (now - lastCustomPidSpokenMs >= cooldownMs) {
+                        speak("Cảnh báo khẩn! $customLabel đang rất nóng, lên tới $valInt độ C rồi. ${activeOwnerName()} giảm ga và cho xe nghỉ giải nhiệt ngay nhé!")
+                        lastCustomPidSpokenMs = now
+                    }
+                } else if (customVal >= 110.0) {
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("$customLabel cao (${valInt}°C)")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "$customLabel bắt đầu nóng ($valInt°C)",
+                        technicalDetail = "$customLabel đang ở mức $valInt độ C (cảnh báo sớm từ 110 độ). Nếu đang leo dốc hoặc kẹt xe kéo dài, ${activeOwnerName()} chạy êm chân ga để giữ hộp số mát nhé."
+                    )
+                    if (now - lastCustomPidSpokenMs >= cooldownMs * 2) {
+                        speak("${activeOwnerName()} ơi $customLabel bắt đầu hơi nóng, lên $valInt độ C rồi, chạy nhẹ chân ga giúp em nhé!")
+                        lastCustomPidSpokenMs = now
+                    }
+                }
+            } else if (isOilLifePid && customVal in 0.0..15.0) {
+                val pctInt = customVal.toInt()
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("$customLabel còn $pctInt%")
+                OfflineVietnameseBrain.recordCarHealthSymptom(
+                    title = "$customLabel sắp đến hạn ($pctInt%)",
+                    technicalDetail = "ECU báo $customLabel chỉ còn $pctInt phần trăm. ${activeOwnerName()} nhớ sắp xếp lịch thay dầu nhớt sớm ạ."
+                )
+                if (now - lastCustomPidSpokenMs >= cooldownMs * 5) {
+                    speak("${activeOwnerName()} ơi $customLabel chỉ còn $pctInt phần trăm thôi, nhớ sắp xếp lịch thay dầu cho em nhé!")
+                    lastCustomPidSpokenMs = now
                 }
             }
         }

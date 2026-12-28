@@ -923,6 +923,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_LAB_LOG_HISTORY, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAB_LOG_HISTORY, value).apply()
 
+    var obdCapabilityMatrix: String
+        get() = prefs.getString(KEY_OBD_CAPABILITY_MATRIX, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_OBD_CAPABILITY_MATRIX, value).apply()
+
     companion object {
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
@@ -1093,6 +1097,7 @@ class PrefsManager(context: Context) {
         private const val KEY_LAB_BYPASS_VOICE_GATES = "lab_bypass_voice_gates"
         private const val KEY_WIDGET_SCALE_PERCENT = "widget_scale_percent"
         private const val KEY_LAB_LOG_HISTORY = "lab_log_history"
+        private const val KEY_OBD_CAPABILITY_MATRIX = "obd_capability_matrix"
 
 
 

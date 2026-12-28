@@ -318,9 +318,11 @@ class Elm327Manager(
                 delay(stepDelay)
             }
 
-            // 6. PID mở rộng tùy chỉnh (ví dụ nhiệt độ dầu hộp số CVT) - đọc mỗi 3 vòng
+            // 6. PID mở rộng tùy chỉnh (CVT/AT/DCT, tuổi thọ dầu...) — phân tầng tần suất an toàn CAN bus
+            // Nếu có đổi header ECU (ATSH) thì quét mỗi 10 vòng (~12s); cùng header mặc định thì mỗi 5 vòng (~6s)
             val customCfg = prefs.customPidConfig
-            if (customCfg.enabled && customCfg.command.isNotBlank() && pollCycleCount % 3 == 0) {
+            val customPollModulo = if (customCfg.header.isNotBlank()) 10 else 5
+            if (customCfg.enabled && customCfg.command.isNotBlank() && (pollCycleCount == 3 || pollCycleCount % customPollModulo == 0)) {
                 queryCustomPidInternal(customCfg)?.let {
                     customVal = it
                     gotAnyValidData = true
@@ -392,6 +394,9 @@ class Elm327Manager(
                     lastUpdatedMs = System.currentTimeMillis()
                 )
                 onTelemetryUpdated(latestTelemetry)
+                if (pollCycleCount == 5 || pollCycleCount % 25 == 0) {
+                    saveObdCapabilityMatrix(latestTelemetry, customCfg)
+                }
             } else {
                 consecutiveNoData++
                 if (consecutiveNoData >= 6) {
@@ -399,6 +404,75 @@ class Elm327Manager(
                 }
             }
         }
+    }
+
+    private fun saveObdCapabilityMatrix(t: ObdTelemetry, customCfg: CustomPidConfig) {
+        val autoLines = mutableListOf<String>()
+        val manualLines = mutableListOf<String>()
+
+        // Tầng nhanh (~1 giây)
+        if (t.coolantTempC != null) autoLines.add("• Nước làm mát (ECT) & cảnh báo sớm tăng nhiệt — ~1 giây/lần")
+        else manualLines.add("• Nhiệt độ nước làm mát (ECT) — ECU chưa phản hồi")
+        if (t.voltageV != null) autoLines.add("• Điện áp ắc quy & máy phát — ~1 giây/lần")
+        else manualLines.add("• Điện áp ắc quy/máy phát — kiểm tra đồng hồ đo")
+        if (t.rpm != null) autoLines.add("• Vòng tua máy (RPM) & cảnh báo tua cao — ~1 giây/lần")
+        if (t.speedKmh != null) autoLines.add("• Tốc độ xe OBD2 — ~1 giây/lần")
+
+        // Tầng trung bình (~3 giây)
+        if (t.engineLoadPct != null) autoLines.add("• Tải động cơ & cảnh báo ngắt điều hòa leo dốc — ~3 giây/lần")
+        if (t.throttlePct != null) autoLines.add("• Vị trí bướm ga — ~3 giây/lần")
+        if (t.stftPct != null || t.ltftPct != null) autoLines.add("• Hòa khí xăng-gió (STFT/LTFT) — ~3 giây/lần")
+        else manualLines.add("• Hòa khí xăng-gió (Fuel Trim) — xe không trả PID 0106/0107")
+
+        // Tầng chậm (~15-20 giây)
+        autoLines.add("• Đèn Check Engine & tự đọc mã lỗi (0101 / Mode 03) — ~15 giây/lần")
+        if (!fuelLevelUnsupported && t.fuelLevelPct != null) {
+            autoLines.add("• Mức xăng còn lại (PID 012F) — ~20 giây/lần")
+        } else {
+            manualLines.add("• Mức xăng OBD2 — ECU không cấp (xem đồng hồ taplo)")
+        }
+        if (!ambientTempUnsupported && t.ambientTempC != null) {
+            autoLines.add("• Nhiệt độ môi trường ngoài xe (PID 0146) — ~20 giây/lần")
+        }
+
+        // PID mở rộng (CVT/dầu số/tuổi thọ dầu...)
+        if (customCfg.enabled && customCfg.command.isNotBlank()) {
+            val secLabel = if (customCfg.header.isNotBlank()) "~12 giây/lần (đổi ECU an toàn)" else "~6 giây/lần"
+            if (t.customPidValue != null) {
+                autoLines.add("• PID mở rộng: ${customCfg.name} — $secLabel")
+            } else {
+                manualLines.add("• PID mở rộng (${customCfg.name}) — chưa có phản hồi từ ECU")
+            }
+        } else {
+            manualLines.add("• Nhiệt độ dầu hộp số / Tuổi thọ dầu — chưa bật PID mở rộng (bấm nút 'PID mở rộng' để dò)")
+        }
+
+        // Cảm biến thân xe BCM
+        if (prefs.bodySensorProbeEnabled && !bodySensorUnsupported && (t.seatbeltUnbuckled != null || t.doorAjar != null)) {
+            autoLines.add("• Dây an toàn / Cửa mở (BCM) — ~5 giây/lần")
+        } else {
+            manualLines.add("• Dây an toàn / Cửa mở qua OBD2 — xe không mở cổng BCM (xem đèn taplo)")
+        }
+
+        // Các hạng mục vật lý OBD2 không bao giờ đọc được
+        manualLines.add("• Mực nước làm mát trong bình phụ, dầu máy trên que thăm, dầu phanh")
+        manualLines.add("• Độ mòn má phanh, dây curoa, lốp xe / áp suất lốp (nếu không có TPMS riêng), gạt mưa")
+
+        val ts = java.text.SimpleDateFormat("HH:mm dd/MM", java.util.Locale.getDefault()).format(java.util.Date())
+        val sb = StringBuilder()
+        sb.append("Cập nhật lần cuối: ").append(ts).append("
+
+")
+        sb.append("✅ TỰ ĐỘNG GIÁM SÁT & NHẮC NHỞ QUA OBD2:
+")
+        autoLines.forEach { sb.append(it).append("
+") }
+        sb.append("
+🛠️ KHÔNG CÓ QUA OBD2 (CẦN KIỂM TRA THỦ CÔNG):
+")
+        manualLines.forEach { sb.append(it).append("
+") }
+        prefs.obdCapabilityMatrix = sb.toString().trim()
     }
 
     private suspend fun safeQuery(cmd: String, timeoutMs: Long = 2000L): String? {

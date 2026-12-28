@@ -111,6 +111,47 @@
                     <Button android:id="@+id/btnConnDemoToggle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:layout_weight="1" android:backgroundTint="#0F766E" android:text="🧪 Bật Mô phỏng OBD2" android:textSize="12sp" />
                     <Button android:id="@+id/btnConnCustomPid" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:backgroundTint="#334155" android:text="⚙️ PID mở rộng (CVT...)" android:textSize="12sp" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="#1E293B"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="📋 Tự động nhắc OBD2 &amp; Hạng mục kiểm tra thủ công"
+                            android:textColor="#38BDF8"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+                        <Button
+                            android:id="@+id/btnConnRefreshCapability"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:backgroundTint="#334155"
+                            android:text="🔄 Làm mới"
+                            android:textAllCaps="false"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/tvConnObdCapabilityMatrix"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="Chưa có dữ liệu quét OBD2 trên xe này. Khi cắm Vgate và nổ máy vài giây, app sẽ tự phân loại mục nào được tự động nhắc nhở (kèm chu kỳ quét an toàn) và mục nào cần kiểm tra thủ công."
+                        android:textColor="#CBD5E1"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- TAB 2: CỬA SỔ NỔI HUD -->

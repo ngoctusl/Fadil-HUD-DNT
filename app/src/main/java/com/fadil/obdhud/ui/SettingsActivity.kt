@@ -600,6 +600,19 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         binding.btnConnCustomPid.setOnClickListener { showCustomPidDialog() }
+        fun refreshObdCapabilityMatrixUi() {
+            val saved = prefs.obdCapabilityMatrix.trim()
+            binding.tvConnObdCapabilityMatrix.text = if (saved.isNotEmpty()) {
+                saved
+            } else {
+                "Chưa có dữ liệu quét OBD2 trên xe này. Khi cắm Vgate và nổ máy khoảng 5–10 giây, app sẽ tự liệt kê mục nào đang được tự động giám sát & nhắc nhở (kèm tần suất quét an toàn) và mục nào không có qua OBD2 để bạn tự kiểm tra thủ công."
+            }
+        }
+        refreshObdCapabilityMatrixUi()
+        binding.btnConnRefreshCapability.setOnClickListener {
+            refreshObdCapabilityMatrixUi()
+            Toast.makeText(this, "Đã cập nhật danh mục giám sát OBD2", Toast.LENGTH_SHORT).show()
+        }
 
         fun updateHudToggleBtnLabel() {
             val showing = ObdForegroundService.activeInstance?.isOverlayShowing() == true
