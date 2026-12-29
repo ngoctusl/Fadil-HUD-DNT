@@ -3583,6 +3583,17 @@ object LocalVoiceCommandRouter {
         val launchCtx = context
         val appCtx = context.applicationContext
         val pkg = findInstalledZingPackage(appCtx)
+        if (mode == 0) {
+            val cleanQ0 = expandZingSearchQuery(normalizeMusicSearchQuery(query)).ifBlank { "nhạc trẻ Việt Nam hay nhất" }
+            HiddenMusicPlayer.playQueryHidden(appCtx, cleanQ0, onLog)
+            val am0 = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            mainHandler.postDelayed({
+                val byHidden = HiddenMusicPlayer.isActiveOrPlaying()
+                val byAm = runCatching { am0?.isMusicActive == true }.getOrDefault(false)
+                onLog("🔎 Kiểm tra sau 4.5s [Cách 1-v3.55.83 Ẩn 100%]: HiddenPlayer=$byHidden | AudioManager=$byAm | Bài='${HiddenMusicPlayer.getCurrentTrackSummary() ?: "(chưa)"}'")
+            }, 4_500L)
+            return
+        }
 
         if (pkg == null) {
             onLog("❌ Không tìm thấy gói Zing MP3 trên đầu xe.")
@@ -3617,82 +3628,10 @@ object LocalVoiceCommandRouter {
         val expandedQ = expandZingSearchQuery(cleanQuery)
         when (mode) {
             0 -> {
-                // CÁCH 1 (v3.55.69 GỐC - ĐÃ XÁC THỰC TRÊN OXPRO):
-                // Tra link bài hát trực tiếp https://zingmp3.vn/bai-hat/-/<id>.html -> mở bằng app Zing MP3 tự phát -> tự thu nền về màn hình cũ!
-                val q = expandedQ.ifBlank { "Lạc Trôi Sơn Tùng MTP" }
-                val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
-                    .takeIf { it.isNotBlank() && !it.equals(pkg, ignoreCase = true) }
-                onLog("Cách 1 (v3.55.69 GỐC): Tra link bài hát '$q' -> mở thẳng trong $pkg -> tự phát & thu nền...")
-                routerIoExecutor.execute {
-                    val match = runCatching { fetchFirstZingSong(q, allowPlaylistPreferred = false) }.getOrNull()
-                    mainHandler.post {
-                        var launched = false
-                        if (match != null) {
-                            onLog("🎯 Khớp Zing MP3: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} | ${match.url}")
-                            val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
-                                setPackage(pkg)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                            }
-                            launched = tryStartActivity(launchCtx, dl)
-                            onLog("🚀 Mở link bài hát trong Zing MP3=$launched")
-                        }
-                        if (!launched) {
-                            onLog("⚠️ Không mở được link trực tiếp -> thử MEDIA_PLAY_FROM_SEARCH vào $pkg...")
-                            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                                setPackage(pkg)
-                                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                                putExtra(SearchManager.QUERY, q)
-                                putExtra(MediaStore.EXTRA_MEDIA_TITLE, q)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            launched = tryStartActivity(launchCtx, searchIntent)
-                        }
-                        if (launched) {
-                            var minimized = false
-                            fun minimizeZingToBackground(reason: String) {
-                                if (minimized) return
-                                minimized = true
-                                val returnedToPrev = if (!prevFgPkg.isNullOrBlank()) {
-                                    val backIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)?.apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                                    }
-                                    backIntent != null && tryStartActivity(appCtx, backIntent)
-                                } else false
-                                if (!returnedToPrev) {
-                                    val accHome = runCatching { OxproAccessibilityService.instance?.performHomeAction() == true }.getOrDefault(false)
-                                    if (!accHome) {
-                                        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                                            addCategory(Intent.CATEGORY_HOME)
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        tryStartActivity(appCtx, homeIntent)
-                                    }
-                                }
-                                onLog("⬇️ Đã tự thu Zing MP3 xuống nền ($reason)${if (returnedToPrev) " -> quay lại $prevFgPkg" else " -> về Home"}")
-                            }
-                            // Kiểm tra khi Zing bắt đầu phát (2.6s, 3.8s, 5.0s) để thu nền ngay mà không cắt nhạc
-                            listOf(2_600L, 3_800L, 5_000L).forEachIndexed { idxCheck, delayMs ->
-                                mainHandler.postDelayed({
-                                    if (minimized) return@postDelayed
-                                    val playing = runCatching {
-                                        OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) || am?.isMusicActive == true
-                                    }.getOrDefault(false)
-                                    if (playing) {
-                                        minimizeZingToBackground("đang phát sau ${delayMs / 1000.0}s")
-                                    } else if (idxCheck == 1) {
-                                        // Kích nhẹ phím Play nếu Zing mở bài nhưng chưa bấm Play
-                                        if (!OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)) {
-                                            sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                        }
-                                    } else if (idxCheck == 2) {
-                                        minimizeZingToBackground("thu nền sau 5s")
-                                    }
-                                }, delayMs)
-                            }
-                        }
-                        logPlayCheckAfter(5_500L, "Cách 1-v3.55.69")
-                    }
-                }
+                // CÁCH 1 (CHUẨN v3.55.83 - ẨN 100%): HiddenMusicPlayer phát ngầm (Zing + HLS/512KB) — KHÔNG mở UI Zing/YouTube!
+                val q = expandedQ.ifBlank { "nhạc trẻ Việt Nam hay nhất" }
+                HiddenMusicPlayer.playQueryHidden(appCtx, q, onLog)
+                logPlayCheckAfter(4_500L, "Cách 1-v3.55.83")
             }
             1 -> {
                 // CÁCH 2 (v3.53.52 GỐC - ẨN 100%): MediaBrowserService.playFromSearch, KHÔNG bao giờ mở giao diện

@@ -920,10 +920,10 @@ class PrefsManager(context: Context) {
 
     var zingPlayMode: Int
         get() {
-            if (!prefs.getBoolean("zing_mode_v355105_migrated", false)) {
+            if (!prefs.getBoolean("zing_mode_v355106_migrated", false)) {
                 prefs.edit()
                     .putInt(KEY_ZING_PLAY_MODE, 0)
-                    .putBoolean("zing_mode_v355105_migrated", true)
+                    .putBoolean("zing_mode_v355106_migrated", true)
                     .apply()
                 return 0
             }
@@ -931,7 +931,7 @@ class PrefsManager(context: Context) {
         }
         set(value) = prefs.edit()
             .putInt(KEY_ZING_PLAY_MODE, value.coerceIn(0, 9))
-            .putBoolean("zing_mode_v355105_migrated", true)
+            .putBoolean("zing_mode_v355106_migrated", true)
             .apply()
 
     var micPresetMode: Int

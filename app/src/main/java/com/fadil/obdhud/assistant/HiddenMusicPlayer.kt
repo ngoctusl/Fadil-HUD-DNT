@@ -198,7 +198,7 @@ object HiddenMusicPlayer {
             if (maxToRead <= 0) return -1
 
             // Thử tối đa 3 lần nếu mạng 4G chập chờn hoặc CDN cắt giữa bài
-            for (attempt in 0 until 3) {
+            for (attempt in 0 until 5) {
                 if (closed) return -1
 
                 // Nếu vị trí đọc lệch xa vị trí hiện tại của luồng -> mở lại đúng vị trí
@@ -439,11 +439,7 @@ object HiddenMusicPlayer {
                     }
                 }
             }
-            onLog?.invoke("⚠️ Toàn bộ luồng tải ẩn bị chặn 403 -> tự chuyển sang Zing MP3 (v3.53.52 Ẩn 100%) cho '$cleanQ'!")
-            mainHandler.post {
-                if (gen != requestGen.get()) return@post
-                runCatching { LocalVoiceCommandRouter.testZingModeFromLab(ctx, 1, cleanQ) { m -> onLog?.invoke(m) } }
-            }
+            onLog?.invoke("❌ Không lấy được luồng audio ẩn HTTP 200/206 hợp lệ cho '$cleanQ' (giữ nguyên ẩn 100%, không mở UI Zing/YouTube).")
         }
     }
 
