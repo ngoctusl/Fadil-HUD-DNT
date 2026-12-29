@@ -337,6 +337,7 @@ object GroqApiEngine {
             carParts.add(String.format(Locale.US, "Chuyến %.1fkm (%d phút)", tripStats.distanceKm, tripStats.durationSec / 60))
         }
         if (intent.needsAppControl) {
+            carParts.add(AppFeatureGuideLibrary.buildCompactPromptBlock(context, prefs))
             val oxproCtx = runCatching { OxproSystemController.buildCompactContextForAi(context) }.getOrDefault("")
             if (oxproCtx.isNotBlank()) carParts.add("Đầu OXPRO: $oxproCtx")
             runCatching {

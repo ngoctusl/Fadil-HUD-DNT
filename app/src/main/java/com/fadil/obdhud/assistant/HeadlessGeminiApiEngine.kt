@@ -245,6 +245,8 @@ object HeadlessGeminiApiEngine {
             val locCtx = OnlineQuickLookupEngine.getCompactLocationForAi(context)
             if (locCtx.isNotBlank()) append("Vị trí GPS thực tế của xe: $locCtx. ")
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
+            append(AppFeatureGuideLibrary.buildCompactPromptBlock(context, prefs))
+            append(" ")
             if (intent.needsAppControl || intent.needsVehicleTech) {
                 val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
                 if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")

@@ -1071,13 +1071,9 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "Bây giờ là $timeStr, $dateStr.", shouldAutoMinimize = false)
         }
 
-        // 6C-00A. Hỏi app có những câu lệnh gì (giúp người hay quên dễ dùng ngay)
-        if (listOf("em làm được gì", "hỏi được gì", "hỏi những gì", "lệnh giọng nói", "hướng dẫn giọng nói", "nói được câu gì").any { lower.contains(it) }) {
-            return CommandResult(
-                true,
-                "Anh có thể nói nhanh 4 nhóm câu sau: Một, hỏi xe như nắp xăng bên nào, bơm lốp mấy cân, đèn hình ấm trà là gì, kiểm tra xe trước khi đi xa. Hai, chống quên như lát dừng xe nhắc anh lấy đồ, bấm giờ gửi xe, xe gửi mấy tiếng rồi. Ba, tiện ích như tìm cây xăng, tìm gara, gọi người thân, gửi vị trí cho người thân. Bốn, yên tĩnh khi chở bé ngủ bằng câu bé đang ngủ nhé!",
-                shouldAutoMinimize = false
-            )
+        // 6C-00A. Thư viện chức năng chính thức của app (hướng dẫn & báo đúng trạng thái bật/tắt thật, 0 token)
+        AppFeatureGuideLibrary.tryAnswerLocally(context, lower)?.let { guideReply ->
+            return CommandResult(true, guideReply, shouldAutoMinimize = false)
         }
 
         // 6C-00B. Chế độ Yên tĩnh 60 phút (chở bé ngủ, vẫn giữ cảnh báo nguy hiểm đỏ)
