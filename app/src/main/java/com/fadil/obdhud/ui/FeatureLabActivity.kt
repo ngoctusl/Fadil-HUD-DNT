@@ -189,11 +189,11 @@ class FeatureLabActivity : AppCompatActivity() {
 
     private val zingModeLabels = listOf(
         "Cách 1 (NGUYÊN BẢN v3.55.83 - ẨN 100%): HiddenMusicPlayer gốc (Range 256KB + Zing/VR/IOS/ANDROID)",
-        "Cách 2 (Test từ Cách 1 - HLS/512KB 2026): Ẩn 100% dùng WEB_SAFARI HLS + EMBED + khúc 512KB",
-        "Cách 3 (Test từ Cách 1 - Luồng liên tục): Ẩn 100% giữ 1 kết nối HTTP dài chống ngắt giữa bài",
-        "Cách 4 (Test từ Cách 1 - Tải đệm Cache): Ẩn 100% tải trước 512KB rồi phát cục bộ chống đứt 4G",
-        "Cách 5 (Dự phòng mở app Zing MP3): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
-        "Cách 6 (Dự phòng Web Zing Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
+        "Cách 2 (Từ Cách 1 - Range 512KB + Retry5x): Giữ nguyên nguồn .83, tăng đệm 512KB + giữ AudioFocus",
+        "Cách 3 (Từ Cách 1 - Luồng HTTP liên tục): Giữ nguyên nguồn .83, mở 1 kết nối dài chống cắt giữa bài",
+        "Cách 4 (Từ Cách 1 - Tải đệm Cache cục bộ): Giữ nguyên nguồn .83, tải trọn bài về máy rồi phát cục bộ",
+        "Cách 5 (Từ Cách 1 - Nguồn 2026 HLS/512KB): Ẩn 100% dùng WEB_SAFARI HLS + EMBED/TVHTML5 + 512KB",
+        "Cách 6 (Từ Cách 1 - MediaPlayer trực tiếp): Bỏ MediaDataSource trung gian, phát thẳng URL + Header"
     )
 
     private val micPresetLabels = listOf(

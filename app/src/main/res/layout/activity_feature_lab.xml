@@ -117,7 +117,7 @@
                                 android:id="@+id/rbZingMode1"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 2 (Test từ Cách 1 - HLS/512KB 2026): Ẩn 100% dùng WEB_SAFARI HLS + EMBED + khúc 512KB"
+                                android:text="Cách 2 (Từ Cách 1 - Range 512KB + Retry5x): Giữ nguyên nguồn .83, tăng đệm 512KB + giữ AudioFocus"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
@@ -125,7 +125,7 @@
                                 android:id="@+id/rbZingMode2"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 3 (Test từ Cách 1 - Luồng liên tục): Ẩn 100% giữ 1 kết nối HTTP dài chống ngắt giữa bài"
+                                android:text="Cách 3 (Từ Cách 1 - Luồng HTTP liên tục): Giữ nguyên nguồn .83, mở 1 kết nối dài chống cắt giữa bài"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12.5sp" />
 
@@ -133,7 +133,7 @@
                                 android:id="@+id/rbZingMode3"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 4 (Test từ Cách 1 - Tải đệm Cache): Ẩn 100% tải trước 512KB rồi phát cục bộ chống đứt 4G"
+                                android:text="Cách 4 (Từ Cách 1 - Tải đệm Cache cục bộ): Giữ nguyên nguồn .83, tải trọn bài về máy rồi phát cục bộ"
                                 android:textColor="#93C5FD"
                                 android:textSize="12.5sp" />
 
@@ -141,7 +141,7 @@
                                 android:id="@+id/rbZingMode4"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 5 (Dự phòng mở app Zing MP3): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing"
+                                android:text="Cách 5 (Từ Cách 1 - Nguồn 2026 HLS/512KB): Ẩn 100% dùng WEB_SAFARI HLS + EMBED/TVHTML5 + 512KB"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
@@ -149,7 +149,7 @@
                                 android:id="@+id/rbZingMode5"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 6 (Dự phòng Web Zing Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
+                                android:text="Cách 6 (Từ Cách 1 - MediaPlayer trực tiếp): Bỏ MediaDataSource trung gian, phát thẳng URL + Header"
                                 android:textColor="#FDE68A"
                                 android:textSize="12.5sp" />
 

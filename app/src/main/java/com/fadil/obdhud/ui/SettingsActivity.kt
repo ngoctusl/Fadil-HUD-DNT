@@ -515,6 +515,7 @@ class SettingsActivity : AppCompatActivity() {
         )
         binding.spPreferredYouTubeApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ytLabels)
         binding.spPreferredYouTubeApp.setSelection(ytModes.indexOf(prefs.preferredYouTubeApp.uppercase()).coerceAtLeast(0))
+        binding.swZingHiddenBgMode.isChecked = (prefs.zingPlayMode == 0)
         binding.swOverspeedAlert.isChecked = prefs.overspeedAlertEnabled
         binding.etOverspeedLimit.setText(prefs.overspeedLimitKmh.toString())
         binding.swHeadlightReminder.isChecked = prefs.headlightReminderEnabled
@@ -1400,6 +1401,11 @@ class SettingsActivity : AppCompatActivity() {
         prefs.autoSkipYouTubeAdsEnabled = binding.swAutoSkipYtAds.isChecked
         val ytModesSave = listOf("AUTO", "SMARTTUBE", "REVANCED", "YOUTUBE", "NEWPIPE")
         prefs.preferredYouTubeApp = ytModesSave.getOrElse(binding.spPreferredYouTubeApp.selectedItemPosition) { "AUTO" }
+        if (binding.swZingHiddenBgMode.isChecked) {
+            prefs.zingPlayMode = 0
+        } else if (prefs.zingPlayMode == 0) {
+            prefs.zingPlayMode = 1
+        }
         prefs.overspeedAlertEnabled = binding.swOverspeedAlert.isChecked
         prefs.overspeedLimitKmh = (binding.etOverspeedLimit.text.toString().toIntOrNull() ?: 80).coerceIn(30, 140)
         prefs.headlightReminderEnabled = binding.swHeadlightReminder.isChecked

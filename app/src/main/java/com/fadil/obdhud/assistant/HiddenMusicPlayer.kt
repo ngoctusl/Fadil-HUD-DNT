@@ -32,21 +32,22 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Trình phát nhạc chạy ngầm 100% ngay trong Fadil-HUD-DNT (KHÔNG mở UI Zing MP3 / YouTube):
- * - Cách 1 (V35583_ORIGINAL): GIỮ NGUYÊN BẢN GỐC v3.55.83 (Zing-128 + YouTube ANDROID_VR/IOS/ANDROID,
- *   thăm dò Range 0-1023, phát trực tiếp qua OkHttpRangeMediaDataSource đệm 256KB).
- * - Cách 2 (V2026_HLS_512KB): Nhánh test từ Cách 1 dùng client 2026 (WEB_SAFARI HLS + EMBED/TVHTML5/VR)
- *   + đệm trượt 512KB (5 lần thử lại khi yếu mạng).
- * - Cách 3 (CONTINUOUS_STREAM_2026): Nhánh test từ Cách 1 giữ 1 luồng HTTP liên tục (bytes=startPos-)
- *   kiểu v3.55.84 chống cắt giữa bài.
- * - Cách 4 (CACHE_LOCAL_2026): Nhánh test từ Cách 1 tải đệm trọn bài theo khúc 512KB vào cache rồi phát cục bộ.
+ * - Cách 1 (V35583_ORIGINAL): GIỮ NGUYÊN 100% BẢN GỐC v3.55.83 (Zing-128 + VR/IOS/ANDROID, Range 0-1023, đệm 256KB).
+ * - Cách 2 (V35583_RESILIENT_RANGE): Từ Cách 1 giữ nguyên nguồn .83 -> nâng đệm 512KB + thử lại 5 lần + giữ AudioFocus.
+ * - Cách 3 (V35583_CONTINUOUS): Từ Cách 1 giữ nguyên nguồn .83 -> mở 1 luồng HTTP liên tục (bytes=startPos-) chống cắt giữa bài.
+ * - Cách 4 (V35583_CACHE_LOCAL): Từ Cách 1 giữ nguyên nguồn .83 -> tải đệm trọn bài vào Cache rồi phát cục bộ.
+ * - Cách 5 (V2026_HLS_512KB): Từ Cách 1 nâng cấp nguồn 2026 (WEB_SAFARI HLS + EMBED/TVHTML5/VR) + đệm trượt 512KB.
+ * - Cách 6 (DIRECT_MP_HEADERS): Từ Cách 1 bỏ MediaDataSource trung gian -> MediaPlayer phát thẳng URL kèm User-Agent/Referer.
  */
 object HiddenMusicPlayer {
 
     enum class HiddenMode(val label: String) {
         V35583_ORIGINAL("Cách 1-v3.55.83 GỐC"),
-        V2026_HLS_512KB("Cách 2-HLS/512KB 2026"),
-        CONTINUOUS_STREAM_2026("Cách 3-Luồng liên tục"),
-        CACHE_LOCAL_2026("Cách 4-Tải đệm Cache")
+        V35583_RESILIENT_RANGE("Cách 2-Range 512KB + Retry5x"),
+        V35583_CONTINUOUS("Cách 3-Luồng HTTP liên tục"),
+        V35583_CACHE_LOCAL("Cách 4-Tải đệm Cache cục bộ"),
+        V2026_HLS_512KB("Cách 5-Nguồn 2026 HLS/512KB"),
+        DIRECT_MP_HEADERS("Cách 6-MediaPlayer trực tiếp")
     }
 
     data class TrackItem(
@@ -109,6 +110,9 @@ object HiddenMusicPlayer {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     if (TtsAlertEngine.isAnyTtsSpeaking) {
                         mp.setVolume(0.30f, 0.30f)
+                    } else if (activeHiddenMode != HiddenMode.V35583_ORIGINAL) {
+                        // Cách 2..6: chỉ hạ nhẹ 30% thay vì tắt ngúm khi Vietmap/hệ thống OXPRO gửi LOSS giả
+                        mp.setVolume(0.30f, 0.30f)
                     } else if (isPrepared && mp.isPlaying) {
                         mp.pause()
                         updateSessionState(PlaybackState.STATE_PAUSED)
@@ -119,16 +123,19 @@ object HiddenMusicPlayer {
     }
 
     /**
-     * NGUYÊN BẢN v3.55.83: OkHttpRangeMediaDataSource (đệm đọc trước từng khúc 256KB kèm User-Agent + Referer).
+     * OkHttpRangeMediaDataSource:
+     * - Cách 1 (v3.55.83 GỐC): chunkSize = 256KB, maxRetries = 1.
+     * - Cách 2 (V35583_RESILIENT_RANGE): chunkSize = 512KB, maxRetries = 5 với backoff khi sóng 4G yếu.
      */
     private class OkHttpRangeMediaDataSource(
         private val url: String,
         private val userAgent: String,
         private val referer: String,
-        private val totalSize: Long
+        private val totalSize: Long,
+        private val chunkSize: Int = 262_144,
+        private val maxRetries: Int = 1
     ) : MediaDataSource() {
 
-        private val chunkSize = 262_144 // 256KB chuẩn v3.55.83
         private var cacheStart: Long = -1L
         private var cacheData: ByteArray = ByteArray(0)
         @Volatile private var closed = false
@@ -155,31 +162,40 @@ object HiddenMusicPlayer {
             } else {
                 position + chunkSize - 1L
             }
-            val reqBuilder = Request.Builder()
-                .url(url)
-                .header("User-Agent", userAgent)
-                .header("Range", "bytes=$position-$endPos")
-            if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
 
-            val bytes = runCatching {
-                SharedHttpClient.withTimeouts(6_000L, 10_000L).newCall(reqBuilder.get().build()).execute().use { resp ->
-                    if (!resp.isSuccessful && resp.code != 206) return@use null
-                    val raw = resp.body?.bytes() ?: return@use null
-                    if (resp.code == 200 && position > 0L) {
-                        if (position >= raw.size) return@use ByteArray(0)
-                        raw.copyOfRange(position.toInt(), raw.size)
-                    } else {
-                        raw
+            for (attempt in 0 until maxRetries.coerceAtLeast(1)) {
+                if (closed) return -1
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", userAgent)
+                    .header("Range", "bytes=$position-$endPos")
+                if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
+
+                val bytes = runCatching {
+                    SharedHttpClient.withTimeouts(6_000L, 10_000L).newCall(reqBuilder.get().build()).execute().use { resp ->
+                        if (!resp.isSuccessful && resp.code != 206) return@use null
+                        val raw = resp.body?.bytes() ?: return@use null
+                        if (resp.code == 200 && position > 0L) {
+                            if (position >= raw.size) return@use ByteArray(0)
+                            raw.copyOfRange(position.toInt(), raw.size)
+                        } else {
+                            raw
+                        }
                     }
-                }
-            }.getOrNull() ?: return -1
+                }.getOrNull()
 
-            if (bytes.isEmpty()) return -1
-            cacheStart = position
-            cacheData = bytes
-            val avail = minOf(maxToRead, bytes.size)
-            System.arraycopy(bytes, 0, buffer, offset, avail)
-            return avail
+                if (bytes != null && bytes.isNotEmpty()) {
+                    cacheStart = position
+                    cacheData = bytes
+                    val avail = minOf(maxToRead, bytes.size)
+                    System.arraycopy(bytes, 0, buffer, offset, avail)
+                    return avail
+                }
+                if (attempt + 1 < maxRetries) {
+                    runCatching { Thread.sleep(250L * (attempt + 1)) }
+                }
+            }
+            return -1
         }
 
         override fun close() {
@@ -190,9 +206,9 @@ object HiddenMusicPlayer {
     }
 
     /**
-     * Bản nâng cấp (Cách 2 / Cách 3):
-     * - continuousOpenStream = false (Cách 2): kéo trượt từng khúc Range 512KB + thử lại 5 lần.
+     * OkHttpStreamingMediaDataSource:
      * - continuousOpenStream = true (Cách 3): giữ 1 kết nối HTTP mở liên tục (bytes=startPos-) + thử lại 5 lần.
+     * - continuousOpenStream = false (Cách 5): kéo trượt từng khúc Range 512KB + thử lại 5 lần.
      */
     private class OkHttpStreamingMediaDataSource(
         private val url: String,
@@ -227,7 +243,7 @@ object HiddenMusicPlayer {
             if (continuousOpenStream) {
                 reqBuilder.header("Range", "bytes=$startPos-")
             } else {
-                val chunkBytes = 524_288L // 512KB/khúc
+                val chunkBytes = 524_288L
                 val endPos = if (totalSize > 0L) {
                     minOf(startPos + chunkBytes - 1L, totalSize - 1L)
                 } else {
@@ -437,11 +453,19 @@ object HiddenMusicPlayer {
         ioExecutor.execute { resolveAndPlayTrack(ctx, prevTrack, gen, mode, onLog, allowAdvanceOnFail = false) }
     }
 
-    /**
-     * Tìm & phát nhạc chạy ẩn 100% theo đúng chế độ chọn:
-     * - HiddenMode.V35583_ORIGINAL: Cách 1 nguyên bản v3.55.83 (không sửa).
-     * - HiddenMode.V2026_HLS_512KB / CONTINUOUS_STREAM_2026 / CACHE_LOCAL_2026: Cách 2..4 để test nhánh nâng cấp.
-     */
+    private fun resolveYouTubeCandidatesForMode(videoId: String, mode: HiddenMode): List<ResolvedStream> {
+        return when (mode) {
+            HiddenMode.V2026_HLS_512KB -> resolveYouTubeDirectAudioUrlsV2026(videoId)
+            HiddenMode.DIRECT_MP_HEADERS -> {
+                val combined = mutableListOf<ResolvedStream>()
+                combined.addAll(resolveYouTubeDirectAudioUrlsV35583(videoId))
+                combined.addAll(resolveYouTubeDirectAudioUrlsV2026(videoId))
+                combined
+            }
+            else -> resolveYouTubeDirectAudioUrlsV35583(videoId)
+        }
+    }
+
     fun playQueryHidden(
         context: Context,
         query: String,
@@ -460,7 +484,7 @@ object HiddenMusicPlayer {
         onLog?.invoke("🎵 [${mode.label}] Đang tìm luồng nhạc ngầm cho '$cleanQ' (không mở UI)...")
 
         ioExecutor.execute {
-            // 1. Luôn thử tìm danh sách bài hát trên Zing MP3 trước
+            // 1. Luôn tìm bài hát trên Zing MP3 trước
             val zingTracks = runCatching { searchZingTracks(cleanQ) }.getOrDefault(emptyList())
             if (gen != requestGen.get()) return@execute
 
@@ -491,7 +515,7 @@ object HiddenMusicPlayer {
                 onLog?.invoke("ℹ️ Các bài Zing khớp đầu bị khóa VIP/token -> chuyển sang luồng Audio-Only ngầm cho '${zingTracks.first().title}'...")
             }
 
-            // 2. Tầng 2: Tìm & lấy luồng Audio-Only / Progressive MP4 trực tiếp từ YouTube InnerTube (chạy ẩn 100%)
+            // 2. Tầng 2: Luồng Audio-Only / Progressive MP4 chạy ẩn 100%
             val ytQuery = zingTracks.firstOrNull()?.let {
                 if (it.artist.isNotBlank()) "${it.title} ${it.artist}" else it.title
             } ?: cleanQ
@@ -512,11 +536,7 @@ object HiddenMusicPlayer {
             for (idx in ytTracks.indices.take(4)) {
                 if (gen != requestGen.get()) return@execute
                 val cand = ytTracks[idx]
-                val candidates = if (mode == HiddenMode.V35583_ORIGINAL) {
-                    runCatching { resolveYouTubeDirectAudioUrlsV35583(cand.id) }.getOrDefault(emptyList())
-                } else {
-                    runCatching { resolveYouTubeDirectAudioUrlsV2026(cand.id) }.getOrDefault(emptyList())
-                }
+                val candidates = runCatching { resolveYouTubeCandidatesForMode(cand.id, mode) }.getOrDefault(emptyList())
                 for (stream in candidates) {
                     if (gen != requestGen.get()) return@execute
                     val verified = verifyStreamWithOkHttp(stream, mode, onLog)
@@ -544,8 +564,7 @@ object HiddenMusicPlayer {
                 .header("User-Agent", stream.userAgent)
                 .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
             if (!stream.isHls) {
-                // Cách 1 (v3.55.83 GỐC): thăm dò bytes=0-1023; Cách 2..4: thăm dò 64KB để bắt nhanh HTTP 403
-                val probeRange = if (mode == HiddenMode.V35583_ORIGINAL) "bytes=0-1023" else "bytes=0-65535"
+                val probeRange = if (mode == HiddenMode.V2026_HLS_512KB) "bytes=0-65535" else "bytes=0-1023"
                 reqBuilder.header("Range", probeRange)
             }
             SharedHttpClient.withTimeouts(4_500L, 5_000L).newCall(reqBuilder.get().build()).execute().use { resp ->
@@ -590,21 +609,11 @@ object HiddenMusicPlayer {
                 val q = if (track.artist.isNotBlank()) "${track.title} ${track.artist}" else track.title
                 val yt = runCatching { searchYouTubeAudioTracks(q).firstOrNull() }.getOrNull()
                 if (yt != null) {
-                    val ytList = if (mode == HiddenMode.V35583_ORIGINAL) {
-                        runCatching { resolveYouTubeDirectAudioUrlsV35583(yt.id) }.getOrDefault(emptyList())
-                    } else {
-                        runCatching { resolveYouTubeDirectAudioUrlsV2026(yt.id) }.getOrDefault(emptyList())
-                    }
-                    candidates.addAll(ytList)
+                    candidates.addAll(runCatching { resolveYouTubeCandidatesForMode(yt.id, mode) }.getOrDefault(emptyList()))
                 }
             }
         } else {
-            val ytList = if (mode == HiddenMode.V35583_ORIGINAL) {
-                runCatching { resolveYouTubeDirectAudioUrlsV35583(track.id) }.getOrDefault(emptyList())
-            } else {
-                runCatching { resolveYouTubeDirectAudioUrlsV2026(track.id) }.getOrDefault(emptyList())
-            }
-            candidates.addAll(ytList)
+            candidates.addAll(runCatching { resolveYouTubeCandidatesForMode(track.id, mode) }.getOrDefault(emptyList()))
         }
 
         for (s in candidates) {
@@ -725,7 +734,7 @@ object HiddenMusicPlayer {
         mode: HiddenMode,
         onLog: ((String) -> Unit)?
     ) {
-        val cachedFile = if (mode == HiddenMode.CACHE_LOCAL_2026 && !stream.isHls) {
+        val cachedFile = if (mode == HiddenMode.V35583_CACHE_LOCAL && !stream.isHls) {
             downloadTrackToCache(ctx, stream, gen, onLog)
         } else {
             null
@@ -764,25 +773,27 @@ object HiddenMusicPlayer {
                 )
                 if (cachedFile != null && cachedFile.exists()) {
                     mp.setDataSource(cachedFile.absolutePath)
-                } else if (!stream.isHls && stream.contentLength > 0L) {
-                    val ds: MediaDataSource = when (mode) {
-                        HiddenMode.V35583_ORIGINAL ->
-                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength)
-                        HiddenMode.CONTINUOUS_STREAM_2026 ->
-                            OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = true)
-                        else ->
-                            OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = false)
-                    }
-                    mp.setDataSource(ds)
-                } else {
+                } else if (mode == HiddenMode.DIRECT_MP_HEADERS || stream.isHls || stream.contentLength <= 0L) {
                     val headers = HashMap<String, String>().apply {
                         put("User-Agent", stream.userAgent)
                         if (stream.referer.isNotBlank()) put("Referer", stream.referer)
                     }
                     mp.setDataSource(ctx, Uri.parse(stream.url), headers)
+                } else {
+                    val ds: MediaDataSource = when (mode) {
+                        HiddenMode.V35583_ORIGINAL ->
+                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 262_144, maxRetries = 1)
+                        HiddenMode.V35583_RESILIENT_RANGE ->
+                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 524_288, maxRetries = 5)
+                        HiddenMode.V35583_CONTINUOUS ->
+                            OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = true)
+                        else ->
+                            OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = false)
+                    }
+                    mp.setDataSource(ds)
                 }
 
-                val watchdogMs = if (mode == HiddenMode.V35583_ORIGINAL) 10_000L else 6_500L
+                val watchdogMs = if (mode == HiddenMode.V35583_ORIGINAL) 10_000L else 7_000L
                 val watchdog = Runnable {
                     if (gen != requestGen.get() || mediaPlayer !== mp || isPrepared) return@Runnable
                     onLog?.invoke("⏱️ Quá hạn chuẩn bị [${stream.tag}] (${watchdogMs / 1000.0}s) -> tự chuyển bài tiếp...")
@@ -1060,9 +1071,6 @@ object HiddenMusicPlayer {
         return out
     }
 
-    /**
-     * NGUYÊN BẢN v3.55.83 (Cách 1): ANDROID_VR -> IOS -> ANDROID (lấy audio/mp4 m4a + progressive mp4 itag=18).
-     */
     private fun resolveYouTubeDirectAudioUrlsV35583(videoId: String): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(5_000L, 5_500L)
         val clients = listOf(
@@ -1139,16 +1147,12 @@ object HiddenMusicPlayer {
         return results
     }
 
-    /**
-     * BẢN TEST NÂNG CẤP 2026 (Cách 2 / Cách 3 / Cách 4): WEB_SAFARI HLS + WEB_EMBEDDED_PLAYER + TVHTML5 + ANDROID_VR.
-     */
     private fun resolveYouTubeDirectAudioUrlsV2026(videoId: String): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(4_500L, 5_000L)
         val uaSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
         val uaVr = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         val results = mutableListOf<ResolvedStream>()
 
-        // 1. WEB_SAFARI -> HLS (.m3u8) phát trực tiếp <1s
         runCatching {
             val payload = JSONObject().apply {
                 put("videoId", videoId)
@@ -1181,7 +1185,6 @@ object HiddenMusicPlayer {
             }
         }
 
-        // 2. WEB_EMBEDDED_PLAYER & TVHTML5_SIMPLY_EMBEDDED_PLAYER -> progressive MP4 / M4A không đòi PO Token
         val embedClients = listOf(
             Triple("WEB_EMBEDDED_PLAYER", "1.20260101.01.00", UA_CHROME),
             Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", UA_CHROME)
@@ -1243,7 +1246,6 @@ object HiddenMusicPlayer {
             if (results.size >= 3) break
         }
 
-        // 3. Dự phòng cuối: ANDROID_VR đủ thông số Oculus Quest 3
         if (results.isEmpty()) {
             runCatching {
                 val payload = JSONObject().apply {
