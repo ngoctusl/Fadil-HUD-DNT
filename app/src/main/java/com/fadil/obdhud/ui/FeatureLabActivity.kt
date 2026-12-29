@@ -188,8 +188,8 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (✅ ĐÃ KHÓA CHUẨN OXPRO): Tra link bài hát Zing -> tự phát -> tự thu nền 2.8s",
-        "Cách 2 (Chớp 2.5s): Đánh thức nhanh Zing + bấm Play -> thu nền ngay",
+        "Cách 1 (✅ KHÓA CHUẨN XE + ĐT): Ẩn 100% v3.53.52 (MediaBrowser) -> fallback Link bài hát",
+        "Cách 2 (v3.53.52 GỐC - Ẩn 100%): CHỈ phát ẩn qua MediaBrowserService",
         "Cách 3 (Thuần nền): MediaSession + MediaButton (khi Zing đang mở nền)",
         "Cách 4 (Chuẩn OXPRO): Đánh thức Zing -> bấm Play -> thu về màn cũ",
         "Cách 5 (Mở giao diện): Mở tìm bài Zing MP3 + bấm Play",

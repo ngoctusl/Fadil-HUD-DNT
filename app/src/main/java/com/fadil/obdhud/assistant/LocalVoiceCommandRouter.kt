@@ -3336,7 +3336,8 @@ object LocalVoiceCommandRouter {
         pkg: String,
         cleanQuery: String,
         allowFallbackToYouTube: Boolean,
-        onDiagnostic: ((String) -> Unit)? = null
+        onDiagnostic: ((String) -> Unit)? = null,
+        onCustomFallback: (() -> Unit)? = null
     ): Boolean {
         val component = findMediaBrowserService(context, pkg) ?: return false
         val appCtx = context.applicationContext
@@ -3360,7 +3361,7 @@ object LocalVoiceCommandRouter {
                     onDiagnostic?.invoke("⏱️ Hết thời gian kết nối MediaBrowserService (timeout).")
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
-                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                    if (onCustomFallback != null) onCustomFallback() else fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                 }
             }
             // Khôi phục đúng mốc v3.53.52: chờ đủ 6.0s cho Zing MP3 khởi động nguội trên OXPRO
@@ -3419,13 +3420,13 @@ object LocalVoiceCommandRouter {
                             if (!playing) {
                                 runCatching { browser.disconnect() }
                                 if (activeMediaBrowser === browser) activeMediaBrowser = null
-                                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                                if (onCustomFallback != null) onCustomFallback() else fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                             }
                         }, if (pkg.contains("zing", ignoreCase = true)) 6_500L else 4_200L)
                     }.onFailure {
                         runCatching { browser.disconnect() }
                         if (activeMediaBrowser === browser) activeMediaBrowser = null
-                        fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                        if (onCustomFallback != null) onCustomFallback() else fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                     }
                 }
 
@@ -3436,7 +3437,7 @@ object LocalVoiceCommandRouter {
                     mainHandler.removeCallbacks(timeoutRunnable)
                     runCatching { browserRef?.disconnect() }
                     if (activeMediaBrowser === browserRef) activeMediaBrowser = null
-                    fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                    if (onCustomFallback != null) onCustomFallback() else fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
                 }
 
                 override fun onConnectionSuspended() {
@@ -3452,7 +3453,7 @@ object LocalVoiceCommandRouter {
                 browser.connect()
             }.onFailure {
                 mainHandler.removeCallbacks(timeoutRunnable)
-                fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
+                if (onCustomFallback != null) onCustomFallback() else fallbackAfterMediaBrowserFailure(appCtx, pkg, cleanQuery, allowFallbackToYouTube)
             }
         }
         return true
@@ -3584,86 +3585,48 @@ object LocalVoiceCommandRouter {
             0 -> {
                 val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
                     .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
-                if (cleanQuery.isNotBlank()) {
-                    onLog("Cách 1 (v3.55.68 - Thông minh): Đang lấy link bài hát trực tiếp trên Zing cho '$cleanQuery'...")
-                    val accReady = OxproAccessibilityService.instance != null
-                    routerIoExecutor.execute {
-                        val match = runCatching { fetchFirstZingSong(cleanQuery, allowPlaylistPreferred = accReady) }.getOrNull()
-                        mainHandler.post {
-                            if (match != null) {
-                                val kindLabel = if (match.isPlaylist) "Playlist/Album" else "Bài hát"
-                                onLog("🎯 Khớp $kindLabel Zing: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} (${match.id})")
-                                val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
-                                    setPackage(pkg)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                                }
-                                val ok = tryStartActivity(launchCtx, dl)
-                                val bgDelayMs = if (match.isPlaylist) 3_800L else 2_800L
-                                onLog("🚀 Mở link $kindLabel vào Zing=$ok -> tự thu nền sau ${bgDelayMs / 1000.0}s...")
-                                if (ok) {
-                                    if (match.isPlaylist) {
-                                        // Trang Playlist/Album không tự phát (kể cả khi thanh dưới đang có bài cũ) -> chủ động bấm nút "Phát ngẫu nhiên / Phát tất cả"
-                                        mainHandler.postDelayed({
-                                            val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
-                                            onLog("▶️ Bấm phát Playlist nhịp 1 (1.8s): TapPlay=$tapped")
-                                            if (!tapped) {
-                                                mainHandler.postDelayed({
-                                                    val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
-                                                    if (!tapped2) {
-                                                        val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                                        if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                                    }
-                                                    onLog("▶️ Bấm phát Playlist nhịp 2 (3.0s): TapPlay=$tapped2")
-                                                }, 1_200L)
-                                            }
-                                        }, 1_800L)
-                                    } else {
-                                        mainHandler.postDelayed({
-                                            val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                                            if (!playing) {
-                                                val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                                if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                            }
-                                        }, 2_000L)
+                fun runDirectSongUrlFallback() {
+                    if (cleanQuery.isNotBlank()) {
+                        onLog("↪️ Dự phòng Link bài hát trực tiếp trên Zing cho '$cleanQuery'...")
+                        val accReady = OxproAccessibilityService.instance != null
+                        routerIoExecutor.execute {
+                            val match = runCatching { fetchFirstZingSong(cleanQuery, allowPlaylistPreferred = accReady) }.getOrNull()
+                            mainHandler.post {
+                                if (match != null) {
+                                    val kindLabel = if (match.isPlaylist) "Playlist/Album" else "Bài hát"
+                                    onLog("🎯 Khớp $kindLabel Zing: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} (${match.id})")
+                                    val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
+                                        setPackage(pkg)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                                     }
-                                    mainHandler.postDelayed({
-                                        val returned = if (!prevFgPkg.isNullOrBlank()) {
-                                            val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
-                                            if (prevIntent != null) {
-                                                prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                                                runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
-                                            } else false
-                                        } else false
-                                        if (!returned) CarAppLauncher.goHome(appCtx)
-                                        onLog("🔙 Đã thu Zing xuống nền.")
-                                    }, bgDelayMs)
-                                }
-                            } else {
-                                val expandedQ = expandZingSearchQuery(cleanQuery)
-                                val encQ = runCatching { java.net.URLEncoder.encode(expandedQ, "UTF-8") }.getOrDefault(expandedQ)
-                                val allResultsUrl = "https://zingmp3.vn/tim-kiem/tat-ca?q=$encQ"
-                                onLog("🔎 Không có gợi ý nhanh -> mở thẳng trang 'Tất cả kết quả' Zing: '$expandedQ'...")
-                                val allIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(allResultsUrl)).apply {
-                                    setPackage(pkg)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                val okAll = tryStartActivity(launchCtx, allIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
-                                onLog("🚀 Mở trang Tất cả kết quả Zing=$okAll -> tự bấm bài đầu tiên...")
-                                if (okAll) {
-                                    mainHandler.postDelayed({
-                                        val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, expandedQ) == true }.getOrDefault(false)
-                                        if (!tapped) {
-                                            val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                            if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                        }
-                                    }, 1_800L)
-                                    mainHandler.postDelayed({
-                                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                                        if (!playing) {
-                                            runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, expandedQ) == true }
+                                    val ok = tryStartActivity(launchCtx, dl)
+                                    val bgDelayMs = if (match.isPlaylist) 3_800L else 2_800L
+                                    onLog("🚀 Mở link $kindLabel vào Zing=$ok -> tự thu nền sau ${bgDelayMs / 1000.0}s...")
+                                    if (ok) {
+                                        if (match.isPlaylist) {
+                                            mainHandler.postDelayed({
+                                                val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
+                                                if (!tapped) {
+                                                    mainHandler.postDelayed({
+                                                        val tapped2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
+                                                        if (!tapped2) {
+                                                            val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                                            if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                                                        }
+                                                    }, 1_200L)
+                                                }
+                                            }, 1_800L)
                                         } else {
+                                            mainHandler.postDelayed({
+                                                val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
+                                                    runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                                                if (!playing) {
+                                                    val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                                                    if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
+                                                }
+                                            }, 2_000L)
+                                        }
+                                        mainHandler.postDelayed({
                                             val returned = if (!prevFgPkg.isNullOrBlank()) {
                                                 val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
                                                 if (prevIntent != null) {
@@ -3672,75 +3635,70 @@ object LocalVoiceCommandRouter {
                                                 } else false
                                             } else false
                                             if (!returned) CarAppLauncher.goHome(appCtx)
-                                            onLog("🔙 Đã thu Zing xuống nền sau khi phát từ Tất cả kết quả.")
-                                        }
-                                    }, 3_600L)
+                                            onLog("🔙 Đã thu Zing xuống nền.")
+                                        }, bgDelayMs)
+                                    }
+                                } else {
+                                    val expandedQ = expandZingSearchQuery(cleanQuery)
+                                    val encQ = runCatching { java.net.URLEncoder.encode(expandedQ, "UTF-8") }.getOrDefault(expandedQ)
+                                    val allIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://zingmp3.vn/tim-kiem/tat-ca?q=$encQ")).apply {
+                                        setPackage(pkg)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    tryStartActivity(launchCtx, allIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
+                                    mainHandler.postDelayed({
+                                        runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, expandedQ) == true }
+                                    }, 1_800L)
                                 }
+                                logPlayCheckAfter(5_200L, "Cách 1-Fallback")
                             }
-                            logPlayCheckAfter(5_200L, "Cách 1")
                         }
+                    } else {
+                        val okSession = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
+                        val okTargeted = if (!okSession) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                        if (!okSession && !okTargeted) {
+                            launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
+                            mainHandler.postDelayed({ CarAppLauncher.goHome(appCtx) }, 2_800L)
+                        }
+                        logPlayCheckAfter(4_500L, "Cách 1-Fallback")
                     }
+                }
+                val expandedForMb = if (cleanQuery.isNotBlank()) expandZingSearchQuery(cleanQuery) else ""
+                onLog("Cách 1 (v3.55.74 - Chuẩn v3.53.52 ẨN 100%): Kết nối MediaBrowserService phát ẩn trước (KHÔNG hiện Zing)...")
+                val startedMb = tryPlayViaBackgroundMediaBrowser(
+                    context = launchCtx,
+                    pkg = pkg,
+                    cleanQuery = expandedForMb,
+                    allowFallbackToYouTube = false,
+                    onDiagnostic = { msg -> onLog(msg) },
+                    onCustomFallback = { runDirectSongUrlFallback() }
+                )
+                if (!startedMb) {
+                    onLog("⚠️ Zing trên máy không có MediaBrowserService -> chuyển sang Link bài hát trực tiếp...")
+                    runDirectSongUrlFallback()
                 } else {
-                    val okSession = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
-                    val okTargeted = if (!okSession) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                    onLog("Cách 1 (v3.55.68 - Không tên bài): MediaSession=$okSession | TargetedMediaBtn=$okTargeted")
-                    mainHandler.postDelayed({
-                        val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                            runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                        if (playing) {
-                            onLog("✅ Zing đã phát 100% chạy nền!")
-                        } else {
-                            onLog("⚡ Zing đang ngủ nguội -> mở nhanh rồi thu nền...")
-                            val woke = launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
-                            if (woke) {
-                                mainHandler.postDelayed({
-                                    val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                    val b2 = if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                                    if (!s2 && !b2) runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, "") == true }
-                                }, 1_500L)
-                                mainHandler.postDelayed({ CarAppLauncher.goHome(appCtx) }, 2_800L)
-                            }
-                        }
-                    }, 1_200L)
-                    logPlayCheckAfter(5_200L, "Cách 1")
+                    logPlayCheckAfter(5_500L, "Cách 1-Ẩn")
                 }
             }
             1 -> {
-                val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
-                    .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
-                onLog("Cách 2 (v3.55.60 - Đánh thức chớp 2.5s): Mở nhanh Zing -> bấm Play -> tự thu nền về ${prevFgPkg ?: "Home"}")
-                val woke = if (cleanQuery.isNotBlank()) {
-                    val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                        setPackage(pkg)
-                        putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                        putExtra(SearchManager.QUERY, cleanQuery)
-                        putExtra(MediaStore.EXTRA_MEDIA_TITLE, cleanQuery)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                val expandedForMb = if (cleanQuery.isNotBlank()) expandZingSearchQuery(cleanQuery) else ""
+                onLog("Cách 2 (v3.53.52 GỐC - THUẦN ẨN 100%): Chỉ dùng MediaBrowserService.playFromSearch('$expandedForMb'), KHÔNG BAO GIỜ mở giao diện Zing!")
+                val startedMb = tryPlayViaBackgroundMediaBrowser(
+                    context = launchCtx,
+                    pkg = pkg,
+                    cleanQuery = expandedForMb,
+                    allowFallbackToYouTube = false,
+                    onDiagnostic = { msg -> onLog(msg) },
+                    onCustomFallback = {
+                        onLog("❌ MediaBrowserService thất bại (Zing bản mới chặn hoặc timeout) — thử gửi MediaSession/MediaButton nền...")
+                        val s = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
+                        if (!s) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
                     }
-                    tryStartActivity(launchCtx, searchIntent) || launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
-                } else {
-                    launchAppUiWithMediaPlay(launchCtx, pkg, sendPlayKey = true)
+                )
+                if (!startedMb) {
+                    onLog("❌ Không tìm thấy MediaBrowserService trong $pkg.")
                 }
-                if (woke) {
-                    mainHandler.postDelayed({
-                        val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                        val b2 = if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                        if (!s2 && !b2) runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, cleanQuery) == true }
-                        onLog("🎯 Kích phát nhanh (1.5s): MediaSession=$s2 | TargetedBtn=$b2")
-                    }, 1_500L)
-                    mainHandler.postDelayed({
-                        val returned = if (!prevFgPkg.isNullOrBlank()) {
-                            val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
-                            if (prevIntent != null) {
-                                prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                                runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
-                            } else false
-                        } else false
-                        if (!returned) CarAppLauncher.goHome(appCtx)
-                        onLog("🔙 Đã thu Zing xuống nền (2.5s).")
-                    }, 2_500L)
-                }
-                logPlayCheckAfter(4_200L, "Cách 2")
+                logPlayCheckAfter(5_500L, "Cách 2-v3.53.52")
             }
             2 -> {
                 val okSession = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
