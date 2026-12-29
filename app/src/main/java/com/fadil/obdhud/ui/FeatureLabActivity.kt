@@ -188,16 +188,12 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (✅ KHÓA CHUẨN XE + ĐT): Ẩn 100% v3.53.52 (MediaBrowser) -> fallback Link bài hát",
-        "Cách 2 (v3.53.52 GỐC - Ẩn 100%): CHỈ phát ẩn qua MediaBrowserService",
-        "Cách 3 (Thuần nền): MediaSession + MediaButton (khi Zing đang mở nền)",
-        "Cách 4 (Chuẩn OXPRO): Đánh thức Zing -> bấm Play -> thu về màn cũ",
-        "Cách 5 (Mở giao diện): Mở tìm bài Zing MP3 + bấm Play",
-        "Cách 6 (DeepLink): Mở thẳng zingmp3:// / zingmp3.vn + bấm bài đầu",
-        "Cách 7 (Ép chạy nền): Start PlayerService + bắn MediaButton 2 nhịp",
-        "Cách 8 (Trang chủ + Soi nút): Mở Zing + Trợ năng tự bấm Play & in cây nút",
-        "Cách 9 (ẨN 100% MỚI): Tra ID bài Zing -> MediaSession.playFromMediaId(songId)",
-        "Cách 10 (ẨN 100% MỚI): Tra link bài Zing -> MediaSession.playFromUri(zingmp3.vn)"
+        "Cách 1 (Mặc định): Tra ID bài hát -> link zingmp3.vn/bai-hat -> thu nền 2.8s",
+        "Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch",
+        "Cách 3 (Chuẩn Assistant/Kiki): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
+        "Cách 4 (Scheme nội bộ): zingmp3://song/<id> không văng ra trình duyệt",
+        "Cách 5 (Ẩn 100% - ID/URL thật): PlayerService + playFromMediaId/playFromUri",
+        "Cách 6 (Trực quan): Mở thẳng link bài hát zingmp3.vn (không thu nền)"
     )
 
     private val micPresetLabels = listOf(
@@ -417,7 +413,7 @@ class FeatureLabActivity : AppCompatActivity() {
         }
 
         binding.btnLabTestZing.setOnClickListener {
-            val mode = prefs.zingPlayMode
+            val mode = prefs.zingPlayMode.coerceIn(0, zingModeLabels.lastIndex)
             val query = binding.etLabZingQuery.text?.toString()?.trim().orEmpty()
             appendLog("▶ Đang thử [${zingModeLabels[mode]}] với bài: '${query.ifBlank { "(bất kỳ)" }}'...")
             val appCtx = applicationContext

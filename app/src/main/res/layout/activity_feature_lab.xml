@@ -108,23 +108,24 @@
                                 android:id="@+id/rbZingMode0"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 1 (✅ KHÓA CHUẨN XE + ĐT): Ẩn 100% v3.53.52 (MediaBrowser) -> tự fallback Link bài hát nếu bị chặn"
-                                android:textColor="#E2E8F0"
+                                android:text="Cách 1 (Mặc định): Tra ID bài hát -> mở link zingmp3.vn/bai-hat tự phát -> thu nền 2.8s"
+                                android:textColor="#34D399"
+                                android:textStyle="bold"
                                 android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode1"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 2 (v3.53.52 GỐC - Ẩn 100%): CHỈ phát ẩn qua MediaBrowserService (không bao giờ hiện Zing)"
-                                android:textColor="#E2E8F0"
+                                android:text="Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch (không hiện Zing)"
+                                android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode2"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 3 (Thuần nền): MediaSession + MediaButton (khi Zing đang chạy nền)"
+                                android:text="Cách 3 (Chuẩn Assistant/Kiki): Gửi thẳng Intent MEDIA_PLAY_FROM_SEARCH vào Zing"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12.5sp" />
 
@@ -132,58 +133,49 @@
                                 android:id="@+id/rbZingMode3"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 4 (Chuẩn OXPRO): Đánh thức Zing -> bấm Play -> thu về màn cũ"
-                                android:textColor="#E2E8F0"
+                                android:text="Cách 4 (Scheme nội bộ zingmp3://): Mở zingmp3://song/&lt;id&gt; tránh bị văng ra trình duyệt"
+                                android:textColor="#93C5FD"
                                 android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode4"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 5 (Mở giao diện): Mở tìm bài Zing MP3 + bấm Play"
-                                android:textColor="#E2E8F0"
+                                android:text="Cách 5 (Ẩn 100% - ID/URL thật): Đánh thức PlayerService -> playFromMediaId + playFromUri"
+                                android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode5"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 6 (ĐỘT PHÁ - Link bài trực tiếp): Tra ID bài Zing -> mở zingmp3.vn tự phát (KHÔNG cần Trợ năng)"
-                                android:textColor="#34D399"
-                                android:textStyle="bold"
+                                android:text="Cách 6 (Kiểm chứng trực quan): Mở thẳng link bài hát zingmp3.vn (KHÔNG thu nền)"
+                                android:textColor="#FDE68A"
                                 android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode6"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 7 (MỚI - Ép chạy nền): Start PlayerService + bắn MediaButton 2 nhịp"
-                                android:textColor="#93C5FD"
-                                android:textSize="12.5sp" />
+                                android:visibility="gone" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode7"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 8 (MỚI - Trang chủ + Soi nút): Mở Zing + Trợ năng tự bấm Play &amp; in cây nút"
-                                android:textColor="#93C5FD"
-                                android:textSize="12.5sp" />
+                                android:visibility="gone" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode8"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 9 (ẨN 100% MỚI): Tra ID bài Zing -> MediaSession.playFromMediaId(songId)"
-                                android:textColor="#6EE7B7"
-                                android:textSize="12.5sp" />
+                                android:visibility="gone" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode9"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 10 (ẨN 100% MỚI): Tra link bài Zing -> MediaSession.playFromUri(zingmp3.vn)"
-                                android:textColor="#6EE7B7"
-                                android:textSize="12.5sp" />
+                                android:visibility="gone" />
                         </RadioGroup>
 
                         <Button
