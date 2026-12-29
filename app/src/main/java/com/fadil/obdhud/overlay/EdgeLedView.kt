@@ -1,8 +1,12 @@
 package com.fadil.obdhud.overlay
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ComposeShader
+import android.graphics.PorterDuff
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -85,41 +89,24 @@ class EdgeLedView(context: Context) : View(context) {
     private val auroraMatrix = Matrix()
     private val wavePath = Path()
 
-    // Khai báo sẵn 18 sợi sóng âm thanh neon đa sắc (gấp 3 lần bản 6 sợi — ZERO cấp phát bộ nhớ trong onDraw)
+    // 7 sợi sóng âm thanh neon 7 màu tối ưu CPU/GPU (giảm ~62% tải so với 18 sợi — ZERO cấp phát trong onDraw)
     private val silkColors = intArrayOf(
         0xFF00F5FF.toInt(), // 0: Cyan điện tử (Sợi trung tâm chủ lực)
         0xFFA855F7.toInt(), // 1: Tím Neon
         0xFFEC4899.toInt(), // 2: Hồng Magenta
         0xFFFACC15.toInt(), // 3: Vàng Kim Maybach
         0xFF10B981.toInt(), // 4: Xanh Ngọc Emerald
-        0xFFFB923C.toInt(), // 5: Cam Sunset
-        0xFF38BDF8.toInt(), // 6: Xanh Sky
-        0xFFC084FC.toInt(), // 7: Tím Lavender
-        0xFFF43F5E.toInt(), // 8: Đỏ Hồng Rose
-        0xFF2DD4BF.toInt(), // 9: Xanh Teal
-        0xFF818CF8.toInt(), // 10: Xanh Indigo
-        0xFFFDE047.toInt(), // 11: Vàng Chanh Sáng
-        0xFF34D399.toInt(), // 12: Xanh Bạc Hà Mint
-        0xFFFB7185.toInt(), // 13: San Hô Coral
-        0xFF60A5FA.toInt(), // 14: Xanh Hoàng Gia
-        0xFFE879F9.toInt(), // 15: Tím Fuchsia
-        0xFF22D3EE.toInt(), // 16: Aqua Sáng
-        0xFFFDA4AF.toInt()  // 17: Hồng Pastel
+        0xFF38BDF8.toInt(), // 5: Xanh Sky
+        0xFFFB923C.toInt()  // 6: Cam Sunset
     )
     private val silkYOffsetsDp = floatArrayOf(
-        0f, 2.5f, -3.5f, 5.0f, -6.5f, 7.5f,
-        -9.0f, 10.5f, -12.0f, 13.0f, -14.5f, 15.5f,
-        -17.0f, 18.0f, -20.0f, 21.0f, -23.0f, 24.0f
+        0f, 3.0f, -4.0f, 6.5f, -8.0f, 10.0f, -12.0f
     )
     private val silkAmpMults = floatArrayOf(
-        1.25f, 1.12f, 1.32f, 1.06f, 0.98f, 0.92f,
-        1.18f, 1.04f, 1.22f, 0.94f, 0.88f, 0.84f,
-        1.08f, 0.96f, 0.86f, 0.80f, 0.76f, 0.72f
+        1.25f, 1.14f, 1.30f, 1.04f, 0.96f, 0.88f, 0.82f
     )
     private val silkIdxShifts = intArrayOf(
-        0, 2, 4, 1, 3, 5,
-        6, 8, 10, 7, 9, 11,
-        12, 14, 16, 13, 15, 17
+        0, 2, 4, 1, 3, 5, 7
     )
 
     private val auroraColors = intArrayOf(
@@ -164,6 +151,8 @@ class EdgeLedView(context: Context) : View(context) {
     private var musicSweep: SweepGradient? = null
     private var cometSweep: SweepGradient? = null
     private var eqGradient: LinearGradient? = null
+    private var eqSegmentedShader: Shader? = null
+    private var eqSegStepPx: Int = 6
     private var eqLineGradient: LinearGradient? = null
     private var auroraBaseRadius = 240f
     private val auroraShaders = arrayOfNulls<RadialGradient>(4)
@@ -455,7 +444,7 @@ class EdgeLedView(context: Context) : View(context) {
         cachedSweepH = height
         musicSweep = SweepGradient(w / 2f, h / 2f, musicColors, null)
         cometSweep = SweepGradient(w / 2f, h / 2f, cometColors, cometStops)
-        eqGradient = LinearGradient(
+        val grad = LinearGradient(
             0f, h - 10f * density, 0f, h * 0.66f,
             intArrayOf(
                 0xFF00F5FF.toInt(),
@@ -467,6 +456,20 @@ class EdgeLedView(context: Context) : View(context) {
             floatArrayOf(0f, 0.28f, 0.58f, 0.82f, 1f),
             Shader.TileMode.CLAMP
         )
+        eqGradient = grad
+        val segStepPx = ((3.2f + 1.6f) * density).toInt().coerceAtLeast(4)
+        val segGapPx = (1.6f * density).toInt().coerceIn(1, segStepPx - 2)
+        eqSegStepPx = segStepPx
+        val segBmp = Bitmap.createBitmap(1, segStepPx, Bitmap.Config.ARGB_8888)
+        for (py in 0 until segStepPx) {
+            segBmp.setPixel(0, py, if (py < segGapPx) Color.TRANSPARENT else Color.WHITE)
+        }
+        val segMask = BitmapShader(segBmp, Shader.TileMode.CLAMP, Shader.TileMode.REPEAT)
+        val segMatrix = Matrix().apply {
+            setTranslate(0f, (h - 10f * density) - segStepPx.toFloat())
+        }
+        segMask.setLocalMatrix(segMatrix)
+        eqSegmentedShader = ComposeShader(grad, segMask, PorterDuff.Mode.DST_IN)
         eqLineGradient = LinearGradient(
             w * 0.04f, 0f, w * 0.96f, 0f,
             intArrayOf(0x0000F5FF, 0xFF00F5FF.toInt(), 0xFFA855F7.toInt(), 0xFFEC4899.toInt(), 0x00EC4899),
@@ -703,26 +706,22 @@ class EdgeLedView(context: Context) : View(context) {
             canvas.drawRoundRect(barRect, segRadius * 2f, segRadius * 2f, fillPaint)
         }
 
-        // 3. Các đốt LED xếp tầng (im lặng = 0 đốt; nốt nhạc dải nào phát ra thì đúng cột dải đó vọt lên)
-        val segBaseAlpha = (0.40f + bassEnergy * 0.34f) * alphaScale
+        // 3. 96 cột phân đốt LED bằng ComposeShader (chỉ 1 drawRoundRect/cột thay vì 36 đốt -> giảm ~80% tải GPU)
+        fillPaint.shader = eqSegmentedShader ?: eqGradient
+        val segBaseAlpha = ((0.52f + bassEnergy * 0.36f) * alphaScale * 255).toInt().coerceIn(58, 255)
+        fillPaint.alpha = segBaseAlpha
+        val segStepF = eqSegStepPx.toFloat().coerceAtLeast(segStep)
         for (i in 0 until bandCount) {
             val lvl = smoothBands[i]
             if (lvl < 0.025f) continue
             val fracBar = i / (bandCount - 1).toFloat()
             val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val bh = (lvl * maxBarH * centerLift).coerceIn(segH, h * 0.36f)
-            val segCount = (bh / segStep).toInt().coerceIn(1, 36)
+            val bh = (lvl * maxBarH * centerLift).coerceIn(segStepF, h * 0.36f)
+            val segCount = (bh / segStepF).toInt().coerceIn(1, 36)
+            val snappedH = segCount * segStepF
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            val denom = (segCount - 1).coerceAtLeast(1).toFloat()
-            for (seg in 0 until segCount) {
-                val heightFrac = seg / denom
-                val lumBoost = 0.62f + 0.58f * heightFrac
-                fillPaint.alpha = (segBaseAlpha * lumBoost * 255).toInt().coerceIn(48, 255)
-                val bottom = baseY - seg * segStep
-                val top = bottom - segH
-                barRect.set(left, top, left + barW, bottom)
-                canvas.drawRoundRect(barRect, segRadius, segRadius, fillPaint)
-            }
+            barRect.set(left, baseY - snappedH, left + barW, baseY)
+            canvas.drawRoundRect(barRect, segRadius, segRadius, fillPaint)
         }
 
         // 4. Đỉnh laser mảnh phát quang đồng bộ màu gradient neon + mờ dần êm ái khi rơi xuống (phong cách Burmester/Maybach)
@@ -785,7 +784,7 @@ class EdgeLedView(context: Context) : View(context) {
             val ampScale = silkAmpMults[layer]
             val idxShift = silkIdxShifts[layer]
             val group = layer % 6
-            val harmonicRank = layer / 6 // 0: lớp chính, 1: lớp hòa âm trung, 2: lớp hào quang cao trào
+            val harmonicRank = if (layer < 4) 0 else 1 // 0: 4 sợi chủ lực sắc nét, 1: 3 sợi hòa âm mềm
 
             val layerEnergy = when (group) {
                 0 -> energy
@@ -851,8 +850,8 @@ class EdgeLedView(context: Context) : View(context) {
                 else -> 0.42f
             }
 
-            // Quầng phát sáng mềm nhẹ cho 6 sợi chính (tiết kiệm GPU khi vẽ đủ 18 sợi ở 60fps)
-            if (harmonicRank == 0) {
+            // Quầng phát sáng mềm nhẹ cho 3 sợi chủ lực (tiết kiệm GPU tối đa ở 60fps)
+            if (layer < 3) {
                 wavePaint.color = withAlpha(color, (0.14f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(8, 190))
                 wavePaint.strokeWidth = (if (layer == 0) 8.5f else 5.8f) * density
                 canvas.drawPath(wavePath, wavePaint)
