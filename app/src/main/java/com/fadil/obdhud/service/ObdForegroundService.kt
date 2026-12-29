@@ -590,7 +590,7 @@ class ObdForegroundService : Service() {
             }
         )
         geminiLiveEngine.startIfEnabled()
-        if (prefs.alwaysOnVoiceEnabled) {
+        if (prefs.alwaysOnVoiceEnabled && !prefs.steeringWheelPttOnlyEnabled) {
             ambientCompanion.setPausedForVoice(true)
         } else {
             ambientCompanion.start()
@@ -637,7 +637,7 @@ class ObdForegroundService : Service() {
             alwaysOnVoiceWatcher.reloadOnnxModels()
         }
         // Khởi động mic rảnh tay ngay khi mở dịch vụ để hiển thị đúng màu trạng thái & tránh chờ 12.5s
-        if (prefs.alwaysOnVoiceEnabled) {
+        if (prefs.alwaysOnVoiceEnabled && !prefs.steeringWheelPttOnlyEnabled) {
             alwaysOnVoiceWatcher.start()
         } else {
             overlayController.updateMicState(AlwaysOnVoiceWatcher.MicVisualState.OFF)
@@ -860,7 +860,7 @@ class ObdForegroundService : Service() {
                 if (::geminiLiveEngine.isInitialized) {
                     if (prefs.geminiLiveEnabled) geminiLiveEngine.startIfEnabled() else geminiLiveEngine.stop()
                 }
-                if (prefs.alwaysOnVoiceEnabled) {
+                if (prefs.alwaysOnVoiceEnabled && !prefs.steeringWheelPttOnlyEnabled) {
                     ambientCompanion.stop()
                     promoteForegroundMicIfNeeded()
                     VoiceModelDownloader.ensureModelsAsync(this, serviceScope) {

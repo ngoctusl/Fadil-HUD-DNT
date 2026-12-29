@@ -316,7 +316,9 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.sbLabEndSilence.progress = ((endMs - 400) / 10).coerceIn(0, 160)
         binding.tvLabEndSilence.text = "Chờ dứt câu: ${endMs}ms"
 
-        binding.cbLabAlwaysOn.isChecked = prefs.alwaysOnVoiceEnabled
+        binding.cbLabSteeringPttOnly.isChecked = prefs.steeringWheelPttOnlyEnabled
+        binding.cbLabInterceptKiki.isChecked = prefs.interceptKikiOnSteeringEnabled
+        binding.cbLabAlwaysOn.isChecked = prefs.alwaysOnVoiceEnabled && !prefs.steeringWheelPttOnlyEnabled
         binding.cbLabBargeIn.isChecked = prefs.bargeInPriorityListenEnabled
         binding.cbLabDpdfNet.isChecked = prefs.labEnableDpdfNet
         binding.cbLabCarMicDsp.isChecked = prefs.labEnableCarMicDsp
@@ -501,8 +503,69 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.cbLabAlwaysOn.setOnCheckedChangeListener { _, checked ->
             if (isBindingUi) return@setOnCheckedChangeListener
             prefs.alwaysOnVoiceEnabled = checked
+            if (checked && prefs.steeringWheelPttOnlyEnabled) {
+                prefs.steeringWheelPttOnlyEnabled = false
+                isBindingUi = true
+                binding.cbLabSteeringPttOnly.isChecked = false
+                isBindingUi = false
+            }
             refreshServicePrefsLive()
             appendLog("🎙️ Nghe rảnh tay -> ${if (checked) "BẬT" else "TẮT"}")
+        }
+
+        binding.cbLabSteeringPttOnly.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
+            prefs.steeringWheelPttOnlyEnabled = checked
+            if (checked) {
+                prefs.alwaysOnVoiceEnabled = false
+                isBindingUi = true
+                binding.cbLabAlwaysOn.isChecked = false
+                isBindingUi = false
+            }
+            refreshServicePrefsLive()
+            appendLog("🎯 Chỉ nghe khi bấm nút vô lăng (Tắt mic 24/7) -> ${if (checked) "BẬT (đã đóng hẳn mic nền)" else "TẮT"}")
+        }
+
+        binding.cbLabInterceptKiki.setOnCheckedChangeListener { _, checked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
+            prefs.interceptKikiOnSteeringEnabled = checked
+            appendLog("⚡ Chặn đè Kiki trên vô lăng -> ${if (checked) "BẬT" else "TẮT"}")
+        }
+
+        binding.btnLabOpenAssistSettings.setOnClickListener {
+            val opened = runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS))
+                true
+            }.getOrElse {
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    true
+                }.getOrDefault(false)
+            }
+            appendLog("⚙️ Mở cài đặt Trợ lý mặc định (chọn Fadil HUD thay Kiki) -> $opened")
+        }
+
+        binding.btnLabLearnSteeringKey.setOnClickListener {
+            if (com.fadil.obdhud.service.OxproAccessibilityService.instance == null) {
+                Toast.makeText(this, "Hãy bật quyền Trợ năng trước để học phím vô lăng!", Toast.LENGTH_LONG).show()
+                appendLog("⚠️ Chưa bật Trợ năng nên chưa thể học mã phím vô lăng.")
+                return@setOnClickListener
+            }
+            com.fadil.obdhud.service.OxproAccessibilityService.onSteeringKeyLearned = { code, name ->
+                mainHandler.post {
+                    appendLog("✅ Đã học phím vô lăng: $name (keyCode=$code). Từ giờ bấm phím này là mở mic Fadil-HUD!")
+                    Toast.makeText(this, "Đã lưu phím vô lăng: $name", Toast.LENGTH_LONG).show()
+                }
+            }
+            com.fadil.obdhud.service.OxproAccessibilityService.isLearningSteeringKey = true
+            appendLog("🎮 Đang chờ 10s... Hãy BẤM 1 LẦN vào nút Giọng nói trên vô lăng ngay bây giờ!")
+            Toast.makeText(this, "Hãy bấm 1 lần nút Giọng nói trên vô lăng!", Toast.LENGTH_LONG).show()
+            mainHandler.postDelayed({
+                if (com.fadil.obdhud.service.OxproAccessibilityService.isLearningSteeringKey) {
+                    com.fadil.obdhud.service.OxproAccessibilityService.isLearningSteeringKey = false
+                    appendLog("⏱️ Hết 10s chưa nhận mã phím (đầu OXPRO dùng Intent/Kiki trực tiếp -> dùng nút Chặn đè Kiki hoặc Trợ lý mặc định).")
+                }
+            }, 10_000L)
         }
 
         binding.cbLabBargeIn.setOnCheckedChangeListener { _, checked ->

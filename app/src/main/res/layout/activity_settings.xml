@@ -128,6 +128,84 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:text="🔔 Bật / tắt tùy chọn thông báo &amp; nhắc nhở"
+                            android:textColor="#FBBF24"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                        <Button
+                            android:id="@+id/btnQuickNotifAdvanced"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:backgroundTint="#334155"
+                            android:text="⚙️ Chi tiết ▸"
+                            android:textAllCaps="false"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+                        <Button
+                            android:id="@+id/btnNotifAllOn"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#0F766E"
+                            android:text="✅ Bật tất cả"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11sp" />
+                        <Button
+                            android:id="@+id/btnNotifEmergencyOnly"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1.15"
+                            android:backgroundTint="#B45309"
+                            android:text="🔕 Chỉ giữ khẩn cấp"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11sp" />
+                        <Button
+                            android:id="@+id/btnNotifAllOff"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#991B1B"
+                            android:text="🔇 Tắt hết"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                    <Switch android:id="@+id/swQuickNotifTts" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="🔊 Giọng nói đọc thông báo &amp; cảnh báo (TTS)" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifGreeting" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="👋 Chào &amp; chúc bình an khi nổ máy" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifTemp" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🌡️ Báo đủ ấm (65°C) &amp; cảnh báo nhiệt tăng nhanh" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔋 Đo ắc quy lúc đề nổ &amp; nhắc giải nhiệt" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifSpeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🚨 Cảnh báo vượt tốc độ &amp; vòng tua RPM cao" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifSafety" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🦺 Nhắc dây an toàn, bật đèn, nghỉ 2h &amp; quên đồ" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifMaint" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔧 Nhắc bảo dưỡng OBD2 &amp; Đăng kiểm / Bảo hiểm" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                    <Switch android:id="@+id/swQuickNotifCompanion" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="💬 Bạn đồng hành chủ động gợi ý / trò chuyện" android:textColor="@color/text_primary" android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="#1E293B"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
                             android:text="📋 Tự động nhắc OBD2 &amp; Hạng mục kiểm tra thủ công"
                             android:textColor="#38BDF8"
                             android:textSize="13.5sp"

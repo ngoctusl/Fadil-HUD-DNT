@@ -612,6 +612,130 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Đã cập nhật danh mục giám sát OBD2", Toast.LENGTH_SHORT).show()
         }
 
+        // Mục bật/tắt nhanh tùy chọn thông báo ngay gần tùy chỉnh OBD2 (đồng bộ 2 chiều với Tab 3 & Tab 4)
+        var syncingQuickNotif = false
+        fun syncQuickNotifFromDetail() {
+            syncingQuickNotif = true
+            binding.swQuickNotifTts.isChecked = binding.swTtsEnabled.isChecked
+            binding.swQuickNotifGreeting.isChecked = binding.swStartupGreeting.isChecked
+            binding.swQuickNotifTemp.isChecked = binding.swWarmupAlert.isChecked || binding.swRapidHeat.isChecked
+            binding.swQuickNotifBattery.isChecked = binding.swCrankingMonitor.isChecked || binding.swCooldownAssist.isChecked
+            binding.swQuickNotifSpeed.isChecked = binding.swOverspeedAlert.isChecked || binding.swHighRpmAlert.isChecked
+            binding.swQuickNotifSafety.isChecked = binding.swRolloffReminder.isChecked || binding.swHeadlightReminder.isChecked || binding.swFatigueReminder.isChecked || binding.swExitReminder.isChecked
+            binding.swQuickNotifMaint.isChecked = binding.swMaintenanceEnabled.isChecked || binding.swDateCountdown.isChecked
+            binding.swQuickNotifCompanion.isChecked = binding.swCompanionMode.isChecked || binding.swAmbientMicWatch.isChecked
+            syncingQuickNotif = false
+        }
+        syncQuickNotifFromDetail()
+
+        binding.swQuickNotifTts.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) binding.swTtsEnabled.isChecked = on
+        }
+        binding.swQuickNotifGreeting.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) binding.swStartupGreeting.isChecked = on
+        }
+        binding.swQuickNotifTemp.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) {
+                binding.swWarmupAlert.isChecked = on
+                binding.swRapidHeat.isChecked = on
+            }
+        }
+        binding.swQuickNotifBattery.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) {
+                binding.swCrankingMonitor.isChecked = on
+                binding.swCooldownAssist.isChecked = on
+            }
+        }
+        binding.swQuickNotifSpeed.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) {
+                binding.swOverspeedAlert.isChecked = on
+                binding.swHighRpmAlert.isChecked = on
+            }
+        }
+        binding.swQuickNotifSafety.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) {
+                binding.swRolloffReminder.isChecked = on
+                binding.swHeadlightReminder.isChecked = on
+                binding.swFatigueReminder.isChecked = on
+                binding.swExitReminder.isChecked = on
+            }
+        }
+        binding.swQuickNotifMaint.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) {
+                binding.swMaintenanceEnabled.isChecked = on
+                binding.swDateCountdown.isChecked = on
+            }
+        }
+        binding.swQuickNotifCompanion.setOnCheckedChangeListener { _, on ->
+            if (!syncingQuickNotif) {
+                binding.swCompanionMode.isChecked = on
+                binding.swAmbientMicWatch.isChecked = on
+            }
+        }
+        binding.btnNotifAllOn.setOnClickListener {
+            binding.swTtsEnabled.isChecked = true
+            binding.swStartupGreeting.isChecked = true
+            binding.swWarmupAlert.isChecked = true
+            binding.swRapidHeat.isChecked = true
+            binding.swCrankingMonitor.isChecked = true
+            binding.swCooldownAssist.isChecked = true
+            binding.swOverspeedAlert.isChecked = true
+            binding.swHighRpmAlert.isChecked = true
+            binding.swRolloffReminder.isChecked = true
+            binding.swHeadlightReminder.isChecked = true
+            binding.swFatigueReminder.isChecked = true
+            binding.swExitReminder.isChecked = true
+            binding.swMaintenanceEnabled.isChecked = true
+            binding.swDateCountdown.isChecked = true
+            binding.swCompanionMode.isChecked = true
+            binding.swAmbientMicWatch.isChecked = true
+            syncQuickNotifFromDetail()
+            Toast.makeText(this, "Đã bật tất cả thông báo — bấm «Lưu & Áp dụng» để lưu", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnNotifEmergencyOnly.setOnClickListener {
+            binding.swTtsEnabled.isChecked = true
+            binding.swStartupGreeting.isChecked = false
+            binding.swWarmupAlert.isChecked = false
+            binding.swRapidHeat.isChecked = true
+            binding.swCrankingMonitor.isChecked = true
+            binding.swCooldownAssist.isChecked = false
+            binding.swOverspeedAlert.isChecked = true
+            binding.swHighRpmAlert.isChecked = true
+            binding.swRolloffReminder.isChecked = false
+            binding.swHeadlightReminder.isChecked = false
+            binding.swFatigueReminder.isChecked = false
+            binding.swExitReminder.isChecked = false
+            binding.swMaintenanceEnabled.isChecked = false
+            binding.swDateCountdown.isChecked = false
+            binding.swCompanionMode.isChecked = false
+            binding.swAmbientMicWatch.isChecked = false
+            syncQuickNotifFromDetail()
+            Toast.makeText(this, "Chỉ giữ cảnh báo khẩn cấp (nhiệt/điện/quá tốc) — bấm «Lưu & Áp dụng»", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnNotifAllOff.setOnClickListener {
+            binding.swTtsEnabled.isChecked = false
+            binding.swStartupGreeting.isChecked = false
+            binding.swWarmupAlert.isChecked = false
+            binding.swRapidHeat.isChecked = false
+            binding.swCrankingMonitor.isChecked = false
+            binding.swCooldownAssist.isChecked = false
+            binding.swOverspeedAlert.isChecked = false
+            binding.swHighRpmAlert.isChecked = false
+            binding.swRolloffReminder.isChecked = false
+            binding.swHeadlightReminder.isChecked = false
+            binding.swFatigueReminder.isChecked = false
+            binding.swExitReminder.isChecked = false
+            binding.swMaintenanceEnabled.isChecked = false
+            binding.swDateCountdown.isChecked = false
+            binding.swCompanionMode.isChecked = false
+            binding.swAmbientMicWatch.isChecked = false
+            syncQuickNotifFromDetail()
+            Toast.makeText(this, "Đã tắt toàn bộ thông báo — bấm «Lưu & Áp dụng» để lưu", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnQuickNotifAdvanced.setOnClickListener {
+            selectTab(2)
+        }
+
         fun updateHudToggleBtnLabel() {
             val showing = ObdForegroundService.activeInstance?.isOverlayShowing() == true
             binding.btnHudToggleOverlay.text = if (showing) "🙈 Ẩn HUD nổi" else "🪟 Hiện HUD nổi"

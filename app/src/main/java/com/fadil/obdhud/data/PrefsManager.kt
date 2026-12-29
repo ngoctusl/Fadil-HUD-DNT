@@ -927,6 +927,18 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_OBD_CAPABILITY_MATRIX, "") ?: ""
         set(value) = prefs.edit().putString(KEY_OBD_CAPABILITY_MATRIX, value).apply()
 
+    var steeringWheelPttOnlyEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STEERING_WHEEL_PTT_ONLY, false)
+        set(value) = prefs.edit().putBoolean(KEY_STEERING_WHEEL_PTT_ONLY, value).apply()
+
+    var interceptKikiOnSteeringEnabled: Boolean
+        get() = prefs.getBoolean(KEY_INTERCEPT_KIKI_ON_STEERING, true)
+        set(value) = prefs.edit().putBoolean(KEY_INTERCEPT_KIKI_ON_STEERING, value).apply()
+
+    var customSteeringVoiceKeyCode: Int
+        get() = prefs.getInt(KEY_CUSTOM_STEERING_VOICE_KEYCODE, 0)
+        set(value) = prefs.edit().putInt(KEY_CUSTOM_STEERING_VOICE_KEYCODE, value).apply()
+
     companion object {
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         /** Tự động chọn đại từ tự xưng phù hợp với tên gọi của chủ xe / người nói ("em" hoặc "cháu"). */
@@ -1098,6 +1110,9 @@ class PrefsManager(context: Context) {
         private const val KEY_WIDGET_SCALE_PERCENT = "widget_scale_percent"
         private const val KEY_LAB_LOG_HISTORY = "lab_log_history"
         private const val KEY_OBD_CAPABILITY_MATRIX = "obd_capability_matrix"
+        private const val KEY_STEERING_WHEEL_PTT_ONLY = "steering_wheel_ptt_only"
+        private const val KEY_INTERCEPT_KIKI_ON_STEERING = "intercept_kiki_on_steering"
+        private const val KEY_CUSTOM_STEERING_VOICE_KEYCODE = "custom_steering_voice_keycode"
 
 
 

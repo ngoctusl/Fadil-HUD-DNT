@@ -60,13 +60,35 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     private var lastSwcPttTriggerMs = 0L
+    private var lastKikiInterceptMs = 0L
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val code = event.keyCode
+            val keyName = runCatching { KeyEvent.keyCodeToString(code) }.getOrDefault("KEY_$code")
+            lastDetectedKeyCode = code
+            lastDetectedKeyName = keyName
+            lastDetectedKeyMs = System.currentTimeMillis()
+
+            if (isLearningSteeringKey) {
+                val ignored = code == KeyEvent.KEYCODE_BACK ||
+                    code == KeyEvent.KEYCODE_HOME ||
+                    code == KeyEvent.KEYCODE_VOLUME_UP ||
+                    code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                    code == KeyEvent.KEYCODE_POWER
+                if (!ignored) {
+                    isLearningSteeringKey = false
+                    runCatching { com.fadil.obdhud.data.PrefsManager(this).customSteeringVoiceKeyCode = code }
+                    onSteeringKeyLearned?.invoke(code, keyName)
+                    return true
+                }
+            }
+
+            val customKey = runCatching { com.fadil.obdhud.data.PrefsManager(this).customSteeringVoiceKeyCode }.getOrDefault(0)
             val isVoiceKey = code == KeyEvent.KEYCODE_VOICE_ASSIST ||
                 code == KeyEvent.KEYCODE_ASSIST ||
-                code == KeyEvent.KEYCODE_SEARCH
+                code == KeyEvent.KEYCODE_SEARCH ||
+                (customKey > 0 && code == customKey)
             if (isVoiceKey) {
                 val now = System.currentTimeMillis()
                 if (now - lastSwcPttTriggerMs >= 800L) {
@@ -99,8 +121,32 @@ class OxproAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 1. Luồng tự động bấm "Buộc dừng" -> "OK" khi người dùng ra lệnh tắt hẳn 1 app
+        // 0. Chặn đè Kiki Auto khi bấm nút vô lăng trên đầu OXPRO -> thu Kiki xuống & mở mic Fadil-HUD chạy ngầm
         val now = System.currentTimeMillis()
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val lowPkg = pkg.lowercase(Locale.ROOT)
+            val isKikiPkg = lowPkg == "com.zalo.kiki" ||
+                lowPkg == "vn.kiki.auto" ||
+                lowPkg == "com.zing.kiki" ||
+                lowPkg.contains(".kiki")
+            if (isKikiPkg && now - lastKikiInterceptMs >= 2_500L) {
+                val shouldIntercept = runCatching { com.fadil.obdhud.data.PrefsManager(this).interceptKikiOnSteeringEnabled }.getOrDefault(true)
+                if (shouldIntercept) {
+                    lastKikiInterceptMs = now
+                    runCatching { performGlobalAction(GLOBAL_ACTION_BACK) }
+                    mainHandler.postDelayed({
+                        runCatching {
+                            val ptt = Intent(this, ObdForegroundService::class.java)
+                                .setAction(ObdForegroundService.ACTION_PUSH_TO_TALK)
+                            startService(ptt)
+                        }
+                    }, 180L)
+                    return
+                }
+            }
+        }
+
+        // 1. Luồng tự động bấm "Buộc dừng" -> "OK" khi người dùng ra lệnh tắt hẳn 1 app
         if (activeForceStop != null) {
             if (now > pendingForceStopExpireMs) {
                 clearForceStopState()
@@ -2303,6 +2349,16 @@ class OxproAccessibilityService : AccessibilityService() {
 
         @Volatile
         var currentForegroundPackage: String = ""
+        @Volatile
+        var lastDetectedKeyCode: Int = 0
+        @Volatile
+        var lastDetectedKeyName: String = ""
+        @Volatile
+        var lastDetectedKeyMs: Long = 0L
+        @Volatile
+        var isLearningSteeringKey: Boolean = false
+        @Volatile
+        var onSteeringKeyLearned: ((Int, String) -> Unit)? = null
             private set
 
         @Volatile
