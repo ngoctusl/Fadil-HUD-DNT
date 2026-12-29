@@ -88,6 +88,27 @@ class HeadlessVoiceAssistant(
         }
     }
 
+    /**
+     * Dành riêng cho nút mic vô lăng (PTT): bấm lại lúc đang nghe sẽ nghe lại từ đầu,
+     * tuyệt đối KHÔNG tắt mic.
+     */
+    fun restartListen() {
+        mainHandler.post {
+            if (isListening) {
+                stopListening(showCancelUi = false)
+                mainHandler.postDelayed({
+                    currentSpeakerName = null
+                    isAutoTriggeredTurn = false
+                    startListening()
+                }, 120L)
+            } else {
+                currentSpeakerName = null
+                isAutoTriggeredTurn = false
+                startListening()
+            }
+        }
+    }
+
     fun startAutoDetectedListen(speakerName: String?, newlyEnrolledName: String?) {
         mainHandler.post {
             if (isListening) return@post

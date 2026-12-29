@@ -1191,7 +1191,15 @@ class ObdForegroundService : Service() {
         }
     }
 
+    @Volatile
+    private var lastPttTriggerMs: Long = 0L
+
     private fun handlePushToTalkTrigger() {
+        val now = System.currentTimeMillis()
+        // Chống kích đúp toàn cục (Accessibility phím cứng + VoiceTriggerActivity + Kiki intercept)
+        if (now - lastPttTriggerMs < 1_200L) return
+        lastPttTriggerMs = now
+
         smoothMusicDuckController.onForcePushToTalkDuck()
         if (ttsEngine.isSpeakingNow) {
             ttsEngine.stopSpeakingByBargeIn()
@@ -1202,7 +1210,7 @@ class ObdForegroundService : Service() {
         val owner = prefs.resolveActiveOwnerName(this)
         overlayController.showVoiceCard("🎤 Đang nghe $owner (Vô-lăng)...", "Nhạc đã hạ êm — $owner nói lệnh ngay đi ạ!", true, 8_000L)
         if (!alwaysOnVoiceWatcher.triggerPushToTalkCapture()) {
-            headlessVoice.toggleListen()
+            headlessVoice.restartListen()
         }
     }
 

@@ -208,6 +208,8 @@ class TtsAlertEngine(
     private var pendingStandaloneGreeting = false
     private var pendingStandaloneData: TelemetryData? = null
     private var pendingRetrySpeech: String? = null
+    @Volatile private var lastActiveSpeechForRetry: String? = null
+    @Volatile private var ttsAsyncErrorRetryCount: Int = 0
     private var ttsInitRetryCount = 0
     private var rolloffReminderSpokenThisTrip = false
     private var handbrakeDragStartMs = 0L
@@ -292,6 +294,8 @@ class TtsAlertEngine(
                 cancelTtsStuckWatchdog()
                 FadilMelodyHumEngine.stopSoftPoetryPad()
                 isSpeakingNow = false
+                lastActiveSpeechForRetry = null
+                ttsAsyncErrorRetryCount = 0
                 lastSpokenEndMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(false)
                 abandonFocus()
@@ -299,23 +303,11 @@ class TtsAlertEngine(
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && !utteranceId.startsWith(finalUtteranceId)) return
-                cancelTtsStuckWatchdog()
-                synchronized(pendingSegments) { pendingSegments.clear() }
-                FadilMelodyHumEngine.stopSoftPoetryPad()
-                isSpeakingNow = false
-                lastSpokenEndMs = System.currentTimeMillis()
-                onTtsSpeakingChanged?.invoke(false)
-                abandonFocus()
+                handleAsyncTtsError()
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && !utteranceId.startsWith(finalUtteranceId)) return
-                cancelTtsStuckWatchdog()
-                synchronized(pendingSegments) { pendingSegments.clear() }
-                FadilMelodyHumEngine.stopSoftPoetryPad()
-                isSpeakingNow = false
-                lastSpokenEndMs = System.currentTimeMillis()
-                onTtsSpeakingChanged?.invoke(false)
-                abandonFocus()
+                handleAsyncTtsError()
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) return
@@ -1605,6 +1597,11 @@ class TtsAlertEngine(
         }
         acquireFocusAndDuckMusic()
         val mode = if (queueAdd) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+        // Lưu câu hiện tại để tự hồi sinh Google TTS 1 lần nếu bị rớt tiếng lúc đầu xe lag / mở Cam 360
+        if (spoken != lastActiveSpeechForRetry) {
+            ttsAsyncErrorRetryCount = 0
+        }
+        lastActiveSpeechForRetry = spoken
         // Khóa mic NGAY LẬP TỨC trước khi phát tiếng để không bao giờ lọt âm tiết đầu tiên của chính mình
         isSpeakingNow = true
         wasInterruptedByBargeIn = false
@@ -1867,6 +1864,22 @@ class TtsAlertEngine(
         val best = viVoices.maxByOrNull { scoreVoice(it) } ?: return
         if (scoreVoice(best) > -500) {
             runCatching { engine.voice = best }
+        }
+    }
+
+    private fun handleAsyncTtsError() {
+        cancelTtsStuckWatchdog()
+        synchronized(pendingSegments) { pendingSegments.clear() }
+        FadilMelodyHumEngine.stopSoftPoetryPad()
+        isSpeakingNow = false
+        lastSpokenEndMs = System.currentTimeMillis()
+        onTtsSpeakingChanged?.invoke(false)
+        abandonFocus()
+        val retryText = lastActiveSpeechForRetry
+        if (!wasInterruptedByBargeIn && ttsAsyncErrorRetryCount == 0 && !retryText.isNullOrBlank()) {
+            ttsAsyncErrorRetryCount = 1
+            pendingRetrySpeech = retryText
+            mainHandler.postDelayed({ reinitTtsEngine() }, 250L)
         }
     }
 
