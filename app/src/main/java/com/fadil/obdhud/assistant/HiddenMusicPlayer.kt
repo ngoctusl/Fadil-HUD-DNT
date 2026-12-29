@@ -1,0 +1,628 @@
+package com.fadil.obdhud.assistant
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import com.fadil.obdhud.data.SharedHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Trình phát nhạc chạy ngầm 100% kiểu Kiki Auto ngay trong Fadil-HUD-DNT:
+ * - KHÔNG BAO GIỜ bật giao diện Zing MP3 hay trình duyệt đè lên Vietmap Live / HUD.
+ * - Không bị lỗi app Zing MP3 trên đầu OXPRO tự đóng khi mở Activity.
+ * - Ưu tiên lấy luồng MP3 trực tiếp từ Zing MP3 (Tầng 1), tự động dự phòng sang luồng Audio-Only
+ *   từ YouTube InnerTube (Tầng 2) nếu bài bị khóa VIP hoặc đổi API.
+ * - Tích hợp chuẩn MediaSession (ăn phím vô lăng Next/Prev/Play/Pause) & AudioFocus (tự hạ nhạc khi TTS nói).
+ */
+object HiddenMusicPlayer {
+
+    data class TrackItem(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val sourceType: String, // "ZING" or "YT"
+        val zingCode: String = ""
+    )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val requestGen = AtomicInteger(0)
+
+    @Volatile private var appContext: Context? = null
+    @Volatile private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var mediaSession: MediaSession? = null
+    @Volatile private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var isPrepared: Boolean = false
+    @Volatile private var isPausedByUser: Boolean = false
+
+    private val queueLock = Any()
+    private val queue = mutableListOf<TrackItem>()
+    @Volatile private var queueIndex: Int = -1
+    @Volatile private var currentTrack: TrackItem? = null
+
+    private const val UA_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val mp = mediaPlayer ?: return@OnAudioFocusChangeListener
+        runCatching {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> mp.setVolume(0.30f, 0.30f)
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    mp.setVolume(1.0f, 1.0f)
+                    if (isPrepared && !isPausedByUser && !mp.isPlaying) {
+                        mp.start()
+                        updateSessionState(PlaybackState.STATE_PLAYING)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    if (isPrepared && mp.isPlaying) {
+                        mp.pause()
+                        updateSessionState(PlaybackState.STATE_PAUSED)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    if (isPrepared && mp.isPlaying) {
+                        mp.pause()
+                        isPausedByUser = true
+                        updateSessionState(PlaybackState.STATE_PAUSED)
+                    }
+                }
+            }
+        }
+    }
+
+    fun isActiveOrPlaying(): Boolean {
+        val mp = mediaPlayer ?: return false
+        return runCatching { isPrepared && mp.isPlaying }.getOrDefault(false)
+    }
+
+    fun hasActiveSession(): Boolean = mediaPlayer != null && currentTrack != null
+
+    fun getCurrentTrackSummary(): String? {
+        val t = currentTrack ?: return null
+        return if (t.artist.isNotBlank()) "${t.title} - ${t.artist}" else t.title
+    }
+
+    fun handleMediaKey(keyCode: Int): Boolean {
+        if (!hasActiveSession()) return false
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> {
+                pause()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                resume()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (isActiveOrPlaying()) pause() else resume()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                skipNext()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                skipPrevious()
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun pause() {
+        isPausedByUser = true
+        runCatching {
+            val mp = mediaPlayer
+            if (mp != null && isPrepared && mp.isPlaying) {
+                mp.pause()
+                updateSessionState(PlaybackState.STATE_PAUSED)
+            }
+        }
+    }
+
+    fun resume() {
+        isPausedByUser = false
+        val ctx = appContext ?: return
+        runCatching {
+            val mp = mediaPlayer
+            if (mp != null && isPrepared && !mp.isPlaying) {
+                requestAudioFocus(ctx)
+                mp.setVolume(1.0f, 1.0f)
+                mp.start()
+                updateSessionState(PlaybackState.STATE_PLAYING)
+            }
+        }
+    }
+
+    fun stop() {
+        requestGen.incrementAndGet()
+        isPausedByUser = true
+        isPrepared = false
+        currentTrack = null
+        mainHandler.post {
+            releasePlayerOnly()
+            updateSessionState(PlaybackState.STATE_STOPPED)
+            abandonAudioFocus()
+        }
+    }
+
+    fun skipNext(onLog: ((String) -> Unit)? = null) {
+        val ctx = appContext ?: return
+        val nextTrack = synchronized(queueLock) {
+            if (queue.isEmpty()) return
+            queueIndex = (queueIndex + 1) % queue.size
+            queue[queueIndex]
+        }
+        val gen = requestGen.incrementAndGet()
+        ioExecutor.execute { resolveAndPlayTrack(ctx, nextTrack, gen, onLog, allowAdvanceOnFail = true) }
+    }
+
+    fun skipPrevious(onLog: ((String) -> Unit)? = null) {
+        val ctx = appContext ?: return
+        val prevTrack = synchronized(queueLock) {
+            if (queue.isEmpty()) return
+            queueIndex = if (queueIndex <= 0) queue.lastIndex else queueIndex - 1
+            queue[queueIndex]
+        }
+        val gen = requestGen.incrementAndGet()
+        ioExecutor.execute { resolveAndPlayTrack(ctx, prevTrack, gen, onLog, allowAdvanceOnFail = false) }
+    }
+
+    /**
+     * Tìm & phát nhạc chạy ẩn 100% theo tên bài hát / ca sĩ / thể loại.
+     */
+    fun playQueryHidden(
+        context: Context,
+        query: String,
+        onLog: ((String) -> Unit)? = null
+    ) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        ensureMediaSession(ctx)
+
+        val cleanQ = query.trim().ifBlank { "nhạc trẻ Việt Nam hay nhất" }
+        val gen = requestGen.incrementAndGet()
+        isPausedByUser = false
+        onLog?.invoke("🎵 [Kiki-Style Ẩn 100%] Đang tìm luồng nhạc ngầm cho '$cleanQ' (không mở UI)...")
+
+        ioExecutor.execute {
+            // 1. Thử tìm danh sách bài hát trên Zing MP3 trước
+            val zingTracks = runCatching { searchZingTracks(cleanQ) }.getOrDefault(emptyList())
+            if (gen != requestGen.get()) return@execute
+
+            if (zingTracks.isNotEmpty()) {
+                val first = zingTracks.first()
+                onLog?.invoke("🎯 Khớp Zing MP3: '${first.title}'${if (first.artist.isNotBlank()) " - ${first.artist}" else ""} (${first.id})")
+                val zingStream = runCatching { resolveZingDirectAudioUrl(first) }.getOrNull()
+                if (gen != requestGen.get()) return@execute
+                if (!zingStream.isNullOrBlank()) {
+                    synchronized(queueLock) {
+                        queue.clear()
+                        queue.addAll(zingTracks)
+                        queueIndex = 0
+                    }
+                    onLog?.invoke("⚡ Lấy được luồng MP3 trực tiếp từ Zing -> phát ngầm ngay!")
+                    startStreamingUrl(ctx, first, zingStream, gen, onLog)
+                    return@execute
+                } else {
+                    onLog?.invoke("ℹ️ Bài Zing bị khóa VIP/token -> tự chuyển sang luồng Audio-Only ngầm cho '${first.title}'...")
+                }
+            }
+
+            // 2. Tầng 2: Tìm & lấy luồng Audio-Only trực tiếp từ YouTube InnerTube (100% miễn phí, không VIP lock, chạy ẩn hoàn toàn)
+            val ytQuery = zingTracks.firstOrNull()?.let {
+                if (it.artist.isNotBlank()) "${it.title} ${it.artist}" else it.title
+            } ?: cleanQ
+            val ytTracks = runCatching { searchYouTubeAudioTracks(ytQuery) }.getOrDefault(emptyList())
+            if (gen != requestGen.get()) return@execute
+
+            if (ytTracks.isEmpty()) {
+                onLog?.invoke("❌ Không tìm thấy nguồn nhạc trực tuyến cho '$cleanQ'.")
+                return@execute
+            }
+
+            synchronized(queueLock) {
+                queue.clear()
+                queue.addAll(ytTracks)
+                queueIndex = 0
+            }
+
+            // Thử lần lượt tối đa 3 ứng viên đầu cho tới khi lấy được luồng audio hợp lệ
+            for (idx in ytTracks.indices.take(3)) {
+                if (gen != requestGen.get()) return@execute
+                val cand = ytTracks[idx]
+                val streamUrl = runCatching { resolveYouTubeDirectAudioUrl(cand.id) }.getOrNull()
+                if (!streamUrl.isNullOrBlank()) {
+                    synchronized(queueLock) { queueIndex = idx }
+                    onLog?.invoke("⚡ Phát ngầm Audio-Only: '${cand.title}' (không bật cửa sổ UI)")
+                    startStreamingUrl(ctx, cand, streamUrl, gen, onLog)
+                    return@execute
+                }
+            }
+            onLog?.invoke("❌ Không giải mã được luồng audio trực tiếp cho '$cleanQ'.")
+        }
+    }
+
+    private fun resolveAndPlayTrack(
+        ctx: Context,
+        track: TrackItem,
+        gen: Int,
+        onLog: ((String) -> Unit)?,
+        allowAdvanceOnFail: Boolean
+    ) {
+        if (gen != requestGen.get()) return
+        val streamUrl = if (track.sourceType == "ZING") {
+            runCatching { resolveZingDirectAudioUrl(track) }.getOrNull()
+                ?: runCatching {
+                    val q = if (track.artist.isNotBlank()) "${track.title} ${track.artist}" else track.title
+                    val yt = searchYouTubeAudioTracks(q).firstOrNull()
+                    if (yt != null) resolveYouTubeDirectAudioUrl(yt.id) else null
+                }.getOrNull()
+        } else {
+            runCatching { resolveYouTubeDirectAudioUrl(track.id) }.getOrNull()
+        }
+
+        if (gen != requestGen.get()) return
+        if (!streamUrl.isNullOrBlank()) {
+            startStreamingUrl(ctx, track, streamUrl, gen, onLog)
+        } else if (allowAdvanceOnFail) {
+            val next = synchronized(queueLock) {
+                if (queue.size <= 1) null else {
+                    queueIndex = (queueIndex + 1) % queue.size
+                    queue[queueIndex]
+                }
+            }
+            if (next != null && next.id != track.id) {
+                resolveAndPlayTrack(ctx, next, gen, onLog, allowAdvanceOnFail = false)
+            }
+        }
+    }
+
+    private fun startStreamingUrl(
+        ctx: Context,
+        track: TrackItem,
+        streamUrl: String,
+        gen: Int,
+        onLog: ((String) -> Unit)?
+    ) {
+        mainHandler.post {
+            if (gen != requestGen.get()) return@post
+            releasePlayerOnly()
+            currentTrack = track
+            isPrepared = false
+            requestAudioFocus(ctx)
+            updateSessionMetadata(track)
+            updateSessionState(PlaybackState.STATE_BUFFERING)
+
+            val mp = MediaPlayer()
+            mediaPlayer = mp
+            runCatching {
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                mp.setDataSource(streamUrl)
+                mp.setOnPreparedListener { player ->
+                    if (gen != requestGen.get() || mediaPlayer !== player) {
+                        runCatching { player.release() }
+                        return@setOnPreparedListener
+                    }
+                    isPrepared = true
+                    player.setVolume(1.0f, 1.0f)
+                    if (!isPausedByUser) {
+                        player.start()
+                        updateSessionState(PlaybackState.STATE_PLAYING)
+                        onLog?.invoke("✅ ĐANG PHÁT ẨN 100%: '${track.title}'${if (track.artist.isNotBlank()) " - ${track.artist}" else ""}")
+                    }
+                }
+                mp.setOnCompletionListener {
+                    if (gen != requestGen.get()) return@setOnCompletionListener
+                    skipNext(onLog)
+                }
+                mp.setOnErrorListener { _, what, extra ->
+                    if (gen != requestGen.get()) return@setOnErrorListener true
+                    onLog?.invoke("⚠️ Lỗi phát luồng ($what/$extra) -> tự chuyển bài tiếp theo...")
+                    isPrepared = false
+                    skipNext(onLog)
+                    true
+                }
+                mp.prepareAsync()
+            }.onFailure { err ->
+                onLog?.invoke("❌ Không mở được MediaPlayer: ${err.message}")
+                releasePlayerOnly()
+                updateSessionState(PlaybackState.STATE_ERROR)
+            }
+        }
+    }
+
+    private fun releasePlayerOnly() {
+        val old = mediaPlayer
+        mediaPlayer = null
+        isPrepared = false
+        if (old != null) {
+            runCatching { old.stop() }
+            runCatching { old.reset() }
+            runCatching { old.release() }
+        }
+    }
+
+    private fun ensureMediaSession(ctx: Context) {
+        if (mediaSession != null) return
+        mainHandler.post {
+            if (mediaSession != null) return@post
+            runCatching {
+                val ms = MediaSession(ctx, "FadilHiddenMusic")
+                ms.setCallback(object : MediaSession.Callback() {
+                    override fun onPlay() { resume() }
+                    override fun onPause() { pause() }
+                    override fun onStop() { stop() }
+                    override fun onSkipToNext() { skipNext() }
+                    override fun onSkipToPrevious() { skipPrevious() }
+                })
+                ms.isActive = true
+                mediaSession = ms
+            }
+        }
+    }
+
+    private fun updateSessionMetadata(track: TrackItem) {
+        val ms = mediaSession ?: return
+        runCatching {
+            val md = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist.ifBlank { "Fadil HUD Music" })
+                .build()
+            ms.setMetadata(md)
+        }
+    }
+
+    private fun updateSessionState(state: Int) {
+        val ms = mediaSession ?: return
+        runCatching {
+            val actions = PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            val pos = runCatching { if (isPrepared) (mediaPlayer?.currentPosition?.toLong() ?: 0L) else 0L }.getOrDefault(0L)
+            val pb = PlaybackState.Builder()
+                .setActions(actions)
+                .setState(state, pos, if (state == PlaybackState.STATE_PLAYING) 1.0f else 0.0f)
+                .build()
+            ms.setPlaybackState(pb)
+            ms.isActive = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_PAUSED
+        }
+    }
+
+    private fun requestAudioFocus(ctx: Context) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val ctx = appContext ?: return
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusChangeListener)
+            }
+        }
+    }
+
+    private fun searchZingTracks(query: String): List<TrackItem> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+        val req = Request.Builder()
+            .url("https://ac.mp3.zing.vn/complete?type=song&num=10&query=$encoded")
+            .header("User-Agent", UA_CHROME)
+            .header("Referer", "https://zingmp3.vn/")
+            .get()
+            .build()
+        val out = mutableListOf<TrackItem>()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val raw = resp.body?.string().orEmpty()
+            val rootObj = JSONObject(raw)
+            val dataArr = rootObj.optJSONArray("data") ?: return emptyList()
+            for (i in 0 until dataArr.length()) {
+                val songs = dataArr.optJSONObject(i)?.optJSONArray("song") ?: continue
+                for (k in 0 until songs.length()) {
+                    val s = songs.optJSONObject(k) ?: continue
+                    val id = s.optString("id").trim()
+                    if (id.isBlank()) continue
+                    val title = s.optString("name").trim().ifBlank { query }
+                    val artist = s.optString("artist").trim()
+                    out.add(TrackItem(id = id, title = title, artist = artist, sourceType = "ZING"))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun resolveZingDirectAudioUrl(track: TrackItem): String? {
+        val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+        // Bước 1: Thử lấy code/source qua mp3.zing.vn xhr get-info
+        val infoReq = Request.Builder()
+            .url("https://mp3.zing.vn/xhr/media/get-info?type=audio&id=${track.id}")
+            .header("User-Agent", UA_CHROME)
+            .header("Referer", "https://mp3.zing.vn/")
+            .get()
+            .build()
+        var code = track.zingCode
+        runCatching {
+            client.newCall(infoReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val data = json.optJSONObject("data")
+                    val directSrc = data?.optJSONObject("source")?.optString("128").orEmpty().trim()
+                    if (directSrc.length > 10 && directSrc != "VIP") {
+                        return if (directSrc.startsWith("//")) "https:$directSrc" else directSrc
+                    }
+                    if (code.isBlank()) {
+                        code = data?.optString("code").orEmpty().trim()
+                    }
+                }
+            }
+        }
+        if (code.isBlank()) return null
+
+        // Bước 2: Gọi xhr get-source với key=code
+        val srcReq = Request.Builder()
+            .url("https://mp3.zing.vn/xhr/media/get-source?type=audio&key=$code")
+            .header("User-Agent", UA_CHROME)
+            .header("Referer", "https://mp3.zing.vn/")
+            .get()
+            .build()
+        client.newCall(srcReq).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val json = JSONObject(resp.body?.string().orEmpty())
+            val src = json.optJSONObject("data")?.optJSONObject("source")?.optString("128").orEmpty().trim()
+            if (src.length > 10 && src != "VIP") {
+                return if (src.startsWith("//")) "https:$src" else src
+            }
+        }
+        return null
+    }
+
+    private fun searchYouTubeAudioTracks(query: String): List<TrackItem> {
+        val client = SharedHttpClient.withTimeouts(4_000L, 4_000L)
+        val payload = JSONObject().apply {
+            put("query", query)
+            put("context", JSONObject().apply {
+                put("client", JSONObject().apply {
+                    put("clientName", "WEB")
+                    put("clientVersion", "2.20250101.00.00")
+                    put("hl", "vi")
+                    put("gl", "VN")
+                })
+            })
+        }
+        val req = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+            .header("User-Agent", UA_CHROME)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val out = mutableListOf<TrackItem>()
+        val seen = HashSet<String>()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val raw = resp.body?.string().orEmpty()
+            val regex = Regex(""""videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"""")
+            for (m in regex.findAll(raw)) {
+                val vid = m.groupValues[1]
+                if (!seen.add(vid)) continue
+                val title = m.groupValues[2]
+                    .replace("\\u0026", "&")
+                    .replace("\\\"", "\"")
+                    .trim()
+                out.add(TrackItem(id = vid, title = title, artist = "Audio Ngầm", sourceType = "YT"))
+                if (out.size >= 8) break
+            }
+            if (out.isEmpty()) {
+                val idRegex = Regex(""""videoId":"([A-Za-z0-9_-]{11})"""")
+                for (m in idRegex.findAll(raw)) {
+                    val vid = m.groupValues[1]
+                    if (!seen.add(vid)) continue
+                    out.add(TrackItem(id = vid, title = query, artist = "Audio Ngầm", sourceType = "YT"))
+                    if (out.size >= 6) break
+                }
+            }
+        }
+        return out
+    }
+
+    private fun resolveYouTubeDirectAudioUrl(videoId: String): String? {
+        val client = SharedHttpClient.withTimeouts(4_500L, 4_500L)
+        val clients = listOf(
+            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
+            Triple("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"),
+            Triple("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip")
+        )
+        for ((cName, cVer, ua) in clients) {
+            val url = runCatching {
+                val payload = JSONObject().apply {
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                    put("context", JSONObject().apply {
+                        put("client", JSONObject().apply {
+                            put("clientName", cName)
+                            put("clientVersion", cVer)
+                            put("hl", "vi")
+                            put("gl", "VN")
+                        })
+                    })
+                }
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                    .header("User-Agent", ua)
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val sd = json.optJSONObject("streamingData") ?: return@use null
+                    val adaptive = sd.optJSONArray("adaptiveFormats")
+                    var bestM4a: String? = null
+                    var bestAnyAudio: String? = null
+                    if (adaptive != null) {
+                        for (i in 0 until adaptive.length()) {
+                            val f = adaptive.optJSONObject(i) ?: continue
+                            val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                            val u = f.optString("url").trim()
+                            if (u.isBlank() || !mime.startsWith("audio/")) continue
+                            if (mime.contains("mp4") && bestM4a == null) {
+                                bestM4a = u
+                            } else if (bestAnyAudio == null) {
+                                bestAnyAudio = u
+                            }
+                        }
+                    }
+                    bestM4a ?: bestAnyAudio
+                }
+            }.getOrNull()
+            if (!url.isNullOrBlank()) return url
+        }
+        return null
+    }
+}

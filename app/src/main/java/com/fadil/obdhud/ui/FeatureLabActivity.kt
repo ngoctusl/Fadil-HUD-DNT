@@ -188,7 +188,7 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (Mặc định): Tra ID bài hát -> link zingmp3.vn/bai-hat -> thu nền 2.8s",
+        "Cách 1 (Kiki-Style ẨN 100%): Tự phát nhạc ngầm trong app (Zing + Audio dự phòng — KHÔNG mở UI)",
         "Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch",
         "Cách 3 (Chuẩn Assistant/Kiki): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
         "Cách 4 (Scheme nội bộ): zingmp3://song/<id> không văng ra trình duyệt",

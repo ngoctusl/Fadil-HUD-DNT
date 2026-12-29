@@ -108,7 +108,7 @@
                                 android:id="@+id/rbZingMode0"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 1 (Mặc định): Tra ID bài hát -> mở link zingmp3.vn/bai-hat tự phát -> thu nền 2.8s"
+                                android:text="Cách 1 (Kiki-Style ẨN 100%): Tự phát nhạc ngầm trong app (Zing + Audio dự phòng — KHÔNG mở UI)"
                                 android:textColor="#34D399"
                                 android:textStyle="bold"
                                 android:textSize="12.5sp" />

@@ -2349,6 +2349,7 @@ class OxproAccessibilityService : AccessibilityService() {
 
         @Volatile
         var currentForegroundPackage: String = ""
+            private set
         @Volatile
         var lastDetectedKeyCode: Int = 0
         @Volatile
@@ -2359,7 +2360,6 @@ class OxproAccessibilityService : AccessibilityService() {
         var isLearningSteeringKey: Boolean = false
         @Volatile
         var onSteeringKeyLearned: ((Int, String) -> Unit)? = null
-            private set
 
         @Volatile
         var currentForegroundLabel: String = ""

@@ -3551,6 +3551,17 @@ object LocalVoiceCommandRouter {
         val launchCtx = context
         val appCtx = context.applicationContext
         val pkg = findInstalledZingPackage(appCtx)
+        if (mode == 0) {
+            val cleanQ0 = expandZingSearchQuery(normalizeMusicSearchQuery(query)).ifBlank { "nhạc trẻ Việt Nam hay nhất" }
+            HiddenMusicPlayer.playQueryHidden(appCtx, cleanQ0, onLog)
+            val am0 = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            mainHandler.postDelayed({
+                val byHidden = HiddenMusicPlayer.isActiveOrPlaying()
+                val byAm = runCatching { am0?.isMusicActive == true }.getOrDefault(false)
+                onLog("🔎 Kiểm tra sau 4.5s [Cách 1-KikiẨn100%]: HiddenPlayer=$byHidden | AudioManager=$byAm | Bài='${HiddenMusicPlayer.getCurrentTrackSummary() ?: "(chưa)"}'")
+            }, 4_500L)
+            return
+        }
         if (pkg == null) {
             onLog("❌ Không tìm thấy gói Zing MP3 trên đầu xe.")
             return
@@ -3584,78 +3595,10 @@ object LocalVoiceCommandRouter {
         val expandedQ = expandZingSearchQuery(cleanQuery)
         when (mode) {
             0 -> {
-                // CÁCH 1 (Mặc định): Tra ID bài hát Zing trực tiếp -> mở zingmp3.vn/bai-hat/... -> tự phát -> tự thu nền 2.8s
-                val prevFgPkg = OxproAccessibilityService.currentForegroundPackage
-                    .takeIf { it.isNotBlank() && it != pkg && it != appCtx.packageName }
-                if (expandedQ.isNotBlank()) {
-                    onLog("Cách 1 (Link bài trực tiếp + Thu nền): Đang tra bài '$expandedQ' trên Zing MP3...")
-                    val accReady = OxproAccessibilityService.instance != null
-                    routerIoExecutor.execute {
-                        val match = runCatching { fetchFirstZingSong(expandedQ, allowPlaylistPreferred = accReady) }.getOrNull()
-                        mainHandler.post {
-                            if (match != null) {
-                                val kind = if (match.isPlaylist) "Playlist" else "Bài hát"
-                                onLog("🎯 Khớp $kind: '${match.title}'${if (match.artist.isNotBlank()) " - ${match.artist}" else ""} (${match.id})")
-                                val dl = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(match.url)).apply {
-                                    setPackage(pkg)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                                }
-                                val ok = tryStartActivity(launchCtx, dl)
-                                val bgDelayMs = if (match.isPlaylist) 3_800L else 2_800L
-                                onLog("🚀 Mở $kind vào Zing=$ok -> tự thu nền sau ${bgDelayMs / 1000.0}s...")
-                                if (ok) {
-                                    if (match.isPlaylist) {
-                                        mainHandler.postDelayed({
-                                            val tapped = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
-                                            if (!tapped) {
-                                                mainHandler.postDelayed({
-                                                    val t2 = runCatching { OxproAccessibilityService.instance?.tryClickPlayInMusicApp(pkg, match.title) == true }.getOrDefault(false)
-                                                    if (!t2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                                }, 1_200L)
-                                            }
-                                        }, 1_800L)
-                                    } else {
-                                        mainHandler.postDelayed({
-                                            val playing = runCatching { OxproNotificationListenerService.isPackagePlaying(appCtx, pkg) }.getOrDefault(false) ||
-                                                runCatching { am?.isMusicActive == true }.getOrDefault(false)
-                                            if (!playing) {
-                                                val s2 = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
-                                                if (!s2) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog)
-                                            }
-                                        }, 2_000L)
-                                    }
-                                    mainHandler.postDelayed({
-                                        val returned = if (!prevFgPkg.isNullOrBlank()) {
-                                            val prevIntent = appCtx.packageManager.getLaunchIntentForPackage(prevFgPkg)
-                                            if (prevIntent != null) {
-                                                prevIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                                                runCatching { appCtx.startActivity(prevIntent); true }.getOrDefault(false)
-                                            } else false
-                                        } else false
-                                        if (!returned) CarAppLauncher.goHome(appCtx)
-                                        onLog("🔙 Đã thu Zing xuống nền.")
-                                    }, bgDelayMs)
-                                }
-                            } else {
-                                onLog("⚠️ Không tìm thấy bài khớp '$expandedQ' trên API Zing -> thử MEDIA_PLAY_FROM_SEARCH...")
-                                val si = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                                    setPackage(pkg)
-                                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                                    putExtra(SearchManager.QUERY, expandedQ)
-                                    putExtra(MediaStore.EXTRA_MEDIA_TITLE, expandedQ)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                tryStartActivity(launchCtx, si)
-                            }
-                            logPlayCheckAfter(5_000L, "Cách 1")
-                        }
-                    }
-                } else {
-                    val s = OxproNotificationListenerService.playMediaForPackage(appCtx, pkg)
-                    val b = if (!s) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
-                    onLog("Cách 1 (Không tên bài): MediaSession=$s | TargetedBtn=$b")
-                    logPlayCheckAfter(3_500L, "Cách 1")
-                }
+                // CÁCH 1 (KIKI-STYLE ẨN 100%): Tự phát nhạc ngầm ngay trong Fadil-HUD (Zing MP3 trực tiếp + Audio-Only dự phòng) — KHÔNG BAO GIỜ MỞ UI!
+                val q = expandedQ.ifBlank { "nhạc trẻ Việt Nam hay nhất" }
+                HiddenMusicPlayer.playQueryHidden(appCtx, q, onLog)
+                logPlayCheckAfter(4_500L, "Cách 1-KikiẨn100%")
             }
             1 -> {
                 // CÁCH 2 (v3.53.52 GỐC - ẨN 100%): MediaBrowserService.playFromSearch, KHÔNG bao giờ mở giao diện
@@ -4045,7 +3988,9 @@ object LocalVoiceCommandRouter {
     }
 
     private fun openZingMp3(context: Context, query: String): Boolean {
-        return playMusicLikeKiki(context, query, preferZing = true) != null
+        val cleanQ = expandZingSearchQuery(normalizeMusicSearchQuery(query))
+        HiddenMusicPlayer.playQueryHidden(context.applicationContext, cleanQ)
+        return true
     }
 
     private fun openYouTube(context: Context, query: String): Boolean {
@@ -4331,6 +4276,8 @@ object LocalVoiceCommandRouter {
     }
 
     private fun sendMediaKey(context: Context, keyCode: Int) {
+        // Lớp 0: Nếu trình phát nhạc ngầm Kiki-Style của Fadil-HUD đang chạy -> điều khiển trực tiếp tức thì!
+        if (HiddenMusicPlayer.handleMediaKey(keyCode)) return
         // Lớp 1: Điều khiển trực tiếp MediaController đang gắn với Zing MP3 / trình phát nền (không bị app màn hình chính nuốt phím)
         val directCtrl = activeMediaController
         if (directCtrl != null) {
