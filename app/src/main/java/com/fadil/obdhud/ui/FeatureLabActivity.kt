@@ -358,7 +358,7 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.btnLabClose.setOnClickListener { finish() }
 
         binding.btnLabResetDefault.setOnClickListener {
-            prefs.zingPlayMode = 2
+            prefs.zingPlayMode = 1
             prefs.micPresetMode = 0
             prefs.micAudioSourceOverride = 0
             prefs.micSensitivityPercent = 120
@@ -373,8 +373,7 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.ttsDuckMusicPercent = 35
             prefs.labPreferGoogleMaps = false
             prefs.labBypassVoiceGates = false
-            prefs.widgetScalePercent = 100
-            prefs.overlayFontSp = 14
+            // Giữ nguyên kích cỡ khung HUD & cỡ chữ người dùng đã chỉnh
             refreshServicePrefsLive()
             ratings.clear()
             saveRatings()

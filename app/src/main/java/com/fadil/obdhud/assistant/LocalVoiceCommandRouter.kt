@@ -3642,7 +3642,16 @@ object LocalVoiceCommandRouter {
                     allowFallbackToYouTube = false,
                     onDiagnostic = { msg -> onLog(msg) },
                     onCustomFallback = {
-                        onLog("❌ MediaBrowserService thất bại trên bản Zing này.")
+                        onLog("⚠️ MediaBrowserService không phản hồi -> tự mở thẳng app Zing MP3 (Cách 3) cho '$expandedQ'...")
+                        val qFb = expandedQ.ifBlank { "Lạc Trôi Sơn Tùng MTP" }
+                        val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                            setPackage(pkg)
+                            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                            putExtra(SearchManager.QUERY, qFb)
+                            putExtra(MediaStore.EXTRA_MEDIA_TITLE, qFb)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        tryStartActivity(launchCtx, searchIntent)
                     }
                 )
                 if (!startedMb) onLog("❌ Không tìm thấy MediaBrowserService trong $pkg.")

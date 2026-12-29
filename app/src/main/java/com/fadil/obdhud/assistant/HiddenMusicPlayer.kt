@@ -439,10 +439,10 @@ object HiddenMusicPlayer {
                     }
                 }
             }
-            onLog?.invoke("⚠️ Toàn bộ luồng ẩn bị YouTube/Zing chặn 403 -> tự chuyển sang mở bằng ứng dụng YouTube mặc định cho '$cleanQ'!")
+            onLog?.invoke("⚠️ Toàn bộ luồng tải ẩn bị chặn 403 -> tự chuyển sang Zing MP3 (v3.53.52 Ẩn 100%) cho '$cleanQ'!")
             mainHandler.post {
                 if (gen != requestGen.get()) return@post
-                runCatching { LocalVoiceCommandRouter.openYouTube(ctx, cleanQ) }
+                runCatching { LocalVoiceCommandRouter.testZingModeFromLab(ctx, 1, cleanQ) { m -> onLog?.invoke(m) } }
             }
         }
     }
