@@ -141,7 +141,7 @@
                                 android:id="@+id/rbZingMode4"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 5 (Ẩn 100% - ID/URL thật): Đánh thức PlayerService -> playFromMediaId + playFromUri"
+                                android:text="Cách 5 (Ẩn 100% - ZingCtrl): Gửi thẳng playFromSearch + soi quyền PlayerService"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
@@ -149,7 +149,7 @@
                                 android:id="@+id/rbZingMode5"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 6 (Kiểm chứng trực quan): Mở thẳng link bài hát zingmp3.vn (KHÔNG thu nền)"
+                                android:text="Cách 6 (Web Zing trên Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
                                 android:textColor="#FDE68A"
                                 android:textSize="12.5sp" />
 

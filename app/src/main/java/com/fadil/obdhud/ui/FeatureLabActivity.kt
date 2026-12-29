@@ -192,8 +192,8 @@ class FeatureLabActivity : AppCompatActivity() {
         "Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch",
         "Cách 3 (Chuẩn Assistant/Kiki): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
         "Cách 4 (Scheme nội bộ): zingmp3://song/<id> không văng ra trình duyệt",
-        "Cách 5 (Ẩn 100% - ID/URL thật): PlayerService + playFromMediaId/playFromUri",
-        "Cách 6 (Trực quan): Mở thẳng link bài hát zingmp3.vn (không thu nền)"
+        "Cách 5 (Ẩn 100% - ZingCtrl): Gửi thẳng playFromSearch + soi quyền PlayerService",
+        "Cách 6 (Web Zing trên Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
     )
 
     private val micPresetLabels = listOf(
