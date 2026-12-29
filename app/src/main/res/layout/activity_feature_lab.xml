@@ -173,7 +173,7 @@
                                 android:id="@+id/rbZingMode8"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 9 (ẨN 100% - Đúng bài): MediaSession.playFromSearch vượt MediaBrowser"
+                                android:text="Cách 9 (ẨN 100% MỚI): Tra ID bài Zing -> MediaSession.playFromMediaId(songId)"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
@@ -181,7 +181,7 @@
                                 android:id="@+id/rbZingMode9"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 10 (ẨN 100% - Đúng bài): Gửi Search Intent thẳng vào PlayerService + playFromUri"
+                                android:text="Cách 10 (ẨN 100% MỚI): Tra link bài Zing -> MediaSession.playFromUri(zingmp3.vn)"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
                         </RadioGroup>

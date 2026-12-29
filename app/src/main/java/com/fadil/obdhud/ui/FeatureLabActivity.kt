@@ -196,8 +196,8 @@ class FeatureLabActivity : AppCompatActivity() {
         "Cách 6 (DeepLink): Mở thẳng zingmp3:// / zingmp3.vn + bấm bài đầu",
         "Cách 7 (Ép chạy nền): Start PlayerService + bắn MediaButton 2 nhịp",
         "Cách 8 (Trang chủ + Soi nút): Mở Zing + Trợ năng tự bấm Play & in cây nút",
-        "Cách 9 (ẨN 100% - Đúng bài): MediaSession.playFromSearch vượt MediaBrowser",
-        "Cách 10 (ẨN 100% - Đúng bài): Gửi Search Intent thẳng vào PlayerService + playFromUri"
+        "Cách 9 (ẨN 100% MỚI): Tra ID bài Zing -> MediaSession.playFromMediaId(songId)",
+        "Cách 10 (ẨN 100% MỚI): Tra link bài Zing -> MediaSession.playFromUri(zingmp3.vn)"
     )
 
     private val micPresetLabels = listOf(
