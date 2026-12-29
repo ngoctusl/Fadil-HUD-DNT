@@ -307,7 +307,7 @@ class EdgeLedView(context: Context) : View(context) {
 
             invalidate()
             // Nhịp khung hình thông minh: ngủ ~12fps khi im lặng, ~38fps khi Combo 3+ chế độ nặng, 60fps khi 1-2 chế độ
-            val isWelcome = now < welcomeUntilMs
+            val isWelcome = nowWall < welcomeUntilMs
             val isQuietMusic = alertLevel == AlertLevel.NORMAL && !isWelcome && hasMusic &&
                 smoothedAudioLevel < 0.015f && smoothedMidLevel < 0.015f &&
                 smoothedTrebleLevel < 0.015f && activeBeatPulse < 0.015f && !anyBandActive
