@@ -156,8 +156,41 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_EDGE_LED_THICKNESS, value.coerceIn(3, 14)).apply()
 
     var edgeLedBrightnessPct: Int
-        get() = prefs.getInt(KEY_EDGE_LED_BRIGHTNESS, 80).coerceIn(25, 100)
-        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHTNESS, value.coerceIn(25, 100)).apply()
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHTNESS, 80).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHTNESS, value.coerceIn(25, 300)).apply()
+
+    var edgeLedBrightRgbPct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHT_RGB, 100).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHT_RGB, value.coerceIn(25, 300)).apply()
+
+    var edgeLedBrightEqPct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHT_EQ, 100).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHT_EQ, value.coerceIn(25, 300)).apply()
+
+    var edgeLedBrightWavePct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHT_WAVE, 100).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHT_WAVE, value.coerceIn(25, 300)).apply()
+
+    var edgeLedBrightAuroraPct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHT_AURORA, 100).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHT_AURORA, value.coerceIn(25, 300)).apply()
+
+    var edgeLedBrightCometPct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHT_COMET, 100).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHT_COMET, value.coerceIn(25, 300)).apply()
+
+    var edgeLedBrightEnginePct: Int
+        get() = prefs.getInt(KEY_EDGE_LED_BRIGHT_ENGINE, 100).coerceIn(25, 300)
+        set(value) = prefs.edit().putInt(KEY_EDGE_LED_BRIGHT_ENGINE, value.coerceIn(25, 300)).apply()
+
+    fun getEdgeLedModeBrightnessMap(): Map<EdgeLedMode, Int> = mapOf(
+        EdgeLedMode.MUSIC_REACTIVE to edgeLedBrightRgbPct,
+        EdgeLedMode.MUSIC_EQ_OVERLAY to edgeLedBrightEqPct,
+        EdgeLedMode.MUSIC_WAVE_OVERLAY to edgeLedBrightWavePct,
+        EdgeLedMode.VIP_AURORA_PULSE to edgeLedBrightAuroraPct,
+        EdgeLedMode.VIP_STROBE_BEAM to edgeLedBrightCometPct,
+        EdgeLedMode.ENGINE_AMBIENT to edgeLedBrightEnginePct
+    )
 
     var edgeLedAutoCycle: Boolean
         get() = prefs.getBoolean(KEY_EDGE_LED_AUTO_CYCLE, false)
@@ -968,6 +1001,12 @@ class PrefsManager(context: Context) {
         private const val KEY_EDGE_LED_MODE = "edge_led_mode"
         private const val KEY_EDGE_LED_THICKNESS = "edge_led_thickness"
         private const val KEY_EDGE_LED_BRIGHTNESS = "edge_led_brightness"
+        private const val KEY_EDGE_LED_BRIGHT_RGB = "edge_led_bright_rgb"
+        private const val KEY_EDGE_LED_BRIGHT_EQ = "edge_led_bright_eq"
+        private const val KEY_EDGE_LED_BRIGHT_WAVE = "edge_led_bright_wave"
+        private const val KEY_EDGE_LED_BRIGHT_AURORA = "edge_led_bright_aurora"
+        private const val KEY_EDGE_LED_BRIGHT_COMET = "edge_led_bright_comet"
+        private const val KEY_EDGE_LED_BRIGHT_ENGINE = "edge_led_bright_engine"
         private const val KEY_EDGE_LED_AUTO_CYCLE = "edge_led_auto_cycle"
         private const val KEY_EDGE_LED_AUTO_CYCLE_SEC = "edge_led_auto_cycle_sec"
         private const val KEY_EDGE_LED_COMBO_ENABLED = "edge_led_combo_enabled"

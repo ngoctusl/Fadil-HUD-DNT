@@ -90,6 +90,12 @@ class SettingsActivity : AppCompatActivity() {
         val edgeLedMode: EdgeLedMode,
         val edgeLedThicknessDp: Int,
         val edgeLedBrightnessPct: Int,
+        val edgeLedBrightRgbPct: Int,
+        val edgeLedBrightEqPct: Int,
+        val edgeLedBrightWavePct: Int,
+        val edgeLedBrightAuroraPct: Int,
+        val edgeLedBrightCometPct: Int,
+        val edgeLedBrightEnginePct: Int,
         val edgeLedAutoCycle: Boolean,
         val edgeLedComboEnabled: Boolean,
         val edgeLedAutoCycleSec: Int,
@@ -285,8 +291,27 @@ class SettingsActivity : AppCompatActivity() {
         binding.spEdgeLedMode.setSelection(EdgeLedMode.entries.indexOf(prefs.edgeLedMode).coerceAtLeast(0))
         binding.sbLedThickness.progress = prefs.edgeLedThicknessDp - 3
         binding.tvLedThicknessLabel.text = "Độ dày viền LED: ${prefs.edgeLedThicknessDp} dp"
-        binding.sbLedBrightness.progress = prefs.edgeLedBrightnessPct - 25
-        binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${prefs.edgeLedBrightnessPct}%"
+        val masterBright = prefs.edgeLedBrightnessPct.coerceIn(25, 300)
+        binding.sbLedBrightness.progress = ((masterBright - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightnessLabel.text = "Độ sáng tổng LED: ${masterBright}%"
+        val bRgb = prefs.edgeLedBrightRgbPct.coerceIn(25, 300)
+        binding.sbLedBrightRgb.progress = ((bRgb - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightRgbLabel.text = "Viền RGB 4 cạnh: ${bRgb}%"
+        val bEq = prefs.edgeLedBrightEqPct.coerceIn(25, 300)
+        binding.sbLedBrightEq.progress = ((bEq - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightEqLabel.text = "Cột sóng Equalizer: ${bEq}%"
+        val bWave = prefs.edgeLedBrightWavePct.coerceIn(25, 300)
+        binding.sbLedBrightWave.progress = ((bWave - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightWaveLabel.text = "Sóng lụa mờ: ${bWave}%"
+        val bAurora = prefs.edgeLedBrightAuroraPct.coerceIn(25, 300)
+        binding.sbLedBrightAurora.progress = ((bAurora - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightAuroraLabel.text = "Cực quang Maybach: ${bAurora}%"
+        val bComet = prefs.edgeLedBrightCometPct.coerceIn(25, 300)
+        binding.sbLedBrightComet.progress = ((bComet - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightCometLabel.text = "Tia sao chổi: ${bComet}%"
+        val bEngine = prefs.edgeLedBrightEnginePct.coerceIn(25, 300)
+        binding.sbLedBrightEngine.progress = ((bEngine - 25) / 5).coerceIn(0, 55)
+        binding.tvLedBrightEngineLabel.text = "Theo vòng tua máy: ${bEngine}%"
         binding.swEdgeLedAutoCycle.isChecked = prefs.edgeLedAutoCycle
         binding.swEdgeLedCombo.isChecked = prefs.edgeLedComboEnabled
         binding.sbLedCycleSec.progress = ((prefs.edgeLedAutoCycleSec - 10) / 5).coerceIn(0, 22)
@@ -960,12 +985,28 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.sbLedBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${p + 25}%"
+                binding.tvLedBrightnessLabel.text = "Độ sáng tổng LED: ${25 + p * 5}%"
                 if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+        fun bindPerModeBright(sb: SeekBar, tv: TextView, label: String) {
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    tv.text = "$label: ${25 + p * 5}%"
+                    if (fromUser) scheduleLivePreview()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        bindPerModeBright(binding.sbLedBrightRgb, binding.tvLedBrightRgbLabel, "Viền RGB 4 cạnh")
+        bindPerModeBright(binding.sbLedBrightEq, binding.tvLedBrightEqLabel, "Cột sóng Equalizer")
+        bindPerModeBright(binding.sbLedBrightWave, binding.tvLedBrightWaveLabel, "Sóng lụa mờ")
+        bindPerModeBright(binding.sbLedBrightAurora, binding.tvLedBrightAuroraLabel, "Cực quang Maybach")
+        bindPerModeBright(binding.sbLedBrightComet, binding.tvLedBrightCometLabel, "Tia sao chổi")
+        bindPerModeBright(binding.sbLedBrightEngine, binding.tvLedBrightEngineLabel, "Theo vòng tua máy")
         binding.sbLedCycleSec.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvLedCycleSecLabel.text = "Chu kỳ tự đổi hiệu ứng: ${10 + p * 5} giây"
@@ -1276,7 +1317,13 @@ class SettingsActivity : AppCompatActivity() {
         prefs.edgeLedEnabled = binding.swEdgeLedEnabled.isChecked
         prefs.edgeLedMode = EdgeLedMode.entries[binding.spEdgeLedMode.selectedItemPosition]
         prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
-        prefs.edgeLedBrightnessPct = binding.sbLedBrightness.progress + 25
+        prefs.edgeLedBrightnessPct = 25 + binding.sbLedBrightness.progress * 5
+        prefs.edgeLedBrightRgbPct = 25 + binding.sbLedBrightRgb.progress * 5
+        prefs.edgeLedBrightEqPct = 25 + binding.sbLedBrightEq.progress * 5
+        prefs.edgeLedBrightWavePct = 25 + binding.sbLedBrightWave.progress * 5
+        prefs.edgeLedBrightAuroraPct = 25 + binding.sbLedBrightAurora.progress * 5
+        prefs.edgeLedBrightCometPct = 25 + binding.sbLedBrightComet.progress * 5
+        prefs.edgeLedBrightEnginePct = 25 + binding.sbLedBrightEngine.progress * 5
         prefs.edgeLedAutoCycle = binding.swEdgeLedAutoCycle.isChecked
         prefs.edgeLedComboEnabled = binding.swEdgeLedCombo.isChecked
         prefs.edgeLedAutoCycleSec = 10 + binding.sbLedCycleSec.progress * 5
@@ -2341,6 +2388,12 @@ class SettingsActivity : AppCompatActivity() {
         edgeLedMode = prefs.edgeLedMode,
         edgeLedThicknessDp = prefs.edgeLedThicknessDp,
         edgeLedBrightnessPct = prefs.edgeLedBrightnessPct,
+        edgeLedBrightRgbPct = prefs.edgeLedBrightRgbPct,
+        edgeLedBrightEqPct = prefs.edgeLedBrightEqPct,
+        edgeLedBrightWavePct = prefs.edgeLedBrightWavePct,
+        edgeLedBrightAuroraPct = prefs.edgeLedBrightAuroraPct,
+        edgeLedBrightCometPct = prefs.edgeLedBrightCometPct,
+        edgeLedBrightEnginePct = prefs.edgeLedBrightEnginePct,
         edgeLedAutoCycle = prefs.edgeLedAutoCycle,
         edgeLedComboEnabled = prefs.edgeLedComboEnabled,
         edgeLedAutoCycleSec = prefs.edgeLedAutoCycleSec,
@@ -2386,7 +2439,13 @@ class SettingsActivity : AppCompatActivity() {
         prefs.edgeLedEnabled = binding.swEdgeLedEnabled.isChecked
         prefs.edgeLedMode = EdgeLedMode.entries.getOrElse(binding.spEdgeLedMode.selectedItemPosition) { prefs.edgeLedMode }
         prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
-        prefs.edgeLedBrightnessPct = binding.sbLedBrightness.progress + 25
+        prefs.edgeLedBrightnessPct = 25 + binding.sbLedBrightness.progress * 5
+        prefs.edgeLedBrightRgbPct = 25 + binding.sbLedBrightRgb.progress * 5
+        prefs.edgeLedBrightEqPct = 25 + binding.sbLedBrightEq.progress * 5
+        prefs.edgeLedBrightWavePct = 25 + binding.sbLedBrightWave.progress * 5
+        prefs.edgeLedBrightAuroraPct = 25 + binding.sbLedBrightAurora.progress * 5
+        prefs.edgeLedBrightCometPct = 25 + binding.sbLedBrightComet.progress * 5
+        prefs.edgeLedBrightEnginePct = 25 + binding.sbLedBrightEngine.progress * 5
         prefs.edgeLedAutoCycle = binding.swEdgeLedAutoCycle.isChecked
         prefs.edgeLedComboEnabled = binding.swEdgeLedCombo.isChecked
         prefs.edgeLedAutoCycleSec = 10 + binding.sbLedCycleSec.progress * 5
@@ -2434,6 +2493,12 @@ class SettingsActivity : AppCompatActivity() {
         prefs.edgeLedMode = snap.edgeLedMode
         prefs.edgeLedThicknessDp = snap.edgeLedThicknessDp
         prefs.edgeLedBrightnessPct = snap.edgeLedBrightnessPct
+        prefs.edgeLedBrightRgbPct = snap.edgeLedBrightRgbPct
+        prefs.edgeLedBrightEqPct = snap.edgeLedBrightEqPct
+        prefs.edgeLedBrightWavePct = snap.edgeLedBrightWavePct
+        prefs.edgeLedBrightAuroraPct = snap.edgeLedBrightAuroraPct
+        prefs.edgeLedBrightCometPct = snap.edgeLedBrightCometPct
+        prefs.edgeLedBrightEnginePct = snap.edgeLedBrightEnginePct
         prefs.edgeLedAutoCycle = snap.edgeLedAutoCycle
         prefs.edgeLedComboEnabled = snap.edgeLedComboEnabled
         prefs.edgeLedAutoCycleSec = snap.edgeLedAutoCycleSec

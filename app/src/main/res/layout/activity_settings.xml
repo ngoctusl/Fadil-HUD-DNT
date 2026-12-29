@@ -300,7 +300,41 @@
                 <TextView android:id="@+id/tvLedThicknessLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_primary" />
                 <SeekBar android:id="@+id/sbLedThickness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="9" />
                 <TextView android:id="@+id/tvLedBrightnessLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
-                <SeekBar android:id="@+id/sbLedBrightness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="75" />
+                <SeekBar android:id="@+id/sbLedBrightness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="#1A38BDF8"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="✨ Độ sáng riêng từng hiệu ứng (25% – 300%, gấp 3 mức cũ)"
+                        android:textColor="#38BDF8"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView android:id="@+id/tvLedBrightRgbLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbLedBrightRgb" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+
+                    <TextView android:id="@+id/tvLedBrightEqLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbLedBrightEq" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+
+                    <TextView android:id="@+id/tvLedBrightWaveLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbLedBrightWave" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+
+                    <TextView android:id="@+id/tvLedBrightAuroraLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbLedBrightAurora" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+
+                    <TextView android:id="@+id/tvLedBrightCometLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbLedBrightComet" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+
+                    <TextView android:id="@+id/tvLedBrightEngineLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbLedBrightEngine" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="55" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- TAB 3: CẢNH BÁO & TTS -->

@@ -43,6 +43,7 @@ class EdgeLedView(context: Context) : View(context) {
 
     private var thicknessDp: Float = 7f
     private var brightnessPct: Int = 80
+    private var modeBrightnessMap: Map<EdgeLedMode, Int> = emptyMap()
     private var nightDimEnabled: Boolean = true
     private var autoCycleEnabled: Boolean = false
     private var autoCycleSec: Int = 30
@@ -289,11 +290,13 @@ class EdgeLedView(context: Context) : View(context) {
         autoCycle: Boolean = false,
         autoCycleSec: Int = 30,
         comboEnabled: Boolean = false,
-        selectedModes: List<EdgeLedMode> = emptyList()
+        selectedModes: List<EdgeLedMode> = emptyList(),
+        modeBrightnessMap: Map<EdgeLedMode, Int> = emptyMap()
     ) {
         this.mode = mode
         this.thicknessDp = thicknessDp.toFloat().coerceIn(3f, 14f)
-        this.brightnessPct = brightnessPct.coerceIn(25, 100)
+        this.brightnessPct = brightnessPct.coerceIn(25, 300)
+        this.modeBrightnessMap = modeBrightnessMap
         this.nightDimEnabled = nightDimEnabled
         this.driveMood = driveMood
         this.autoCycleEnabled = autoCycle
@@ -539,6 +542,8 @@ class EdgeLedView(context: Context) : View(context) {
                     activeModes.contains(EdgeLedMode.VIP_STROBE_BEAM) ||
                     activeModes.contains(EdgeLedMode.ENGINE_AMBIENT)
                 for (m in activeModes) {
+                    val modeBoost = (modeBrightnessMap[m] ?: 100).coerceIn(25, 300) / 100f
+                    val effectiveAlpha = (baseAlpha * layerScale * modeBoost).coerceIn(0.15f, 3.0f)
                     drawSingleMode(
                         canvas = canvas,
                         targetMode = m,
@@ -546,7 +551,7 @@ class EdgeLedView(context: Context) : View(context) {
                         h = h,
                         cornerR = cornerR,
                         baseStrokePx = baseStrokePx,
-                        baseAlpha = baseAlpha * layerScale,
+                        baseAlpha = effectiveAlpha,
                         nightScale = nightScale,
                         pulse01 = pulse01,
                         skipBorderBackdrop = isCombo && hasExplicitBorder
@@ -578,7 +583,7 @@ class EdgeLedView(context: Context) : View(context) {
                 sweep.setLocalMatrix(shaderMatrix)
                 // Im lặng -> viền siêu mảnh dịu (0.26x, mờ 0.10x); Đúng cú đập trống -> bung dày (2.40x) & lõi quang học bừng sáng
                 val dynThicknessScale = (0.26f + bassEnergy * 2.14f) * nightScale
-                val dynAlpha = ((0.10f + bassEnergy * 0.90f) * baseAlpha * nightScale).coerceIn(0.08f, 1f)
+                val dynAlpha = ((0.10f + bassEnergy * 0.90f) * baseAlpha * nightScale).coerceIn(0.08f, 3.0f)
                 val filamentStrength = (bassEnergy * 0.55f + activeBeatPulse * 0.65f).coerceIn(0f, 1f)
                 drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * dynThicknessScale, dynAlpha, filamentStrength)
             }
@@ -588,7 +593,7 @@ class EdgeLedView(context: Context) : View(context) {
                     shaderMatrix.setRotate(phaseDeg, w / 2f, h / 2f)
                     sweep.setLocalMatrix(shaderMatrix)
                     val borderScale = (0.35f + bassEnergy * 0.85f) * nightScale
-                    val borderAlpha = ((0.16f + bassEnergy * 0.44f) * baseAlpha * nightScale).coerceIn(0.10f, 0.62f)
+                    val borderAlpha = ((0.16f + bassEnergy * 0.44f) * baseAlpha * nightScale).coerceIn(0.10f, 1.85f)
                     drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * borderScale, borderAlpha)
                 }
                 drawTranslucentEqualizer(canvas, w, h, baseAlpha * nightScale, bassEnergy)
@@ -599,7 +604,7 @@ class EdgeLedView(context: Context) : View(context) {
                     shaderMatrix.setRotate(phaseDeg, w / 2f, h / 2f)
                     sweep.setLocalMatrix(shaderMatrix)
                     val borderScale = (0.35f + bassEnergy * 0.75f) * nightScale
-                    val borderAlpha = ((0.14f + bassEnergy * 0.40f) * baseAlpha * nightScale).coerceIn(0.10f, 0.56f)
+                    val borderAlpha = ((0.14f + bassEnergy * 0.40f) * baseAlpha * nightScale).coerceIn(0.10f, 1.70f)
                     drawShaderGlow(canvas, w, h, cornerR, sweep, baseStrokePx * borderScale, borderAlpha)
                 }
                 drawTranslucentSilkWaves(canvas, w, h, baseAlpha * nightScale)
@@ -612,13 +617,13 @@ class EdgeLedView(context: Context) : View(context) {
                 shaderMatrix.setRotate(phaseDeg, w / 2f, h / 2f)
                 comet.setLocalMatrix(shaderMatrix)
                 val dynScale = (0.48f + bassEnergy * 1.65f) * nightScale
-                val dynAlpha = ((0.28f + bassEnergy * 0.72f) * baseAlpha * nightScale).coerceIn(0.18f, 1f)
+                val dynAlpha = ((0.28f + bassEnergy * 0.72f) * baseAlpha * nightScale).coerceIn(0.18f, 3.0f)
                 val filamentStrength = (bassEnergy * 0.45f + activeBeatPulse * 0.75f).coerceIn(0f, 1f)
                 drawShaderGlow(canvas, w, h, cornerR, comet, baseStrokePx * dynScale, dynAlpha, filamentStrength)
             }
             EdgeLedMode.ENGINE_AMBIENT -> {
                 if (driveMood == DriveMood.NIGHT_CALM) {
-                    val calmAlpha = (0.28f + 0.12f * pulse01).coerceIn(0.22f, 0.44f)
+                    val calmAlpha = ((0.28f + 0.12f * pulse01) * baseAlpha).coerceIn(0.22f, 2.4f)
                     drawSolidGlow(
                         canvas, w, h, cornerR,
                         color = 0xFFD9480F.toInt(),
@@ -633,7 +638,7 @@ class EdgeLedView(context: Context) : View(context) {
                         else -> 0xFF10B981.toInt()
                     }
                     val rpmBoost = (rpm / 4500f).coerceIn(0f, 1f)
-                    val intensity = ((0.35f + rpmBoost * 0.48f + pulse01 * 0.12f) * baseAlpha).coerceIn(0.18f, 1f)
+                    val intensity = ((0.35f + rpmBoost * 0.48f + pulse01 * 0.12f) * baseAlpha).coerceIn(0.18f, 3.0f)
                     drawSolidGlow(
                         canvas, w, h, cornerR,
                         color = engineColor,
@@ -666,12 +671,12 @@ class EdgeLedView(context: Context) : View(context) {
         // 1. Đường chân sáng neon mảnh dọc đáy màn hình bừng nhẹ theo nhịp trống
         linePaint.shader = eqLineGradient
         linePaint.strokeWidth = (1.6f + bassEnergy * 2.2f) * density
-        linePaint.alpha = ((0.28f + bassEnergy * 0.62f) * alphaScale * 255).toInt().coerceIn(32, 220)
+        linePaint.alpha = ((0.28f + bassEnergy * 0.62f) * alphaScale * 255).toInt().coerceIn(32, 255)
         canvas.drawLine(marginX, baseY + 2f * density, w - marginX, baseY + 2f * density, linePaint)
 
         // 1b. Bóng phản chiếu mặt kính mờ dưới đường chân (tạo chiều sâu nổi 3D cao cấp)
         fillPaint.shader = eqGradient
-        val reflectAlpha = ((0.12f + bassEnergy * 0.14f) * alphaScale * 255).toInt().coerceIn(14, 58)
+        val reflectAlpha = ((0.12f + bassEnergy * 0.14f) * alphaScale * 255).toInt().coerceIn(14, 175)
         fillPaint.alpha = reflectAlpha
         val maxReflectH = 9.5f * density
         for (i in 0 until bandCount) {
@@ -684,7 +689,7 @@ class EdgeLedView(context: Context) : View(context) {
         }
 
         // 2. Quầng phát sáng mờ phía sau cột sóng (chỉ vẽ cột thực sự có nốt nhạc -> nhẹ GPU tối đa)
-        val glowAlpha = ((0.10f + bassEnergy * 0.16f) * alphaScale * 255).toInt().coerceIn(14, 68)
+        val glowAlpha = ((0.10f + bassEnergy * 0.16f) * alphaScale * 255).toInt().coerceIn(14, 200)
         fillPaint.alpha = glowAlpha
         val glowPad = 2.2f * density
         for (i in 0 until bandCount) {
@@ -712,7 +717,7 @@ class EdgeLedView(context: Context) : View(context) {
             for (seg in 0 until segCount) {
                 val heightFrac = seg / denom
                 val lumBoost = 0.62f + 0.58f * heightFrac
-                fillPaint.alpha = (segBaseAlpha * lumBoost * 255).toInt().coerceIn(48, 228)
+                fillPaint.alpha = (segBaseAlpha * lumBoost * 255).toInt().coerceIn(48, 255)
                 val bottom = baseY - seg * segStep
                 val top = bottom - segH
                 barRect.set(left, top, left + barW, bottom)
@@ -737,19 +742,19 @@ class EdgeLedView(context: Context) : View(context) {
 
             // Quầng ánh sáng mềm đồng màu gradient phía sau đỉnh rơi
             fillPaint.shader = eqGradient
-            fillPaint.alpha = ((0.22f + bassEnergy * 0.20f) * alphaScale * fade * 255).toInt().coerceIn(0, 110)
+            fillPaint.alpha = ((0.22f + bassEnergy * 0.20f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
             barRect.set(left - haloPadX, py - haloPadY, left + barW + haloPadX, py + peakH + haloPadY)
             canvas.drawRoundRect(barRect, peakH * 1.4f, peakH * 1.4f, fillPaint)
 
             // Tia đỉnh mảnh bo tròn sắc nét cùng tông neon với cột sóng
-            fillPaint.alpha = ((0.62f + bassEnergy * 0.28f) * alphaScale * fade * 255).toInt().coerceIn(0, 215)
+            fillPaint.alpha = ((0.62f + bassEnergy * 0.28f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
             barRect.set(left + peakInset, py, left + barW - peakInset, py + peakH)
             canvas.drawRoundRect(barRect, peakRadius, peakRadius, fillPaint)
 
             // Lõi sáng tinh tế ở chính giữa đỉnh khi lên cao (không còn khối trắng thô cứng)
             if (pFrac > 0.35f) {
                 val coreInset = barW * 0.28f
-                val coreAlpha = ((0.35f + pFrac * 0.35f) * alphaScale * fade * 255).toInt().coerceIn(0, 165)
+                val coreAlpha = ((0.35f + pFrac * 0.35f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
                 peakPaint.color = withAlpha(0xFFFFFFFF.toInt(), coreAlpha)
                 barRect.set(left + coreInset, py + 0.25f * density, left + barW - coreInset, py + peakH - 0.25f * density)
                 canvas.drawRoundRect(barRect, peakRadius, peakRadius, peakPaint)
@@ -848,13 +853,13 @@ class EdgeLedView(context: Context) : View(context) {
 
             // Quầng phát sáng mềm nhẹ cho 6 sợi chính (tiết kiệm GPU khi vẽ đủ 18 sợi ở 60fps)
             if (harmonicRank == 0) {
-                wavePaint.color = withAlpha(color, (0.14f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(8, 62))
+                wavePaint.color = withAlpha(color, (0.14f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(8, 190))
                 wavePaint.strokeWidth = (if (layer == 0) 8.5f else 5.8f) * density
                 canvas.drawPath(wavePath, wavePaint)
             }
 
             // Lõi sợi sóng neon thanh mảnh sắc nét
-            wavePaint.color = withAlpha(color, (0.76f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(22, 225))
+            wavePaint.color = withAlpha(color, (0.76f * layerWeight * alphaScale * boost * 255).toInt().coerceIn(22, 255))
             wavePaint.strokeWidth = when {
                 layer == 0 -> 2.5f * density
                 harmonicRank == 0 -> 1.8f * density
@@ -865,7 +870,7 @@ class EdgeLedView(context: Context) : View(context) {
 
             // Lõi quang trắng-xanh bừng sáng trên sợi chính khi nhạc lên cao trào
             if (layer == 0 && energy > 0.14f) {
-                wavePaint.color = withAlpha(0xFFE0F7FA.toInt(), (energy * 0.72f * alphaScale * 255).toInt().coerceIn(18, 185))
+                wavePaint.color = withAlpha(0xFFE0F7FA.toInt(), (energy * 0.72f * alphaScale * 255).toInt().coerceIn(18, 255))
                 wavePaint.strokeWidth = 1.0f * density
                 canvas.drawPath(wavePath, wavePaint)
             }
@@ -878,7 +883,7 @@ class EdgeLedView(context: Context) : View(context) {
     private fun drawMaybachAurora(canvas: Canvas, w: Float, h: Float, alphaScale: Float, bassEnergy: Float) {
         val rad = phaseDeg * PI / 180.0
         val scaleBase = 0.72f + bassEnergy * 0.48f
-        val maxAlpha = ((0.22f + bassEnergy * 0.32f) * alphaScale * 255).toInt().coerceIn(28, 145)
+        val maxAlpha = ((0.22f + bassEnergy * 0.32f) * alphaScale * 255).toInt().coerceIn(28, 255)
 
         for (idx in 0 until 4) {
             val shader = auroraShaders[idx] ?: continue
@@ -892,7 +897,7 @@ class EdgeLedView(context: Context) : View(context) {
             shader.setLocalMatrix(auroraMatrix)
 
             fillPaint.shader = shader
-            fillPaint.alpha = (maxAlpha * pulse).toInt().coerceIn(20, 150)
+            fillPaint.alpha = (maxAlpha * pulse).toInt().coerceIn(20, 255)
             canvas.drawCircle(cx, cy, auroraBaseRadius * s, fillPaint)
         }
         fillPaint.shader = null
@@ -963,7 +968,7 @@ class EdgeLedView(context: Context) : View(context) {
 
         // Lõi sợi quang trắng-xanh mảnh bừng sáng đúng khoảnh khắc trống đập (kiểu đèn nội thất Maybach/Ambilight)
         if (filamentStrength > 0.08f) {
-            val filAlpha = (filamentStrength * alphaFactor * 0.68f * 255).toInt().coerceIn(0, 210)
+            val filAlpha = (filamentStrength * alphaFactor * 0.68f * 255).toInt().coerceIn(0, 255)
             filamentPaint.color = withAlpha(0xFFE0F7FA.toInt(), filAlpha)
             filamentPaint.strokeWidth = (strokePx * 0.26f).coerceIn(1.2f * density, 2.8f * density)
             val insetF = filamentPaint.strokeWidth / 2f + 0.5f * density

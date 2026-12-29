@@ -175,7 +175,8 @@ class EdgeLedOverlayController(
                 autoCycle = prefs.edgeLedAutoCycle,
                 autoCycleSec = prefs.edgeLedAutoCycleSec,
                 comboEnabled = prefs.edgeLedComboEnabled,
-                selectedModes = prefs.edgeLedSelectedModes
+                selectedModes = prefs.edgeLedSelectedModes,
+                modeBrightnessMap = prefs.getEdgeLedModeBrightnessMap()
             )
             updateTelemetry(
                 alertLevel = lastData.alertLevel,
@@ -261,7 +262,8 @@ class EdgeLedOverlayController(
             autoCycle = prefs.edgeLedAutoCycle,
             autoCycleSec = prefs.edgeLedAutoCycleSec,
             comboEnabled = prefs.edgeLedComboEnabled,
-            selectedModes = prefs.edgeLedSelectedModes
+            selectedModes = prefs.edgeLedSelectedModes,
+            modeBrightnessMap = prefs.getEdgeLedModeBrightnessMap()
         )
         syncVisualizerState()
     }
