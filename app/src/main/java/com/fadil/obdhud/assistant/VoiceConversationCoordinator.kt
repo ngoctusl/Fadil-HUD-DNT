@@ -268,6 +268,13 @@ class VoiceConversationCoordinator(
             musicDuckedNow -> if (sample.isNeural) 0.26f else 0.44f
             else -> if (sample.isNeural) 0.36f else 0.50f
         }
+        // Chặn tuyệt đối ngay từ cửa nếu mẫu giọng khớp nằm trong danh sách BỎ QUA (allowReply = false)
+        // — áp dụng cho cả giọng đã đặt tên lẫn giọng chưa đặt tên, không hỏi lại người lạ và không nhận nhầm sang Chủ xe!
+        if (profile != null && !profile.allowReply) {
+            recordDrop("Đã bỏ qua mẫu giọng (${profile.name})", spoken)
+            return false
+        }
+
         val isUnextractedSoftVoice = sample.pitchHz <= 0f && sample.embedding.all { it == 0f }
         val likelyOwnerVoiceShift = owner != null &&
             (profile == null || !profile.isNamed) &&

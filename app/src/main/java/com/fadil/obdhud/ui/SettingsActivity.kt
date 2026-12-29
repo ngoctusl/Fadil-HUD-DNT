@@ -1553,7 +1553,7 @@ class SettingsActivity : AppCompatActivity() {
             val ownerTag = if (p.isOwner) "👑 CHỦ XE • " else ""
             val tag = if (p.isNamed) "✅" else "🆕 CHỜ XÁC NHẬN"
             val modelTag = if (p.isNeural) "AI 192D" else "DSP 24D"
-            val replyTag = if (p.allowReply) "Trả lời: BẬT" else "Trả lời: TẮT"
+            val replyTag = if (p.allowReply) "Trả lời: BẬT" else "🚫 ĐANG BỎ QUA"
             val hasClip = p.audioClipPath.isNotBlank() && java.io.File(p.audioClipPath).exists()
             val clipTag = if (hasClip) " • 🔊 Có ghi âm" else ""
             val quotePreview = p.sampleTranscript.trim().take(68).let { q ->
@@ -1619,7 +1619,7 @@ class SettingsActivity : AppCompatActivity() {
             ""
         }
         val playLabel = if (hasClip) "🔊 Nghe lại đoạn ghi âm ngắn ($clipDurText)" else "🔇 Chưa có đoạn ghi âm ngắn"
-        val toggleLabel = if (profile.allowReply) "🔇 Tắt trả lời giọng này" else "🔊 Bật trả lời giọng này"
+        val toggleLabel = if (profile.allowReply) "🚫 Bỏ qua giọng này (nghe thấy sẽ lờ đi)" else "🔊 Bỏ chặn — Cho phép nghe lại giọng này"
         val ownerLabel = if (profile.isOwner) {
             "👑 Đang là Chủ xe ($ownerName)"
         } else {
@@ -1684,7 +1684,13 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     6 -> {
                         store.setAllowReply(profile.id, !profile.allowReply)
-                        Toast.makeText(this, "Đã cập nhật quyền trả lời cho ${profile.name}", Toast.LENGTH_SHORT).show()
+                        val nowIgnored = profile.allowReply
+                        val toastMsg = if (nowIgnored) {
+                            "🚫 Đã đặt BỎ QUA cho ${profile.name} — sau này nghe thấy sẽ lờ đi hoàn toàn!"
+                        } else {
+                            "🔊 Đã bỏ chặn — cho phép nghe lại ${profile.name}!"
+                        }
+                        Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
                         showVoiceProfileManagerDialog()
                     }
                     7 -> {
