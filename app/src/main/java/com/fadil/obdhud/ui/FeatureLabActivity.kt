@@ -343,7 +343,10 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.cbLabBypassGates.isChecked = prefs.labBypassVoiceGates
         val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
         binding.sbLabWidgetScale.progress = wScale - 60
-        binding.tvLabWidgetScale.text = "Kích cỡ Widget: $wScale%"
+        binding.tvLabWidgetScale.text = "Khung Widget: $wScale%"
+        val fSp = prefs.overlayFontSp.coerceIn(11, 24)
+        binding.sbLabFontSize.progress = fSp - 11
+        binding.tvLabFontSize.text = "Cỡ chữ Widget: $fSp sp"
         } finally {
             isBindingUi = false
         }
@@ -369,6 +372,7 @@ class FeatureLabActivity : AppCompatActivity() {
             prefs.labPreferGoogleMaps = false
             prefs.labBypassVoiceGates = false
             prefs.widgetScalePercent = 100
+            prefs.overlayFontSp = 14
             refreshServicePrefsLive()
             ratings.clear()
             saveRatings()
@@ -651,15 +655,15 @@ class FeatureLabActivity : AppCompatActivity() {
             val clamped = pct.coerceIn(60, 160)
             prefs.widgetScalePercent = clamped
             binding.sbLabWidgetScale.progress = clamped - 60
-            binding.tvLabWidgetScale.text = "Kích cỡ Widget: $clamped%"
+            binding.tvLabWidgetScale.text = "Khung Widget: $clamped%"
             refreshOverlayLive()
-            appendLog("📐 Kích cỡ Widget nổi -> $clamped%")
+            appendLog("📐 Khung Widget nổi -> $clamped%")
         }
 
         binding.sbLabWidgetScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val pct = (progress + 60).coerceIn(60, 160)
-                binding.tvLabWidgetScale.text = "Kích cỡ Widget: $pct%"
+                binding.tvLabWidgetScale.text = "Khung Widget: $pct%"
                 if (fromUser) {
                     prefs.widgetScalePercent = pct
                     refreshOverlayLive()
@@ -667,13 +671,41 @@ class FeatureLabActivity : AppCompatActivity() {
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                appendLog("📐 Kích cỡ Widget nổi -> ${prefs.widgetScalePercent}%")
+                appendLog("📐 Khung Widget nổi -> ${prefs.widgetScalePercent}%")
             }
         })
         binding.btnWidgetSmall.setOnClickListener { applyWidgetScale(75) }
         binding.btnWidgetMed.setOnClickListener { applyWidgetScale(100) }
         binding.btnWidgetLarge.setOnClickListener { applyWidgetScale(125) }
         binding.btnWidgetXL.setOnClickListener { applyWidgetScale(150) }
+
+        fun applyFontSize(sp: Int) {
+            val clamped = sp.coerceIn(11, 24)
+            prefs.overlayFontSp = clamped
+            binding.sbLabFontSize.progress = clamped - 11
+            binding.tvLabFontSize.text = "Cỡ chữ Widget: $clamped sp"
+            refreshOverlayLive()
+            appendLog("🔤 Cỡ chữ Widget nổi -> $clamped sp")
+        }
+
+        binding.sbLabFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val sp = (progress + 11).coerceIn(11, 24)
+                binding.tvLabFontSize.text = "Cỡ chữ Widget: $sp sp"
+                if (fromUser) {
+                    prefs.overlayFontSp = sp
+                    refreshOverlayLive()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                appendLog("🔤 Cỡ chữ Widget nổi -> ${prefs.overlayFontSp} sp")
+            }
+        })
+        binding.btnFontSmall.setOnClickListener { applyFontSize(12) }
+        binding.btnFontMed.setOnClickListener { applyFontSize(14) }
+        binding.btnFontLarge.setOnClickListener { applyFontSize(17) }
+        binding.btnFontXL.setOnClickListener { applyFontSize(20) }
 
         binding.btnLabShowDrops.setOnClickListener {
             val drops = VoiceConversationCoordinator.getRecentDrops()
@@ -998,7 +1030,7 @@ class FeatureLabActivity : AppCompatActivity() {
         sb.appendLine("- Zing MP3: ${zingModeLabels.getOrElse(prefs.zingPlayMode) { "Cách ${prefs.zingPlayMode + 1}" }}")
         sb.appendLine("- Mic: ${micPresetLabels.getOrElse(prefs.micPresetMode) { "Mức ${prefs.micPresetMode + 1}" }} | Nguồn=${micSourceLabels.getOrElse(prefs.micAudioSourceOverride) { "Tự động" }} | Độ nhạy=${prefs.micSensitivityPercent}% | Chờ dứt câu=${prefs.labEndOfSpeechMs}ms")
         sb.appendLine("- Lọc nâng cao: DPDFNet=${prefs.labEnableDpdfNet} | DSP/AGC2=${prefs.labEnableCarMicDsp} | AEC2Ch=${prefs.twoChannelMusicAecEnabled} | Rảnh tay=${prefs.alwaysOnVoiceEnabled} | BargeIn=${prefs.bargeInPriorityListenEnabled} | Trả lời khi có nhạc=${prefs.replyWhileMusicPlayingEnabled}")
-        sb.appendLine("- Bỏ qua cổng chặn=${prefs.labBypassVoiceGates} | Kích cỡ Widget=${prefs.widgetScalePercent}%")
+        sb.appendLine("- Bỏ qua cổng chặn=${prefs.labBypassVoiceGates} | Khung Widget=${prefs.widgetScalePercent}% | Cỡ chữ=${prefs.overlayFontSp}sp")
         val drops = VoiceConversationCoordinator.getRecentDrops().takeLast(6)
         if (drops.isNotEmpty()) {
             sb.appendLine("- Câu bị chặn gần nhất:")

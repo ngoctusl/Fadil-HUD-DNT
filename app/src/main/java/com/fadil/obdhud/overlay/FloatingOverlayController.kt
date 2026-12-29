@@ -556,10 +556,11 @@ class FloatingOverlayController(
         if (lastAppliedFontSp != fontSp || lastAppliedWidgetScale != widgetScale) {
             lastAppliedFontSp = fontSp
             lastAppliedWidgetScale = widgetScale
-            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * widgetScale).coerceIn(9f, 28f))
-            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, ((fontSp - 1f).coerceAtLeast(11f) * widgetScale).coerceIn(9f, 24f))
-            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (10f * widgetScale).coerceIn(8f, 18f))
-            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (11.5f * widgetScale).coerceIn(9f, 20f))
+            // Cỡ chữ tách ĐỘC LẬP hoàn toàn khỏi kích cỡ khung widget (chỉnh chữ không ảnh hưởng khung, chỉnh khung không bóp/phóng chữ!)
+            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.coerceIn(9f, 28f))
+            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceIn(9f, 24f))
+            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.72f).coerceIn(8f, 18f))
+            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.85f).coerceIn(9f, 22f))
 
             // 1. Thanh mở rộng: giữ padding gọn chuẩn Dynamic Island, co giãn đúng kích thước icon mic & sóng âm (không ép vuông btnMicContainer gây phồng chiều cao/cắt sóng!)
             val padH = dpToPx((12f * widgetScale).toInt().coerceAtLeast(6))

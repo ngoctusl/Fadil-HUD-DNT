@@ -175,6 +175,8 @@
 
                 <TextView android:id="@+id/tvAlphaLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/text_primary" />
                 <SeekBar android:id="@+id/sbAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="70" />
+                <TextView android:id="@+id/tvWidgetScaleLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_primary" />
+                <SeekBar android:id="@+id/sbWidgetScale" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
                 <TextView android:id="@+id/tvFontLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_primary" />
                 <SeekBar android:id="@+id/sbFontSize" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="13" />
 

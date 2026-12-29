@@ -221,8 +221,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.swNightDim.isChecked = prefs.nightDimmingEnabled
         binding.sbAlpha.progress = prefs.overlayAlphaPercent - 30
         binding.tvAlphaLabel.text = "Độ rõ cửa sổ nổi: ${prefs.overlayAlphaPercent}%"
-        binding.sbFontSize.progress = prefs.overlayFontSp - 11
-        binding.tvFontLabel.text = "Cỡ chữ HUD: ${prefs.overlayFontSp} sp"
+        val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
+        binding.sbWidgetScale.progress = wScale - 60
+        binding.tvWidgetScaleLabel.text = "Kích cỡ khung Widget: $wScale%"
+        binding.sbFontSize.progress = (prefs.overlayFontSp - 11).coerceIn(0, 13)
+        binding.tvFontLabel.text = "Cỡ chữ Widget (HUD): ${prefs.overlayFontSp} sp"
 
         binding.cbEct.isChecked = prefs.showEct
         binding.cbVolt.isChecked = prefs.showVoltage
@@ -842,9 +845,16 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
+        binding.sbWidgetScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvWidgetScaleLabel.text = "Kích cỡ khung Widget: ${p + 60}%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
         binding.sbFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.tvFontLabel.text = "Cỡ chữ HUD: ${p + 11} sp"
+                binding.tvFontLabel.text = "Cỡ chữ Widget (HUD): ${p + 11} sp"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1018,7 +1028,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.smartAutoHudEnabled = binding.swSmartAutoHud.isChecked
         prefs.nightDimmingEnabled = binding.swNightDim.isChecked
         prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
-        prefs.overlayFontSp = binding.sbFontSize.progress + 11
+        prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 160)
+        prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 24)
         prefs.showEct = binding.cbEct.isChecked
         prefs.showVoltage = binding.cbVolt.isChecked
         prefs.showRpm = binding.cbRpm.isChecked
