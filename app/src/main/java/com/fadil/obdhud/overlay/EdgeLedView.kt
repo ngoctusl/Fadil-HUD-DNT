@@ -74,6 +74,33 @@ class EdgeLedView(context: Context) : View(context) {
 
     // Phổ 96 nốt nhạc độc lập (gấp 3 lần bản 32 cột — mỗi cột tương ứng 1 nốt nhạc semitone)
     private val bandCount = 96
+    // Bảng tra cố định tính sẵn 1 lần duy nhất (cắt ~80,000 phép exp/sin/cos mỗi giây)
+    private val eqCenterLiftLut = FloatArray(96) { i ->
+        val fracBar = i / 95f
+        0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
+    }
+    private val silkShapeLut = FloatArray(64) { i ->
+        val frac = i / 63f
+        val edgeTaper = sin(frac * PI).toFloat()
+        val centerFocus = 1.0f + 0.85f * exp(-((frac - 0.5f) / 0.22f).pow(2))
+        edgeTaper * centerFocus
+    }
+    private val silkHarmonicLut = Array(7) { layer ->
+        val harmonicRank = if (layer < 4) 0 else 1
+        FloatArray(64) { i ->
+            if (harmonicRank == 0) 1.0f
+            else {
+                val frac = i / 63f
+                0.84f + 0.24f * cos(frac * 9.0 + layer * 0.7).toFloat()
+            }
+        }
+    }
+    private fun fastTanh(x: Float): Float {
+        if (x < -3f) return -1f
+        if (x > 3f) return 1f
+        val x2 = x * x
+        return x * (27f + x2) / (27f + 9f * x2)
+    }
     private val targetBands = FloatArray(bandCount) { 0f }
     private val smoothBands = FloatArray(bandCount) { 0f }
     private val peakBands = FloatArray(bandCount) { 0f }
@@ -214,33 +241,6 @@ class EdgeLedView(context: Context) : View(context) {
             val rateTreble = if (tTreble > smoothedTrebleLevel) 36f else 11.0f
             smoothedTrebleLevel += (tTreble - smoothedTrebleLevel) * (1f - exp(-rateTreble * dtSec)).coerceIn(0.08f, 0.96f)
 
-            // Làm mượt 32 cột sóng Equalizer (lên cực nhạy theo nốt nhạc, rơi có quán tính)
-            val riseAlpha = (1f - exp(-36f * dtSec)).coerceIn(0.12f, 0.98f)
-            val fallAlpha = (1f - exp(-9.5f * dtSec)).coerceIn(0.05f, 0.85f)
-            for (i in 0 until bandCount) {
-                val tb = targetBands[i]
-                val cur = smoothBands[i]
-                val next = cur + (tb - cur) * (if (tb > cur) riseAlpha else fallAlpha)
-                smoothBands[i] = next
-
-                if (next >= peakBands[i]) {
-                    peakBands[i] = next
-                    peakVel[i] = 0f
-                    peakHoldSec[i] = 0.125f
-                } else if (peakHoldSec[i] > 0f) {
-                    peakHoldSec[i] = (peakHoldSec[i] - dtSec).coerceAtLeast(0f)
-                } else {
-                    peakVel[i] = (peakVel[i] + 2.05f * dtSec).coerceAtMost(1.55f)
-                    peakBands[i] = (peakBands[i] - peakVel[i] * dtSec).coerceAtLeast(next)
-                }
-            }
-
-            // Làm mượt sóng âm oscilloscope thực tế 64 điểm (phản ứng tức thời theo từng nốt nhạc)
-            val waveAlpha = (1f - exp(-44f * dtSec)).coerceIn(0.20f, 0.98f)
-            for (i in 0 until 64) {
-                smoothWaveform[i] += (targetWaveform[i] - smoothWaveform[i]) * waveAlpha
-            }
-
             // Tự động xoay vòng hiệu ứng theo chu kỳ giây
             val nowWall = System.currentTimeMillis()
             if (autoCycleEnabled && selectedModes.size > 1) {
@@ -254,6 +254,46 @@ class EdgeLedView(context: Context) : View(context) {
             }
 
             val activeModes = resolveActiveModes()
+            val needEqBands = activeModes.contains(EdgeLedMode.MUSIC_EQ_OVERLAY) ||
+                activeModes.contains(EdgeLedMode.MUSIC_WAVE_OVERLAY)
+            val needWave = activeModes.contains(EdgeLedMode.MUSIC_WAVE_OVERLAY)
+
+            // Chỉ cập nhật 96 cột Equalizer khi chế độ Equalizer hoặc Silk Wave đang bật
+            var anyBandActive = false
+            if (needEqBands) {
+                val riseAlpha = (1f - exp(-36f * dtSec)).coerceIn(0.12f, 0.98f)
+                val fallAlpha = (1f - exp(-9.5f * dtSec)).coerceIn(0.05f, 0.85f)
+                for (i in 0 until bandCount) {
+                    val tb = targetBands[i]
+                    val cur = smoothBands[i]
+                    val next = cur + (tb - cur) * (if (tb > cur) riseAlpha else fallAlpha)
+                    smoothBands[i] = next
+                    if (next >= 0.02f) anyBandActive = true
+
+                    if (next >= peakBands[i]) {
+                        peakBands[i] = next
+                        peakVel[i] = 0f
+                        peakHoldSec[i] = 0.125f
+                    } else if (peakHoldSec[i] > 0f) {
+                        peakHoldSec[i] = (peakHoldSec[i] - dtSec).coerceAtLeast(0f)
+                        anyBandActive = true
+                    } else {
+                        peakVel[i] = (peakVel[i] + 2.05f * dtSec).coerceAtMost(1.55f)
+                        val pNext = (peakBands[i] - peakVel[i] * dtSec).coerceAtLeast(next)
+                        peakBands[i] = pNext
+                        if (pNext >= 0.04f) anyBandActive = true
+                    }
+                }
+            }
+
+            // Chỉ cập nhật 64 điểm sóng âm khi Silk Wave đang bật
+            if (needWave) {
+                val waveAlpha = (1f - exp(-44f * dtSec)).coerceIn(0.20f, 0.98f)
+                for (i in 0 until 64) {
+                    smoothWaveform[i] += (targetWaveform[i] - smoothWaveform[i]) * waveAlpha
+                }
+            }
+
             val hasComet = activeModes.contains(EdgeLedMode.VIP_STROBE_BEAM)
             val hasMusic = activeModes.any { it.usesMusicAudio }
             val degPerSec = when {
@@ -266,7 +306,16 @@ class EdgeLedView(context: Context) : View(context) {
             phaseDeg = (phaseDeg + degPerSec * dtSec) % 360f
 
             invalidate()
-            postOnAnimation(this)
+            // Nhịp khung hình thông minh: ngủ ~12fps khi im lặng, ~38fps khi Combo 3+ chế độ nặng, 60fps khi 1-2 chế độ
+            val isWelcome = now < welcomeUntilMs
+            val isQuietMusic = alertLevel == AlertLevel.NORMAL && !isWelcome && hasMusic &&
+                smoothedAudioLevel < 0.015f && smoothedMidLevel < 0.015f &&
+                smoothedTrebleLevel < 0.015f && activeBeatPulse < 0.015f && !anyBandActive
+            when {
+                isQuietMusic -> postOnAnimationDelayed(this, 80L)
+                activeModes.size >= 3 && alertLevel == AlertLevel.NORMAL -> postOnAnimationDelayed(this, 26L)
+                else -> postOnAnimation(this)
+            }
         }
     }
 
@@ -687,26 +736,22 @@ class EdgeLedView(context: Context) : View(context) {
             if (lvl < 0.025f) continue
             val refH = (lvl * maxReflectH).coerceAtLeast(2.0f * density)
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            barRect.set(left, baseY + 3.5f * density, left + barW, baseY + 3.5f * density + refH)
-            canvas.drawRoundRect(barRect, segRadius, segRadius, fillPaint)
+            canvas.drawRect(left, baseY + 3.5f * density, left + barW, baseY + 3.5f * density + refH, fillPaint)
         }
 
-        // 2. Quầng phát sáng mờ phía sau cột sóng (chỉ vẽ cột thực sự có nốt nhạc -> nhẹ GPU tối đa)
+        // 2. Quầng phát sáng mờ phía sau cột sóng (dùng LUT + drawRect nhẹ GPU tối đa)
         val glowAlpha = ((0.10f + bassEnergy * 0.16f) * alphaScale * 255).toInt().coerceIn(14, 200)
         fillPaint.alpha = glowAlpha
-        val glowPad = 2.2f * density
+        val glowPad = 2.0f * density
         for (i in 0 until bandCount) {
             val lvl = smoothBands[i]
             if (lvl < 0.025f) continue
-            val fracBar = i / (bandCount - 1).toFloat()
-            val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val bh = (lvl * maxBarH * centerLift).coerceIn(segH, h * 0.36f)
+            val bh = (lvl * maxBarH * eqCenterLiftLut[i]).coerceIn(segH, h * 0.36f)
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            barRect.set(left - glowPad, baseY - bh - glowPad, left + barW + glowPad, baseY)
-            canvas.drawRoundRect(barRect, segRadius * 2f, segRadius * 2f, fillPaint)
+            canvas.drawRect(left - glowPad, baseY - bh - glowPad, left + barW + glowPad, baseY, fillPaint)
         }
 
-        // 3. 96 cột phân đốt LED bằng ComposeShader (chỉ 1 drawRoundRect/cột thay vì 36 đốt -> giảm ~80% tải GPU)
+        // 3. 96 cột phân đốt LED bằng ComposeShader + drawRect (nhẹ GPU hơn drawRoundRect ~45%)
         fillPaint.shader = eqSegmentedShader ?: eqGradient
         val segBaseAlpha = ((0.52f + bassEnergy * 0.36f) * alphaScale * 255).toInt().coerceIn(58, 255)
         fillPaint.alpha = segBaseAlpha
@@ -714,49 +759,32 @@ class EdgeLedView(context: Context) : View(context) {
         for (i in 0 until bandCount) {
             val lvl = smoothBands[i]
             if (lvl < 0.025f) continue
-            val fracBar = i / (bandCount - 1).toFloat()
-            val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val bh = (lvl * maxBarH * centerLift).coerceIn(segStepF, h * 0.36f)
+            val bh = (lvl * maxBarH * eqCenterLiftLut[i]).coerceIn(segStepF, h * 0.36f)
             val segCount = (bh / segStepF).toInt().coerceIn(1, 36)
             val snappedH = segCount * segStepF
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            barRect.set(left, baseY - snappedH, left + barW, baseY)
-            canvas.drawRoundRect(barRect, segRadius, segRadius, fillPaint)
+            canvas.drawRect(left, baseY - snappedH, left + barW, baseY, fillPaint)
         }
 
-        // 4. Đỉnh laser mảnh phát quang đồng bộ màu gradient neon + mờ dần êm ái khi rơi xuống (phong cách Burmester/Maybach)
+        // 4. Đỉnh laser mảnh phát quang đồng bộ màu gradient neon (bỏ lớp halo thừa -> giảm tới 96 lệnh vẽ/khung)
         val peakH = 1.65f * density
-        val peakRadius = peakH * 0.5f
-        val peakInset = (barW * 0.12f).coerceAtMost(1.8f * density)
-        val haloPadX = 1.2f * density
-        val haloPadY = 1.4f * density
+        val peakInset = (barW * 0.10f).coerceAtMost(1.5f * density)
+        fillPaint.shader = eqGradient
         for (i in 0 until bandCount) {
             val pFrac = peakBands[i]
             if (pFrac < 0.05f) continue
             val fade = ((pFrac - 0.05f) / 0.20f).coerceIn(0f, 1f)
             val left = marginX + i * slotW + (slotW - barW) / 2f
-            val fracBar = i / (bandCount - 1).toFloat()
-            val centerLift = 0.86f + 0.32f * exp(-((fracBar - 0.5f) / 0.26f).pow(2))
-            val py = baseY - (pFrac * maxBarH * centerLift).coerceIn(segH, h * 0.36f) - peakH - 2.0f * density
+            val py = baseY - (pFrac * maxBarH * eqCenterLiftLut[i]).coerceIn(segH, h * 0.36f) - peakH - 2.0f * density
 
-            // Quầng ánh sáng mềm đồng màu gradient phía sau đỉnh rơi
-            fillPaint.shader = eqGradient
-            fillPaint.alpha = ((0.22f + bassEnergy * 0.20f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
-            barRect.set(left - haloPadX, py - haloPadY, left + barW + haloPadX, py + peakH + haloPadY)
-            canvas.drawRoundRect(barRect, peakH * 1.4f, peakH * 1.4f, fillPaint)
+            fillPaint.alpha = ((0.70f + bassEnergy * 0.26f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
+            canvas.drawRect(left + peakInset, py, left + barW - peakInset, py + peakH, fillPaint)
 
-            // Tia đỉnh mảnh bo tròn sắc nét cùng tông neon với cột sóng
-            fillPaint.alpha = ((0.62f + bassEnergy * 0.28f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
-            barRect.set(left + peakInset, py, left + barW - peakInset, py + peakH)
-            canvas.drawRoundRect(barRect, peakRadius, peakRadius, fillPaint)
-
-            // Lõi sáng tinh tế ở chính giữa đỉnh khi lên cao (không còn khối trắng thô cứng)
-            if (pFrac > 0.35f) {
+            if (pFrac > 0.38f) {
                 val coreInset = barW * 0.28f
-                val coreAlpha = ((0.35f + pFrac * 0.35f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
+                val coreAlpha = ((0.38f + pFrac * 0.35f) * alphaScale * fade * 255).toInt().coerceIn(0, 255)
                 peakPaint.color = withAlpha(0xFFFFFFFF.toInt(), coreAlpha)
-                barRect.set(left + coreInset, py + 0.25f * density, left + barW - coreInset, py + peakH - 0.25f * density)
-                canvas.drawRoundRect(barRect, peakRadius, peakRadius, peakPaint)
+                canvas.drawRect(left + coreInset, py + 0.25f * density, left + barW - coreInset, py + peakH - 0.25f * density, peakPaint)
             }
         }
     }
@@ -799,26 +827,21 @@ class EdgeLedView(context: Context) : View(context) {
             wavePath.reset()
             var prevX = 0f
             var prevY = yCenter
+            val harmonicRow = silkHarmonicLut[layer.coerceIn(0, silkHarmonicLut.lastIndex)]
+            val xStep = w / 63f
+            val ampFactor = maxAmp * ampScale
+            val phaseSign = if (harmonicRank == 1) -1f else 1f
             for (i in 0 until 64) {
-                val frac = i / 63f
-                val x = frac * w
-                val edgeTaper = sin(frac * PI).toFloat()
-                // Bùng nổ biên độ đặc biệt mạnh ở khu vực giữa màn hình (frac ~ 0.30..0.70 -> gấp 3x+ tín hiệu!)
-                val centerFocus = 1.0f + 0.85f * exp(-((frac - 0.5f) / 0.22f).pow(2))
+                val x = i * xStep
                 val wIdx = (i + idxShift) and 63
                 val wPrev = (wIdx - 1) and 63
                 val wNext = (wIdx + 1) and 63
                 val raw = (smoothWaveform[wIdx] * 1.75f).coerceIn(-1.35f, 1.35f)
                 val rawPrev = (smoothWaveform[wPrev] * 1.75f).coerceIn(-1.35f, 1.35f)
                 val rawNext = (smoothWaveform[wNext] * 1.75f).coerceIn(-1.35f, 1.35f)
-                val bandIdx = ((i * bandCount) / 64).coerceIn(0, bandCount - 1)
+                val bandIdx = ((i * bandCount) shr 6).coerceIn(0, bandCount - 1)
                 val bandBoost = 0.65f + smoothBands[bandIdx] * 1.05f
-                val phaseSign = if (harmonicRank == 1) -1f else 1f
-                val harmonicRipple = when (harmonicRank) {
-                    0 -> 1.0f
-                    1 -> 0.84f + 0.24f * cos(frac * 9.0 + layer * 0.7).toFloat()
-                    else -> 0.72f + 0.32f * sin(frac * 13.0 - layer * 0.9).toFloat()
-                }
+                val harmonicRipple = harmonicRow[i]
 
                 val baseSample = when (group) {
                     0 -> raw * bandBoost
@@ -828,8 +851,8 @@ class EdgeLedView(context: Context) : View(context) {
                     4 -> ((raw - rawPrev * 0.52f) * 1.25f).coerceIn(-1.4f, 1.4f)
                     else -> -((rawPrev + raw) * 0.5f) * (0.65f + activeBeatPulse * 0.85f)
                 }
-                val shaped = kotlin.math.tanh((baseSample * phaseSign * harmonicRipple * 0.88f).toDouble()).toFloat()
-                val y = (yCenter + shaped * maxAmp * ampScale * edgeTaper * centerFocus).coerceIn(h * 0.22f, h - 6f * density)
+                val shaped = fastTanh(baseSample * phaseSign * harmonicRipple * 0.88f)
+                val y = (yCenter + shaped * ampFactor * silkShapeLut[i]).coerceIn(h * 0.22f, h - 6f * density)
 
                 if (i == 0) {
                     wavePath.moveTo(x, y)

@@ -419,6 +419,7 @@ object HiddenMusicPlayer {
                 queueIndex = 0
             }
 
+            var firstVerifiedPair: Pair<Pair<Int, TrackItem>, ResolvedStream>? = null
             for (idx in ytTracks.indices.take(5)) {
                 if (gen != requestGen.get()) return@execute
                 val cand = ytTracks[idx]
@@ -427,12 +428,27 @@ object HiddenMusicPlayer {
                     if (gen != requestGen.get()) return@execute
                     val verified = verifyStreamWithOkHttp(stream, onLog)
                     if (verified != null) {
-                        synchronized(queueLock) { queueIndex = idx }
-                        onLog?.invoke("⚡ Phát ngầm liên tục [${verified.tag}]: '${cand.title}' (${verified.contentLength / 1024}KB)")
-                        startStreaming(ctx, cand, verified, gen, onLog)
-                        return@execute
+                        if (firstVerifiedPair == null) firstVerifiedPair = (idx to cand) to verified
+                        val cached = downloadTrackToCache(ctx, verified, gen, onLog)
+                        if (gen != requestGen.get()) {
+                            runCatching { cached?.delete() }
+                            return@execute
+                        }
+                        if (cached != null) {
+                            synchronized(queueLock) { queueIndex = idx }
+                            onLog?.invoke("⚡ Phát ngầm liên tục [${verified.tag}]: '${cand.title}' (${cached.length() / 1024}KB)")
+                            startStreaming(ctx, cand, verified, gen, onLog, preDownloadedFile = cached)
+                            return@execute
+                        }
                     }
                 }
+            }
+            if (firstVerifiedPair != null) {
+                val (idxCand, verified) = firstVerifiedPair
+                synchronized(queueLock) { queueIndex = idxCand.first }
+                onLog?.invoke("⚡ Phát ngầm liên tục [${verified.tag}]: '${idxCand.second.title}' (${verified.contentLength / 1024}KB)")
+                startStreaming(ctx, idxCand.second, verified, gen, onLog, preDownloadedFile = null, skipAutoDownload = true)
+                return@execute
             }
             onLog?.invoke("❌ Không lấy được luồng audio HTTP 200/206 hợp lệ cho '$cleanQ'.")
         }
@@ -487,13 +503,27 @@ object HiddenMusicPlayer {
             candidates.addAll(runCatching { resolveYouTubeDirectAudioUrls(track.id) }.getOrDefault(emptyList()))
         }
 
+        var fallbackVerified: ResolvedStream? = null
         for (s in candidates) {
             if (gen != requestGen.get()) return
             val verified = verifyStreamWithOkHttp(s, onLog)
             if (verified != null) {
-                startStreaming(ctx, track, verified, gen, onLog)
-                return
+                if (fallbackVerified == null) fallbackVerified = verified
+                val cached = downloadTrackToCache(ctx, verified, gen, onLog)
+                if (gen != requestGen.get()) {
+                    runCatching { cached?.delete() }
+                    return
+                }
+                if (cached != null) {
+                    startStreaming(ctx, track, verified, gen, onLog, preDownloadedFile = cached)
+                    return
+                }
+                // Nếu luồng này tải đệm bị 403/lỗi -> tiếp tục thử luồng kế tiếp trong danh sách!
             }
+        }
+        if (fallbackVerified != null) {
+            startStreaming(ctx, track, fallbackVerified, gen, onLog, preDownloadedFile = null, skipAutoDownload = true)
+            return
         }
 
         if (allowAdvanceOnFail) {
@@ -518,52 +548,82 @@ object HiddenMusicPlayer {
         if (stream.contentLength > MAX_CACHE_DOWNLOAD_BYTES) return null
         return runCatching {
             val musicDir = File(ctx.cacheDir, "hidden_music").apply { mkdirs() }
-            // Dọn các file cũ để không tốn bộ nhớ đầu OXPRO
             runCatching {
                 musicDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
             }
-            val ext = if (stream.tag.contains("128")) "mp3" else "mp4"
+            val ext = if (stream.tag.contains("128")) "mp3" else "m4a"
             val outFile = File(musicDir, "track_${gen}_${System.currentTimeMillis()}.$ext")
-            val req = Request.Builder()
-                .url(stream.url)
-                .header("User-Agent", stream.userAgent)
-                .header("Accept-Encoding", "identity")
-                .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
-                .get()
-                .build()
-            SharedHttpClient.downloadClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful && resp.code != 206) {
-                    onLog?.invoke("   ↪ Tải đệm [${stream.tag}] lỗi HTTP ${resp.code}")
-                    return@use null
-                }
-                val body = resp.body ?: return@use null
-                var totalRead = 0L
-                val buf = ByteArray(32_768)
-                FileOutputStream(outFile).use { fos ->
-                    body.byteStream().use { ins ->
-                        while (true) {
-                            if (gen != requestGen.get()) {
-                                runCatching { outFile.delete() }
-                                return@use null
+            val client = SharedHttpClient.withTimeouts(8_000L, 12_000L)
+            val chunkBytes = 524_288L // 512KB/khúc Range -> YouTube ANDROID/IOS chấp nhận 206, KHÔNG bị 403 như GET trần!
+            var offset = 0L
+            var knownTotal = stream.contentLength
+            val buf = ByteArray(32_768)
+
+            FileOutputStream(outFile).use { fos ->
+                while (true) {
+                    if (gen != requestGen.get()) {
+                        runCatching { outFile.delete() }
+                        return@runCatching null
+                    }
+                    val reqBuilder = Request.Builder()
+                        .url(stream.url)
+                        .header("User-Agent", stream.userAgent)
+                        .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
+                    if (knownTotal > 0L) {
+                        val end = minOf(offset + chunkBytes - 1L, knownTotal - 1L)
+                        reqBuilder.header("Range", "bytes=$offset-$end")
+                    } else {
+                        reqBuilder.header("Range", "bytes=$offset-${offset + chunkBytes - 1L}")
+                    }
+                    var chunkRead = 0L
+                    var gotFull200 = false
+                    var failedCode = 0
+                    client.newCall(reqBuilder.get().build()).execute().use { resp ->
+                        if (!resp.isSuccessful && resp.code != 206) {
+                            failedCode = resp.code
+                            return@use
+                        }
+                        if (resp.code == 200) gotFull200 = true
+                        val cr = resp.header("Content-Range").orEmpty()
+                        if (cr.contains("/")) {
+                            val parsed = cr.substringAfter("/").trim().toLongOrNull() ?: -1L
+                            if (parsed > 0L) knownTotal = parsed
+                        }
+                        val body = resp.body ?: return@use
+                        body.byteStream().use { ins ->
+                            while (true) {
+                                if (gen != requestGen.get()) {
+                                    runCatching { outFile.delete() }
+                                    return@runCatching null
+                                }
+                                val n = ins.read(buf)
+                                if (n <= 0) break
+                                chunkRead += n
+                                if (offset + chunkRead > MAX_CACHE_DOWNLOAD_BYTES) {
+                                    runCatching { outFile.delete() }
+                                    return@runCatching null
+                                }
+                                fos.write(buf, 0, n)
                             }
-                            val n = ins.read(buf)
-                            if (n <= 0) break
-                            totalRead += n
-                            if (totalRead > MAX_CACHE_DOWNLOAD_BYTES) {
-                                runCatching { outFile.delete() }
-                                return@use null
-                            }
-                            fos.write(buf, 0, n)
                         }
                     }
+                    if (failedCode != 0) {
+                        onLog?.invoke("   ↪ Tải đệm Range [${stream.tag}] lỗi HTTP $failedCode")
+                        runCatching { outFile.delete() }
+                        return@runCatching null
+                    }
+                    offset += chunkRead
+                    if (gotFull200 || chunkRead <= 0L) break
+                    if (knownTotal > 0L && offset >= knownTotal) break
+                    if (knownTotal <= 0L && chunkRead < chunkBytes) break
                 }
-                if (totalRead < 32_768L) {
-                    onLog?.invoke("   ↪ File [${stream.tag}] quá nhỏ (${totalRead}B) -> bỏ qua")
-                    runCatching { outFile.delete() }
-                    return@use null
-                }
-                outFile
             }
+            if (offset < 32_768L) {
+                onLog?.invoke("   ↪ File [${stream.tag}] quá nhỏ (${offset}B) -> bỏ qua")
+                runCatching { outFile.delete() }
+                return@runCatching null
+            }
+            outFile
         }.getOrNull()
     }
 
@@ -572,10 +632,11 @@ object HiddenMusicPlayer {
         track: TrackItem,
         stream: ResolvedStream,
         gen: Int,
-        onLog: ((String) -> Unit)?
+        onLog: ((String) -> Unit)?,
+        preDownloadedFile: File? = null,
+        skipAutoDownload: Boolean = false
     ) {
-        // Ưu tiên tải 1 mạch vào cacheDir cho bài <=16MB -> MediaPlayer chuẩn bị <0.1s, ZERO lỗi (1/-2147483648) do IOS-m4a seek 403!
-        val cachedFile = downloadTrackToCache(ctx, stream, gen, onLog)
+        val cachedFile = preDownloadedFile ?: if (skipAutoDownload) null else downloadTrackToCache(ctx, stream, gen, onLog)
         if (gen != requestGen.get()) {
             runCatching { cachedFile?.delete() }
             return
@@ -936,7 +997,7 @@ object HiddenMusicPlayer {
                             val mime = f.optString("mimeType").lowercase(Locale.ROOT)
                             val u = f.optString("url").trim()
                             if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
-                                results.add(ResolvedStream(u, ua, "https://www.youtube.com/", "$cName-m4a"))
+                                results.add(ResolvedStream(u, ua, "", "$cName-m4a"))
                                 break
                             }
                         }

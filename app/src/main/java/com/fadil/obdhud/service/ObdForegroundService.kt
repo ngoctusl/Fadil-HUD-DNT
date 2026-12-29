@@ -1039,6 +1039,14 @@ class ObdForegroundService : Service() {
         }
     }
 
+    fun bringOverlayToFrontForVietmap() {
+        mainHandler.post {
+            if (::overlayController.isInitialized && overlayController.isShowing && prefs.overlayOnTopOfVietmapEnabled) {
+                overlayController.bringToFront()
+            }
+        }
+    }
+
     fun setOverlayVisible(visible: Boolean): Boolean {
         return if (visible) overlayController.show() else {
             overlayController.hide()

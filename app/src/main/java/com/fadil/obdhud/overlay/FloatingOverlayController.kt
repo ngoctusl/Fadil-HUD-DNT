@@ -174,7 +174,8 @@ class FloatingOverlayController(
         val isA11yLayer = targetWindowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         if (!isA11yLayer && !Settings.canDrawOverlays(context)) return false
 
-        val view = LayoutInflater.from(context).inflate(R.layout.overlay_obd_hud, null)
+        val inflateCtx: Context = if (isA11yLayer) (OxproAccessibilityService.instance ?: context) else context
+        val view = LayoutInflater.from(inflateCtx).inflate(R.layout.overlay_obd_hud, null)
         expandedContainer = view.findViewById(R.id.overlayExpandedContainer)
         collapsedContainer = view.findViewById(R.id.overlayCollapsedContainer)
         collapsedBubble = view.findViewById(R.id.overlayCollapsedBubble)
@@ -225,7 +226,7 @@ class FloatingOverlayController(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -420,10 +421,22 @@ class FloatingOverlayController(
         if (rootView != null) applyStyleAndRender()
     }
 
+    fun isUsingAccessibilityLayer(): Boolean =
+        activeWindowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+
+    fun bringToFront(): Boolean {
+        if (rootView == null) return false
+        return reattachPreserveState()
+    }
+
     fun reattachIfWindowLayerChanged(): Boolean {
         if (rootView == null) return false
         val (desiredWm, desiredType) = resolveDesiredWindowTarget()
         if (desiredType == activeWindowType && desiredWm === activeWindowManager) return false
+        return reattachPreserveState()
+    }
+
+    private fun reattachPreserveState(): Boolean {
         val savedCollapsed = isCollapsed
         val savedManualExpanded = userManuallyExpanded
         val savedMicState = currentMicState

@@ -72,6 +72,8 @@ class OxproAccessibilityService : AccessibilityService() {
 
     private var lastSwcPttTriggerMs = 0L
     private var lastKikiInterceptMs = 0L
+    private var lastVietmapRaiseMs = 0L
+    private var lastForegroundWasVietmap = false
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -153,6 +155,19 @@ class OxproAccessibilityService : AccessibilityService() {
                         }
                     }, 180L)
                     return
+                }
+            }
+
+            // Tự động đẩy HUD lên trên cùng khi VietMap Live vừa mở hoặc vừa thu gọn thành bong bóng nổi
+            val isVietmapPkg = lowPkg.contains("vietmap")
+            val isSelfPkg = lowPkg == packageName.lowercase(Locale.ROOT)
+            if (!isSelfPkg && (isVietmapPkg || lastForegroundWasVietmap)) {
+                lastForegroundWasVietmap = isVietmapPkg
+                if (ObdForegroundService.isRunning && prefs.overlayOnTopOfVietmapEnabled && now - lastVietmapRaiseMs >= 1_500L) {
+                    lastVietmapRaiseMs = now
+                    mainHandler.postDelayed({
+                        ObdForegroundService.activeInstance?.bringOverlayToFrontForVietmap()
+                    }, 450L)
                 }
             }
         }
