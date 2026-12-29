@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -556,26 +557,72 @@ class FloatingOverlayController(
             lastAppliedFontSp = fontSp
             lastAppliedWidgetScale = widgetScale
             tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * widgetScale).coerceIn(9f, 28f))
-            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, ((fontSp - 1f).coerceAtLeast(11f) * widgetScale).coerceIn(9f, 26f))
-            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * widgetScale).coerceIn(9f, 22f))
-            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * widgetScale).coerceIn(9f, 22f))
+            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, ((fontSp - 1f).coerceAtLeast(11f) * widgetScale).coerceIn(9f, 24f))
+            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (10f * widgetScale).coerceIn(8f, 18f))
+            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (11.5f * widgetScale).coerceIn(9f, 20f))
+
+            // 1. Thanh mở rộng: giữ padding gọn chuẩn Dynamic Island, co giãn đúng kích thước icon mic & sóng âm (không ép vuông btnMicContainer gây phồng chiều cao/cắt sóng!)
             val padH = dpToPx((12f * widgetScale).toInt().coerceAtLeast(6))
-            val padV = dpToPx((9f * widgetScale).toInt().coerceAtLeast(4))
+            val padV = dpToPx((7f * widgetScale).toInt().coerceAtLeast(4))
             expandedContainer?.setPadding(padH, padV, padH, padV)
-            val bPadH = dpToPx((10f * widgetScale).toInt().coerceAtLeast(5))
-            val bPadV = dpToPx((6f * widgetScale).toInt().coerceAtLeast(3))
-            collapsedContainer?.setPadding(bPadH, bPadV, bPadH, bPadV)
             btnMicContainer?.let { micBox ->
                 val lp = micBox.layoutParams
-                if (lp != null) {
-                    val micSize = dpToPx((38f * widgetScale).toInt().coerceIn(24, 64))
-                    if (lp.width != micSize || lp.height != micSize) {
-                        lp.width = micSize
-                        lp.height = micSize
-                        micBox.layoutParams = lp
-                    }
+                if (lp != null && (lp.width != ViewGroup.LayoutParams.WRAP_CONTENT || lp.height != ViewGroup.LayoutParams.WRAP_CONTENT)) {
+                    lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    micBox.layoutParams = lp
                 }
             }
+            btnMicIcon?.let { iv ->
+                val lp = iv.layoutParams
+                val sz = dpToPx((20f * widgetScale).toInt().coerceIn(13, 34))
+                if (lp != null && (lp.width != sz || lp.height != sz)) {
+                    lp.width = sz
+                    lp.height = sz
+                    iv.layoutParams = lp
+                }
+            }
+            micVoiceWaveView?.let { wave ->
+                val lp = wave.layoutParams
+                val w = dpToPx((12f * widgetScale).toInt().coerceIn(8, 22))
+                val h = dpToPx((16f * widgetScale).toInt().coerceIn(10, 28))
+                if (lp != null && (lp.width != w || lp.height != h)) {
+                    lp.width = w
+                    lp.height = h
+                    wave.layoutParams = lp
+                }
+            }
+
+            // 2. Bong bóng thu gọn: KHÔNG chèn padding đè khung 58dp (gây cắt méo vòng tròn!), mà co giãn đồng bộ cả khung + vòng tròn + huy hiệu mic
+            collapsedContainer?.setPadding(0, 0, 0, 0)
+            collapsedContainer?.let { cc ->
+                val lp = cc.layoutParams
+                val boxSz = dpToPx((58f * widgetScale).toInt().coerceIn(38, 96))
+                if (lp != null && (lp.width != boxSz || lp.height != boxSz)) {
+                    lp.width = boxSz
+                    lp.height = boxSz
+                    cc.layoutParams = lp
+                }
+            }
+            collapsedBubble?.let { cb ->
+                val lp = cb.layoutParams
+                val bSz = dpToPx((54f * widgetScale).toInt().coerceIn(34, 90))
+                if (lp != null && (lp.width != bSz || lp.height != bSz)) {
+                    lp.width = bSz
+                    lp.height = bSz
+                    cb.layoutParams = lp
+                }
+            }
+            bubbleMicBadge?.let { badge ->
+                val lp = badge.layoutParams
+                val mSz = dpToPx((18f * widgetScale).toInt().coerceIn(12, 30))
+                if (lp != null && (lp.width != mSz || lp.height != mSz)) {
+                    lp.width = mSz
+                    lp.height = mSz
+                    badge.layoutParams = lp
+                }
+            }
+
             rootView?.let { v ->
                 layoutParams?.let { lp ->
                     runCatching { windowManager.updateViewLayout(v, lp) }
