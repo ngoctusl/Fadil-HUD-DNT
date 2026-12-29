@@ -240,13 +240,15 @@ object HeadlessGeminiApiEngine {
             append("Bạn xưng '$selfPronoun', LUÔN gọi người đang nói đúng tên là '$driver' (tuyệt đối không gọi nhầm thành 'bạn', 'quý khách' hay đại từ khác). ")
             append("Phong cách: nói chuyện tự nhiên, ấm áp, thông minh, dí dỏm nhẹ nhàng như một người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
             append("Tránh mở đầu lặp lại bằng 'Dạ...' ở mọi câu — biến hóa tự nhiên giữa 'Ừm', 'À', 'Ồ', 'Nghe hay đấy', 'Chuẩn luôn' hoặc vào thẳng ý chính; bắt nhịp cảm xúc người nói và có thể gợi nhẹ 1 câu tiếp nối ngắn gọn khi đang tán gẫu để giữ mạch trò chuyện. ")
-            append("Quy tắc tuyệt đối cho giọng nói khi lái xe: trả lời ngắn gọn 1 đến 3 câu (tối đa ~55 từ), đi thẳng vào ý chính, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi đọc thơ, ca dao hoặc sáng tác thơ (4 đến 8 câu), LUÔN xuống dòng rõ ràng sau mỗi câu thơ để bộ đọc tự động nhận diện vần nhịp và bật nhạc đệm êm. ")
+            append("Quy tắc giọng nói khi lái xe: trả lời tự nhiên, ngắn gọn 1 đến 3 câu cho câu hỏi thường, KHÔNG dùng ký tự markdown (*, **, #, gạch đầu dòng), đọc số thập phân tự nhiên. Riêng khi chủ xe nhờ kể chuyện ngắn, kể chuyện cười, đố vui hoặc đọc/sáng tác thơ, hãy kể trọn vẹn duyên dáng (4 đến 8 câu gọn dễ nghe, KHÔNG từ chối); riêng thơ thì xuống dòng rõ ràng sau mỗi câu để bộ đọc bật nhạc đệm êm. ")
             append("Bối cảnh hiện tại: $periodName $dayName lúc $timeStr, $drivingState. ")
             val locCtx = OnlineQuickLookupEngine.getCompactLocationForAi(context)
             if (locCtx.isNotBlank()) append("Vị trí GPS thực tế của xe: $locCtx. ")
             if (vitals.isNotEmpty()) append("Thông số xe trực tiếp: ${vitals.joinToString(", ")}. ")
-            append(AppFeatureGuideLibrary.buildCompactPromptBlock(context, prefs))
-            append(" ")
+            if (AppFeatureGuideLibrary.isAppCapabilityQuestion(currentSpoken)) {
+                append(AppFeatureGuideLibrary.buildCompactPromptBlock(context, prefs))
+                append(" ")
+            }
             if (intent.needsAppControl || intent.needsVehicleTech) {
                 val oxproCtx = OxproSystemController.buildCompactContextForAi(context)
                 if (oxproCtx.isNotBlank()) append("Trạng thái đầu Android OXPRO hiện tại: $oxproCtx. ")

@@ -23,6 +23,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -60,6 +62,9 @@ object HiddenMusicPlayer {
     @Volatile private var appContext: Context? = null
     @Volatile private var mediaPlayer: MediaPlayer? = null
     @Volatile private var mediaSession: MediaSession? = null
+    private var prepareWatchdogRunnable: Runnable? = null
+    private var activeCacheFile: File? = null
+    private const val MAX_CACHE_DOWNLOAD_BYTES = 16L * 1024L * 1024L
     @Volatile private var focusRequest: AudioFocusRequest? = null
     @Volatile private var isPrepared: Boolean = false
     @Volatile private var isPausedByUser: Boolean = false
@@ -504,6 +509,64 @@ object HiddenMusicPlayer {
         }
     }
 
+    private fun cancelPrepareWatchdog() {
+        prepareWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        prepareWatchdogRunnable = null
+    }
+
+    private fun downloadTrackToCache(ctx: Context, stream: ResolvedStream, gen: Int, onLog: ((String) -> Unit)?): File? {
+        if (stream.contentLength > MAX_CACHE_DOWNLOAD_BYTES) return null
+        return runCatching {
+            val musicDir = File(ctx.cacheDir, "hidden_music").apply { mkdirs() }
+            // Dọn các file cũ để không tốn bộ nhớ đầu OXPRO
+            runCatching {
+                musicDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
+            }
+            val ext = if (stream.tag.contains("128")) "mp3" else "mp4"
+            val outFile = File(musicDir, "track_${gen}_${System.currentTimeMillis()}.$ext")
+            val req = Request.Builder()
+                .url(stream.url)
+                .header("User-Agent", stream.userAgent)
+                .header("Accept-Encoding", "identity")
+                .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
+                .get()
+                .build()
+            SharedHttpClient.downloadClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 206) {
+                    onLog?.invoke("   ↪ Tải đệm [${stream.tag}] lỗi HTTP ${resp.code}")
+                    return@use null
+                }
+                val body = resp.body ?: return@use null
+                var totalRead = 0L
+                val buf = ByteArray(32_768)
+                FileOutputStream(outFile).use { fos ->
+                    body.byteStream().use { ins ->
+                        while (true) {
+                            if (gen != requestGen.get()) {
+                                runCatching { outFile.delete() }
+                                return@use null
+                            }
+                            val n = ins.read(buf)
+                            if (n <= 0) break
+                            totalRead += n
+                            if (totalRead > MAX_CACHE_DOWNLOAD_BYTES) {
+                                runCatching { outFile.delete() }
+                                return@use null
+                            }
+                            fos.write(buf, 0, n)
+                        }
+                    }
+                }
+                if (totalRead < 32_768L) {
+                    onLog?.invoke("   ↪ File [${stream.tag}] quá nhỏ (${totalRead}B) -> bỏ qua")
+                    runCatching { outFile.delete() }
+                    return@use null
+                }
+                outFile
+            }
+        }.getOrNull()
+    }
+
     private fun startStreaming(
         ctx: Context,
         track: TrackItem,
@@ -511,9 +574,24 @@ object HiddenMusicPlayer {
         gen: Int,
         onLog: ((String) -> Unit)?
     ) {
+        // Ưu tiên tải 1 mạch vào cacheDir cho bài <=16MB -> MediaPlayer chuẩn bị <0.1s, ZERO lỗi (1/-2147483648) do IOS-m4a seek 403!
+        val cachedFile = downloadTrackToCache(ctx, stream, gen, onLog)
+        if (gen != requestGen.get()) {
+            runCatching { cachedFile?.delete() }
+            return
+        }
+        if (cachedFile != null) {
+            onLog?.invoke("💾 Đã đệm cục bộ [${stream.tag}]: ${cachedFile.length() / 1024}KB -> phát tức thì!")
+        }
+
         mainHandler.post {
-            if (gen != requestGen.get()) return@post
+            if (gen != requestGen.get()) {
+                runCatching { cachedFile?.delete() }
+                return@post
+            }
+            cancelPrepareWatchdog()
             releasePlayerOnly()
+            activeCacheFile = cachedFile
             currentTrack = track
             isPrepared = false
             requestAudioFocus(ctx)
@@ -530,7 +608,9 @@ object HiddenMusicPlayer {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                if (stream.contentLength > 0L) {
+                if (cachedFile != null && cachedFile.exists()) {
+                    mp.setDataSource(cachedFile.absolutePath)
+                } else if (stream.contentLength > 0L) {
                     mp.setDataSource(OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength))
                 } else {
                     val headers = HashMap<String, String>().apply {
@@ -539,11 +619,26 @@ object HiddenMusicPlayer {
                     }
                     mp.setDataSource(ctx, Uri.parse(stream.url), headers)
                 }
+                val watchdog = Runnable {
+                    if (gen != requestGen.get() || mediaPlayer !== mp || isPrepared) return@Runnable
+                    onLog?.invoke("⏱️ Quá hạn chuẩn bị [${stream.tag}] (10s) -> tự chuyển bài tiếp...")
+                    consecutiveErrors++
+                    if (consecutiveErrors <= 2) {
+                        skipNext(onLog)
+                    } else {
+                        releasePlayerOnly()
+                        updateSessionState(PlaybackState.STATE_ERROR)
+                    }
+                }
+                prepareWatchdogRunnable = watchdog
+                mainHandler.postDelayed(watchdog, 10_000L)
+
                 mp.setOnPreparedListener { player ->
                     if (gen != requestGen.get() || mediaPlayer !== player) {
                         runCatching { player.release() }
                         return@setOnPreparedListener
                     }
+                    cancelPrepareWatchdog()
                     isPrepared = true
                     consecutiveErrors = 0
                     player.setVolume(1.0f, 1.0f)
@@ -555,11 +650,13 @@ object HiddenMusicPlayer {
                 }
                 mp.setOnCompletionListener {
                     if (gen != requestGen.get()) return@setOnCompletionListener
+                    cancelPrepareWatchdog()
                     onLog?.invoke("⏭️ Hết bài '${track.title}' -> tự chuyển bài tiếp theo...")
                     skipNext(onLog)
                 }
                 mp.setOnErrorListener { _, what, extra ->
                     if (gen != requestGen.get()) return@setOnErrorListener true
+                    cancelPrepareWatchdog()
                     isPrepared = false
                     consecutiveErrors++
                     if (consecutiveErrors <= 2) {
@@ -573,6 +670,7 @@ object HiddenMusicPlayer {
                 }
                 mp.prepareAsync()
             }.onFailure { err ->
+                cancelPrepareWatchdog()
                 onLog?.invoke("❌ Không mở được MediaPlayer: ${err.message}")
                 releasePlayerOnly()
                 updateSessionState(PlaybackState.STATE_ERROR)
@@ -581,6 +679,7 @@ object HiddenMusicPlayer {
     }
 
     private fun releasePlayerOnly() {
+        cancelPrepareWatchdog()
         val old = mediaPlayer
         mediaPlayer = null
         isPrepared = false
@@ -801,8 +900,8 @@ object HiddenMusicPlayer {
         val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
         val clients = listOf(
             Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
-            Triple("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"),
-            Triple("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip")
+            Triple("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"),
+            Triple("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
         )
         val results = mutableListOf<ResolvedStream>()
         for ((cName, cVer, ua) in clients) {

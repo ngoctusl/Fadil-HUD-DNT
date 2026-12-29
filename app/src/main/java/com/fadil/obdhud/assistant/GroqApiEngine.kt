@@ -337,7 +337,7 @@ object GroqApiEngine {
             carParts.add(String.format(Locale.US, "Chuyến %.1fkm (%d phút)", tripStats.distanceKm, tripStats.durationSec / 60))
         }
         if (intent.needsAppControl) {
-            carParts.add(AppFeatureGuideLibrary.buildCompactPromptBlock(context, prefs))
+            if (AppFeatureGuideLibrary.isAppCapabilityQuestion(userSpoken)) carParts.add(AppFeatureGuideLibrary.buildCompactPromptBlock(context, prefs))
             val oxproCtx = runCatching { OxproSystemController.buildCompactContextForAi(context) }.getOrDefault("")
             if (oxproCtx.isNotBlank()) carParts.add("Đầu OXPRO: $oxproCtx")
             runCatching {
@@ -392,7 +392,7 @@ object GroqApiEngine {
 
         return "Bạn là trợ lý giọng nói tiếng Việt trên ô tô ${activeCar.name} (đầu OXPRO X360). " +
             carSpecLine +
-            "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu dễ nghe khi lái xe, KHÔNG markdown, KHÔNG emoji, KHÔNG <think>. " +
+            "Tự xưng '$self', gọi người đang hỏi là '$driver'. Trả lời tiếng Việt tự nhiên, ấm áp, ngắn gọn 1-3 câu cho câu hỏi thường (riêng khi được nhờ kể chuyện ngắn, kể chuyện cười, đọc thơ hay đố vui thì kể trọn vẹn 4-7 câu thật duyên dáng, KHÔNG từ chối), KHÔNG markdown, KHÔNG emoji, KHÔNG <think>. " +
             (if (prefs.simpleBeginnerModeEnabled) "Chủ xe không rành kỹ thuật: dùng từ đời thường, tránh thuật ngữ OBD2/ECT/STFT trừ khi được hỏi kỹ. " else "") +
             "Dữ liệu hiện tại: ${carParts.joinToString(", ")}. " +
             "QUY TẮC BẮT BUỘC: KHÔNG BAO GIỜ hỏi ngược lại chủ xe hoặc nói 'chưa có vị trí / chưa biết thông số' với dữ liệu hệ thống đã có. Khi cần tìm địa điểm gần nhất hay dẫn đường (kể cả ASR nghe nhầm như 'cái xăng' = 'cây xăng'), KHÔNG từ chối — báo đang mở bản đồ ngay và gắn [CMD:VIETMAP:địa điểm] hoặc [CMD:MAP:địa điểm]. " +

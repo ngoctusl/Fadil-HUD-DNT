@@ -155,9 +155,20 @@ object AppFeatureGuideLibrary {
         return null
     }
 
+    private val capabilityTopicKeywords = listOf(
+        "chuc nang", "tinh nang", "lam duoc gi", "cai dat", "tro nang", "accessibility",
+        "quang cao", "skip ad", "bo qua", "zing", "mp3", "led", "equalizer", "cuc quang",
+        "song lua", "vo lang", "hud", "widget", "obd", "cap nhat", "phien ban", "yen tinh",
+        "chia doi", "dong han", "force stop", "cam 360", "cam360"
+    )
+
+    fun isAppCapabilityQuestion(rawSpoken: String): Boolean {
+        val norm = CarAppLauncher.foldVietnamese(rawSpoken.lowercase(java.util.Locale("vi", "VN")))
+        return capabilityTopicKeywords.any { norm.contains(it) }
+    }
+
     /**
-     * Bản tóm tắt nhỏ gọn luôn đính kèm vào System Prompt của Gemini / Groq
-     * kèm trạng thái bật/tắt THỰC TẾ trên máy hiện tại.
+     * Bản tóm tắt nhỏ gọn chỉ đính kèm vào System Prompt khi người dùng hỏi liên quan tới tính năng/cài đặt app.
      */
     fun buildCompactPromptBlock(context: Context, prefs: PrefsManager): String {
         val accState = if (OxproAccessibilityService.isConnected) "ĐÃ BẬT" else "CHƯA BẬT"
@@ -169,14 +180,13 @@ object AppFeatureGuideLibrary {
         val ledState = if (prefs.edgeLedEnabled) "BẬT" else "TẮT"
         val pttState = if (prefs.steeringWheelPttOnlyEnabled) "Chỉ nút vô-lăng" else "Rảnh tay + Vô-lăng"
 
-        return "THƯ VIỆN CHỨC NĂNG THẬT CỦA APP Fadil-HUD-DNT v${BuildConfig.VERSION_NAME} (TUYỆT ĐỐI KHÔNG NÓI 'em không có chức năng' cho các mục dưới đây): " +
-            "1) Tự động bỏ qua quảng cáo YouTube: CÓ (quét View ID & chữ Bỏ qua/Skip ad qua OxproAccessibilityService) — trạng thái: $skipState. " +
-            "2) Trợ năng OXPRO ($accState): đóng hẳn ứng dụng (Force Stop), chia đôi màn hình, Home/Back/Đa nhiệm, bấm nút trên màn hình bằng giọng nói, tự đóng hộp thoại treo ANR. " +
-            "3) Phát nhạc nền ẩn kiểu Kiki (Zing MP3 + YouTube fallback): CÓ, không tự tắt khi Vietmap Live đọc dẫn đường. " +
-            "4) Nút mic vô-lăng ($pttState): chống kích đúp 1,2s, bấm lại sẽ nghe lại từ đầu không tắt mic, học mã phím cứng trong Feature Lab. " +
-            "5) HUD nổi & LED 4 cạnh ($ledState): 6 hiệu ứng (RGB, Equalizer 96 cột tối ưu Shader, Sóng lụa 7 màu, Cực quang Maybach, Tia sao chổi, Vòng tua máy), chỉnh độ sáng riêng từng hiệu ứng tới 300%, xem trước trực tiếp trong Cài đặt (thoát không lưu tự hoàn tác). " +
-            "6) OBD2 & Nhắc nhở: cảnh báo quá nhiệt, ắc quy, quá tốc độ, vòng tua, nhắc bật đèn, đếm ngược đăng kiểm/bảo hiểm, lịch thay dầu máy/CVT, tự hồi sinh Google TTS khi lag/Cam 360. " +
-            "7) Chống quên, bấm giờ gửi xe, tìm cây xăng/gara, gửi vị trí SMS người thân, chế độ yên tĩnh 60 phút ('bé đang ngủ'), tự cập nhật app trong Cài đặt. " +
-            "Khi người dùng hỏi cách bật/dùng một tính năng trên, hãy trả lời đúng theo trạng thái thực tế và hướng dẫn ngắn gọn đúng mục Cài đặt."
+        return "Thông tin tính năng có sẵn trên Fadil-HUD-DNT v${BuildConfig.VERSION_NAME}: " +
+            "Bỏ qua quảng cáo YouTube tự động ($skipState); " +
+            "Trợ năng OXPRO ($accState: đóng hẳn app, chia đôi màn hình, Home/Back/Đa nhiệm, bấm nút trên màn hình); " +
+            "Phát nhạc nền ẩn Zing MP3/Audio-Only kiểu Kiki; " +
+            "Nút mic vô-lăng ($pttState, bấm lại nghe lại từ đầu không tắt); " +
+            "HUD nổi & 6 hiệu ứng LED 4 cạnh ($ledState, chỉnh độ sáng riêng tới 300%, xem trước trực tiếp trong Cài đặt); " +
+            "OBD2 & nhắc bảo dưỡng/đăng kiểm, chế độ yên tĩnh 60 phút, tự cập nhật app. " +
+            "Ngoài điều khiển xe, bạn vẫn thoải mái trò chuyện, kể chuyện ngắn/cười, làm thơ, đố vui và giải đáp mọi kiến thức."
     }
 }
