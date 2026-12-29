@@ -274,7 +274,7 @@ object LocalVoiceCommandRouter {
                         val combinedReply = handledResults.mapIndexedNotNull { idx, r ->
                             val clean = r.spokenReply.trim()
                             if (clean.isBlank()) null
-                            else if (idx > 0) clean.replaceFirst(Regex("(?i)^(?:dạ\s+)?(?:vâng\s+)?"), "")
+                            else if (idx > 0) clean.replaceFirst(Regex("""(?i)^(?:dạ\s+)?(?:vâng\s+)?"""), "")
                             else clean
                         }.joinToString(" ")
                         return CommandResult(
@@ -4025,30 +4025,7 @@ object LocalVoiceCommandRouter {
     }
 
     private fun openYouTube(context: Context, query: String): Boolean {
-        val candidates = listOf(
-            "app.revanced.android.youtube",
-            "app.rvx.android.youtube",
-            "com.google.android.youtube",
-            "com.vanced.android.youtube",
-            "com.vanced.android.apps.youtube",
-            "com.liskovsoft.smarttubetv.beta",
-            "com.liskovsoft.smarttubetv.stable",
-            "com.teamsmart.videomanager.tv",
-            "com.google.android.youtube.tv",
-            "free.tube.premium.advanced.tuber",
-            "org.schabi.newpipe"
-        )
-        val installedPkg = candidates.firstOrNull { isPackageInstalled(context, it) }
-            ?: runCatching {
-                val pm = context.packageManager
-                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                pm.queryIntentActivities(intent, 0)
-                    .mapNotNull { it.activityInfo?.packageName }
-                    .firstOrNull { p ->
-                        val pl = p.lowercase(Locale.ROOT)
-                        (pl.contains("youtube") && !pl.contains("music")) || pl.contains("revanced") || pl.contains("smarttube")
-                    }
-            }.getOrNull()
+        val installedPkg = CarAppLauncher.resolvePreferredYouTubePackage(context)
 
         if (query.isNotBlank()) {
             // Tìm nhanh videoId đầu tiên ở luồng nền rồi mở thẳng link watch?v=... để TỰ PHÁT NGAY như Kiki

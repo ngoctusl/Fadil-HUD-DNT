@@ -30,6 +30,7 @@ import android.widget.EditText
 import android.widget.Switch
 import android.widget.TextView
 import com.fadil.obdhud.R
+import com.fadil.obdhud.assistant.CarAppLauncher
 import com.fadil.obdhud.data.ConnectionMode
 import com.fadil.obdhud.data.CustomPidConfig
 import com.fadil.obdhud.data.DateReminderHelper
@@ -504,6 +505,16 @@ class SettingsActivity : AppCompatActivity() {
         binding.swIdlingAlert.isChecked = prefs.idlingAlertEnabled
         binding.etIdlingMin.setText(prefs.idlingAlertMinutes.toString())
         binding.swAutoSkipYtAds.isChecked = prefs.autoSkipYouTubeAdsEnabled
+        val ytModes = listOf("AUTO", "SMARTTUBE", "REVANCED", "YOUTUBE", "NEWPIPE")
+        val ytLabels = listOf(
+            "🔄 Tự động (ReVanced → YouTube → SmartTube)",
+            "📺 SmartTube (Không quảng cáo)" + if (CarAppLauncher.isYouTubeModeInstalled(this, "SMARTTUBE")) " ✓" else "",
+            "⚡ YouTube ReVanced / RVX" + if (CarAppLauncher.isYouTubeModeInstalled(this, "REVANCED")) " ✓" else "",
+            "▶️ YouTube gốc (Google)" + if (CarAppLauncher.isYouTubeModeInstalled(this, "YOUTUBE")) " ✓" else "",
+            "🎵 NewPipe / Pure Tuber" + if (CarAppLauncher.isYouTubeModeInstalled(this, "NEWPIPE")) " ✓" else ""
+        )
+        binding.spPreferredYouTubeApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ytLabels)
+        binding.spPreferredYouTubeApp.setSelection(ytModes.indexOf(prefs.preferredYouTubeApp.uppercase()).coerceAtLeast(0))
         binding.swOverspeedAlert.isChecked = prefs.overspeedAlertEnabled
         binding.etOverspeedLimit.setText(prefs.overspeedLimitKmh.toString())
         binding.swHeadlightReminder.isChecked = prefs.headlightReminderEnabled
@@ -1387,6 +1398,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.idlingAlertEnabled = binding.swIdlingAlert.isChecked
         prefs.idlingAlertMinutes = binding.etIdlingMin.text.toString().toIntOrNull() ?: 5
         prefs.autoSkipYouTubeAdsEnabled = binding.swAutoSkipYtAds.isChecked
+        val ytModesSave = listOf("AUTO", "SMARTTUBE", "REVANCED", "YOUTUBE", "NEWPIPE")
+        prefs.preferredYouTubeApp = ytModesSave.getOrElse(binding.spPreferredYouTubeApp.selectedItemPosition) { "AUTO" }
         prefs.overspeedAlertEnabled = binding.swOverspeedAlert.isChecked
         prefs.overspeedLimitKmh = (binding.etOverspeedLimit.text.toString().toIntOrNull() ?: 80).coerceIn(30, 140)
         prefs.headlightReminderEnabled = binding.swHeadlightReminder.isChecked

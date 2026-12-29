@@ -353,6 +353,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_SKIP_YT_ADS, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_SKIP_YT_ADS, value).apply()
 
+    // Ứng dụng YouTube mặc định: AUTO | SMARTTUBE | REVANCED | YOUTUBE | NEWPIPE
+    var preferredYouTubeApp: String
+        get() = prefs.getString(KEY_PREFERRED_YOUTUBE_APP, "AUTO") ?: "AUTO"
+        set(value) = prefs.edit().putString(KEY_PREFERRED_YOUTUBE_APP, value.trim().uppercase().ifBlank { "AUTO" }).apply()
+
     /** Cảnh báo giọng nói khi vượt tốc độ cài đặt (hoạt động cả GPS lẫn OBD2). */
     var overspeedAlertEnabled: Boolean
         get() = prefs.getBoolean(KEY_OVERSPEED_ALERT_ENABLED, true)
@@ -1036,6 +1041,7 @@ class PrefsManager(context: Context) {
         private const val KEY_STARTUP_GREETING_DELAY_SEC = "startup_greeting_delay_sec"
         private const val KEY_MIC_SENSITIVITY_PCT = "mic_sensitivity_pct"
         private const val KEY_AUTO_SKIP_YT_ADS = "auto_skip_yt_ads"
+        private const val KEY_PREFERRED_YOUTUBE_APP = "preferred_youtube_app"
         private const val KEY_OVERSPEED_ALERT_ENABLED = "overspeed_alert_enabled"
         private const val KEY_OVERSPEED_LIMIT_KMH = "overspeed_limit_kmh"
         private const val KEY_HEADLIGHT_REMINDER = "headlight_reminder"

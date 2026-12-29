@@ -152,11 +152,24 @@ object CarAppLauncher {
         listOf("vietmap", "vietmap live", "viet map") to listOf("vn.vietmap.live", "vn.vietmap.s2", "vn.vietmap.s1"),
         listOf("zing mp3", "zing", "dinh mp3", "rinh mp3", "zinh mp3") to listOf("com.zing.mp3", "com.vng.zingmp3", "vn.zing.mp3"),
         listOf("spotify") to listOf("com.spotify.music"),
+        listOf("smarttube", "smart tube") to listOf(
+            "com.liskovsoft.smarttubetv.beta",
+            "com.liskovsoft.smarttubetv.stable",
+            "com.teamsmart.videomanager.tv"
+        ),
+        listOf("revanced", "youtube revanced", "rvx", "vanced") to listOf(
+            "app.revanced.android.youtube",
+            "app.rvx.android.youtube",
+            "com.vanced.android.youtube",
+            "com.vanced.android.apps.youtube"
+        ),
         listOf("youtube", "du tup") to listOf(
             "app.revanced.android.youtube",
+            "app.rvx.android.youtube",
             "com.vanced.android.youtube",
             "com.google.android.youtube",
             "com.liskovsoft.smarttubetv.beta",
+            "com.liskovsoft.smarttubetv.stable",
             "com.teamsmart.videomanager.tv"
         ),
         listOf("ch play", "cua hang play", "play store") to listOf("com.android.vending"),
@@ -170,6 +183,82 @@ object CarAppLauncher {
         listOf("vneid", "dinh danh dien tu") to listOf("com.vnid"),
         listOf("epass", "vetc", "thu phi khong dung") to listOf("com.viettel.etc.epass", "com.vetc.customer")
     )
+
+    private val YT_SMARTTUBE_PACKAGES = listOf(
+        "com.liskovsoft.smarttubetv.beta",
+        "com.liskovsoft.smarttubetv.stable",
+        "com.teamsmart.videomanager.tv"
+    )
+    private val YT_REVANCED_PACKAGES = listOf(
+        "app.revanced.android.youtube",
+        "app.rvx.android.youtube",
+        "com.vanced.android.youtube",
+        "com.vanced.android.apps.youtube"
+    )
+    private val YT_OFFICIAL_PACKAGES = listOf(
+        "com.google.android.youtube",
+        "com.google.android.youtube.tv"
+    )
+    private val YT_NEWPIPE_PACKAGES = listOf(
+        "org.schabi.newpipe",
+        "free.tube.premium.advanced.tuber"
+    )
+
+    private fun isPkgInstalled(context: Context, pkg: String): Boolean {
+        return runCatching {
+            context.packageManager.getPackageInfo(pkg, 0)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun isYouTubeModeInstalled(context: Context, modeKey: String): Boolean {
+        val list = when (modeKey.uppercase(Locale.ROOT)) {
+            "SMARTTUBE" -> YT_SMARTTUBE_PACKAGES
+            "REVANCED" -> YT_REVANCED_PACKAGES
+            "YOUTUBE" -> YT_OFFICIAL_PACKAGES
+            "NEWPIPE" -> YT_NEWPIPE_PACKAGES
+            else -> YT_REVANCED_PACKAGES + YT_OFFICIAL_PACKAGES + YT_SMARTTUBE_PACKAGES + YT_NEWPIPE_PACKAGES
+        }
+        if (list.any { isPkgInstalled(context, it) }) return true
+        val installed = listLauncherApps(context)
+        return when (modeKey.uppercase(Locale.ROOT)) {
+            "SMARTTUBE" -> installed.any { it.packageName.lowercase(Locale.ROOT).contains("smarttube") || it.labelNorm.contains("smarttube") }
+            "REVANCED" -> installed.any { val p = it.packageName.lowercase(Locale.ROOT); p.contains("revanced") || p.contains("rvx") || it.labelNorm.contains("revanced") }
+            "YOUTUBE" -> installed.any { it.packageName == "com.google.android.youtube" || it.packageName == "com.google.android.youtube.tv" }
+            "NEWPIPE" -> installed.any { val p = it.packageName.lowercase(Locale.ROOT); p.contains("newpipe") || p.contains("tuber") }
+            else -> false
+        }
+    }
+
+    fun resolvePreferredYouTubePackage(context: Context): String? {
+        val mode = PrefsManager(context).preferredYouTubeApp.uppercase(Locale.ROOT)
+        val primaryList = when (mode) {
+            "SMARTTUBE" -> YT_SMARTTUBE_PACKAGES
+            "REVANCED" -> YT_REVANCED_PACKAGES
+            "YOUTUBE" -> YT_OFFICIAL_PACKAGES
+            "NEWPIPE" -> YT_NEWPIPE_PACKAGES
+            else -> YT_REVANCED_PACKAGES + YT_OFFICIAL_PACKAGES + YT_SMARTTUBE_PACKAGES + YT_NEWPIPE_PACKAGES
+        }
+        primaryList.firstOrNull { isPkgInstalled(context, it) }?.let { return it }
+
+        // Tìm theo tên/package nếu là bản mod/fork khác package ID
+        val installed = listLauncherApps(context)
+        val forkMatch = when (mode) {
+            "SMARTTUBE" -> installed.firstOrNull { it.packageName.lowercase(Locale.ROOT).contains("smarttube") || it.labelNorm.contains("smarttube") }
+            "REVANCED" -> installed.firstOrNull { val p = it.packageName.lowercase(Locale.ROOT); p.contains("revanced") || p.contains("rvx") || it.labelNorm.contains("revanced") }
+            "NEWPIPE" -> installed.firstOrNull { val p = it.packageName.lowercase(Locale.ROOT); p.contains("newpipe") || p.contains("tuber") }
+            else -> null
+        }
+        if (forkMatch != null) return forkMatch.packageName
+
+        // Dự phòng: trả về bất kỳ app YouTube nào đang có trên máy
+        val allFallback = YT_REVANCED_PACKAGES + YT_OFFICIAL_PACKAGES + YT_SMARTTUBE_PACKAGES + YT_NEWPIPE_PACKAGES
+        allFallback.firstOrNull { isPkgInstalled(context, it) }?.let { return it }
+        return installed.firstOrNull { app ->
+            val pl = app.packageName.lowercase(Locale.ROOT)
+            (pl.contains("youtube") && !pl.contains("music")) || pl.contains("revanced") || pl.contains("smarttube")
+        }?.packageName
+    }
 
     @Volatile
     private var lastCamera360OpenMs: Long = 0L
@@ -349,6 +438,12 @@ object CarAppLauncher {
             }
             norm.contains("carplay") || norm.contains("zlink") || norm.contains("carlink") || norm.contains("android auto") -> {
                 return openCarPlay(context)
+            }
+            (norm == "youtube" || norm == "du tup" || norm == "iu tup") -> {
+                val ytPkg = resolvePreferredYouTubePackage(context)
+                if (ytPkg != null && launchPackage(context, ytPkg)) {
+                    return LaunchOutcome(true, "YouTube")
+                }
             }
         }
 
