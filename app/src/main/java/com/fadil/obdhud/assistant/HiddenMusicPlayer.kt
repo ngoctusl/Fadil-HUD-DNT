@@ -13,12 +13,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.KeyEvent
+import com.fadil.obdhud.alert.TtsAlertEngine
 import com.fadil.obdhud.data.SharedHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -27,10 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Trình phát nhạc chạy ngầm 100% kiểu Kiki Auto ngay trong Fadil-HUD-DNT:
  * - KHÔNG BAO GIỜ bật giao diện Zing MP3 hay trình duyệt đè lên Vietmap Live / HUD.
- * - Không bị lỗi app Zing MP3 trên đầu OXPRO tự đóng khi mở Activity.
- * - Bơm luồng audio qua OkHttp MediaDataSource (truyền đủ User-Agent/Referer + HTTP/2 + TLS mới),
- *   khắc phục dứt điểm lỗi MediaPlayer (1/-2147483648) của Stagefright trên đầu Android 10 OXPRO.
- * - Tích hợp chuẩn MediaSession (ăn phím vô lăng Next/Prev/Play/Pause) & AudioFocus (tự hạ nhạc khi TTS nói).
+ * - Dùng OkHttpStreamingMediaDataSource (giữ 1 kết nối HTTP tuần tự liên tục + tự nối lại 3 lần khi rớt 4G),
+ *   không spam nhiều Range request nhỏ (tránh bị CDN cắt giữa chừng sau ~15 giây!).
+ * - Giữ PARTIAL_WAKE_LOCK và bảo vệ AudioFocus trước Vietmap Live / TTS để nhạc hát hết bài và tự chuyển bài tiếp y hệt Kiki.
  */
 object HiddenMusicPlayer {
 
@@ -60,6 +63,7 @@ object HiddenMusicPlayer {
     @Volatile private var focusRequest: AudioFocusRequest? = null
     @Volatile private var isPrepared: Boolean = false
     @Volatile private var isPausedByUser: Boolean = false
+    @Volatile private var consecutiveErrors: Int = 0
 
     private val queueLock = Any()
     private val queue = mutableListOf<TrackItem>()
@@ -72,7 +76,13 @@ object HiddenMusicPlayer {
         val mp = mediaPlayer ?: return@OnAudioFocusChangeListener
         runCatching {
             when (change) {
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> mp.setVolume(0.30f, 0.30f)
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    mp.setVolume(0.30f, 0.30f)
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    // Trên đầu OXPRO, Vietmap Live hoặc TTS hay gửi LOSS_TRANSIENT ngắn -> hạ êm 25% thay vì ngắt hẳn nhạc!
+                    mp.setVolume(0.25f, 0.25f)
+                }
                 AudioManager.AUDIOFOCUS_GAIN -> {
                     mp.setVolume(1.0f, 1.0f)
                     if (isPrepared && !isPausedByUser && !mp.isPlaying) {
@@ -80,14 +90,11 @@ object HiddenMusicPlayer {
                         updateSessionState(PlaybackState.STATE_PLAYING)
                     }
                 }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                    if (isPrepared && mp.isPlaying) {
-                        mp.pause()
-                        updateSessionState(PlaybackState.STATE_PAUSED)
-                    }
-                }
                 AudioManager.AUDIOFOCUS_LOSS -> {
-                    if (isPrepared && mp.isPlaying) {
+                    // Nếu đang do chính TTS của app mình nói -> chỉ hạ nhạc chứ tuyệt đối KHÔNG tự tắt ngúm!
+                    if (TtsAlertEngine.isAnyTtsSpeaking) {
+                        mp.setVolume(0.30f, 0.30f)
+                    } else if (isPrepared && mp.isPlaying) {
                         mp.pause()
                         isPausedByUser = true
                         updateSessionState(PlaybackState.STATE_PAUSED)
@@ -98,67 +105,127 @@ object HiddenMusicPlayer {
     }
 
     /**
-     * MediaDataSource chạy trực tiếp qua OkHttp3 với bộ đệm đọc trước 256KB:
-     * Bypass hoàn toàn tầng HTTP/TLS cũ của Android Stagefright (vốn hay báo lỗi 1/-2147483648 trên đầu OXPRO).
+     * MediaDataSource chạy bằng 1 luồng OkHttp tuần tự liên tục (continuous HTTP stream)
+     * kèm tự động nối lại tối đa 3 lần khi rớt sóng 4G hoặc CDN đóng kết nối:
+     * - Không cắt nhỏ thành hàng chục Range request 256KB (vốn hay bị YouTube/Zing CDN chặn sau ~15s).
+     * - Vẫn hỗ trợ seek nhanh (khi MediaPlayer đọc header/moov atom ở đầu hoặc cuối file MP4).
      */
-    private class OkHttpRangeMediaDataSource(
+    private class OkHttpStreamingMediaDataSource(
         private val url: String,
         private val userAgent: String,
         private val referer: String,
         private val totalSize: Long
     ) : MediaDataSource() {
 
-        private val chunkSize = 262_144 // 256 KB read-ahead buffer
-        private var cacheStart: Long = -1L
-        private var cacheData: ByteArray = ByteArray(0)
+        private var activeResponse: Response? = null
+        private var activeStream: BufferedInputStream? = null
+        private var streamPos: Long = -1L
         @Volatile private var closed = false
 
         override fun getSize(): Long = totalSize
+
+        private fun closeCurrentStream() {
+            runCatching { activeStream?.close() }
+            runCatching { activeResponse?.close() }
+            activeStream = null
+            activeResponse = null
+            streamPos = -1L
+        }
+
+        private fun openStreamAt(startPos: Long): Boolean {
+            closeCurrentStream()
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Connection", "keep-alive")
+            if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
+            if (startPos > 0L) {
+                reqBuilder.header("Range", "bytes=$startPos-")
+            }
+            val resp = runCatching {
+                SharedHttpClient.downloadClient.newCall(reqBuilder.build()).execute()
+            }.getOrNull() ?: return false
+
+            if (!resp.isSuccessful && resp.code != 206) {
+                runCatching { resp.close() }
+                return false
+            }
+            val bodyStream = resp.body?.byteStream()
+            if (bodyStream == null) {
+                runCatching { resp.close() }
+                return false
+            }
+            activeResponse = resp
+            activeStream = BufferedInputStream(bodyStream, 65_536)
+            streamPos = startPos
+            return true
+        }
 
         @Synchronized
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
             if (closed || size <= 0) return 0
             if (totalSize > 0 && position >= totalSize) return -1
 
-            // Nếu dữ liệu đã nằm trong bộ đệm đọc trước -> trả về tức thì (0ms)
-            if (cacheStart >= 0 && position >= cacheStart && position < cacheStart + cacheData.size) {
-                val rel = (position - cacheStart).toInt()
-                val avail = cacheData.size - rel
-                val toCopy = minOf(size, avail)
-                System.arraycopy(cacheData, rel, buffer, offset, toCopy)
-                return toCopy
-            }
+            val maxToRead = if (totalSize > 0) minOf(size.toLong(), totalSize - position).toInt() else size
+            if (maxToRead <= 0) return -1
 
-            // Nạp 1 khối 256KB mới qua OkHttp Range request
-            val fetchLen = maxOf(chunkSize, size)
-            val endPos = if (totalSize > 0) minOf(position + fetchLen - 1, totalSize - 1) else (position + fetchLen - 1)
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", userAgent)
-                .apply { if (referer.isNotBlank()) header("Referer", referer) }
-                .header("Range", "bytes=$position-$endPos")
-                .get()
-                .build()
+            // Thử tối đa 3 lần nếu mạng 4G chập chờn hoặc CDN cắt giữa bài
+            for (attempt in 0 until 3) {
+                if (closed) return -1
 
-            val bytes = runCatching {
-                SharedHttpClient.downloadClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful && resp.code != 206) return@use null
-                    resp.body?.bytes()
+                // Nếu vị trí đọc lệch xa vị trí hiện tại của luồng -> mở lại đúng vị trí
+                val needReopen = activeStream == null ||
+                    position < streamPos ||
+                    (position - streamPos) > 131_072L
+
+                if (needReopen) {
+                    if (!openStreamAt(position)) {
+                        runCatching { Thread.sleep(200L * (attempt + 1)) }
+                        continue
+                    }
+                } else if (position > streamPos) {
+                    // Bỏ qua một đoạn nhỏ phía trước ngay trên luồng đang mở (không cần tạo kết nối mới)
+                    var toSkip = position - streamPos
+                    val skipBuf = ByteArray(8_192)
+                    var skipFailed = false
+                    while (toSkip > 0L && !closed) {
+                        val n = runCatching {
+                            activeStream?.read(skipBuf, 0, minOf(skipBuf.size.toLong(), toSkip).toInt()) ?: -1
+                        }.getOrDefault(-1)
+                        if (n <= 0) {
+                            skipFailed = true
+                            break
+                        }
+                        streamPos += n
+                        toSkip -= n
+                    }
+                    if (skipFailed) {
+                        closeCurrentStream()
+                        runCatching { Thread.sleep(200L * (attempt + 1)) }
+                        continue
+                    }
                 }
-            }.getOrNull() ?: return -1
 
-            if (bytes.isEmpty()) return -1
-            cacheStart = position
-            cacheData = bytes
-            val toCopy = minOf(size, bytes.size)
-            System.arraycopy(bytes, 0, buffer, offset, toCopy)
-            return toCopy
+                val read = runCatching {
+                    activeStream?.read(buffer, offset, maxToRead) ?: -1
+                }.getOrDefault(-1)
+
+                if (read > 0) {
+                    streamPos += read
+                    return read
+                }
+
+                // Nếu chưa tới cuối file mà luồng bị đứt -> nối lại đúng byte position!
+                closeCurrentStream()
+                if (totalSize > 0 && position >= totalSize) return -1
+                runCatching { Thread.sleep(250L * (attempt + 1)) }
+            }
+            return -1
         }
 
         override fun close() {
             closed = true
-            cacheData = ByteArray(0)
-            cacheStart = -1L
+            closeCurrentStream()
         }
     }
 
@@ -275,6 +342,7 @@ object HiddenMusicPlayer {
         val cleanQ = query.trim().ifBlank { "nhạc trẻ Việt Nam hay nhất" }
         val gen = requestGen.incrementAndGet()
         isPausedByUser = false
+        consecutiveErrors = 0
         onLog?.invoke("🎵 [Kiki-Style Ẩn 100%] Đang tìm luồng nhạc ngầm cho '$cleanQ' (không mở UI)...")
 
         ioExecutor.execute {
@@ -296,7 +364,7 @@ object HiddenMusicPlayer {
                             queue.addAll(zingTracks)
                             queueIndex = 0
                         }
-                        onLog?.invoke("⚡ Lấy được luồng MP3 trực tiếp từ Zing -> phát ngầm ngay!")
+                        onLog?.invoke("⚡ Lấy được luồng MP3 trực tiếp từ Zing -> phát ngầm liên tục!")
                         startStreaming(ctx, first, verified, gen, onLog)
                         return@execute
                     }
@@ -323,7 +391,6 @@ object HiddenMusicPlayer {
                 queueIndex = 0
             }
 
-            // Thử lần lượt tối đa 3 ứng viên đầu cho tới khi có luồng HTTP 200/206 thật sự đọc được
             for (idx in ytTracks.indices.take(3)) {
                 if (gen != requestGen.get()) return@execute
                 val cand = ytTracks[idx]
@@ -333,7 +400,7 @@ object HiddenMusicPlayer {
                     val verified = verifyStreamWithOkHttp(stream, onLog)
                     if (verified != null) {
                         synchronized(queueLock) { queueIndex = idx }
-                        onLog?.invoke("⚡ Phát ngầm [${verified.tag}]: '${cand.title}' (${verified.contentLength / 1024}KB)")
+                        onLog?.invoke("⚡ Phát ngầm liên tục [${verified.tag}]: '${cand.title}' (${verified.contentLength / 1024}KB)")
                         startStreaming(ctx, cand, verified, gen, onLog)
                         return@execute
                     }
@@ -431,15 +498,15 @@ object HiddenMusicPlayer {
             val mp = MediaPlayer()
             mediaPlayer = mp
             runCatching {
+                mp.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK)
                 mp.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                // Bơm thẳng byte qua OkHttpRangeMediaDataSource khi biết dung lượng (tránh lỗi Stagefright HTTP/TLS 1/-2147483648 trên OXPRO!)
                 if (stream.contentLength > 0L) {
-                    mp.setDataSource(OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength))
+                    mp.setDataSource(OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength))
                 } else {
                     val headers = HashMap<String, String>().apply {
                         put("User-Agent", stream.userAgent)
@@ -453,6 +520,7 @@ object HiddenMusicPlayer {
                         return@setOnPreparedListener
                     }
                     isPrepared = true
+                    consecutiveErrors = 0
                     player.setVolume(1.0f, 1.0f)
                     if (!isPausedByUser) {
                         player.start()
@@ -462,13 +530,20 @@ object HiddenMusicPlayer {
                 }
                 mp.setOnCompletionListener {
                     if (gen != requestGen.get()) return@setOnCompletionListener
+                    onLog?.invoke("⏭️ Hết bài '${track.title}' -> tự chuyển bài tiếp theo...")
                     skipNext(onLog)
                 }
                 mp.setOnErrorListener { _, what, extra ->
                     if (gen != requestGen.get()) return@setOnErrorListener true
-                    onLog?.invoke("⚠️ Lỗi phát luồng [${stream.tag}] ($what/$extra) -> dừng thử vòng lặp.")
                     isPrepared = false
-                    updateSessionState(PlaybackState.STATE_ERROR)
+                    consecutiveErrors++
+                    if (consecutiveErrors <= 2) {
+                        onLog?.invoke("⚠️ Đứt luồng [${stream.tag}] ($what/$extra) -> tự chuyển bài tiếp ($consecutiveErrors/2)...")
+                        skipNext(onLog)
+                    } else {
+                        onLog?.invoke("❌ Lỗi phát luồng liên tiếp [$what/$extra] -> tạm dừng.")
+                        updateSessionState(PlaybackState.STATE_ERROR)
+                    }
                     true
                 }
                 mp.prepareAsync()
@@ -730,7 +805,6 @@ object HiddenMusicPlayer {
                     val json = JSONObject(resp.body?.string().orEmpty())
                     val sd = json.optJSONObject("streamingData") ?: return@use
 
-                    // Ưu tiên 1: audio/mp4 (AAC 128kbps nhẹ, giải mã phần cứng Android 10+)
                     val adaptive = sd.optJSONArray("adaptiveFormats")
                     if (adaptive != null) {
                         for (i in 0 until adaptive.length()) {
@@ -744,7 +818,6 @@ object HiddenMusicPlayer {
                         }
                     }
 
-                    // Ưu tiên 2: Progressive MP4 (itag=18, phát audio-only không gắn Surface, tương thích 100% mọi đầu Android cũ)
                     val formats = sd.optJSONArray("formats")
                     if (formats != null) {
                         for (i in 0 until formats.length()) {
