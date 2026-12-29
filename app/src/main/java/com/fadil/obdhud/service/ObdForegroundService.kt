@@ -848,6 +848,11 @@ class ObdForegroundService : Service() {
             ACTION_REFRESH_OVERLAY -> {
                 overlayController.refreshPreferences()
             }
+            ACTION_PREVIEW_VISUALS -> {
+                overlayController.refreshPreferences()
+                edgeLedController.refreshPreferences()
+                ttsEngine.applyVoiceSettings()
+            }
             ACTION_TOGGLE_DEMO -> {
                 toggleDemoMode()
             }
@@ -1378,6 +1383,7 @@ class ObdForegroundService : Service() {
         const val ACTION_TOGGLE_OVERLAY = "com.fadil.obdhud.ACTION_TOGGLE_OVERLAY"
         const val ACTION_SHOW_OVERLAY = "com.fadil.obdhud.ACTION_SHOW_OVERLAY"
         const val ACTION_REFRESH_OVERLAY = "com.fadil.obdhud.ACTION_REFRESH_OVERLAY"
+        const val ACTION_PREVIEW_VISUALS = "com.fadil.obdhud.ACTION_PREVIEW_VISUALS"
         const val ACTION_REFRESH_PREFS = "com.fadil.obdhud.ACTION_REFRESH_PREFS"
         const val ACTION_RECONNECT = "com.fadil.obdhud.ACTION_RECONNECT"
         const val ACTION_RELOAD_VOICE_MODELS = "com.fadil.obdhud.ACTION_RELOAD_VOICE_MODELS"

@@ -69,7 +69,49 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var prefs: PrefsManager
+    private data class LivePreviewSnapshot(
+        val hudStyle: HudStyle,
+        val simpleBeginnerModeEnabled: Boolean,
+        val smartAutoHudEnabled: Boolean,
+        val nightDimmingEnabled: Boolean,
+        val overlayAlphaPercent: Int,
+        val widgetScalePercent: Int,
+        val overlayFontSp: Int,
+        val showEct: Boolean,
+        val showVoltage: Boolean,
+        val showRpm: Boolean,
+        val showSpeed: Boolean,
+        val showLoad: Boolean,
+        val showThrottle: Boolean,
+        val showFuelTrim: Boolean,
+        val showFuelEco: Boolean,
+        val showAltitudeSlope: Boolean,
+        val edgeLedEnabled: Boolean,
+        val edgeLedMode: EdgeLedMode,
+        val edgeLedThicknessDp: Int,
+        val edgeLedBrightnessPct: Int,
+        val edgeLedAutoCycle: Boolean,
+        val edgeLedComboEnabled: Boolean,
+        val edgeLedAutoCycleSec: Int,
+        val edgeLedSelectedModes: List<EdgeLedMode>,
+        val ttsVoicePreset: TtsVoicePreset,
+        val ttsSpeechRate: Float,
+        val ttsPitch: Float,
+        val ttsSoftPausesEnabled: Boolean,
+        val replyWhileMusicPlayingEnabled: Boolean,
+        val ttsDuckMusicEnabled: Boolean,
+        val ttsDuckMusicPercent: Int
+    )
+
     private var ttsSpinnerInitialized = false
+    private var hudSpinnerInitialized = false
+    private var edgeLedSpinnerInitialized = false
+    private var isBindingInitialValues = false
+    private var hasSavedSettings = false
+    private var previewDirty = false
+    private var initialPreviewSnapshot: LivePreviewSnapshot? = null
+    private val previewHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val livePreviewRunnable = Runnable { applyLivePreviewNow() }
     private var manualCheckRequested = false
     private var suppressMusicAecSwitchCallback = false
     private val keyTestExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -115,9 +157,12 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(binding.root)
         prefs = PrefsManager(this)
 
+        initialPreviewSnapshot = capturePreviewSnapshot()
+        isBindingInitialValues = true
         setupSpinners()
         loadValues()
         setupListeners()
+        isBindingInitialValues = false
     }
 
     private val micTestLines = ArrayDeque<String>()
@@ -874,10 +919,12 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.btnTestTts.setOnClickListener {
+            previewDirty = true
             persistTtsControls()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
         }
         binding.btnTestGreeting.setOnClickListener {
+            previewDirty = true
             persistTtsControls()
             val savedDriverName = binding.etDriverName.text.toString().trim()
         prefs.driverName = savedDriverName
@@ -905,6 +952,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbLedThickness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvLedThicknessLabel.text = "Độ dày viền LED: ${p + 3} dp"
+                if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -913,19 +961,24 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbLedBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvLedBrightnessLabel.text = "Độ sáng viền LED: ${p + 25}%"
+                if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
         binding.sbLedCycleSec.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, f: Boolean) {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvLedCycleSecLabel.text = "Chu kỳ tự đổi hiệu ứng: ${10 + p * 5} giây"
+                if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        val ledSelectionListener = CompoundButton.OnCheckedChangeListener { _, _ -> updateLedSelectedSummary() }
+        val ledSelectionListener = CompoundButton.OnCheckedChangeListener { _, _ ->
+            updateLedSelectedSummary()
+            scheduleLivePreview(immediate = true)
+        }
         binding.cbLedRgb.setOnCheckedChangeListener(ledSelectionListener)
         binding.cbLedEq.setOnCheckedChangeListener(ledSelectionListener)
         binding.cbLedWave.setOnCheckedChangeListener(ledSelectionListener)
@@ -934,6 +987,57 @@ class SettingsActivity : AppCompatActivity() {
         binding.cbLedEngine.setOnCheckedChangeListener(ledSelectionListener)
         binding.swEdgeLedCombo.setOnCheckedChangeListener(ledSelectionListener)
         binding.swEdgeLedAutoCycle.setOnCheckedChangeListener(ledSelectionListener)
+        binding.swEdgeLedEnabled.setOnCheckedChangeListener { _, _ ->
+            scheduleLivePreview(immediate = true)
+        }
+
+        binding.spEdgeLedMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!edgeLedSpinnerInitialized) {
+                    edgeLedSpinnerInitialized = true
+                    return
+                }
+                scheduleLivePreview(immediate = true)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.spHudStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!hudSpinnerInitialized) {
+                    hudSpinnerInitialized = true
+                    return
+                }
+                scheduleLivePreview(immediate = true)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val hudVisualCheckListener = CompoundButton.OnCheckedChangeListener { _, _ ->
+            scheduleLivePreview(immediate = true)
+        }
+        binding.swSimpleBeginnerMode.setOnCheckedChangeListener { _, isChecked ->
+            binding.llTechAlertsGroup.visibility = if (isChecked) View.GONE else View.VISIBLE
+            binding.btnToggleTechAlerts.text = if (binding.llTechAlertsGroup.visibility == View.VISIBLE) {
+                "⚙️ Ẩn cảnh báo kỹ thuật nâng cao ▴"
+            } else {
+                "⚙️ Tùy chọn cảnh báo kỹ thuật nâng cao ▸"
+            }
+            scheduleLivePreview(immediate = true)
+        }
+        binding.swSmartAutoHud.setOnCheckedChangeListener(hudVisualCheckListener)
+        binding.swNightDim.setOnCheckedChangeListener(hudVisualCheckListener)
+        listOf(
+            binding.cbEct,
+            binding.cbVolt,
+            binding.cbRpm,
+            binding.cbSpeed,
+            binding.cbLoad,
+            binding.cbThrottle,
+            binding.cbFuelTrim,
+            binding.cbFuelEco,
+            binding.cbAltitudeSlope
+        ).forEach { it.setOnCheckedChangeListener(hudVisualCheckListener) }
 
         binding.btnGrantBt.setOnClickListener {
             val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -964,6 +1068,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvAlphaLabel.text = "Độ rõ cửa sổ nổi: ${p + 30}%"
+                if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -972,6 +1077,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbWidgetScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvWidgetScaleLabel.text = "Kích cỡ khung Widget: ${p + 60}%"
+                if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -979,6 +1085,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 binding.tvFontLabel.text = "Cỡ chữ Widget (HUD): ${p + 11} sp"
+                if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1134,6 +1241,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun saveAllAndNotifyService() {
+        previewHandler.removeCallbacks(livePreviewRunnable)
+        hasSavedSettings = true
+        previewDirty = false
         prefs.connectionMode = when {
             binding.rbBle.isChecked -> ConnectionMode.BLUETOOTH_BLE
             binding.rbUsb.isChecked -> ConnectionMode.USB_SERIAL
@@ -2210,7 +2320,147 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun capturePreviewSnapshot(): LivePreviewSnapshot = LivePreviewSnapshot(
+        hudStyle = prefs.hudStyle,
+        simpleBeginnerModeEnabled = prefs.simpleBeginnerModeEnabled,
+        smartAutoHudEnabled = prefs.smartAutoHudEnabled,
+        nightDimmingEnabled = prefs.nightDimmingEnabled,
+        overlayAlphaPercent = prefs.overlayAlphaPercent,
+        widgetScalePercent = prefs.widgetScalePercent,
+        overlayFontSp = prefs.overlayFontSp,
+        showEct = prefs.showEct,
+        showVoltage = prefs.showVoltage,
+        showRpm = prefs.showRpm,
+        showSpeed = prefs.showSpeed,
+        showLoad = prefs.showLoad,
+        showThrottle = prefs.showThrottle,
+        showFuelTrim = prefs.showFuelTrim,
+        showFuelEco = prefs.showFuelEco,
+        showAltitudeSlope = prefs.showAltitudeSlope,
+        edgeLedEnabled = prefs.edgeLedEnabled,
+        edgeLedMode = prefs.edgeLedMode,
+        edgeLedThicknessDp = prefs.edgeLedThicknessDp,
+        edgeLedBrightnessPct = prefs.edgeLedBrightnessPct,
+        edgeLedAutoCycle = prefs.edgeLedAutoCycle,
+        edgeLedComboEnabled = prefs.edgeLedComboEnabled,
+        edgeLedAutoCycleSec = prefs.edgeLedAutoCycleSec,
+        edgeLedSelectedModes = prefs.edgeLedSelectedModes.toList(),
+        ttsVoicePreset = prefs.ttsVoicePreset,
+        ttsSpeechRate = prefs.ttsSpeechRate,
+        ttsPitch = prefs.ttsPitch,
+        ttsSoftPausesEnabled = prefs.ttsSoftPausesEnabled,
+        replyWhileMusicPlayingEnabled = prefs.replyWhileMusicPlayingEnabled,
+        ttsDuckMusicEnabled = prefs.ttsDuckMusicEnabled,
+        ttsDuckMusicPercent = prefs.ttsDuckMusicPercent
+    )
+
+    private fun scheduleLivePreview(immediate: Boolean = false) {
+        if (isBindingInitialValues) return
+        previewDirty = true
+        previewHandler.removeCallbacks(livePreviewRunnable)
+        if (immediate) {
+            applyLivePreviewNow()
+        } else {
+            previewHandler.postDelayed(livePreviewRunnable, 65L)
+        }
+    }
+
+    private fun applyLivePreviewNow() {
+        if (isFinishing || isDestroyed) return
+        prefs.hudStyle = HudStyle.entries.getOrElse(binding.spHudStyle.selectedItemPosition) { prefs.hudStyle }
+        prefs.simpleBeginnerModeEnabled = binding.swSimpleBeginnerMode.isChecked
+        prefs.smartAutoHudEnabled = binding.swSmartAutoHud.isChecked
+        prefs.nightDimmingEnabled = binding.swNightDim.isChecked
+        prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
+        prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 160)
+        prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 24)
+        prefs.showEct = binding.cbEct.isChecked
+        prefs.showVoltage = binding.cbVolt.isChecked
+        prefs.showRpm = binding.cbRpm.isChecked
+        prefs.showSpeed = binding.cbSpeed.isChecked
+        prefs.showLoad = binding.cbLoad.isChecked
+        prefs.showThrottle = binding.cbThrottle.isChecked
+        prefs.showFuelTrim = binding.cbFuelTrim.isChecked
+        prefs.showFuelEco = binding.cbFuelEco.isChecked
+        prefs.showAltitudeSlope = binding.cbAltitudeSlope.isChecked
+        prefs.edgeLedEnabled = binding.swEdgeLedEnabled.isChecked
+        prefs.edgeLedMode = EdgeLedMode.entries.getOrElse(binding.spEdgeLedMode.selectedItemPosition) { prefs.edgeLedMode }
+        prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
+        prefs.edgeLedBrightnessPct = binding.sbLedBrightness.progress + 25
+        prefs.edgeLedAutoCycle = binding.swEdgeLedAutoCycle.isChecked
+        prefs.edgeLedComboEnabled = binding.swEdgeLedCombo.isChecked
+        prefs.edgeLedAutoCycleSec = 10 + binding.sbLedCycleSec.progress * 5
+        val pickedModes = mutableListOf<EdgeLedMode>()
+        if (binding.cbLedRgb.isChecked) pickedModes.add(EdgeLedMode.MUSIC_REACTIVE)
+        if (binding.cbLedEq.isChecked) pickedModes.add(EdgeLedMode.MUSIC_EQ_OVERLAY)
+        if (binding.cbLedWave.isChecked) pickedModes.add(EdgeLedMode.MUSIC_WAVE_OVERLAY)
+        if (binding.cbLedAurora.isChecked) pickedModes.add(EdgeLedMode.VIP_AURORA_PULSE)
+        if (binding.cbLedComet.isChecked) pickedModes.add(EdgeLedMode.VIP_STROBE_BEAM)
+        if (binding.cbLedEngine.isChecked) pickedModes.add(EdgeLedMode.ENGINE_AMBIENT)
+        if (pickedModes.isNotEmpty()) prefs.edgeLedSelectedModes = pickedModes
+        dispatchVisualPreviewRefresh()
+    }
+
+    private fun dispatchVisualPreviewRefresh() {
+        runCatching {
+            startService(
+                Intent(this, ObdForegroundService::class.java)
+                    .setAction(ObdForegroundService.ACTION_PREVIEW_VISUALS)
+            )
+        }
+    }
+
+    private fun revertPreviewIfUnsaved(showToast: Boolean = false) {
+        previewHandler.removeCallbacks(livePreviewRunnable)
+        if (hasSavedSettings || !previewDirty) return
+        val snap = initialPreviewSnapshot ?: return
+        prefs.hudStyle = snap.hudStyle
+        prefs.simpleBeginnerModeEnabled = snap.simpleBeginnerModeEnabled
+        prefs.smartAutoHudEnabled = snap.smartAutoHudEnabled
+        prefs.nightDimmingEnabled = snap.nightDimmingEnabled
+        prefs.overlayAlphaPercent = snap.overlayAlphaPercent
+        prefs.widgetScalePercent = snap.widgetScalePercent
+        prefs.overlayFontSp = snap.overlayFontSp
+        prefs.showEct = snap.showEct
+        prefs.showVoltage = snap.showVoltage
+        prefs.showRpm = snap.showRpm
+        prefs.showSpeed = snap.showSpeed
+        prefs.showLoad = snap.showLoad
+        prefs.showThrottle = snap.showThrottle
+        prefs.showFuelTrim = snap.showFuelTrim
+        prefs.showFuelEco = snap.showFuelEco
+        prefs.showAltitudeSlope = snap.showAltitudeSlope
+        prefs.edgeLedEnabled = snap.edgeLedEnabled
+        prefs.edgeLedMode = snap.edgeLedMode
+        prefs.edgeLedThicknessDp = snap.edgeLedThicknessDp
+        prefs.edgeLedBrightnessPct = snap.edgeLedBrightnessPct
+        prefs.edgeLedAutoCycle = snap.edgeLedAutoCycle
+        prefs.edgeLedComboEnabled = snap.edgeLedComboEnabled
+        prefs.edgeLedAutoCycleSec = snap.edgeLedAutoCycleSec
+        if (snap.edgeLedSelectedModes.isNotEmpty()) {
+            prefs.edgeLedSelectedModes = snap.edgeLedSelectedModes
+        }
+        prefs.ttsVoicePreset = snap.ttsVoicePreset
+        prefs.ttsSpeechRate = snap.ttsSpeechRate
+        prefs.ttsPitch = snap.ttsPitch
+        prefs.ttsSoftPausesEnabled = snap.ttsSoftPausesEnabled
+        prefs.replyWhileMusicPlayingEnabled = snap.replyWhileMusicPlayingEnabled
+        prefs.ttsDuckMusicEnabled = snap.ttsDuckMusicEnabled
+        prefs.ttsDuckMusicPercent = snap.ttsDuckMusicPercent
+        previewDirty = false
+        dispatchVisualPreviewRefresh()
+        if (showToast) {
+            Toast.makeText(this, "Chưa lưu — đã hoàn tác hiệu ứng về cài đặt cũ", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun finish() {
+        revertPreviewIfUnsaved(showToast = true)
+        super.finish()
+    }
+
     override fun onDestroy() {
+        revertPreviewIfUnsaved(showToast = false)
         runCatching { keyTestExecutor.shutdownNow() }
         super.onDestroy()
     }
