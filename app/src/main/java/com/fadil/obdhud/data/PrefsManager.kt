@@ -920,20 +920,18 @@ class PrefsManager(context: Context) {
 
     var zingPlayMode: Int
         get() {
-            if (!prefs.getBoolean("zing_mode_v355104_migrated", false)) {
-                val cur = prefs.getInt(KEY_ZING_PLAY_MODE, 1)
-                val migrated = if (cur == 0) 1 else cur
+            if (!prefs.getBoolean("zing_mode_v355105_migrated", false)) {
                 prefs.edit()
-                    .putInt(KEY_ZING_PLAY_MODE, migrated)
-                    .putBoolean("zing_mode_v355104_migrated", true)
+                    .putInt(KEY_ZING_PLAY_MODE, 0)
+                    .putBoolean("zing_mode_v355105_migrated", true)
                     .apply()
-                return migrated.coerceIn(0, 9)
+                return 0
             }
-            return prefs.getInt(KEY_ZING_PLAY_MODE, 1).coerceIn(0, 9)
+            return prefs.getInt(KEY_ZING_PLAY_MODE, 0).coerceIn(0, 9)
         }
         set(value) = prefs.edit()
             .putInt(KEY_ZING_PLAY_MODE, value.coerceIn(0, 9))
-            .putBoolean("zing_mode_v355104_migrated", true)
+            .putBoolean("zing_mode_v355105_migrated", true)
             .apply()
 
     var micPresetMode: Int

@@ -188,7 +188,7 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (Kiki-Style ẨN 100%): Tự phát nhạc ngầm trong app (Zing + Audio dự phòng — KHÔNG mở UI)",
+        "Cách 1 (v3.55.69 GỐC - Đã xác thực): Mở link bài hát Zing MP3 -> tự phát -> tự thu nền",
         "Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch",
         "Cách 3 (Chuẩn Assistant/Kiki): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
         "Cách 4 (Scheme nội bộ): zingmp3://song/<id> không văng ra trình duyệt",
@@ -358,7 +358,7 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.btnLabClose.setOnClickListener { finish() }
 
         binding.btnLabResetDefault.setOnClickListener {
-            prefs.zingPlayMode = 1
+            prefs.zingPlayMode = 0
             prefs.micPresetMode = 0
             prefs.micAudioSourceOverride = 0
             prefs.micSensitivityPercent = 120
