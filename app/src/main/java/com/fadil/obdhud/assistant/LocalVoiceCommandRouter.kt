@@ -4025,7 +4025,7 @@ object LocalVoiceCommandRouter {
         return true
     }
 
-    private fun openYouTube(context: Context, query: String): Boolean {
+    internal fun openYouTube(context: Context, query: String): Boolean {
         val installedPkg = CarAppLauncher.resolvePreferredYouTubePackage(context)
 
         if (query.isNotBlank()) {
