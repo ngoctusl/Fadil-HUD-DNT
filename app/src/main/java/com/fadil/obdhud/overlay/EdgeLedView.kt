@@ -471,9 +471,9 @@ class EdgeLedView(context: Context) : View(context) {
         segMask.setLocalMatrix(segMatrix)
         eqSegmentedShader = ComposeShader(grad, segMask, PorterDuff.Mode.DST_IN)
         eqLineGradient = LinearGradient(
-            w * 0.04f, 0f, w * 0.96f, 0f,
-            intArrayOf(0x0000F5FF, 0xFF00F5FF.toInt(), 0xFFA855F7.toInt(), 0xFFEC4899.toInt(), 0x00EC4899),
-            floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f),
+            0f, 0f, w, 0f,
+            intArrayOf(0xDD00F5FF.toInt(), 0xFF00F5FF.toInt(), 0xFFA855F7.toInt(), 0xFFEC4899.toInt(), 0xDDEC4899.toInt()),
+            floatArrayOf(0f, 0.22f, 0.5f, 0.78f, 1f),
             Shader.TileMode.CLAMP
         )
         auroraBaseRadius = (minOf(w, h) * 0.42f).coerceAtLeast(140f)
@@ -659,10 +659,10 @@ class EdgeLedView(context: Context) : View(context) {
      * ZERO cấp phát bộ nhớ, chạy 60fps cực mượt và vẫn trong suốt xuyên bản đồ.
      */
     private fun drawTranslucentEqualizer(canvas: Canvas, w: Float, h: Float, alphaScale: Float, bassEnergy: Float) {
-        val marginX = w * 0.025f
-        val usableW = w - marginX * 2f
+        val marginX = 0f
+        val usableW = w
         val slotW = usableW / bandCount
-        val barW = (slotW * 0.70f).coerceAtLeast(1.5f * density)
+        val barW = (slotW * 0.80f).coerceAtLeast(1.5f * density)
         val maxBarH = h * 0.27f
         val baseY = h - 10f * density
 
