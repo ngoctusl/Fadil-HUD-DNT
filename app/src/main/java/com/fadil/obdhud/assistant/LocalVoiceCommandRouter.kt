@@ -178,7 +178,9 @@ object LocalVoiceCommandRouter {
         }
         return out
     }
-    private val REGEX_COMPOUND_SPLIT = Regex("""(?i)\s+(?:và|rồi|sau đó|xong rồi|xong)\s+(?=(?:mở|bật|phát|đóng|tắt|dừng|tạm dừng|tìm|chỉ đường|dẫn đường|nhắc|gọi|tăng|giảm)\b)""")
+    private val REGEX_COMPOUND_SPLIT = Regex(
+        """(?i)(?:\s+(?:và|rồi|sau\s+đó|xong\s+rồi|xong|tiếp\s+theo|đồng\s+thời|kèm(?:\s+theo)?)\s+|[,;]\s+)(?=(?:mở|bật|phát|đóng|tắt|thoát|dừng|tạm\s+dừng|tiếp\s+tục|tìm|chỉ\s+đường|dẫn\s+đường|nhắc|gọi|tăng|giảm|chỉnh|đặt|vặn|hạ|cho\s+to|cho\s+nhỏ|trở\s+về|về\s+màn|về\s+trang|về\s+home|ra\s+màn|ra\s+trang|quay\s+lại|lùi\s+lại|dọn|xóa|giải\s+phóng|chuyển|đổi|qua\s+bài|lùi\s+bài|chụp|chia\s+đôi|bấm|nhấn|kéo|cuộn|vuốt|kiểm\s+tra|xem)\b)"""
+    )
     private val REGEX_NON_LETTER_SPACE = Regex("""[^\p{L}\s]""")
     private val REGEX_QUERY_LEAD_STRIP = Regex("(?i)^(?:nhưng mà|nhưng|vấn đề là|bây giờ|anh muốn em|em ơi|trợ lý ơi|cho anh|giúp anh|hãy|làm ơn)\\s+")
     private val REGEX_QUERY_TAIL_STRIP = Regex("(?i)\\s+(?:chứ không phải|không phải|thay vì|nhé|nha|đi|ạ|giúp anh|cho anh).*$")
@@ -241,29 +243,44 @@ object LocalVoiceCommandRouter {
         val lower = text.lowercase(Locale("vi", "VN"))
         if (lower.isBlank()) return CommandResult(false)
 
-        // 0A. Tách câu lệnh ghép 2 vế ("đóng ứng dụng youtube và mở zing mp3 bài nhẹ nhàng", "tắt nhạc rồi mở vietmap"...)
+        // 0A. Tách chuỗi nhiều lệnh liên tiếp (2-4 yêu cầu trong 1 câu: "trở về màn hình chính và đóng hết các ứng dụng không cần thiết rồi tăng âm lượng...")
         if (allowCompoundSplit) {
-            val splitMatch = REGEX_COMPOUND_SPLIT.find(text)
-            if (splitMatch != null) {
-                val part1 = text.substring(0, splitMatch.range.first).trim()
-                val part2 = text.substring(splitMatch.range.last + 1).trim()
-                val p1Low = part1.lowercase(Locale("vi", "VN"))
+            val parts = REGEX_COMPOUND_SPLIT.split(text)
+                .map { it.trim().trim(',', ';', '.') }
+                .filter { it.length >= 3 }
+                .take(4)
+            if (parts.size >= 2) {
+                val p1Low = parts[0].lowercase(Locale("vi", "VN"))
                 val p1HasAction = listOf(
-                    "đóng", "tắt", "mở", "bật", "phát", "dừng", "tạm dừng",
-                    "tìm", "chỉ đường", "dẫn đường", "tăng", "giảm", "nhắc"
+                    "đóng", "tắt", "thoát", "mở", "bật", "phát", "dừng", "tạm dừng", "tiếp tục",
+                    "tìm", "chỉ đường", "dẫn đường", "tăng", "giảm", "chỉnh", "đặt", "vặn", "hạ", "nhắc", "gọi",
+                    "trở về", "về màn", "về trang", "về home", "ra màn", "ra trang", "quay lại", "lùi lại",
+                    "dọn", "xóa", "giải phóng", "chuyển", "đổi", "qua bài", "lùi bài",
+                    "chụp", "chia đôi", "bấm", "nhấn", "kéo", "cuộn", "vuốt", "kiểm tra", "xem"
                 ).any { p1Low.contains(it) }
-                if (p1HasAction && part1.length >= 4 && part2.length >= 4) {
-                    val res1 = tryHandleLocalCommandInternal(context, part1, telemetry, onAsyncStatus, allowCompoundSplit = false)
-                    val res2 = tryHandleLocalCommandInternal(context, part2, telemetry, onAsyncStatus, allowCompoundSplit = false)
-                    if (res1.handled && res2.handled) {
-                        val combinedReply = listOf(res1.spokenReply, res2.spokenReply)
-                            .map { it.trim() }
-                            .filter { it.isNotBlank() }
-                            .joinToString(" ")
+                if (p1HasAction) {
+                    val handledResults = mutableListOf<CommandResult>()
+                    val isMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                    for ((idx, part) in parts.withIndex()) {
+                        if (idx > 0 && !isMainThread) {
+                            runCatching { Thread.sleep(260L) }
+                        }
+                        val r = tryHandleLocalCommandInternal(context, part, telemetry, onAsyncStatus, allowCompoundSplit = false)
+                        if (r.handled) {
+                            handledResults.add(r)
+                        }
+                    }
+                    if (handledResults.size >= 2) {
+                        val combinedReply = handledResults.mapIndexedNotNull { idx, r ->
+                            val clean = r.spokenReply.trim()
+                            if (clean.isBlank()) null
+                            else if (idx > 0) clean.replaceFirst(Regex("(?i)^(?:dạ\s+)?(?:vâng\s+)?"), "")
+                            else clean
+                        }.joinToString(" ")
                         return CommandResult(
                             handled = true,
                             spokenReply = combinedReply,
-                            shouldAutoMinimize = res1.shouldAutoMinimize || res2.shouldAutoMinimize
+                            shouldAutoMinimize = handledResults.any { it.shouldAutoMinimize }
                         )
                     }
                 }
@@ -1409,7 +1426,25 @@ object LocalVoiceCommandRouter {
             val res = OxproSystemController.switchToPreviousApp(context)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
         }
-        if (lower.contains("tắt hết app") || lower.contains("đóng hết app") || lower.contains("tắt tất cả ứng dụng") || lower.contains("đóng tất cả ứng dụng") || lower.contains("đóng tất cả app")) {
+        val isCloseAllAppsCmd = lower.contains("tắt hết app") ||
+            lower.contains("đóng hết app") ||
+            lower.contains("tắt hết ứng dụng") ||
+            lower.contains("đóng hết ứng dụng") ||
+            lower.contains("tắt hết các ứng dụng") ||
+            lower.contains("đóng hết các ứng dụng") ||
+            lower.contains("tắt hết các app") ||
+            lower.contains("đóng hết các app") ||
+            lower.contains("tắt tất cả ứng dụng") ||
+            lower.contains("đóng tất cả ứng dụng") ||
+            lower.contains("tắt tất cả các ứng dụng") ||
+            lower.contains("đóng tất cả các ứng dụng") ||
+            lower.contains("tắt tất cả app") ||
+            lower.contains("đóng tất cả app") ||
+            lower.contains("ứng dụng không cần thiết") ||
+            lower.contains("app không cần thiết") ||
+            lower.contains("xóa hết đa nhiệm") ||
+            lower.contains("dọn hết ứng dụng")
+        if (isCloseAllAppsCmd) {
             val res = OxproSystemController.closeAllRunningApps(context)
             return CommandResult(true, res.spokenReply, shouldAutoMinimize = res.shouldAutoMinimize)
         }
