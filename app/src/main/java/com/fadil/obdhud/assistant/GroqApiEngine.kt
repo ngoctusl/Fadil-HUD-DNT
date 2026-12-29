@@ -67,7 +67,9 @@ object GroqApiEngine {
         userSpoken: String,
         telemetry: TelemetryData?,
         tripStats: TripStats?,
-        speakerName: String?
+        speakerName: String?,
+        deadlineMs: Long = 5_500L,
+        maxAttempts: Int = 2
     ): String? {
         val prefs = PrefsManager(context)
         if (!prefs.groqEnabled) return null
@@ -108,13 +110,15 @@ object GroqApiEngine {
         var attempts = 0
         for ((apiKey, model) in candidates) {
             val curNow = System.currentTimeMillis()
-            if (curNow - startWallMs >= 12_000L) break
+            val remainingMs = deadlineMs - (curNow - startWallMs)
+            if (remainingMs < 1_500L) break
             val bucketId = "${apiKey.hashCode()}|$model"
             val blockedUntil = cooldownUntilMs[bucketId] ?: 0L
             if (curNow < blockedUntil) continue
 
             attempts++
-            val res = callChatCompletion(apiKey, model, messages)
+            val callTimeout = remainingMs.coerceIn(2_000L, 4_500L).toInt()
+            val res = callChatCompletion(apiKey, model, messages, timeoutMs = callTimeout)
             if (!res.reply.isNullOrBlank()) {
                 return res.reply
             }
@@ -153,7 +157,7 @@ object GroqApiEngine {
                     }
                 }
             }
-            if (attempts >= 6) break
+            if (attempts >= maxAttempts) break
         }
         return null
     }
@@ -238,7 +242,7 @@ object GroqApiEngine {
         model: String,
         messages: List<GroqMessageDto>,
         maxTokens: Int = 260,
-        timeoutMs: Int = 8_500
+        timeoutMs: Int = 4_500
     ): CallResult {
         return try {
             val payload = groqJson.encodeToString(
@@ -257,7 +261,7 @@ object GroqApiEngine {
                 .post(payload.toRequestBody(SharedHttpClient.JSON_MEDIA_TYPE))
                 .build()
 
-            val client = SharedHttpClient.withTimeouts(5_500L, timeoutMs.toLong())
+            val client = SharedHttpClient.withTimeouts(2_500L, timeoutMs.toLong())
             client.newCall(request).execute().use { resp ->
                 val code = resp.code
                 val retryAfter = resp.header("Retry-After")?.trim()?.toLongOrNull()

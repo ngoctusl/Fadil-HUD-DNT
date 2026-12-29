@@ -33,7 +33,8 @@ object HeadlessGeminiApiEngine {
         userSpoken: String,
         telemetry: TelemetryData?,
         tripStats: TripStats?,
-        speakerName: String?
+        speakerName: String?,
+        deadlineMs: Long = 5_000L
     ): String? {
         val prefs = PrefsManager(context)
         val apiKey = prefs.geminiApiKey.trim()
@@ -52,9 +53,12 @@ object HeadlessGeminiApiEngine {
             add(GeminiContentDto(role = "user", parts = listOf(GeminiPartDto(text = "[$driver]: ${userSpoken.trim()}"))))
         }
 
+        val startWallMs = System.currentTimeMillis()
         for (model in MODELS) {
+            val remainingMs = deadlineMs - (System.currentTimeMillis() - startWallMs)
+            if (remainingMs < 1_500L) break
             val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 340)
-            val (reply, code) = callGeminiEndpoint(model, apiKey, payload)
+            val (reply, code) = callGeminiEndpoint(model, apiKey, payload, readTimeoutMs = remainingMs.coerceIn(2_000L, 4_500L))
             if (!reply.isNullOrBlank()) {
                 return sanitizeForSpokenTts(reply)
             }
@@ -276,13 +280,18 @@ object HeadlessGeminiApiEngine {
         }
     }
 
-    private fun callGeminiEndpoint(model: String, apiKey: String, payloadJson: String): Pair<String?, Int> {
+    private fun callGeminiEndpoint(
+        model: String,
+        apiKey: String,
+        payloadJson: String,
+        readTimeoutMs: Long = 4_500L
+    ): Pair<String?, Int> {
         return try {
             val request = Request.Builder()
                 .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
                 .post(payloadJson.toRequestBody(SharedHttpClient.JSON_MEDIA_TYPE))
                 .build()
-            val client = SharedHttpClient.withTimeouts(4_000L, 6_500L)
+            val client = SharedHttpClient.withTimeouts(2_500L, readTimeoutMs)
             client.newCall(request).execute().use { resp ->
                 val code = resp.code
                 if (!resp.isSuccessful) return null to code

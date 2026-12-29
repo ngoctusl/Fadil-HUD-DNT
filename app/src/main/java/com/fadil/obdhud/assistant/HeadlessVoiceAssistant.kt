@@ -20,6 +20,7 @@ import com.fadil.obdhud.data.TripStats
 import com.fadil.obdhud.ui.MainActivity
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -627,55 +628,153 @@ class HeadlessVoiceAssistant(
             }
         }
 
+        // Tầng 1.5 (LOCAL-FIRST < 5ms): Bộ não AI nội bộ xử lý trước HẦU HẾT câu hỏi thông số xe,
+        // đồng hồ, tính nhẩm, bảo dưỡng, kỹ thuật Fadil, luật giao thông, đố vui, trò chuyện & tri thức FTS4/BM25!
+        // Chỉ khi nào bộ não nội bộ trả về null (câu hỏi mở, sáng tác dài, tin tức/thời tiết live) mới gọi Cloud API!
+        if (!isLiveWeb && !delegateNaturalToAi) {
+            val localAiReply = OfflineVietnameseBrain.tryReply(
+                context = context,
+                rawText = spoken,
+                telemetry = telemetry,
+                tripStats = trip,
+                speakerOverride = currentSpeakerName,
+                requireHighConfidence = isAutoTriggeredTurn,
+                allowGenericFallback = false
+            )
+            if (!localAiReply.isNullOrBlank()) {
+                val finalLocal = "$queuePrefix$localAiReply"
+                val dur = (finalLocal.length * 72L).coerceIn(5_500L, 20_000L)
+                val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
+                onVoiceUiUpdate("🧠 Fadil Nội Bộ$spkBadge", "“$spoken”\n→ $finalLocal", false, dur)
+                onSpeak(finalLocal, isQueuedFollowUp)
+                scheduleBusyReleaseAndDrain(finalLocal.length)
+                return
+            }
+        }
+
         if (canUseHeadlessAi) {
             val appCtxAi = context.applicationContext
             val spkSnap = currentSpeakerName
             val telSnap = telemetry
             val tripSnap = trip
-            awaitingAsyncNetworkReply = true
-            mainHandler.postDelayed({
-                if (reqId == requestSeq.get() && awaitingAsyncNetworkReply) {
-                    awaitingAsyncNetworkReply = false
-                    isBusyHandlingTurn = false
-                    activeTurnSpeaker = null
-                    drainNextQueuedSpeaker()
+            val turnCompleted = AtomicBoolean(false)
+            val deliverLocalOrGentleFallback: (Boolean) -> Unit = { isTimeout ->
+                awaitingAsyncNetworkReply = false
+                if (delegateNaturalToAi) {
+                    val localFallback = LocalVoiceCommandRouter.tryHandleLocalCommand(
+                        context = appCtxAi,
+                        rawText = spoken,
+                        telemetry = telSnap
+                    )
+                    if (localFallback.handled) {
+                        val rText = localFallback.spokenReply.ifBlank { "Dạ em thực hiện ngay ạ!" }
+                        onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken”\n→ $rText", false, 5_500L)
+                        onSpeak("$queuePrefix$rText", isQueuedFollowUp)
+                        scheduleBusyReleaseAndDrain(rText.length)
+                        Unit
+                    } else {
+                        val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false, allowGenericFallback = true)
+                        if (!fallback.isNullOrBlank()) {
+                            val finalFallback = "$queuePrefix$fallback"
+                            val dur = (finalFallback.length * 65L).coerceIn(5_500L, 11_000L)
+                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $finalFallback", false, dur)
+                            onSpeak(finalFallback, isQueuedFollowUp)
+                            scheduleBusyReleaseAndDrain(finalFallback.length)
+                        } else if (!isAutoTriggeredTurn || isTimeout) {
+                            val gentle = if (isTimeout) {
+                                "${queuePrefix}Dạ mạng 4G hơi chậm nên $selfPronoun chưa nối kịp máy chủ, $resolvedSpeaker thử hỏi lại sau mấy giây nhé!"
+                            } else {
+                                "${queuePrefix}Dạ mạng hơi chập chờn nên $selfPronoun chưa tra kịp câu này, $resolvedSpeaker thử hỏi lại sau mấy giây nhé!"
+                            }
+                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $gentle", false, 5_500L)
+                            onSpeak(gentle, isQueuedFollowUp)
+                            scheduleBusyReleaseAndDrain(gentle.length)
+                        } else {
+                            onVoiceUiClear()
+                            isBusyHandlingTurn = false
+                            activeTurnSpeaker = null
+                            drainNextQueuedSpeaker()
+                        }
+                    }
+                } else {
+                    val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false, allowGenericFallback = true)
+                    if (!fallback.isNullOrBlank()) {
+                        val finalFallback = "$queuePrefix$fallback"
+                        val dur = (finalFallback.length * 65L).coerceIn(5_500L, 11_000L)
+                        onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $finalFallback", false, dur)
+                        onSpeak(finalFallback, isQueuedFollowUp)
+                        scheduleBusyReleaseAndDrain(finalFallback.length)
+                    } else if (!isAutoTriggeredTurn || isTimeout) {
+                        val gentle = if (isTimeout) {
+                            "${queuePrefix}Dạ mạng 4G hơi chậm nên $selfPronoun chưa nối kịp máy chủ, $resolvedSpeaker thử hỏi lại sau mấy giây nhé!"
+                        } else {
+                            "${queuePrefix}Dạ mạng hơi chập chờn nên $selfPronoun chưa tra kịp câu này, $resolvedSpeaker thử hỏi lại sau mấy giây nhé!"
+                        }
+                        onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $gentle", false, 5_500L)
+                        onSpeak(gentle, isQueuedFollowUp)
+                        scheduleBusyReleaseAndDrain(gentle.length)
+                    } else {
+                        onVoiceUiClear()
+                        isBusyHandlingTurn = false
+                        activeTurnSpeaker = null
+                        drainNextQueuedSpeaker()
+                    }
                 }
-            }, 12_000L)
-            val loadingTitle = if (useGeminiLive) "⚡ Gemini Live • $resolvedSpeaker" else "✨ Fadil AI"
-            val loadingBody = if (useGeminiLive) "Đang đẩy dữ liệu xe & kết nối trực tiếp..." else "Đang suy nghĩ câu trả lời tự nhiên..."
-            onVoiceUiUpdate(loadingTitle, loadingBody, false, 4_500L)
+            }
+
+            awaitingAsyncNetworkReply = true
+            // Watchdog chủ động 9.5s: KHÔNG BAO GIỜ im lặng biến mất — quá hạn sẽ tự rơi ngay về bộ não nội bộ / báo ngắn!
+            mainHandler.postDelayed({
+                if (reqId == requestSeq.get() && awaitingAsyncNetworkReply && turnCompleted.compareAndSet(false, true)) {
+                    deliverLocalOrGentleFallback(true)
+                }
+            }, 9_500L)
+            val loadingTitle = if (useGeminiLive) "⚡ Gemini Live • $resolvedSpeaker" else "✨ Fadil AI Online"
+            val loadingBody = if (useGeminiLive) "Đang kết nối trực tiếp..." else "Đang hỏi AI mở rộng (tối đa 8 giây)..."
+            onVoiceUiUpdate(loadingTitle, loadingBody, false, 10_500L)
             scheduleBusyReleaseAndDrain(180)
             runOnAiExecutor {
+                val aiStartMs = System.currentTimeMillis()
+                val totalCloudBudgetMs = 8_200L
                 if (useGeminiLive) {
                     val sentToLive = runCatching {
                         onTryGeminiLiveTurn?.invoke(spoken, resolvedSpeaker, telSnap, tripSnap) == true
                     }.getOrDefault(false)
                     if (sentToLive) {
                         mainHandler.post {
-                            if (reqId == requestSeq.get()) {
+                            if (reqId == requestSeq.get() && turnCompleted.compareAndSet(false, true)) {
                                 awaitingAsyncNetworkReply = false
                             }
                         }
                         return@runOnAiExecutor
                     }
                 }
-                // Ưu tiên Groq siêu tốc (xoay vòng nhiều key) nếu có key Groq, sau đó mới rơi sang Gemini REST
+                // Ưu tiên Groq siêu tốc (tối đa 5.0s, tối đa 2 lượt thử) -> sau đó chỉ gọi Gemini nếu còn ngân sách thời gian
                 val groqReply = if (GroqApiEngine.hasApiKey(appCtxAi)) {
                     runCatching {
-                        GroqApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
+                        GroqApiEngine.generateNaturalReply(
+                            appCtxAi, spoken, telSnap, tripSnap, spkSnap,
+                            deadlineMs = 5_000L,
+                            maxAttempts = 2
+                        )
                     }.getOrNull()
                 } else null
-                val aiReply = groqReply ?: if (HeadlessGeminiApiEngine.hasApiKey(appCtxAi)) {
+                val remAfterGroq = totalCloudBudgetMs - (System.currentTimeMillis() - aiStartMs)
+                val aiReply = groqReply ?: if (HeadlessGeminiApiEngine.hasApiKey(appCtxAi) && remAfterGroq >= 2_000L) {
                     runCatching {
-                        HeadlessGeminiApiEngine.generateNaturalReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap)
+                        HeadlessGeminiApiEngine.generateNaturalReply(
+                            appCtxAi, spoken, telSnap, tripSnap, spkSnap,
+                            deadlineMs = remAfterGroq.coerceAtMost(5_000L)
+                        )
                     }.getOrNull()
                 } else null
-                // Nếu Gemini AI key lỗi/quá hạn mức -> tự rơi ngay sang tra cứu web ẩn 0 đồng trên cùng luồng nền
-                val quickFallback = if (aiReply.isNullOrBlank()) {
+                // Chỉ tra cứu web ẩn bổ sung nếu vẫn còn thời gian trong ngân sách 8.2s
+                val remAfterGemini = totalCloudBudgetMs - (System.currentTimeMillis() - aiStartMs)
+                val quickFallback = if (aiReply.isNullOrBlank() && remAfterGemini >= 1_800L) {
                     runCatching { OnlineQuickLookupEngine.quickSearchAnswer(appCtxAi, spoken) }.getOrNull()
                 } else null
                 mainHandler.post {
-                    if (reqId != requestSeq.get()) return@post
+                    if (reqId != requestSeq.get() || !turnCompleted.compareAndSet(false, true)) return@post
                     awaitingAsyncNetworkReply = false
                     if (!aiReply.isNullOrBlank()) {
                         val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply, resolvedSpeaker)
@@ -695,39 +794,7 @@ class HeadlessVoiceAssistant(
                         onSpeak(finalQuick, isQueuedFollowUp)
                         scheduleBusyReleaseAndDrain(finalQuick.length)
                     } else {
-                        // Nếu trước đó đã nhường câu nói cho AI online (delegateNaturalToAi) nhưng mạng/AI lỗi -> thử ngay lệnh cục bộ!
-                        if (delegateNaturalToAi) {
-                            val localFallback = LocalVoiceCommandRouter.tryHandleLocalCommand(
-                                context = appCtxAi,
-                                rawText = spoken,
-                                telemetry = telSnap
-                            )
-                            if (localFallback.handled) {
-                                val rText = localFallback.spokenReply.ifBlank { "Dạ em thực hiện ngay ạ!" }
-                                onVoiceUiUpdate("⚡ Lệnh nhanh • $resolvedSpeaker", "“$spoken”\n→ $rText", false, 5_500L)
-                                onSpeak("$queuePrefix$rText", isQueuedFollowUp)
-                                scheduleBusyReleaseAndDrain(rText.length)
-                                return@post
-                            }
-                        }
-                        val fallback = OfflineVietnameseBrain.tryReply(appCtxAi, spoken, telSnap, tripSnap, spkSnap, requireHighConfidence = false)
-                        if (!fallback.isNullOrBlank()) {
-                            val finalFallback = "$queuePrefix$fallback"
-                            val dur = (finalFallback.length * 65L).coerceIn(5_500L, 11_000L)
-                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $finalFallback", false, dur)
-                            onSpeak(finalFallback, isQueuedFollowUp)
-                            scheduleBusyReleaseAndDrain(finalFallback.length)
-                        } else if (!isAutoTriggeredTurn) {
-                            val gentle = "${queuePrefix}Dạ mạng hơi chập chờn nên $selfPronoun chưa tra kịp câu này, $resolvedSpeaker thử hỏi lại sau mấy giây nhé!"
-                            onVoiceUiUpdate("🚘 Fadil • $resolvedSpeaker", "“$spoken”\n→ $gentle", false, 5_500L)
-                            onSpeak(gentle, isQueuedFollowUp)
-                            scheduleBusyReleaseAndDrain(gentle.length)
-                        } else {
-                            onVoiceUiClear()
-                            isBusyHandlingTurn = false
-                            activeTurnSpeaker = null
-                            drainNextQueuedSpeaker()
-                        }
+                        deliverLocalOrGentleFallback(false)
                     }
                 }
             }
@@ -902,13 +969,15 @@ class HeadlessVoiceAssistant(
         val low = LocalVoiceCommandRouter.normalizeVietnameseAsrTypos(spoken).lowercase(Locale("vi", "VN"))
         if (low.isBlank()) return false
 
-        // Luôn giữ 0ms cho lệnh nhanh an toàn / điều khiển tức thì / sổ xăng / nhắc dừng xe
+        // Luôn ưu tiên chạy CỤC BỘ (<30ms) cho mọi lệnh điều khiển, mở app, nhạc, YouTube, dẫn đường & lệnh ghép
         val urgentLocalKeywords = listOf(
             "dừng nhạc", "tạm dừng", "tắt nhạc", "qua bài", "đổi bài", "chuyển bài", "bài tiếp", "bài trước",
+            "mở youtube", "youtube", "smarttube", "revanced", "mở bài", "bật bài", "phát bài", "phát nhạc", "nghe nhạc", "mở nhạc", "tìm bài", "tìm video",
+            "dẫn đường", "chỉ đường", "vietmap", "bản đồ", "google maps", "mở ứng dụng", "mở app",
             "bật đèn viền", "tắt đèn viền",
             "zing", "mp3", "chạy ẩn", "chạy nền", "dưới nền", "chế độ nền", "nhạc nền", "phát nền", "bản cập nhật", "cài bản mới", "cài cập nhật", "cập nhật ngay", "màn hình chính", "trang chủ", "về home", "góc đánh lái", "độ đánh lái", "góc vô lăng",
             "âm lượng", "tâm lượng", "độ sáng", "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống", "có mạng không", "wifi", "cam 360", "camera 360", "toàn cảnh", "phiên bản", "cập nhật", "bản mới",
-            "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ", "màn hình chính", "về home", "nút home", "bấm home", "ấn home", "quay lại", "đa nhiệm", "bảo vệ mắt", "dọn bộ nhớ", "dọn ram", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng",
+            "tắt màn hình", "bật màn hình", "chụp màn hình", "về trang chủ", "màn hình chính", "về home", "nút home", "bấm home", "ấn home", "quay lại", "đa nhiệm", "bảo vệ mắt", "dọn bộ nhớ", "dọn ram", "đóng hết", "dọn hết", "đóng ứng dụng", "tắt ứng dụng", "đóng app", "tắt app", "thoát app", "thoát ứng dụng",
             "nhắc dừng xe", "xóa nhắc", "xem nhắc", "chế độ yên lặng", "tắt yên lặng",
             "đổ xăng", "ghi xăng", "nhiệt độ nước", "ắc quy", "áp suất lốp",
             "cứu hộ", "gửi vị trí", "sos",
@@ -918,17 +987,12 @@ class HeadlessVoiceAssistant(
         )
         if (urgentLocalKeywords.any { low.contains(it) }) return false
 
-        val words = low.split(REGEX_WHITESPACE).filter { it.isNotBlank() }
-        if (words.size >= 9) return true
-
-        val conversationalCues = listOf(
-            "nhưng", "vấn đề", "chứ không", "không phải", "đừng", "thay vì",
-            "muốn em", "phần mềm", "tại sao", "vì sao", "giải thích",
-            "ý anh", "ý của", "hơn là", "kiểu như", "nghe gì", "bài gì",
-            "nhạc gì", "mở gì", "xem gì", "đi đâu", "gợi ý", "tư vấn",
-            "lúc nãy", "vừa nãy", "ban nãy", "như cũ"
+        // Chỉ nhường trước cho AI online khi có phủ định/sửa ý rõ ràng hoặc yêu cầu giải thích/tư vấn sâu
+        val strictCloudDisambiguationCues = listOf(
+            "chứ không phải", "không phải cái", "thay vì", "ý anh là", "ý của anh",
+            "giải thích chi tiết", "so sánh chi tiết", "tư vấn mua", "viết một bài"
         )
-        return conversationalCues.any { low.contains(it) }
+        return strictCloudDisambiguationCues.any { low.contains(it) }
     }
 
     private fun isOnline(): Boolean {

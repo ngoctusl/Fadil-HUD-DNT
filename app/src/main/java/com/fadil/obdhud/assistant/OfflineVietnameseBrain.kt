@@ -494,10 +494,12 @@ object OfflineVietnameseBrain {
         telemetry: TelemetryData? = null,
         tripStats: TripStats? = null,
         speakerOverride: String? = null,
-        requireHighConfidence: Boolean = false
+        requireHighConfidence: Boolean = false,
+        allowGenericFallback: Boolean = true
     ): String? {
-        val rawReply = tryReplyCore(context, rawText, telemetry, tripStats, speakerOverride, requireHighConfidence)
-            ?: return null
+        val rawReply = tryReplyCore(
+            context, rawText, telemetry, tripStats, speakerOverride, requireHighConfidence, allowGenericFallback
+        ) ?: return null
         val prefs = PrefsManager(context)
         val driver = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
         currentTurnSpeaker = driver
@@ -561,7 +563,8 @@ object OfflineVietnameseBrain {
         telemetry: TelemetryData? = null,
         tripStats: TripStats? = null,
         speakerOverride: String? = null,
-        requireHighConfidence: Boolean = false
+        requireHighConfidence: Boolean = false,
+        allowGenericFallback: Boolean = true
     ): String? {
         ensureHistoryLoaded(context)
         val raw = rawText.trim()
@@ -569,10 +572,13 @@ object OfflineVietnameseBrain {
         val norm = normalizeAsrPhoneticTypos(foldVi(raw))
         detectAndTrackEntity(norm)
 
-        // 0. CHỈ chuyển sang Gemini WebView khi thực sự cần tra mạng / dữ liệu trực tuyến
+        // 0. CHỈ chuyển sang tầng AI online khi thực sự cần tra mạng / dữ liệu trực tuyến hoặc sáng tác dài
         if (needsOnlineLookup(norm)) {
             lastFollowUpTopic = "none"
             activeRiddle = null
+            return null
+        }
+        if (!allowGenericFallback && needsCloudCreativeOrDeepReasoning(norm)) {
             return null
         }
 
@@ -776,6 +782,12 @@ object OfflineVietnameseBrain {
             return null
         }
 
+        // Khi chạy ở chế độ Local-First trước Cloud AI: nếu cả 12 tầng tri thức cục bộ đều không khớp chắc chắn
+        // thì trả null để nhường câu hỏi mở/chuyên sâu sang Cloud AI thay vì trả lời xã giao chung chung.
+        if (!allowGenericFallback) {
+            return null
+        }
+
         // 11. Phản hồi trò chuyện tự nhiên, thông minh, phản chiếu đúng ý người nói (không lặp sáo rỗng)
         val casualReply = buildNaturalOfflineConversation(raw, norm, driver, telemetry)
         rememberTurn(raw, norm, "casual_chat", casualReply, driver, context)
@@ -800,6 +812,22 @@ object OfflineVietnameseBrain {
             "lich su cua", "tong thong", "thu tuong", "dan so", "thu do cua",
             "cong thuc nau", "dia chi quan", "nha hang nao ngon", "khach san nao",
             "quan an nao ngon", "benh vien nao", "review xe"
+        )
+    }
+
+    /**
+     * Nhận diện các yêu cầu sáng tác dài hoặc phân tích mở sâu nên để Cloud AI xử lý
+     * khi đang có mạng + API Key (tránh bộ não nội bộ trả lời quá ngắn).
+     */
+    private fun needsCloudCreativeOrDeepReasoning(norm: String): Boolean {
+        if (containsAny(norm, "ke chuyen cuoi", "chuyen cuoi")) return false
+        return containsAny(
+            norm,
+            "ke chuyen co tich", "ke chuyen ma", "ke chuyen kiem hiep", "ke chuyen ngu ngon",
+            "ke mot cau chuyen", "ke cho anh nghe cau chuyen", "ke cho em nghe cau chuyen",
+            "ke chuyen ve ", "ke ve lich su", "tom tat sach", "tom tat phim",
+            "viet mot bai", "soan tin nhan", "viet email", "viet thu", "len ke hoach",
+            "lap lich trinh", "phan tich chi tiet", "so sanh chi tiet", "tu van mua"
         )
     }
 
