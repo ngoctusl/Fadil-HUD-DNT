@@ -250,6 +250,7 @@
                 <Switch android:id="@+id/swSimpleBeginnerMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="🌿 Chế độ Lái Nhàn — Đèn Giao Thông (ẩn số kỹ thuật, dễ hiểu cho người mới)" android:textColor="#4ADE80" />
                 <Switch android:id="@+id/swSmartAutoHud" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Smart Auto-HUD (tự thu gọn khi ổn định, tự bung khi có cảnh báo)" android:textColor="@color/text_primary" />
                 <Switch android:id="@+id/swNightDim" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự giảm độ chói HUD vào ban đêm (18:00 - 06:00)" android:textColor="@color/text_primary" />
+                <Switch android:id="@+id/swOverlayOnTopVietmap" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="📌 Luôn đè lên trên VietMap Live (cả bong bóng/widget nổi — cần Trợ năng OXPRO)" android:textColor="#38BDF8" />
 
                 <TextView android:id="@+id/tvAlphaLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/text_primary" />
                 <SeekBar android:id="@+id/sbAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="70" />

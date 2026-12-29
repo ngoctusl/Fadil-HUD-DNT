@@ -247,6 +247,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_OVERLAY_FONT_SP, 15).coerceIn(11, 24)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_FONT_SP, value.coerceIn(11, 24)).apply()
 
+    var overlayOnTopOfVietmapEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OVERLAY_ON_TOP_VIETMAP, true)
+        set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ON_TOP_VIETMAP, value).apply()
+
     var showEct: Boolean
         get() = prefs.getBoolean(KEY_SHOW_ECT, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_ECT, value).apply()
@@ -1015,6 +1019,7 @@ class PrefsManager(context: Context) {
         private const val KEY_OVERLAY_Y = "overlay_y"
         private const val KEY_OVERLAY_ALPHA = "overlay_alpha"
         private const val KEY_OVERLAY_FONT_SP = "overlay_font_sp"
+        private const val KEY_OVERLAY_ON_TOP_VIETMAP = "overlay_on_top_vietmap"
         private const val KEY_SHOW_ECT = "show_ect"
         private const val KEY_SHOW_VOLT = "show_volt"
         private const val KEY_SHOW_RPM = "show_rpm"

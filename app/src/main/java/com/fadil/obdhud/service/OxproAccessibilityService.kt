@@ -37,6 +37,11 @@ class OxproAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         isConnected = true
+        if (ObdForegroundService.isRunning) {
+            mainHandler.postDelayed({
+                ObdForegroundService.activeInstance?.refreshOverlayWindowLayerNow()
+            }, 250L)
+        }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -46,6 +51,9 @@ class OxproAccessibilityService : AccessibilityService() {
         }
         isConnected = false
         clearForceStopState()
+        if (ObdForegroundService.isRunning) {
+            ObdForegroundService.activeInstance?.refreshOverlayWindowLayerNow()
+        }
         return super.onUnbind(intent)
     }
 
@@ -56,6 +64,9 @@ class OxproAccessibilityService : AccessibilityService() {
         }
         isConnected = false
         clearForceStopState()
+        if (ObdForegroundService.isRunning) {
+            ObdForegroundService.activeInstance?.refreshOverlayWindowLayerNow()
+        }
         super.onDestroy()
     }
 

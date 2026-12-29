@@ -1031,6 +1031,14 @@ class ObdForegroundService : Service() {
 
     fun isOverlayShowing(): Boolean = overlayController.isShowing
 
+    fun refreshOverlayWindowLayerNow() {
+        mainHandler.post {
+            if (::overlayController.isInitialized && overlayController.isShowing) {
+                overlayController.reattachIfWindowLayerChanged()
+            }
+        }
+    }
+
     fun setOverlayVisible(visible: Boolean): Boolean {
         return if (visible) overlayController.show() else {
             overlayController.hide()

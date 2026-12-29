@@ -74,6 +74,7 @@ class SettingsActivity : AppCompatActivity() {
         val simpleBeginnerModeEnabled: Boolean,
         val smartAutoHudEnabled: Boolean,
         val nightDimmingEnabled: Boolean,
+        val overlayOnTopOfVietmapEnabled: Boolean,
         val overlayAlphaPercent: Int,
         val widgetScalePercent: Int,
         val overlayFontSp: Int,
@@ -270,6 +271,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.swSmartAutoHud.isChecked = prefs.smartAutoHudEnabled
         binding.swNightDim.isChecked = prefs.nightDimmingEnabled
+        binding.swOverlayOnTopVietmap.isChecked = prefs.overlayOnTopOfVietmapEnabled
         binding.sbAlpha.progress = prefs.overlayAlphaPercent - 30
         binding.tvAlphaLabel.text = "Độ rõ cửa sổ nổi: ${prefs.overlayAlphaPercent}%"
         val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
@@ -1068,6 +1070,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.swSmartAutoHud.setOnCheckedChangeListener(hudVisualCheckListener)
         binding.swNightDim.setOnCheckedChangeListener(hudVisualCheckListener)
+        binding.swOverlayOnTopVietmap.setOnCheckedChangeListener { _, isChecked ->
+            if (!isBindingInitialValues && isChecked && !com.fadil.obdhud.service.OxproAccessibilityService.isConnected) {
+                Toast.makeText(
+                    this,
+                    "Đã bật đè lên VietMap Live — hãy bật Dịch vụ Trợ năng OXPRO để đè lên cả bong bóng nổi của VietMap",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            scheduleLivePreview(immediate = true)
+        }
         listOf(
             binding.cbEct,
             binding.cbVolt,
@@ -1302,6 +1314,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.simpleBeginnerModeEnabled = binding.swSimpleBeginnerMode.isChecked
         prefs.smartAutoHudEnabled = binding.swSmartAutoHud.isChecked
         prefs.nightDimmingEnabled = binding.swNightDim.isChecked
+        prefs.overlayOnTopOfVietmapEnabled = binding.swOverlayOnTopVietmap.isChecked
         prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
         prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 160)
         prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 24)
@@ -2372,6 +2385,7 @@ class SettingsActivity : AppCompatActivity() {
         simpleBeginnerModeEnabled = prefs.simpleBeginnerModeEnabled,
         smartAutoHudEnabled = prefs.smartAutoHudEnabled,
         nightDimmingEnabled = prefs.nightDimmingEnabled,
+        overlayOnTopOfVietmapEnabled = prefs.overlayOnTopOfVietmapEnabled,
         overlayAlphaPercent = prefs.overlayAlphaPercent,
         widgetScalePercent = prefs.widgetScalePercent,
         overlayFontSp = prefs.overlayFontSp,
@@ -2424,6 +2438,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.simpleBeginnerModeEnabled = binding.swSimpleBeginnerMode.isChecked
         prefs.smartAutoHudEnabled = binding.swSmartAutoHud.isChecked
         prefs.nightDimmingEnabled = binding.swNightDim.isChecked
+        prefs.overlayOnTopOfVietmapEnabled = binding.swOverlayOnTopVietmap.isChecked
         prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
         prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 160)
         prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 24)
@@ -2477,6 +2492,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.simpleBeginnerModeEnabled = snap.simpleBeginnerModeEnabled
         prefs.smartAutoHudEnabled = snap.smartAutoHudEnabled
         prefs.nightDimmingEnabled = snap.nightDimmingEnabled
+        prefs.overlayOnTopOfVietmapEnabled = snap.overlayOnTopOfVietmapEnabled
         prefs.overlayAlphaPercent = snap.overlayAlphaPercent
         prefs.widgetScalePercent = snap.widgetScalePercent
         prefs.overlayFontSp = snap.overlayFontSp

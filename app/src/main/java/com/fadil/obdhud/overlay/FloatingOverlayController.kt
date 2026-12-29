@@ -40,6 +40,7 @@ import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.assistant.GeminiWebViewActivity
 import com.fadil.obdhud.service.ObdForegroundService
+import com.fadil.obdhud.service.OxproAccessibilityService
 import com.fadil.obdhud.ui.MainActivity
 import java.util.Calendar
 import java.util.Locale
@@ -55,7 +56,9 @@ class FloatingOverlayController(
     private val context: Context,
     private val prefs: PrefsManager
 ) {
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val defaultWindowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var activeWindowManager: WindowManager = defaultWindowManager
+    private var activeWindowType: Int = 0
     private var rootView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
@@ -143,10 +146,33 @@ class FloatingOverlayController(
     val isShowing: Boolean
         get() = rootView != null
 
+    private fun resolveDesiredWindowTarget(): Pair<WindowManager, Int> {
+        if (prefs.overlayOnTopOfVietmapEnabled) {
+            val a11y = OxproAccessibilityService.instance
+            if (a11y != null) {
+                val a11yWm = runCatching {
+                    a11y.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                }.getOrNull()
+                if (a11yWm != null) {
+                    return a11yWm to WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                }
+            }
+        }
+        val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        return defaultWindowManager to fallbackType
+    }
+
     @SuppressLint("InflateParams", "ClickableViewAccessibility")
     fun show(): Boolean {
         if (rootView != null) return true
-        if (!Settings.canDrawOverlays(context)) return false
+        val (targetWm, targetWindowType) = resolveDesiredWindowTarget()
+        val isA11yLayer = targetWindowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        if (!isA11yLayer && !Settings.canDrawOverlays(context)) return false
 
         val view = LayoutInflater.from(context).inflate(R.layout.overlay_obd_hud, null)
         expandedContainer = view.findViewById(R.id.overlayExpandedContainer)
@@ -177,12 +203,8 @@ class FloatingOverlayController(
 
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
 
-        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        var windowType = targetWindowType
+        var usedWindowManager = targetWm
 
         val dm = context.resources.displayMetrics
         val maxSafeX = (dm.widthPixels - dpToPx(56)).coerceAtLeast(0)
@@ -215,13 +237,27 @@ class FloatingOverlayController(
         }
 
         setupDragAndTap(view, params, btnMic)
-        val added = runCatching { windowManager.addView(view, params) }.isSuccess
+        var added = runCatching { usedWindowManager.addView(view, params) }.isSuccess
+        if (!added && isA11yLayer && Settings.canDrawOverlays(context)) {
+            val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            params.type = fallbackType
+            windowType = fallbackType
+            usedWindowManager = defaultWindowManager
+            added = runCatching { usedWindowManager.addView(view, params) }.isSuccess
+        }
         if (!added) {
             btnMicIcon = null
             micVoiceWaveView = null
             bubbleMicBadge = null
             return false
         }
+        activeWindowManager = usedWindowManager
+        activeWindowType = windowType
         rootView = view
         layoutParams = params
 
@@ -254,7 +290,9 @@ class FloatingOverlayController(
         stopHudFxLoop()
         mainHandler.removeCallbacks(voiceCardExpireRunnable)
         mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
-        rootView?.let { v -> runCatching { windowManager.removeView(v) } }
+        rootView?.let { v -> runCatching { activeWindowManager.removeView(v) } }
+        activeWindowManager = defaultWindowManager
+        activeWindowType = 0
         rootView = null
         layoutParams = null
         lastShowingBubble = null
@@ -382,9 +420,40 @@ class FloatingOverlayController(
         if (rootView != null) applyStyleAndRender()
     }
 
+    fun reattachIfWindowLayerChanged(): Boolean {
+        if (rootView == null) return false
+        val (desiredWm, desiredType) = resolveDesiredWindowTarget()
+        if (desiredType == activeWindowType && desiredWm === activeWindowManager) return false
+        val savedCollapsed = isCollapsed
+        val savedManualExpanded = userManuallyExpanded
+        val savedMicState = currentMicState
+        val nowMs = System.currentTimeMillis()
+        val savedVoiceRemain = (voiceUntilMs - nowMs).coerceAtLeast(0L)
+        val savedGoodbyeRemain = (goodbyeUntilMs - nowMs).coerceAtLeast(0L)
+        hide()
+        if (!show()) return false
+        isCollapsed = savedCollapsed
+        userManuallyExpanded = savedManualExpanded
+        updateMicState(savedMicState)
+        if (voiceBodyText != null && savedVoiceRemain > 0L) {
+            mainHandler.removeCallbacks(voiceCardExpireRunnable)
+            mainHandler.postDelayed(voiceCardExpireRunnable, savedVoiceRemain)
+        }
+        if (goodbyeCardText != null && savedGoodbyeRemain > 0L) {
+            mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
+            mainHandler.postDelayed(goodbyeCardExpireRunnable, savedGoodbyeRemain)
+        }
+        applyStyleAndRender()
+        return true
+    }
+
     fun refreshPreferences() {
         isCollapsed = prefs.hudStyle == HudStyle.BUBBLE_ONLY || prefs.smartAutoHudEnabled
-        if (rootView != null) applyStyleAndRender()
+        if (rootView != null) {
+            if (!reattachIfWindowLayerChanged()) {
+                applyStyleAndRender()
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -422,7 +491,7 @@ class FloatingOverlayController(
                             val maxY = (dm.heightPixels - h).coerceAtLeast(minY)
                             params.x = (initialX + dx).coerceIn(0, maxX)
                             params.y = (initialY + dy).coerceIn(minY, maxY)
-                            runCatching { windowManager.updateViewLayout(root, params) }
+                            runCatching { activeWindowManager.updateViewLayout(root, params) }
                         }
                         true
                     }
@@ -518,7 +587,7 @@ class FloatingOverlayController(
         }
         if (params.y != targetY) {
             params.y = targetY
-            runCatching { windowManager.updateViewLayout(view, params) }
+            runCatching { activeWindowManager.updateViewLayout(view, params) }
         }
     }
 
@@ -626,7 +695,7 @@ class FloatingOverlayController(
 
             rootView?.let { v ->
                 layoutParams?.let { lp ->
-                    runCatching { windowManager.updateViewLayout(v, lp) }
+                    runCatching { activeWindowManager.updateViewLayout(v, lp) }
                 }
             }
         }
