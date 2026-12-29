@@ -358,7 +358,7 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.btnLabClose.setOnClickListener { finish() }
 
         binding.btnLabResetDefault.setOnClickListener {
-            prefs.zingPlayMode = 0
+            prefs.zingPlayMode = 2
             prefs.micPresetMode = 0
             prefs.micAudioSourceOverride = 0
             prefs.micSensitivityPercent = 120

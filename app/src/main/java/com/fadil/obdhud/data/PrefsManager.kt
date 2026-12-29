@@ -919,7 +919,7 @@ class PrefsManager(context: Context) {
 
 
     var zingPlayMode: Int
-        get() = prefs.getInt(KEY_ZING_PLAY_MODE, 0).coerceIn(0, 9)
+        get() = prefs.getInt(KEY_ZING_PLAY_MODE, 2).coerceIn(0, 9)
         set(value) = prefs.edit().putInt(KEY_ZING_PLAY_MODE, value.coerceIn(0, 9)).apply()
 
     var micPresetMode: Int

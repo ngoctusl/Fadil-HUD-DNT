@@ -3526,9 +3526,10 @@ object LocalVoiceCommandRouter {
         val cleanQuery = normalizeMusicSearchQuery(query)
         val isZing = pkg.contains("zing", ignoreCase = true)
 
-        // Riêng Zing MP3: KHÓA CỨNG Cách 1 (v3.55.69 đã xác thực trên OXPRO: tra link bài hát trực tiếp -> tự phát -> tự thu nền)
+        // Riêng Zing MP3: Dùng đúng chế độ đang chọn trong Lab Test (mặc định Cách 3 = Mở thẳng app Zing MP3 MEDIA_PLAY_FROM_SEARCH)
         if (isZing) {
-            testZingModeFromLab(context, 0, cleanQuery) { }
+            val zingMode = PrefsManager(context).zingPlayMode.coerceIn(0, 5)
+            testZingModeFromLab(context, zingMode, cleanQuery) { }
             return true
         }
 

@@ -52,7 +52,8 @@ object HiddenMusicPlayer {
         val userAgent: String,
         val referer: String,
         val tag: String,
-        val contentLength: Long = -1L
+        val contentLength: Long = -1L,
+        val isHls: Boolean = false
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -101,7 +102,6 @@ object HiddenMusicPlayer {
                         mp.setVolume(0.30f, 0.30f)
                     } else if (isPrepared && mp.isPlaying) {
                         mp.pause()
-                        isPausedByUser = true
                         updateSessionState(PlaybackState.STATE_PAUSED)
                     }
                 }
@@ -139,16 +139,21 @@ object HiddenMusicPlayer {
 
         private fun openStreamAt(startPos: Long): Boolean {
             closeCurrentStream()
+            val chunkBytes = 524_288L // Kéo từng khúc 512KB (vừa tải vừa phát trong <1s, tránh mở kết nối vô tận bị CDN cắt)
+            val endPos = if (totalSize > 0L) {
+                minOf(startPos + chunkBytes - 1L, totalSize - 1L)
+            } else {
+                startPos + chunkBytes - 1L
+            }
+            if (totalSize > 0L && startPos >= totalSize) return false
             val reqBuilder = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
                 .header("Connection", "keep-alive")
+                .header("Range", "bytes=$startPos-$endPos")
             if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
-            if (startPos > 0L) {
-                reqBuilder.header("Range", "bytes=$startPos-")
-            }
             val resp = runCatching {
-                SharedHttpClient.downloadClient.newCall(reqBuilder.build()).execute()
+                SharedHttpClient.withTimeouts(5_000L, 8_000L).newCall(reqBuilder.build()).execute()
             }.getOrNull() ?: return false
 
             if (!resp.isSuccessful && resp.code != 206) {
@@ -164,7 +169,6 @@ object HiddenMusicPlayer {
             val buffered = BufferedInputStream(bodyStream, 65_536)
             activeStream = buffered
             if (startPos > 0L && resp.code == 200) {
-                // Server bỏ qua header Range -> luồng thực tế bắt đầu từ byte 0, phải tua đúng tới startPos
                 streamPos = 0L
                 var toSkip = startPos
                 val skipBuf = ByteArray(8_192)
@@ -419,8 +423,7 @@ object HiddenMusicPlayer {
                 queueIndex = 0
             }
 
-            var firstVerifiedPair: Pair<Pair<Int, TrackItem>, ResolvedStream>? = null
-            for (idx in ytTracks.indices.take(5)) {
+            for (idx in ytTracks.indices.take(4)) {
                 if (gen != requestGen.get()) return@execute
                 val cand = ytTracks[idx]
                 val candidates = runCatching { resolveYouTubeDirectAudioUrls(cand.id) }.getOrDefault(emptyList())
@@ -428,45 +431,44 @@ object HiddenMusicPlayer {
                     if (gen != requestGen.get()) return@execute
                     val verified = verifyStreamWithOkHttp(stream, onLog)
                     if (verified != null) {
-                        if (firstVerifiedPair == null) firstVerifiedPair = (idx to cand) to verified
-                        val cached = downloadTrackToCache(ctx, verified, gen, onLog)
-                        if (gen != requestGen.get()) {
-                            runCatching { cached?.delete() }
-                            return@execute
-                        }
-                        if (cached != null) {
-                            synchronized(queueLock) { queueIndex = idx }
-                            onLog?.invoke("⚡ Phát ngầm liên tục [${verified.tag}]: '${cand.title}' (${cached.length() / 1024}KB)")
-                            startStreaming(ctx, cand, verified, gen, onLog, preDownloadedFile = cached)
-                            return@execute
-                        }
+                        synchronized(queueLock) { queueIndex = idx }
+                        val sizeLabel = if (verified.isHls) "HLS trực tiếp" else if (verified.contentLength > 0L) "${verified.contentLength / 1024}KB" else "stream"
+                        onLog?.invoke("⚡ Vừa tải vừa phát ngay [${verified.tag}]: '${cand.title}' ($sizeLabel)")
+                        startStreaming(ctx, cand, verified, gen, onLog, preDownloadedFile = null, skipAutoDownload = true)
+                        return@execute
                     }
                 }
             }
-            if (firstVerifiedPair != null) {
-                val (idxCand, verified) = firstVerifiedPair
-                synchronized(queueLock) { queueIndex = idxCand.first }
-                onLog?.invoke("⚡ Phát ngầm liên tục [${verified.tag}]: '${idxCand.second.title}' (${verified.contentLength / 1024}KB)")
-                startStreaming(ctx, idxCand.second, verified, gen, onLog, preDownloadedFile = null, skipAutoDownload = true)
-                return@execute
+            onLog?.invoke("⚠️ Toàn bộ luồng ẩn bị YouTube/Zing chặn 403 -> tự chuyển sang mở bằng ứng dụng YouTube mặc định cho '$cleanQ'!")
+            mainHandler.post {
+                if (gen != requestGen.get()) return@post
+                runCatching { LocalVoiceCommandRouter.openYouTube(ctx, cleanQ) }
             }
-            onLog?.invoke("❌ Không lấy được luồng audio HTTP 200/206 hợp lệ cho '$cleanQ'.")
         }
     }
 
     private fun verifyStreamWithOkHttp(stream: ResolvedStream, onLog: ((String) -> Unit)?): ResolvedStream? {
         return runCatching {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(stream.url)
                 .header("User-Agent", stream.userAgent)
                 .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
-                .header("Range", "bytes=0-1023")
-                .get()
-                .build()
-            SharedHttpClient.withTimeouts(6_000L, 6_000L).newCall(req).execute().use { resp ->
+            if (!stream.isHls) {
+                // Thăm dò 64KB (thay vì 1KB) để phát hiện ngay HTTP 403 từ YouTube CDN trong <0.4s
+                reqBuilder.header("Range", "bytes=0-65535")
+            }
+            SharedHttpClient.withTimeouts(4_500L, 5_000L).newCall(reqBuilder.get().build()).execute().use { resp ->
                 if (!resp.isSuccessful && resp.code != 206) {
                     onLog?.invoke("   ↪ Bỏ qua [${stream.tag}] (HTTP ${resp.code})")
                     return@use null
+                }
+                if (stream.isHls) {
+                    val head = resp.body?.string().orEmpty().take(256)
+                    if (!head.contains("#EXTM3U")) {
+                        onLog?.invoke("   ↪ Bỏ qua [${stream.tag}] (không phải playlist HLS hợp lệ)")
+                        return@use null
+                    }
+                    return@use stream.copy(contentLength = -1L, isHls = true)
                 }
                 val cr = resp.header("Content-Range").orEmpty()
                 val total = if (cr.contains("/")) {
@@ -503,27 +505,13 @@ object HiddenMusicPlayer {
             candidates.addAll(runCatching { resolveYouTubeDirectAudioUrls(track.id) }.getOrDefault(emptyList()))
         }
 
-        var fallbackVerified: ResolvedStream? = null
         for (s in candidates) {
             if (gen != requestGen.get()) return
             val verified = verifyStreamWithOkHttp(s, onLog)
             if (verified != null) {
-                if (fallbackVerified == null) fallbackVerified = verified
-                val cached = downloadTrackToCache(ctx, verified, gen, onLog)
-                if (gen != requestGen.get()) {
-                    runCatching { cached?.delete() }
-                    return
-                }
-                if (cached != null) {
-                    startStreaming(ctx, track, verified, gen, onLog, preDownloadedFile = cached)
-                    return
-                }
-                // Nếu luồng này tải đệm bị 403/lỗi -> tiếp tục thử luồng kế tiếp trong danh sách!
+                startStreaming(ctx, track, verified, gen, onLog, preDownloadedFile = null, skipAutoDownload = true)
+                return
             }
-        }
-        if (fallbackVerified != null) {
-            startStreaming(ctx, track, fallbackVerified, gen, onLog, preDownloadedFile = null, skipAutoDownload = true)
-            return
         }
 
         if (allowAdvanceOnFail) {
@@ -671,7 +659,7 @@ object HiddenMusicPlayer {
                 )
                 if (cachedFile != null && cachedFile.exists()) {
                     mp.setDataSource(cachedFile.absolutePath)
-                } else if (stream.contentLength > 0L) {
+                } else if (!stream.isHls && stream.contentLength > 0L) {
                     mp.setDataSource(OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength))
                 } else {
                     val headers = HashMap<String, String>().apply {
@@ -682,7 +670,7 @@ object HiddenMusicPlayer {
                 }
                 val watchdog = Runnable {
                     if (gen != requestGen.get() || mediaPlayer !== mp || isPrepared) return@Runnable
-                    onLog?.invoke("⏱️ Quá hạn chuẩn bị [${stream.tag}] (10s) -> tự chuyển bài tiếp...")
+                    onLog?.invoke("⏱️ Quá hạn chuẩn bị [${stream.tag}] (6.5s) -> tự chuyển bài tiếp...")
                     consecutiveErrors++
                     if (consecutiveErrors <= 2) {
                         skipNext(onLog)
@@ -692,7 +680,7 @@ object HiddenMusicPlayer {
                     }
                 }
                 prepareWatchdogRunnable = watchdog
-                mainHandler.postDelayed(watchdog, 10_000L)
+                mainHandler.postDelayed(watchdog, 6_500L)
 
                 mp.setOnPreparedListener { player ->
                     if (gen != requestGen.get() || mediaPlayer !== player) {
@@ -958,14 +946,50 @@ object HiddenMusicPlayer {
     }
 
     private fun resolveYouTubeDirectAudioUrls(videoId: String): List<ResolvedStream> {
-        val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
-        val clients = listOf(
-            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
-            Triple("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"),
-            Triple("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
-        )
+        val client = SharedHttpClient.withTimeouts(4_500L, 5_000L)
+        val uaSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
+        val uaVr = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         val results = mutableListOf<ResolvedStream>()
-        for ((cName, cVer, ua) in clients) {
+
+        // 1. WEB_SAFARI -> ưu tiên HLS (.m3u8) phát trực tiếp <1s trên MediaPlayer, không bị chặn PO Token 403 như ANDROID/IOS
+        runCatching {
+            val payload = JSONObject().apply {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "WEB_SAFARI")
+                        put("clientVersion", "2.20260101.00.00")
+                        put("userAgent", uaSafari)
+                        put("hl", "vi")
+                        put("gl", "VN")
+                    })
+                })
+            }
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", uaSafari)
+                .header("Origin", "https://www.youtube.com")
+                .header("Referer", "https://www.youtube.com/")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                val hls = sd.optString("hlsManifestUrl").trim()
+                if (hls.startsWith("http")) {
+                    results.add(ResolvedStream(hls, uaSafari, "https://www.youtube.com/", "SAFARI-hls", isHls = true))
+                }
+            }
+        }
+
+        // 2. WEB_EMBEDDED_PLAYER & TVHTML5_SIMPLY_EMBEDDED_PLAYER -> lấy progressive MP4 (itag 18) không đòi PO Token
+        val embedClients = listOf(
+            Triple("WEB_EMBEDDED_PLAYER", "1.20260101.01.00", UA_CHROME),
+            Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", UA_CHROME)
+        )
+        for ((cName, cVer, ua) in embedClients) {
             runCatching {
                 val payload = JSONObject().apply {
                     put("videoId", videoId)
@@ -978,31 +1002,21 @@ object HiddenMusicPlayer {
                             put("hl", "vi")
                             put("gl", "VN")
                         })
+                        put("thirdParty", JSONObject().apply {
+                            put("embedUrl", "https://www.google.com/")
+                        })
                     })
                 }
                 val req = Request.Builder()
                     .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
                     .header("User-Agent", ua)
+                    .header("Origin", "https://www.youtube.com")
+                    .header("Referer", "https://www.youtube.com/")
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
-                    val json = JSONObject(resp.body?.string().orEmpty())
-                    val sd = json.optJSONObject("streamingData") ?: return@use
-
-                    val adaptive = sd.optJSONArray("adaptiveFormats")
-                    if (adaptive != null) {
-                        for (i in 0 until adaptive.length()) {
-                            val f = adaptive.optJSONObject(i) ?: continue
-                            val mime = f.optString("mimeType").lowercase(Locale.ROOT)
-                            val u = f.optString("url").trim()
-                            if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
-                                results.add(ResolvedStream(u, ua, "", "$cName-m4a"))
-                                break
-                            }
-                        }
-                    }
-
+                    val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
                     val formats = sd.optJSONArray("formats")
                     if (formats != null) {
                         for (i in 0 until formats.length()) {
@@ -1010,14 +1024,73 @@ object HiddenMusicPlayer {
                             val mime = f.optString("mimeType").lowercase(Locale.ROOT)
                             val u = f.optString("url").trim()
                             if (u.isNotBlank() && mime.contains("mp4")) {
-                                results.add(ResolvedStream(u, ua, "https://www.youtube.com/", "$cName-mp4"))
+                                results.add(ResolvedStream(u, ua, "https://www.youtube.com/", "${cName.take(8)}-mp4"))
+                                break
+                            }
+                        }
+                    }
+                    val adaptive = sd.optJSONArray("adaptiveFormats")
+                    if (adaptive != null) {
+                        for (i in 0 until adaptive.length()) {
+                            val f = adaptive.optJSONObject(i) ?: continue
+                            val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                            val u = f.optString("url").trim()
+                            if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
+                                results.add(ResolvedStream(u, ua, "https://www.youtube.com/", "${cName.take(8)}-m4a"))
                                 break
                             }
                         }
                     }
                 }
             }
-            if (results.size >= 2) break
+            if (results.size >= 3) break
+        }
+
+        // 3. Dự phòng cuối: ANDROID_VR đủ thông số thiết bị Oculus Quest 3
+        if (results.isEmpty()) {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                    put("context", JSONObject().apply {
+                        put("client", JSONObject().apply {
+                            put("clientName", "ANDROID_VR")
+                            put("clientVersion", "1.60.19")
+                            put("deviceMake", "Oculus")
+                            put("deviceModel", "Quest 3")
+                            put("osName", "Android")
+                            put("osVersion", "12L")
+                            put("androidSdkVersion", 32)
+                            put("hl", "vi")
+                            put("gl", "VN")
+                        })
+                    })
+                }
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                    .header("User-Agent", uaVr)
+                    .header("X-YouTube-Client-Name", "28")
+                    .header("X-YouTube-Client-Version", "1.60.19")
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                    val adaptive = sd.optJSONArray("adaptiveFormats")
+                    if (adaptive != null) {
+                        for (i in 0 until adaptive.length()) {
+                            val f = adaptive.optJSONObject(i) ?: continue
+                            val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                            val u = f.optString("url").trim()
+                            if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
+                                results.add(ResolvedStream(u, uaVr, "", "VR-m4a"))
+                                break
+                            }
+                        }
+                    }
+                }
+            }
         }
         return results
     }
