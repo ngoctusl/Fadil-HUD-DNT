@@ -3583,14 +3583,20 @@ object LocalVoiceCommandRouter {
         val launchCtx = context
         val appCtx = context.applicationContext
         val pkg = findInstalledZingPackage(appCtx)
-        if (mode == 0) {
+        if (mode in 0..3) {
             val cleanQ0 = expandZingSearchQuery(normalizeMusicSearchQuery(query)).ifBlank { "nhạc trẻ Việt Nam hay nhất" }
-            HiddenMusicPlayer.playQueryHidden(appCtx, cleanQ0, onLog)
+            val hiddenMode = when (mode) {
+                0 -> HiddenMusicPlayer.HiddenMode.V35583_ORIGINAL
+                1 -> HiddenMusicPlayer.HiddenMode.V2026_HLS_512KB
+                2 -> HiddenMusicPlayer.HiddenMode.CONTINUOUS_STREAM_2026
+                else -> HiddenMusicPlayer.HiddenMode.CACHE_LOCAL_2026
+            }
+            HiddenMusicPlayer.playQueryHidden(appCtx, cleanQ0, onLog, hiddenMode)
             val am0 = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             mainHandler.postDelayed({
                 val byHidden = HiddenMusicPlayer.isActiveOrPlaying()
                 val byAm = runCatching { am0?.isMusicActive == true }.getOrDefault(false)
-                onLog("🔎 Kiểm tra sau 4.5s [Cách 1-v3.55.83 Ẩn 100%]: HiddenPlayer=$byHidden | AudioManager=$byAm | Bài='${HiddenMusicPlayer.getCurrentTrackSummary() ?: "(chưa)"}'")
+                onLog("🔎 Kiểm tra sau 4.5s [${hiddenMode.label}]: HiddenPlayer=$byHidden | AudioManager=$byAm | Bài='${HiddenMusicPlayer.getCurrentTrackSummary() ?: "(chưa)"}'")
             }, 4_500L)
             return
         }
@@ -3713,61 +3719,25 @@ object LocalVoiceCommandRouter {
                 }
             }
             4 -> {
-                // CÁCH 5 (ẨN 100% qua ZingCtrl.playFromSearch + soi bitmask quyền PlayerService — KHÔNG mở UI Zing)
+                // CÁCH 5 (Dự phòng mở thẳng app Zing MP3): Intent MEDIA_PLAY_FROM_SEARCH vào Zing
                 val q = expandedQ.ifBlank { "Lạc Trôi Sơn Tùng MTP" }
-                onLog("Cách 5 (ẨN 100% - ZingCtrl.playFromSearch): Bắn thẳng lệnh tìm & phát ẩn vào PlayerService (không mở UI Zing)...")
-                routerIoExecutor.execute {
-                    val match = runCatching { fetchFirstZingSong(q, allowPlaylistPreferred = false) }.getOrNull()
-                    mainHandler.post {
-                        val searchText = match?.let {
-                            if (it.artist.isNotBlank()) "${it.title} ${it.artist}" else it.title
-                        } ?: q
-                        onLog("🎯 Từ khóa gửi ZingCtrl: '$searchText'${if (match != null) " (${match.id})" else ""}")
-                        fun fireHiddenSearch(ctrl: MediaController) {
-                            val pbBefore = runCatching { ctrl.playbackState }.getOrNull()
-                            val acts = pbBefore?.actions ?: 0L
-                            val canSearch = (acts and PlaybackState.ACTION_PLAY_FROM_SEARCH) != 0L
-                            val canMediaId = (acts and PlaybackState.ACTION_PLAY_FROM_MEDIA_ID) != 0L
-                            val canUri = (acts and PlaybackState.ACTION_PLAY_FROM_URI) != 0L
-                            val canPlay = (acts and PlaybackState.ACTION_PLAY) != 0L
-                            onLog("🧬 Quyền ZingCtrl: Search=$canSearch | MediaId=$canMediaId | Uri=$canUri | Play=$canPlay | State=${pbBefore?.state}")
-                            val extras = Bundle().apply {
-                                putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                                putString(SearchManager.QUERY, searchText)
-                                putString(MediaStore.EXTRA_MEDIA_TITLE, match?.title ?: q)
-                                if (!match?.artist.isNullOrBlank()) putString(MediaStore.EXTRA_MEDIA_ARTIST, match!!.artist)
-                            }
-                            val okSearch = runCatching { ctrl.transportControls.playFromSearch(searchText, extras); true }.getOrDefault(false)
-                            onLog("🚀 Gửi ẩn playFromSearch='$searchText' -> $okSearch (chờ 3.5s)...")
-                            mainHandler.postDelayed({
-                                val metaTitle = runCatching { ctrl.metadata?.description?.title?.toString() }.getOrNull() ?: "(rỗng)"
-                                val pbAfter = runCatching { ctrl.playbackState }.getOrNull()
-                                val err = pbAfter?.errorMessage?.toString()?.takeIf { it.isNotBlank() }
-                                onLog("🎵 Sau 3.5s: State=${pbAfter?.state} | Bài='$metaTitle'${if (err != null) " | Err='$err'" else ""}")
-                            }, 3_500L)
-                        }
-                        val zingCtrl = runCatching { OxproNotificationListenerService.getActiveControllers(appCtx) }
-                            .getOrDefault(emptyList())
-                            .firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }
-                        if (zingCtrl != null) {
-                            fireHiddenSearch(zingCtrl)
-                        } else {
-                            findMediaBrowserService(appCtx, pkg)?.let { comp ->
-                                runCatching {
-                                    val si = Intent().setComponent(comp)
-                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) appCtx.startForegroundService(si) else appCtx.startService(si)
-                                }
-                            }
-                            mainHandler.postDelayed({
-                                val c2 = runCatching { OxproNotificationListenerService.getActiveControllers(appCtx) }
-                                    .getOrDefault(emptyList())
-                                    .firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }
-                                if (c2 != null) fireHiddenSearch(c2) else onLog("❌ Không có ZingCtrl sau khi đánh thức PlayerService.")
-                            }, 1_600L)
-                        }
-                        logPlayCheckAfter(5_500L, "Cách 5-ZingCtrlSearch")
-                    }
+                onLog("Cách 5 (Mở app Zing MP3): Gửi thẳng Intent MEDIA_PLAY_FROM_SEARCH('$q') vào $pkg...")
+                val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                    setPackage(pkg)
+                    putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+                    putExtra(SearchManager.QUERY, q)
+                    putExtra(MediaStore.EXTRA_MEDIA_TITLE, q)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+                val resolved = runCatching { searchIntent.resolveActivity(appCtx.packageManager)?.shortClassName }.getOrNull()
+                val ok = tryStartActivity(launchCtx, searchIntent)
+                onLog("🚀 MEDIA_PLAY_FROM_SEARCH=$ok (Activity=${resolved ?: "NULL"})")
+                mainHandler.postDelayed({
+                    val s = runCatching { OxproNotificationListenerService.playMediaForPackage(appCtx, pkg) }.getOrDefault(false)
+                    val b = if (!s) sendTargetedMediaButtonToPackage(appCtx, pkg, KeyEvent.KEYCODE_MEDIA_PLAY, onLog) else false
+                    onLog("🎯 Kích bổ sung (2.0s): Session=$s | Btn=$b")
+                }, 2_000L)
+                logPlayCheckAfter(5_000L, "Cách 5-AppZing")
             }
             else -> {
                 // CÁCH 6 (Web Zing trên Chrome): Mở thẳng link bài hát zingmp3.vn trên trình duyệt (né hẳn app Zing đang tự tắt!)
@@ -4031,7 +4001,13 @@ object LocalVoiceCommandRouter {
 
     private fun openZingMp3(context: Context, query: String): Boolean {
         val cleanQ = expandZingSearchQuery(normalizeMusicSearchQuery(query))
-        HiddenMusicPlayer.playQueryHidden(context.applicationContext, cleanQ)
+        val savedMode = when (PrefsManager(context).zingPlayMode) {
+            1 -> HiddenMusicPlayer.HiddenMode.V2026_HLS_512KB
+            2 -> HiddenMusicPlayer.HiddenMode.CONTINUOUS_STREAM_2026
+            3 -> HiddenMusicPlayer.HiddenMode.CACHE_LOCAL_2026
+            else -> HiddenMusicPlayer.HiddenMode.V35583_ORIGINAL
+        }
+        HiddenMusicPlayer.playQueryHidden(context.applicationContext, cleanQ, mode = savedMode)
         return true
     }
 

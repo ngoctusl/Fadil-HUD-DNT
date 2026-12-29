@@ -188,12 +188,12 @@ class FeatureLabActivity : AppCompatActivity() {
     }
 
     private val zingModeLabels = listOf(
-        "Cách 1 (Chuẩn v3.55.83 - ẨN 100%): HiddenMusicPlayer (Zing + HLS/512KB — KHÔNG mở UI)",
-        "Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch",
-        "Cách 3 (Chuẩn Assistant/Kiki): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
-        "Cách 4 (Scheme nội bộ): zingmp3://song/<id> không văng ra trình duyệt",
-        "Cách 5 (Ẩn 100% - ZingCtrl): Gửi thẳng playFromSearch + soi quyền PlayerService",
-        "Cách 6 (Web Zing trên Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
+        "Cách 1 (NGUYÊN BẢN v3.55.83 - ẨN 100%): HiddenMusicPlayer gốc (Range 256KB + Zing/VR/IOS/ANDROID)",
+        "Cách 2 (Test từ Cách 1 - HLS/512KB 2026): Ẩn 100% dùng WEB_SAFARI HLS + EMBED + khúc 512KB",
+        "Cách 3 (Test từ Cách 1 - Luồng liên tục): Ẩn 100% giữ 1 kết nối HTTP dài chống ngắt giữa bài",
+        "Cách 4 (Test từ Cách 1 - Tải đệm Cache): Ẩn 100% tải trước 512KB rồi phát cục bộ chống đứt 4G",
+        "Cách 5 (Dự phòng mở app Zing MP3): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing",
+        "Cách 6 (Dự phòng Web Zing Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
     )
 
     private val micPresetLabels = listOf(

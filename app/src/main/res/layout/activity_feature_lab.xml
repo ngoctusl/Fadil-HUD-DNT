@@ -108,7 +108,7 @@
                                 android:id="@+id/rbZingMode0"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 1 (Kiki-Style ẨN 100%): Tự phát nhạc ngầm trong app (Zing + Audio dự phòng — KHÔNG mở UI)"
+                                android:text="Cách 1 (NGUYÊN BẢN v3.55.83 - ẨN 100%): HiddenMusicPlayer gốc (Range 256KB + Zing/VR/IOS/ANDROID)"
                                 android:textColor="#34D399"
                                 android:textStyle="bold"
                                 android:textSize="12.5sp" />
@@ -117,7 +117,7 @@
                                 android:id="@+id/rbZingMode1"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 2 (v3.53.52 GỐC - Ẩn 100%): MediaBrowserService.playFromSearch (không hiện Zing)"
+                                android:text="Cách 2 (Test từ Cách 1 - HLS/512KB 2026): Ẩn 100% dùng WEB_SAFARI HLS + EMBED + khúc 512KB"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
@@ -125,7 +125,7 @@
                                 android:id="@+id/rbZingMode2"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 3 (Chuẩn Assistant/Kiki): Gửi thẳng Intent MEDIA_PLAY_FROM_SEARCH vào Zing"
+                                android:text="Cách 3 (Test từ Cách 1 - Luồng liên tục): Ẩn 100% giữ 1 kết nối HTTP dài chống ngắt giữa bài"
                                 android:textColor="#E2E8F0"
                                 android:textSize="12.5sp" />
 
@@ -133,7 +133,7 @@
                                 android:id="@+id/rbZingMode3"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 4 (Scheme nội bộ zingmp3://): Mở zingmp3://song/&lt;id&gt; tránh bị văng ra trình duyệt"
+                                android:text="Cách 4 (Test từ Cách 1 - Tải đệm Cache): Ẩn 100% tải trước 512KB rồi phát cục bộ chống đứt 4G"
                                 android:textColor="#93C5FD"
                                 android:textSize="12.5sp" />
 
@@ -141,7 +141,7 @@
                                 android:id="@+id/rbZingMode4"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 5 (Ẩn 100% - ZingCtrl): Gửi thẳng playFromSearch + soi quyền PlayerService"
+                                android:text="Cách 5 (Dự phòng mở app Zing MP3): Intent MEDIA_PLAY_FROM_SEARCH thẳng vào Zing"
                                 android:textColor="#6EE7B7"
                                 android:textSize="12.5sp" />
 
@@ -149,7 +149,7 @@
                                 android:id="@+id/rbZingMode5"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Cách 6 (Web Zing trên Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
+                                android:text="Cách 6 (Dự phòng Web Zing Chrome): Mở thẳng link bài hát zingmp3.vn (né app Zing lỗi)"
                                 android:textColor="#FDE68A"
                                 android:textSize="12.5sp" />
 
