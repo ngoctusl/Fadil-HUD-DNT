@@ -61,6 +61,7 @@ class TtsAlertEngine(
 
     private data class SpeechSegment(val isPoetry: Boolean, val lines: List<String>)
     private val pendingSegments = ArrayDeque<SpeechSegment>()
+    private var delayedAfterMicRunnable: Runnable? = null
 
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1525,6 +1526,30 @@ class TtsAlertEngine(
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
 
+        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic vừa đóng (< 220ms) trên đầu FYT/OXPRO
+        val sinceMicClosed = now - lastMicReleasedMs
+        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..219L) {
+            val waitMs = (220L - sinceMicClosed).coerceIn(80L, 220L)
+            delayedAfterMicRunnable?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                delayedAfterMicRunnable = null
+                speak(message, force = force, queueAdd = queueAdd, urgent = urgent)
+            }
+            delayedAfterMicRunnable = r
+            mainHandler.postDelayed(r, waitMs)
+            return
+        }
+
+        // Tự kiểm tra 2: Tự gỡ kẹt cờ isSpeakingNow nếu thực tế Google TTS đã dừng (> 1.2s)
+        if (isSpeakingNow && (now - lastSpokenStartMs) > 1_200L) {
+            val actuallySpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+            if (!actuallySpeaking) {
+                isSpeakingNow = false
+                onTtsSpeakingChanged?.invoke(false)
+                abandonFocus()
+            }
+        }
+
         // Chống nói lặp trùng:
         // - Nhắc vặt / thông báo không khẩn cấp (!urgent && !force): chặn lặp cùng câu hoặc cùng mẫu câu trong 3 phút,
         //   và gom chung các câu cảnh báo đổ dốc/số L trùng chủ đề trong 2.5 phút.
@@ -1940,10 +1965,22 @@ class TtsAlertEngine(
         }
     }
 
+    private fun isNavAudioChannelMuted(): Boolean {
+        return runCatching {
+            val ringVol = audioManager.getStreamVolume(AudioManager.STREAM_RING)
+            val musicVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val navVol = audioManager.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+            // Nếu cả kênh thông báo & chuông đều về 0 trong khi Media đang mở -> tránh mất tiếng kênh Navi Mix
+            navVol == 0 && ringVol == 0 && musicVol > 0
+        }.getOrDefault(false)
+    }
+
     private fun selectAudioAttributesForDuckMode(): AudioAttributes {
         if (!prefs.ttsDuckMusicEnabled) return audioAttrsMediaNoDuck
         val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
-        return if (pct >= 100) audioAttrsMediaNoDuck else audioAttrsNavGuide
+        if (pct >= 100) return audioAttrsMediaNoDuck
+        // Tự kiểm tra 3: Kênh dẫn đường/thông báo bị vặn về 0 -> tự chuyển sang USAGE_MEDIA để chắc chắn ra loa
+        return if (isNavAudioChannelMuted()) audioAttrsMediaNoDuck else audioAttrsNavGuide
     }
 
     private fun acquireFocusAndDuckMusic() {
@@ -1955,7 +1992,7 @@ class TtsAlertEngine(
                 applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
                 return
             }
-            applyAudioAttributesIfNeeded(tts, audioAttrsNavGuide)
+            applyAudioAttributesIfNeeded(tts, selectAudioAttributesForDuckMode())
             if (pct == 0) {
                 restoreVolumesLocked()
                 if (activeFocusRequest == null) {
@@ -2046,6 +2083,11 @@ class TtsAlertEngine(
 
     companion object {
         @Volatile var isAnyTtsSpeaking: Boolean = false
+        @Volatile var lastMicReleasedMs: Long = 0L
+
+        fun notifyMicReleased() {
+            lastMicReleasedMs = System.currentTimeMillis()
+        }
         private val REGEX_WHITESPACE = Regex("""\s+""")
         private val REGEX_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
         private val REGEX_NON_ALNUM_SPACE = Regex("""[^a-z0-9\s]""")

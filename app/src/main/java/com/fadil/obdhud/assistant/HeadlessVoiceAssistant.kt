@@ -125,6 +125,7 @@ class HeadlessVoiceAssistant(
                 onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
                 onManualMicStateChanged(null)
+                com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
                 onVoiceUiUpdate("⚡ Đang xử lý...", "“$text”", false, 3_800L)
                 handleSpokenText(text)
             } else {
@@ -406,6 +407,7 @@ class HeadlessVoiceAssistant(
                     .ifBlank { lastPartialText }
                 if (spoken.isNotBlank()) {
                     hasCommittedTurn = true
+                    com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
                     onVoiceUiUpdate("🗣️ Nghe được", "“$spoken”", false, 3_800L)
                     handleSpokenText(spoken)
                 } else {
@@ -494,6 +496,7 @@ class HeadlessVoiceAssistant(
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
+                com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
                 onManualMicStateChanged(null)
                 handleSpokenText(partial)
             }
