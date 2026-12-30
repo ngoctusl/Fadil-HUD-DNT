@@ -72,6 +72,45 @@ object FrozenZingHiddenPlayer {
     @Volatile private var queueIndex: Int = -1
     @Volatile private var currentTrack: TrackItem? = null
 
+    @Volatile private var cachedVisitorData: String = ""
+
+    private fun randomCpn(): String {
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        val rnd = java.security.SecureRandom()
+        return buildString(16) { repeat(16) { append(chars[rnd.nextInt(chars.length)]) } }
+    }
+
+    private fun fetchFreshVisitorData(ua: String): String {
+        if (cachedVisitorData.isNotBlank()) return cachedVisitorData
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "VISIONOS")
+                        put("clientVersion", "1.02")
+                        put("hl", "vi")
+                        put("gl", "VN")
+                    })
+                })
+            }
+            val req = Request.Builder()
+                .url("https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false")
+                .header("User-Agent", ua)
+                .header("X-YouTube-Client-Name", "101")
+                .header("X-YouTube-Client-Version", "1.02")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            SharedHttpClient.withTimeouts(3_500L, 4_000L).newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use ""
+                val vd = JSONObject(resp.body?.string().orEmpty())
+                    .optJSONObject("responseContext")
+                    ?.optString("visitorData").orEmpty().trim()
+                if (vd.isNotBlank()) cachedVisitorData = vd
+                vd
+            }
+        }.getOrDefault("")
+    }
+
     private const val UA_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private const val UA_VISIONOS = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
@@ -300,7 +339,7 @@ object FrozenZingHiddenPlayer {
             for (idx in ytTracks.indices.take(4)) {
                 if (gen != requestGen.get()) return@execute
                 val cand = ytTracks[idx]
-                val candidates = runCatching { resolveVisionOsStreams(cand.id) }.getOrDefault(emptyList())
+                val candidates = runCatching { resolveVisionOsStreams(cand.id, onLog) }.getOrDefault(emptyList())
                 for (s in candidates) {
                     if (gen != requestGen.get()) return@execute
                     val verified = verifyStream(s)
@@ -553,7 +592,8 @@ object FrozenZingHiddenPlayer {
     }
 
     private fun searchZingTracks(query: String): List<TrackItem> {
-        val encoded = URLEncoder.encode(query, "UTF-8")
+        val normZingQ = query.replace(Regex("(?i)\bmtp\b"), "M-TP")
+        val encoded = URLEncoder.encode(normZingQ, "UTF-8")
         val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
         val req = Request.Builder()
             .url("https://ac.mp3.zing.vn/complete?type=song&num=10&query=$encoded")
@@ -638,6 +678,10 @@ object FrozenZingHiddenPlayer {
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
             val raw = resp.body?.string().orEmpty()
+            val vdMatch = Regex(""""visitorData":"([^"]+)"""").find(raw)
+            if (vdMatch != null && vdMatch.groupValues[1].isNotBlank()) {
+                cachedVisitorData = vdMatch.groupValues[1]
+            }
             val regex = Regex(""""videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"""")
             for (m in regex.findAll(raw)) {
                 val vid = m.groupValues[1]
@@ -658,12 +702,14 @@ object FrozenZingHiddenPlayer {
         return out
     }
 
-    private fun resolveVisionOsStreams(videoId: String): List<ResolvedStream> {
+    private fun resolveVisionOsStreams(videoId: String, onLog: ((String) -> Unit)? = null): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(5_000L, 6_000L)
+        val vd = fetchFreshVisitorData(UA_VISIONOS)
         val results = mutableListOf<ResolvedStream>()
         runCatching {
             val payload = JSONObject().apply {
                 put("videoId", videoId)
+                put("cpn", randomCpn())
                 put("contentCheckOk", true)
                 put("racyCheckOk", true)
                 put("context", JSONObject().apply {
@@ -675,23 +721,34 @@ object FrozenZingHiddenPlayer {
                         put("osName", "visionOS")
                         put("osVersion", "26.5.23O471")
                         put("userAgent", UA_VISIONOS)
+                        if (vd.isNotBlank()) put("visitorData", vd)
                         put("hl", "vi")
                         put("gl", "VN")
                     })
                 })
             }
-            val req = Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            val rb = Request.Builder()
+                .url("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
                 .header("User-Agent", UA_VISIONOS)
                 .header("X-YouTube-Client-Name", "101")
                 .header("X-YouTube-Client-Version", "1.02")
                 .header("Origin", "https://www.youtube.com")
                 .header("Referer", "https://www.youtube.com/")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
+            if (vd.isNotBlank()) rb.header("X-Goog-Visitor-Id", vd)
+            val req = rb.post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use
-                val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                if (!resp.isSuccessful) {
+                    onLog?.invoke("   ↪ [VISIONOS] HTTP ${resp.code}")
+                    return@use
+                }
+                val rootJson = JSONObject(resp.body?.string().orEmpty())
+                val status = rootJson.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+                val sd = rootJson.optJSONObject("streamingData")
+                if (sd == null) {
+                    val reason = rootJson.optJSONObject("playabilityStatus")?.optString("reason").orEmpty().take(60)
+                    onLog?.invoke("   ↪ [VISIONOS] status=$status ${if (reason.isNotBlank()) "($reason)" else "(no streamingData)"}")
+                    return@use
+                }
                 val adaptive = sd.optJSONArray("adaptiveFormats")
                 if (adaptive != null) {
                     for (i in 0 until adaptive.length()) {
@@ -720,7 +777,12 @@ object FrozenZingHiddenPlayer {
                         }
                     }
                 }
+                if (results.isEmpty()) {
+                    onLog?.invoke("   ↪ [VISIONOS] status=$status nhưng không có URL trực tiếp (cipher/SABR)")
+                }
             }
+        }.onFailure { err ->
+            onLog?.invoke("   ↪ [VISIONOS] lỗi mạng: ${err.message?.take(60)}")
         }
         return results
     }

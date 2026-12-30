@@ -88,6 +88,45 @@ object HiddenMusicPlayer {
     @Volatile private var queueIndex: Int = -1
     @Volatile private var currentTrack: TrackItem? = null
 
+    @Volatile private var cachedVisitorData: String = ""
+
+    private fun randomCpn(): String {
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        val rnd = java.security.SecureRandom()
+        return buildString(16) { repeat(16) { append(chars[rnd.nextInt(chars.length)]) } }
+    }
+
+    private fun fetchFreshVisitorData(ua: String): String {
+        if (cachedVisitorData.isNotBlank()) return cachedVisitorData
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "VISIONOS")
+                        put("clientVersion", "1.02")
+                        put("hl", "vi")
+                        put("gl", "VN")
+                    })
+                })
+            }
+            val req = Request.Builder()
+                .url("https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false")
+                .header("User-Agent", ua)
+                .header("X-YouTube-Client-Name", "101")
+                .header("X-YouTube-Client-Version", "1.02")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            SharedHttpClient.withTimeouts(3_500L, 4_000L).newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use ""
+                val vd = JSONObject(resp.body?.string().orEmpty())
+                    .optJSONObject("responseContext")
+                    ?.optString("visitorData").orEmpty().trim()
+                if (vd.isNotBlank()) cachedVisitorData = vd
+                vd
+            }
+        }.getOrDefault("")
+    }
+
     private const val UA_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -462,16 +501,16 @@ object HiddenMusicPlayer {
         ioExecutor.execute { resolveAndPlayTrack(ctx, prevTrack, gen, mode, onLog, allowAdvanceOnFail = false) }
     }
 
-    private fun resolveYouTubeCandidatesForMode(videoId: String, mode: HiddenMode): List<ResolvedStream> {
+    private fun resolveYouTubeCandidatesForMode(videoId: String, mode: HiddenMode, onLog: ((String) -> Unit)? = null): List<ResolvedStream> {
         return when (mode) {
-            HiddenMode.V2026_HLS_512KB -> resolveYouTubeDirectAudioUrlsV2026(videoId)
+            HiddenMode.V2026_HLS_512KB -> resolveYouTubeDirectAudioUrlsV2026(videoId, onLog)
             HiddenMode.DIRECT_MP_HEADERS -> {
                 val combined = mutableListOf<ResolvedStream>()
-                combined.addAll(resolveYouTubeDirectAudioUrlsV35583(videoId))
-                combined.addAll(resolveYouTubeDirectAudioUrlsV2026(videoId))
+                combined.addAll(resolveYouTubeDirectAudioUrlsV35583(videoId, onLog))
+                combined.addAll(resolveYouTubeDirectAudioUrlsV2026(videoId, onLog))
                 combined
             }
-            else -> resolveYouTubeDirectAudioUrlsV35583(videoId)
+            else -> resolveYouTubeDirectAudioUrlsV35583(videoId, onLog)
         }
     }
 
@@ -545,7 +584,7 @@ object HiddenMusicPlayer {
             for (idx in ytTracks.indices.take(4)) {
                 if (gen != requestGen.get()) return@execute
                 val cand = ytTracks[idx]
-                val candidates = runCatching { resolveYouTubeCandidatesForMode(cand.id, mode) }.getOrDefault(emptyList())
+                val candidates = runCatching { resolveYouTubeCandidatesForMode(cand.id, mode, onLog) }.getOrDefault(emptyList())
                 for (stream in candidates) {
                     if (gen != requestGen.get()) return@execute
                     val verified = verifyStreamWithOkHttp(stream, mode, onLog)
@@ -959,7 +998,8 @@ object HiddenMusicPlayer {
     }
 
     private fun searchZingTracks(query: String): List<TrackItem> {
-        val encoded = URLEncoder.encode(query, "UTF-8")
+        val normZingQ = query.replace(Regex("(?i)\bmtp\b"), "M-TP")
+        val encoded = URLEncoder.encode(normZingQ, "UTF-8")
         val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
         val req = Request.Builder()
             .url("https://ac.mp3.zing.vn/complete?type=song&num=10&query=$encoded")
@@ -1056,6 +1096,10 @@ object HiddenMusicPlayer {
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
             val raw = resp.body?.string().orEmpty()
+            val vdMatch = Regex(""""visitorData":"([^"]+)"""").find(raw)
+            if (vdMatch != null && vdMatch.groupValues[1].isNotBlank()) {
+                cachedVisitorData = vdMatch.groupValues[1]
+            }
             val regex = Regex(""""videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"""")
             for (m in regex.findAll(raw)) {
                 val vid = m.groupValues[1]
@@ -1080,13 +1124,19 @@ object HiddenMusicPlayer {
         return out
     }
 
-    private fun resolveYouTubeVisionOs(videoId: String, preferHlsFirst: Boolean = false): List<ResolvedStream> {
+    private fun resolveYouTubeVisionOs(
+        videoId: String,
+        preferHlsFirst: Boolean = false,
+        onLog: ((String) -> Unit)? = null
+    ): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(5_000L, 6_000L)
         val uaVision = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+        val vd = fetchFreshVisitorData(uaVision)
         val results = mutableListOf<ResolvedStream>()
         runCatching {
             val payload = JSONObject().apply {
                 put("videoId", videoId)
+                put("cpn", randomCpn())
                 put("contentCheckOk", true)
                 put("racyCheckOk", true)
                 put("context", JSONObject().apply {
@@ -1098,23 +1148,34 @@ object HiddenMusicPlayer {
                         put("osName", "visionOS")
                         put("osVersion", "26.5.23O471")
                         put("userAgent", uaVision)
+                        if (vd.isNotBlank()) put("visitorData", vd)
                         put("hl", "vi")
                         put("gl", "VN")
                     })
                 })
             }
-            val req = Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            val rb = Request.Builder()
+                .url("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
                 .header("User-Agent", uaVision)
                 .header("X-YouTube-Client-Name", "101")
                 .header("X-YouTube-Client-Version", "1.02")
                 .header("Origin", "https://www.youtube.com")
                 .header("Referer", "https://www.youtube.com/")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
+            if (vd.isNotBlank()) rb.header("X-Goog-Visitor-Id", vd)
+            val req = rb.post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use
-                val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                if (!resp.isSuccessful) {
+                    onLog?.invoke("   ↪ [VISIONOS] HTTP ${resp.code}")
+                    return@use
+                }
+                val rootJson = JSONObject(resp.body?.string().orEmpty())
+                val status = rootJson.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+                val sd = rootJson.optJSONObject("streamingData")
+                if (sd == null) {
+                    val reason = rootJson.optJSONObject("playabilityStatus")?.optString("reason").orEmpty().take(60)
+                    onLog?.invoke("   ↪ [VISIONOS] status=$status ${if (reason.isNotBlank()) "($reason)" else "(no streamingData)"}")
+                    return@use
+                }
                 val hls = sd.optString("hlsManifestUrl").trim()
                 if (preferHlsFirst && hls.startsWith("http")) {
                     results.add(ResolvedStream(hls, uaVision, "https://www.youtube.com/", "VISIONOS-hls", isHls = true))
@@ -1146,31 +1207,44 @@ object HiddenMusicPlayer {
                         }
                     }
                 }
+                if (results.isEmpty()) {
+                    onLog?.invoke("   ↪ [VISIONOS] status=$status nhưng không có URL trực tiếp (cipher/SABR)")
+                }
             }
+        }.onFailure { err ->
+            onLog?.invoke("   ↪ [VISIONOS] lỗi mạng: ${err.message?.take(60)}")
         }
         return results
     }
 
-    private fun resolveYouTubeDirectAudioUrlsV35583(videoId: String): List<ResolvedStream> {
+    private fun resolveYouTubeDirectAudioUrlsV35583(
+        videoId: String,
+        onLog: ((String) -> Unit)? = null
+    ): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(5_000L, 5_500L)
+        val vd = fetchFreshVisitorData(UA_CHROME)
         val results = mutableListOf<ResolvedStream>()
-        // Ưu tiên VISIONOS (client 101 v1.02 - không cần PO Token/JS tháng 12/2026) trước khi rơi xuống VR/IOS/ANDROID cũ
-        results.addAll(resolveYouTubeVisionOs(videoId, preferHlsFirst = false))
+        // Ưu tiên VISIONOS (client 101 v1.02 - youtubei.googleapis.com + visitorData + cpn)
+        results.addAll(resolveYouTubeVisionOs(videoId, preferHlsFirst = false, onLog = onLog))
+        if (results.isNotEmpty()) return results
+
         val clients = listOf(
-            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
-            Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"),
-            Triple("ANDROID", "19.45.38", "com.google.android.youtube/19.45.38 (Linux; U; Android 14) gzip")
+            Triple("IOS", "21.03.2", "com.google.ios.youtube/21.03.2 (iPhone16,2; U; CPU iOS 18_7_2 like Mac OS X;)"),
+            Triple("ANDROID", "21.26.364", "com.google.android.youtube/21.26.364 (Linux; U; Android 14) gzip"),
+            Triple("ANDROID_VR", "1.65.10", "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
         )
         for ((cName, cVer, ua) in clients) {
             runCatching {
                 val payload = JSONObject().apply {
                     put("videoId", videoId)
+                    put("cpn", randomCpn())
                     put("contentCheckOk", true)
                     put("racyCheckOk", true)
                     put("context", JSONObject().apply {
                         put("client", JSONObject().apply {
                             put("clientName", cName)
                             put("clientVersion", cVer)
+                            if (vd.isNotBlank()) put("visitorData", vd)
                             put("hl", "vi")
                             put("gl", "VN")
                             if (cName == "ANDROID_VR") {
@@ -1183,7 +1257,7 @@ object HiddenMusicPlayer {
                                 put("deviceMake", "Apple")
                                 put("deviceModel", "iPhone16,2")
                                 put("osName", "iOS")
-                                put("osVersion", "18.1.0.22B83")
+                                put("osVersion", "18.7.2")
                             } else {
                                 put("androidSdkVersion", 34)
                             }
@@ -1191,18 +1265,39 @@ object HiddenMusicPlayer {
                     })
                 }
                 val reqBuilder = Request.Builder()
-                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                    .url("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false")
                     .header("User-Agent", ua)
+                if (vd.isNotBlank()) reqBuilder.header("X-Goog-Visitor-Id", vd)
                 if (cName == "ANDROID_VR") {
                     reqBuilder.header("X-YouTube-Client-Name", "28")
+                    reqBuilder.header("X-YouTube-Client-Version", cVer)
+                } else if (cName == "IOS") {
+                    reqBuilder.header("X-YouTube-Client-Name", "5")
+                    reqBuilder.header("X-YouTube-Client-Version", cVer)
+                } else {
+                    reqBuilder.header("X-YouTube-Client-Name", "3")
                     reqBuilder.header("X-YouTube-Client-Version", cVer)
                 }
                 val req = reqBuilder
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                    if (!resp.isSuccessful) {
+                        onLog?.invoke("   ↪ [$cName] HTTP ${resp.code}")
+                        return@use
+                    }
+                    val rootJson = JSONObject(resp.body?.string().orEmpty())
+                    val status = rootJson.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+                    val sd = rootJson.optJSONObject("streamingData")
+                    if (sd == null) {
+                        val reason = rootJson.optJSONObject("playabilityStatus")?.optString("reason").orEmpty().take(50)
+                        onLog?.invoke("   ↪ [$cName] status=$status ${if (reason.isNotBlank()) "($reason)" else ""}")
+                        return@use
+                    }
+                    val hls = sd.optString("hlsManifestUrl").trim()
+                    if (hls.startsWith("http")) {
+                        results.add(ResolvedStream(hls, ua, "", "$cName-hls", isHls = true))
+                    }
                     val adaptive = sd.optJSONArray("adaptiveFormats")
                     if (adaptive != null) {
                         for (i in 0 until adaptive.length()) {
@@ -1234,12 +1329,12 @@ object HiddenMusicPlayer {
         return results
     }
 
-    private fun resolveYouTubeDirectAudioUrlsV2026(videoId: String): List<ResolvedStream> {
+    private fun resolveYouTubeDirectAudioUrlsV2026(videoId: String, onLog: ((String) -> Unit)? = null): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(4_500L, 5_000L)
         val uaSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
         val uaVr = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         val results = mutableListOf<ResolvedStream>()
-        results.addAll(resolveYouTubeVisionOs(videoId, preferHlsFirst = true))
+        results.addAll(resolveYouTubeVisionOs(videoId, preferHlsFirst = true, onLog = onLog))
 
         runCatching {
             val payload = JSONObject().apply {
