@@ -110,6 +110,7 @@ class GeminiLiveVoiceEngine(
 
     @Volatile private var activeUserText = ""
     @Volatile private var activeSpeakerName = ""
+    @Volatile private var toolExecutedInCurrentTurn = false
     private val transcriptBuilder = StringBuilder()
     @Volatile private var lastCompletedTranscript = ""
     @Volatile private var lastCompletedTranscriptMs = 0L
@@ -304,6 +305,7 @@ class GeminiLiveVoiceEngine(
             })
         }.toString()
 
+        toolExecutedInCurrentTurn = false
         val thisTurnId = pendingTurnId.incrementAndGet()
         synchronized(stateLock) {
             pendingTurnAwaitingResponse = true
@@ -549,11 +551,14 @@ class GeminiLiveVoiceEngine(
             if (finalTranscript.isNotBlank()) {
                 lastCompletedTranscript = finalTranscript
                 lastCompletedTranscriptMs = System.currentTimeMillis()
-                // Nếu Gemini Live có kèm thẻ lệnh [CMD:...] trong phụ đề -> thực thi lệnh trên xe
+                // Nếu toolCall đã thực thi lệnh ở lượt này rồi -> CHỈ làm sạch chữ hiển thị, tuyệt đối KHÔNG chạy lại lệnh lần 2!
+                val alreadyRanTool = toolExecutedInCurrentTurn
+                toolExecutedInCurrentTurn = false
                 val (cleanText, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(
                     appContext,
                     finalTranscript,
-                    activeSpeakerName
+                    activeSpeakerName,
+                    skipActionExecution = alreadyRanTool
                 )
                 val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
                 onTurnCompleted(activeUserText, cleanText.ifBlank { finalTranscript }, spk)
@@ -731,6 +736,7 @@ class GeminiLiveVoiceEngine(
                     args = fnArgs,
                     speakerName = speakerSnap
                 )
+                if (execRes.ok) toolExecutedInCurrentTurn = true
                 summaryLines.add(execRes.summary)
 
                 val respItem = JSONObject().apply {

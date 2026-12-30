@@ -734,6 +734,66 @@ class OxproAccessibilityService : AccessibilityService() {
     }
     fun performBackAction(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun performRecentsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    /**
+     * Đóng toàn bộ ứng dụng thực sự trên đầu OXPRO X360 (Android 10 FYT):
+     * Mở màn hình Đa nhiệm (Recents) -> tự dò nút "Xóa tất cả / Clear all / Đóng tất cả / Thùng rác" -> bấm tự động -> về Home.
+     */
+    fun clearAllRecentAppsViaRecents(): Boolean {
+        val opened = performGlobalAction(GLOBAL_ACTION_RECENTS)
+        if (!opened) return false
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val clickedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val idHints = listOf(
+            "clear_all", "clearall", "recents_clear", "btn_clear", "delete_all",
+            "clean_all", "clear_recents", "dismiss_all", "button_clear", "trash", "clean_btn", "kill_all"
+        )
+        val textHints = listOf(
+            "xóa tất cả", "xoá tất cả", "đóng tất cả", "xóa hết", "xoá hết",
+            "đóng hết", "dọn sạch", "clear all", "close all", "dismiss all", "clean all"
+        )
+        fun tryFindAndClickClearButton(): Boolean {
+            if (clickedFlag.get()) return true
+            val roots = getAllWindowRoots()
+            val q = ArrayDeque<AccessibilityNodeInfo>()
+            for (r in roots) q.add(r)
+            var visited = 0
+            while (q.isNotEmpty() && visited < 450) {
+                val n = q.removeFirst()
+                visited++
+                if (n.isVisibleToUser && n.isEnabled) {
+                    val resId = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                    val txt = n.text?.toString()?.trim()?.lowercase(Locale("vi", "VN")).orEmpty()
+                    val desc = n.contentDescription?.toString()?.trim()?.lowercase(Locale("vi", "VN")).orEmpty()
+                    val combined = "$txt $desc".trim()
+                    val idMatch = resId.isNotBlank() && idHints.any { resId.contains(it) }
+                    val txtMatch = combined.length in 2..28 &&
+                        !combined.contains("dữ liệu") && !combined.contains("bộ nhớ đệm") &&
+                        textHints.any { combined.contains(it) }
+                    if (idMatch || txtMatch) {
+                        if (clickNodeOrTapBounds(n)) {
+                            clickedFlag.set(true)
+                            h.postDelayed({ runCatching { performGlobalAction(GLOBAL_ACTION_HOME) } }, 450L)
+                            return true
+                        }
+                    }
+                }
+                for (i in 0 until n.childCount) {
+                    n.getChild(i)?.let { q.add(it) }
+                }
+            }
+            return false
+        }
+        for (delayMs in listOf(450L, 900L, 1_350L)) {
+            h.postDelayed({ runCatching { tryFindAndClickClearButton() } }, delayMs)
+        }
+        h.postDelayed({
+            if (!clickedFlag.get()) {
+                runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
+            }
+        }, 1_650L)
+        return true
+    }
     fun performNotificationsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
     fun performQuickSettingsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
     fun performSplitScreenAction(): Boolean = performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)

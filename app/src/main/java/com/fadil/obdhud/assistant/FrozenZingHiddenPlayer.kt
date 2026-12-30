@@ -72,7 +72,10 @@ object FrozenZingHiddenPlayer {
     fun setTtsDuckVolume(volume: Float?) {
         ttsDuckVolume = volume?.coerceIn(0.0f, 1.0f)
         val v = ttsDuckVolume ?: 1.0f
-        runCatching { mediaPlayer?.setVolume(v, v) }
+        val mp = mediaPlayer ?: return
+        runCatching {
+            ioExecutor.execute { runCatching { mp.setVolume(v, v) } }
+        }
     }
     @Volatile private var consecutiveErrors: Int = 0
 
@@ -419,8 +422,7 @@ object FrozenZingHiddenPlayer {
     }
 
     fun isActiveOrPlaying(): Boolean {
-        val mp = mediaPlayer ?: return false
-        return runCatching { isPrepared && mp.isPlaying }.getOrDefault(false)
+        return mediaPlayer != null && isPrepared && !isPausedByUser
     }
 
     fun hasActiveSession(): Boolean = mediaPlayer != null && currentTrack != null

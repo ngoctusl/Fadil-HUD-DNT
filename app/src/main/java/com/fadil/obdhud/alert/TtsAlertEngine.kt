@@ -26,6 +26,7 @@ import java.text.Normalizer
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -68,6 +69,9 @@ class TtsAlertEngine(
     private var pendingPrimerRunnable: Runnable? = null
     private val speechSessionSeq = AtomicLong(0L)
     @Volatile private var activePrimerTrack: AudioTrack? = null
+    private val dspPrimerExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Fadil-DspPrimer").apply { isDaemon = true }
+    }
     private val primerReleaseRunnable = Runnable { releasePrimerTrack() }
 
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
@@ -171,13 +175,13 @@ class TtsAlertEngine(
         .build()
 
     private val focusRequestTransientPause = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(audioAttrsMediaNoDuck)
+        .setAudioAttributes(audioAttrsNavGuide)
         .setAcceptsDelayedFocusGain(false)
         .setOnAudioFocusChangeListener { }
         .build()
 
     private val focusRequestTransientDuck = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(audioAttrsMediaNoDuck)
+        .setAudioAttributes(audioAttrsNavGuide)
         .setAcceptsDelayedFocusGain(false)
         .setOnAudioFocusChangeListener { }
         .build()
@@ -1696,39 +1700,51 @@ class TtsAlertEngine(
 
     private fun releasePrimerTrack() {
         mainHandler.removeCallbacks(primerReleaseRunnable)
-        val old = activePrimerTrack
+        val old = activePrimerTrack ?: return
         activePrimerTrack = null
-        if (old != null) {
-            runCatching { old.stop() }
-            runCatching { old.release() }
+        runCatching {
+            dspPrimerExecutor.execute {
+                runCatching { old.stop() }
+                runCatching { old.release() }
+            }
         }
     }
 
     private fun fireDspGatePrimer(attrs: AudioAttributes) {
+        mainHandler.removeCallbacks(primerReleaseRunnable)
         runCatching {
-            releasePrimerTrack()
-            val sampleRate = 16_000
-            val sampleCount = (sampleRate * 460) / 1000 // 460ms (phủ chồng 140ms lên lúc TTS bắt đầu ở mốc 320ms)
-            val pcm = ShortArray(sampleCount) { i ->
-                // Dither siêu nhỏ ±6 (~ -74 dBFS): hoàn toàn im lặng với tai người nhưng đủ đánh thức cổng chống ồn/DSP của MCU FYT
-                if ((i and 1) == 0) 6.toShort() else (-6).toShort()
-            }
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            dspPrimerExecutor.execute {
+                runCatching {
+                    val prev = activePrimerTrack
+                    activePrimerTrack = null
+                    if (prev != null) {
+                        runCatching { prev.stop() }
+                        runCatching { prev.release() }
+                    }
+                    val sampleRate = 16_000
+                    val sampleCount = (sampleRate * 460) / 1000 // 460ms (phủ chồng 140ms lên lúc TTS bắt đầu ở mốc 320ms)
+                    val pcm = ShortArray(sampleCount) { i ->
+                        // Dither siêu nhỏ ±6 (~ -74 dBFS): hoàn toàn im lặng với tai người nhưng đủ đánh thức cổng chống ồn/DSP của MCU FYT
+                        if ((i and 1) == 0) 6.toShort() else (-6).toShort()
+                    }
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(pcm.size * 2)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
                         .build()
-                )
-                .setBufferSizeInBytes(pcm.size * 2)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-            track.write(pcm, 0, pcm.size)
-            track.play()
-            activePrimerTrack = track
-            mainHandler.postDelayed(primerReleaseRunnable, 540L)
+                    track.write(pcm, 0, pcm.size)
+                    track.play()
+                    activePrimerTrack = track
+                    mainHandler.postDelayed(primerReleaseRunnable, 540L)
+                }
+            }
         }
     }
 
@@ -2064,38 +2080,53 @@ class TtsAlertEngine(
     }
 
     private fun acquireFocusAndDuckMusic() {
-        synchronized(duckLock) {
-            applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
-            val duckOn = prefs.ttsDuckMusicEnabled
-            val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
-            if (!duckOn || pct >= 100) {
-                releaseFocusAndRestoreLocked()
-                return
-            }
-            // 1. Hạ âm lượng trực tiếp trên trình phát nhạc ẩn của chính app (STREAM_MUSIC vẫn giữ 100% -> TTS luôn to rõ!)
-            val duckFactor = (pct / 100f).coerceIn(0.0f, 1.0f)
-            val internalPlaying = com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.isActiveOrPlaying() ||
-                com.fadil.obdhud.assistant.HiddenMusicPlayer.isActiveOrPlaying()
-            if (internalPlaying) {
-                com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.setTtsDuckVolume(duckFactor)
-                com.fadil.obdhud.assistant.HiddenMusicPlayer.setTtsDuckVolume(duckFactor)
+        applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
+        val duckOn = prefs.ttsDuckMusicEnabled
+        val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
+        if (!duckOn || pct >= 100) {
+            abandonFocus()
+            return
+        }
+        // 1. Hạ âm lượng trực tiếp trên trình phát nhạc ẩn của chính app (KHÔNG xin AudioFocus -> không bao giờ lag Audio HAL!)
+        val duckFactor = (pct / 100f).coerceIn(0.0f, 1.0f)
+        val internalPlaying = com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.isActiveOrPlaying() ||
+            com.fadil.obdhud.assistant.HiddenMusicPlayer.isActiveOrPlaying()
+        if (internalPlaying) {
+            val staleReq = synchronized(duckLock) {
+                val r = activeFocusRequest
+                activeFocusRequest = null
                 isMusicDuckedNow = true
-                return
+                r
             }
-            // 2. Nếu nhạc đến từ app ngoài (YouTube / Zing app / Spotify): xin AudioFocus chuẩn để app ngoài tự hạ nhỏ,
-            //    KHÔNG gọi setStreamVolume(STREAM_MUSIC) để tránh tự bóp nhỏ giọng TTS của chính mình!
-            val musicPlayingNow = runCatching { audioManager.isMusicActive }.getOrDefault(false)
-            if (!musicPlayingNow) {
-                isMusicDuckedNow = false
-                return
+            if (staleReq != null) {
+                dspPrimerExecutor.execute { runCatching { audioManager.abandonAudioFocusRequest(staleReq) } }
             }
-            val desiredReq = if (pct == 0) focusRequestTransientPause else focusRequestTransientDuck
-            if (activeFocusRequest !== desiredReq) {
-                activeFocusRequest?.let { old -> runCatching { audioManager.abandonAudioFocusRequest(old) } }
-                runCatching { audioManager.requestAudioFocus(desiredReq) }
-                activeFocusRequest = desiredReq
-            }
+            com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.setTtsDuckVolume(duckFactor)
+            com.fadil.obdhud.assistant.HiddenMusicPlayer.setTtsDuckVolume(duckFactor)
+            return
+        }
+        // 2. Nếu nhạc đến từ app ngoài: xin AudioFocus trên luồng nền với audioAttrsNavGuide (tránh block main thread & tránh freeze USAGE_MEDIA trên FYT/OXPRO)
+        val musicPlayingNow = runCatching { audioManager.isMusicActive }.getOrDefault(false)
+        if (!musicPlayingNow) {
+            synchronized(duckLock) { isMusicDuckedNow = false }
+            return
+        }
+        val desiredReq = if (pct == 0) focusRequestTransientPause else focusRequestTransientDuck
+        val prevReq: AudioFocusRequest?
+        val needRequest: Boolean
+        synchronized(duckLock) {
+            needRequest = activeFocusRequest !== desiredReq
+            prevReq = if (needRequest) activeFocusRequest else null
+            if (needRequest) activeFocusRequest = desiredReq
             isMusicDuckedNow = true
+        }
+        if (needRequest) {
+            runCatching {
+                dspPrimerExecutor.execute {
+                    prevReq?.let { old -> runCatching { audioManager.abandonAudioFocusRequest(old) } }
+                    runCatching { audioManager.requestAudioFocus(desiredReq) }
+                }
+            }
         }
     }
 
@@ -2113,9 +2144,12 @@ class TtsAlertEngine(
     }
 
     private fun releaseFocusAndRestoreLocked() {
-        activeFocusRequest?.let { req ->
-            runCatching { audioManager.abandonAudioFocusRequest(req) }
-            activeFocusRequest = null
+        val req = activeFocusRequest
+        activeFocusRequest = null
+        if (req != null) {
+            runCatching {
+                dspPrimerExecutor.execute { runCatching { audioManager.abandonAudioFocusRequest(req) } }
+            }
         }
         restoreVolumesLocked()
         isMusicDuckedNow = false
@@ -2140,6 +2174,7 @@ class TtsAlertEngine(
         FadilMelodyHumEngine.stopSoftPoetryPad()
         isSpeakingNow = false
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }
+        runCatching { dspPrimerExecutor.shutdownNow() }
         abandonFocus()
         runCatching {
             tts?.stop()

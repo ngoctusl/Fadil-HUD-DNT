@@ -1458,6 +1458,21 @@ object LocalVoiceCommandRouter {
             lower.contains("đóng tất cả các ứng dụng") ||
             lower.contains("tắt tất cả app") ||
             lower.contains("đóng tất cả app") ||
+            lower.contains("đóng toàn bộ ứng dụng") ||
+            lower.contains("tắt toàn bộ ứng dụng") ||
+            lower.contains("đóng toàn bộ các ứng dụng") ||
+            lower.contains("tắt toàn bộ các ứng dụng") ||
+            lower.contains("đóng toàn bộ app") ||
+            lower.contains("tắt toàn bộ app") ||
+            lower.contains("xóa toàn bộ ứng dụng") ||
+            lower.contains("xoá toàn bộ ứng dụng") ||
+            lower.contains("thoát toàn bộ ứng dụng") ||
+            lower.contains("thoát hết ứng dụng") ||
+            lower.contains("thoát tất cả ứng dụng") ||
+            lower.contains("xóa hết ứng dụng") ||
+            lower.contains("xoá hết ứng dụng") ||
+            lower.contains("dọn toàn bộ ứng dụng") ||
+            lower.contains("xóa toàn bộ đa nhiệm") ||
             lower.contains("ứng dụng không cần thiết") ||
             lower.contains("app không cần thiết") ||
             lower.contains("xóa hết đa nhiệm") ||
@@ -2502,6 +2517,105 @@ object LocalVoiceCommandRouter {
      * Thực thi Function Calling (toolCall) trực tiếp từ phiên Gemini Live WebSocket.
      * Tái sử dụng toàn bộ tầng điều khiển OXPRO X360 / Vietmap / Zing MP3 / YouTube / HUD sẵn có.
      */
+    private val actionDedupeLock = Any()
+    private val recentActionTimestamps = LinkedHashMap<String, Long>(24, 0.75f, true)
+    @Volatile private var lastAnyActionExecutedMs: Long = 0L
+
+    /**
+     * Chống thực thi trùng lặp 2 lần cùng 1 ý định hành động tương đương trong cửa sổ thời gian ngắn
+     * (ví dụ: Gemini Live toolCall vừa chạy xong -> phụ đề xác nhận lại chạy thêm lần 2, hoặc AI xuất 2 thẻ [CMD:...] tương đương).
+     */
+    private fun claimActionSlot(canonicalKey: String, windowMs: Long = 4_200L): Boolean {
+        val now = System.currentTimeMillis()
+        synchronized(actionDedupeLock) {
+            val prev = recentActionTimestamps[canonicalKey]
+            if (prev != null && (now - prev) < windowMs) {
+                return false
+            }
+            recentActionTimestamps[canonicalKey] = now
+            lastAnyActionExecutedMs = now
+            while (recentActionTimestamps.size > 24) {
+                recentActionTimestamps.entries.iterator().let { it.next(); it.remove() }
+            }
+            return true
+        }
+    }
+
+    private fun canonicalKeyForCmd(cmdType: String, arg: String): Pair<String, Long> {
+        val upArg = arg.trim().uppercase(Locale.ROOT)
+        return when (cmdType) {
+            "ZING", "ZING_MP3", "MUSIC", "YT", "YOUTUBE", "YOUTUBE_SEARCH" -> "MUSIC_PLAY" to 4_500L
+            "VIETMAP", "MAP", "MAPS", "GOOGLE_MAPS", "NAV", "NAVIGATION" -> "NAV_TO" to 4_500L
+            "LED" -> "LED_SET" to 4_000L
+            "MOOD" -> "MOOD_SET" to 4_000L
+            "CAM360", "CAMERA360" -> "CAM360" to 4_000L
+            "HOME", "GO_HOME" -> "SYS_HOME" to 3_500L
+            "BACK" -> "SYS_BACK" to 1_500L
+            "SCREEN_OFF" -> "SYS_SCREEN_OFF" to 4_000L
+            "CLEAN_RAM" -> "SYS_CLEAN_RAM" to 4_000L
+            "CLOSE_CURRENT" -> "APP_CLOSE_CUR" to 3_000L
+            "CLOSE_APP", "CLOSE" -> "APP_CLOSE:${upArg.take(24)}" to 3_500L
+            "OPEN_APP", "OPEN", "APP" -> {
+                when {
+                    upArg.contains("360") || upArg.contains("AVM") -> "CAM360" to 4_000L
+                    upArg.contains("ZING") || upArg.contains("MP3") -> "MUSIC_PLAY" to 4_500L
+                    upArg.contains("VIETMAP") || upArg.contains("MAP") -> "NAV_TO" to 4_500L
+                    else -> "APP_OPEN:${upArg.take(24)}" to 4_000L
+                }
+            }
+            "NEXT" -> "MEDIA_NEXT" to 1_500L
+            "PREV", "PREVIOUS" -> "MEDIA_PREV" to 1_500L
+            "PAUSE" -> "MEDIA_PAUSE" to 2_500L
+            "PLAY" -> "MEDIA_PLAY" to 2_500L
+            "VOL_UP" -> "VOL_UP" to 1_200L
+            "VOL_DOWN" -> "VOL_DOWN" to 1_200L
+            "VOL_SET" -> "VOL_SET:$upArg" to 3_000L
+            "MEDIA", "VOLUME" -> {
+                when {
+                    upArg == "NEXT" -> "MEDIA_NEXT" to 1_500L
+                    upArg == "PREV" || upArg == "PREVIOUS" -> "MEDIA_PREV" to 1_500L
+                    upArg == "PAUSE" || upArg == "STOP" -> "MEDIA_PAUSE" to 2_500L
+                    upArg == "PLAY" || upArg == "RESUME" -> "MEDIA_PLAY" to 2_500L
+                    upArg == "VOL_UP" || upArg == "UP" -> "VOL_UP" to 1_200L
+                    upArg == "VOL_DOWN" || upArg == "DOWN" -> "VOL_DOWN" to 1_200L
+                    else -> "VOL_SET:$upArg" to 3_000L
+                }
+            }
+            "OXPRO" -> "OXPRO:$upArg" to 3_000L
+            "HUM" -> "HUM_PLAY" to 4_500L
+            else -> "CMD:$cmdType" to 3_000L
+        }
+    }
+
+    private fun canonicalKeyForLiveTool(name: String, args: JSONObject): Pair<String, Long> {
+        return when (name) {
+            "play_music", "play_zing", "play_youtube" -> "MUSIC_PLAY" to 4_500L
+            "navigate_to", "open_navigation" -> "NAV_TO" to 4_500L
+            "control_led", "toggle_led", "set_led" -> "LED_SET" to 4_000L
+            "set_mood", "apply_mood" -> "MOOD_SET" to 4_000L
+            "open_camera_360" -> "CAM360" to 4_000L
+            "open_app" -> {
+                val app = args.optString("app_name", args.optString("name", "")).trim().uppercase(Locale.ROOT)
+                when {
+                    app.contains("360") || app.contains("AVM") -> "CAM360" to 4_000L
+                    app.contains("ZING") || app.contains("MP3") -> "MUSIC_PLAY" to 4_500L
+                    app.contains("VIETMAP") || app.contains("MAP") -> "NAV_TO" to 4_500L
+                    else -> "APP_OPEN:${app.take(24)}" to 4_000L
+                }
+            }
+            "close_app" -> "APP_CLOSE:${args.optString("app_name", "").trim().uppercase(Locale.ROOT).take(24)}" to 3_500L
+            "control_media" -> {
+                val act = args.optString("action", "").trim().uppercase(Locale.ROOT)
+                "MEDIA_$act" to if (act in setOf("PAUSE", "STOP", "PLAY", "RESUME")) 2_500L else 1_500L
+            }
+            "adjust_volume", "set_volume" -> {
+                val act = args.optString("action", args.optString("level", "")).trim().uppercase(Locale.ROOT)
+                "VOL_$act" to 1_500L
+            }
+            else -> "LIVE:$name" to 3_500L
+        }
+    }
+
     fun executeLiveToolCall(
         context: Context,
         toolName: String,
@@ -2510,6 +2624,10 @@ object LocalVoiceCommandRouter {
     ): LiveToolExecutionResult {
         val safeArgs = args ?: JSONObject()
         val name = toolName.trim().lowercase(Locale.ROOT)
+        val (dedupeKey, dedupeWin) = canonicalKeyForLiveTool(name, safeArgs)
+        if (!claimActionSlot(dedupeKey, dedupeWin)) {
+            return LiveToolExecutionResult(true, "Đã thực hiện thao tác này rồi.")
+        }
         return runCatching {
             when (name) {
                 "navigate_to" -> {
@@ -2744,14 +2862,32 @@ object LocalVoiceCommandRouter {
     fun processGeminiResponseAndExecute(
         context: Context,
         rawReply: String,
-        speakerName: String? = null
+        speakerName: String? = null,
+        skipActionExecution: Boolean = false
     ): Pair<String, Boolean> {
+        val cleanOnly = rawReply
+            .replace(CMD_REGEX, "")
+            .replace(REGEX_MD_CHARS, "")
+            .replace(REGEX_WHITESPACE, " ")
+            .trim()
+        if (skipActionExecution) {
+            return cleanOnly to false
+        }
         var executedExternalApp = false
         var executedAnyAction = false
+        val executedKeysThisReply = mutableSetOf<String>()
         val matches = CMD_REGEX.findAll(rawReply).toList()
         for (m in matches) {
             val cmdType = m.groupValues[1].trim().uppercase(Locale.ROOT)
             val arg = m.groupValues[2].trim()
+            val isMetaTag = cmdType in setOf("NOTE", "LIKE", "MEM", "MEMORY")
+            if (!isMetaTag) {
+                val (dedupeKey, dedupeWin) = canonicalKeyForCmd(cmdType, arg)
+                if (!executedKeysThisReply.add(dedupeKey) || !claimActionSlot(dedupeKey, dedupeWin)) {
+                    executedAnyAction = true
+                    continue
+                }
+            }
             when (cmdType) {
                 "ZING", "ZING_MP3", "MUSIC" -> {
                     if (openZingMp3(context, arg)) { executedExternalApp = true; executedAnyAction = true }
@@ -2851,6 +2987,11 @@ object LocalVoiceCommandRouter {
                         executedAnyAction = true
                     }
                 }
+                "CLOSE_ALL", "CLOSE_ALL_APPS" -> {
+                    OxproSystemController.closeAllRunningApps(context)
+                    executedExternalApp = true
+                    executedAnyAction = true
+                }
                 "CLOSE_CURRENT" -> {
                     OxproSystemController.closeCurrentForegroundApp(context)
                     executedExternalApp = true
@@ -2937,7 +3078,8 @@ object LocalVoiceCommandRouter {
         // v3.55.24: Lưới an toàn toàn diện — nếu CHƯA có thao tác xe/app/nhạc nào thực sự chạy
         // (kể cả khi AI quên thẻ [CMD:...], chỉ gắn [CMD:MEM:...], hoặc dùng Gemini Live Native Audio),
         // tự đọc lại chính câu trả lời sạch của AI và thực thi thật (kèm fallback qua bộ 2.400 dòng tryHandleLocalCommand)!
-        if (!executedAnyAction && cleanText.isNotBlank()) {
+        val ranActionVeryRecently = (System.currentTimeMillis() - lastAnyActionExecutedMs) < 5_000L
+        if (!executedAnyAction && !ranActionVeryRecently && cleanText.isNotBlank()) {
             if (inferAndExecuteFromAiReply(context, cleanText)) {
                 executedExternalApp = true
                 executedAnyAction = true
@@ -3101,6 +3243,10 @@ object LocalVoiceCommandRouter {
             }
             low.contains("đóng ứng dụng hiện tại") || low.contains("tắt ứng dụng hiện tại") -> {
                 OxproSystemController.closeCurrentForegroundApp(context)
+                true
+            }
+            listOf("đóng toàn bộ ứng dụng", "đóng tất cả ứng dụng", "tắt toàn bộ ứng dụng", "tắt tất cả ứng dụng", "đóng hết ứng dụng", "tắt hết ứng dụng", "xóa hết đa nhiệm").any { low.contains(it) } -> {
+                OxproSystemController.closeAllRunningApps(context)
                 true
             }
             low.contains("đóng ứng dụng ") || low.contains("tắt ứng dụng ") || low.contains("đóng app ") || low.contains("tắt app ") -> {

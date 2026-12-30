@@ -424,6 +424,7 @@ class HeadlessVoiceAssistant(
             "bật hiệu ứng", "mở hiệu ứng", "tắt hiệu ứng", "đổi hiệu ứng",
             "bật sóng nhạc", "tắt sóng nhạc", "bật đèn viền", "tắt đèn viền",
             "bật đèn led", "tắt đèn led",
+            "đóng toàn bộ ứng dụng", "đóng tất cả ứng dụng", "tắt hết ứng dụng", "xóa hết đa nhiệm",
             "im đi", "thôi", "hủy", "dừng lại"
         )
         if (words.size <= 6 && completeShortCmds.any { norm == it || norm.endsWith(" $it") || norm.startsWith("$it ") }) {

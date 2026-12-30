@@ -302,10 +302,19 @@ class ObdForegroundService : Service() {
             tripStatsProvider = { _tripStats.value },
             onSpeak = { text, queueAdd -> ttsEngine.speak(text, force = true, queueAdd = queueAdd) },
             onVoiceUiUpdate = { header, body, listening, dur ->
-                mainHandler.post { overlayController.showVoiceCard(header, body, listening, dur) }
+                if (!listening) showingPassiveListenCard = false
+                mainHandler.post {
+                    if (!listening) showingPassiveListenCard = false
+                    overlayController.showVoiceCard(header, body, listening, dur)
+                }
             },
             onVoiceUiClear = {
-                mainHandler.post { overlayController.clearVoiceCard() }
+                mainHandler.post {
+                    if (!overlayController.hasActiveReplyCard()) {
+                        showingPassiveListenCard = false
+                        overlayController.clearVoiceCard()
+                    }
+                }
             },
             onPauseAmbientMic = { paused -> ambientCompanion.setPausedForVoice(paused || prefs.alwaysOnVoiceEnabled) },
             onActiveListeningChanged = { active ->
@@ -471,7 +480,11 @@ class ObdForegroundService : Service() {
                     ambientCompanion.notifyConversationActivity()
                 } else if (cleanHeard.isBlank() && showingPassiveListenCard && !capturedDuringTts) {
                     showingPassiveListenCard = false
-                    mainHandler.post { overlayController.clearVoiceCard() }
+                    mainHandler.post {
+                        if (!overlayController.hasActiveReplyCard()) {
+                            overlayController.clearVoiceCard()
+                        }
+                    }
                 }
             },
             onLegacySpeakerDetected = { speakerName, newlyEnrolledName ->
@@ -504,7 +517,9 @@ class ObdForegroundService : Service() {
                             smoothMusicDuckController.onHumanVoiceEnded()
                             if (showingPassiveListenCard) {
                                 showingPassiveListenCard = false
-                                overlayController.clearVoiceCard()
+                                if (!overlayController.hasActiveReplyCard()) {
+                                    overlayController.clearVoiceCard()
+                                }
                             }
                         }
                     }
@@ -1228,6 +1243,7 @@ class ObdForegroundService : Service() {
         } else {
             ttsEngine.stopSpeaking()
         }
+        showingPassiveListenCard = false
         val owner = prefs.resolveActiveOwnerName(this)
         overlayController.showVoiceCard("🎤 Đang nghe $owner (Vô-lăng)...", "Nhạc đã hạ êm — $owner nói lệnh ngay đi ạ!", true, 8_000L)
         if (!alwaysOnVoiceWatcher.triggerPushToTalkCapture()) {

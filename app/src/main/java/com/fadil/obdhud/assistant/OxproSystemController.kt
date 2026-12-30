@@ -522,12 +522,13 @@ object OxproSystemController {
      * Đóng sạch các ứng dụng chạy nền (tự bảo vệ Fadil-HUD, Launcher và ứng dụng gọi điện).
      */
     fun closeAllRunningApps(context: Context): ActionOutcome {
+        runCatching { FrozenZingHiddenPlayer.stop() }
+        runCatching { HiddenMusicPlayer.stop() }
         val amAudio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         runCatching {
             amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
             amAudio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
         }
-        CarAppLauncher.goHome(context)
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         var closedCount = 0
         runCatching {
@@ -542,13 +543,20 @@ object OxproSystemController {
                 closedCount++
             }
         }
+        for (cleanAction in listOf("com.syu.ms.clean", "com.fyt.clean", "com.syu.onekeyclean")) {
+            runCatching { context.sendBroadcast(Intent(cleanAction)) }
+        }
+        val accCleared = OxproAccessibilityService.instance?.clearAllRecentAppsViaRecents() == true
+        if (!accCleared) {
+            CarAppLauncher.goHome(context)
+        }
         val ramRes = cleanHeadUnitRam(context)
-        return ActionOutcome(
-            true,
-            if (closedCount > 0) "Dạ em đã đóng $closedCount ứng dụng vừa mở và đưa về màn hình chính rồi ạ! ${ramRes.spokenReply}"
-            else "Dạ em đã đưa về màn hình chính và dọn sạch ứng dụng chạy nền rồi ạ!",
-            shouldAutoMinimize = true
-        )
+        val msg = when {
+            accCleared -> "Dạ em đang xóa toàn bộ ứng dụng đang chạy và dọn RAM trên đầu xe rồi ạ!"
+            closedCount > 0 -> "Dạ em đã đóng $closedCount ứng dụng nền và đưa về màn hình chính rồi ạ! ${ramRes.spokenReply}"
+            else -> "Dạ em đã đưa về màn hình chính và dọn ứng dụng chạy nền rồi ạ! Bật thêm Trợ năng Fadil-HUD nếu bạn muốn xóa sạch thẻ đa nhiệm."
+        }
+        return ActionOutcome(true, msg, shouldAutoMinimize = true)
     }
 
     /**
