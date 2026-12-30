@@ -413,6 +413,9 @@ class HeadlessVoiceAssistant(
             "mấy giờ", "nhiệt độ", "áp suất lốp", "tốc độ",
             "cửa xe nào đang mở", "cửa nào mở", "đóng hết cửa chưa",
             "tắt điều hòa", "bật điều hòa", "trạm xăng gần nhất",
+            "bật hiệu ứng", "mở hiệu ứng", "tắt hiệu ứng", "đổi hiệu ứng",
+            "bật sóng nhạc", "tắt sóng nhạc", "bật đèn viền", "tắt đèn viền",
+            "bật đèn led", "tắt đèn led",
             "im đi", "thôi", "hủy", "dừng lại"
         )
         if (words.size <= 6 && completeShortCmds.any { norm == it || norm.endsWith(" $it") || norm.startsWith("$it ") }) {

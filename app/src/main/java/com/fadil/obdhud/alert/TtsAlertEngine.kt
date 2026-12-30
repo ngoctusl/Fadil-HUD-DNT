@@ -3,8 +3,10 @@ package com.fadil.obdhud.alert
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
+import android.media.AudioTrack
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +26,7 @@ import java.text.Normalizer
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Động cơ giọng nói tiếng Việt v2.0.1:
@@ -62,6 +65,10 @@ class TtsAlertEngine(
     private data class SpeechSegment(val isPoetry: Boolean, val lines: List<String>)
     private val pendingSegments = ArrayDeque<SpeechSegment>()
     private var delayedAfterMicRunnable: Runnable? = null
+    private var pendingPrimerRunnable: Runnable? = null
+    private val speechSessionSeq = AtomicLong(0L)
+    @Volatile private var activePrimerTrack: AudioTrack? = null
+    private val primerReleaseRunnable = Runnable { releasePrimerTrack() }
 
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1526,10 +1533,10 @@ class TtsAlertEngine(
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
 
-        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic vừa đóng (< 220ms) trên đầu FYT/OXPRO
+        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic vừa đóng (< 420ms) trên đầu FYT/OXPRO
         val sinceMicClosed = now - lastMicReleasedMs
-        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..219L) {
-            val waitMs = (220L - sinceMicClosed).coerceIn(80L, 220L)
+        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..419L) {
+            val waitMs = (420L - sinceMicClosed).coerceIn(100L, 420L)
             delayedAfterMicRunnable?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
                 delayedAfterMicRunnable = null
@@ -1639,6 +1646,28 @@ class TtsAlertEngine(
             if (!queueAdd) pendingSegments.clear()
             pendingSegments.addAll(segments)
         }
+        val sessionId = speechSessionSeq.incrementAndGet()
+        cancelPendingPrimer()
+        // Chống cắt/mất phần đầu câu TTS trên đầu OXPRO/FYT:
+        // Khi kênh loa/Navi Mix đang nghỉ (> 1.5s chưa đọc), phát trước 420ms xung PCM siêu êm (-74dB, tai người không nghe thấy)
+        // trên đúng AudioAttributes để mở sẵn cổng DSP/amp của đầu xe, sau 320ms mới đẩy âm tiết đầu tiên của Google TTS vào.
+        val dspWasIdle = (now - lastSpokenEndMs) > 1_500L
+        if (!queueAdd && dspWasIdle) {
+            val primerAttrs = selectAudioAttributesForDuckMode()
+            fireDspGatePrimer(primerAttrs)
+            val r = Runnable {
+                pendingPrimerRunnable = null
+                if (speechSessionSeq.get() != sessionId || wasInterruptedByBargeIn) return@Runnable
+                dispatchSpeakNextSegment(mode, spoken)
+            }
+            pendingPrimerRunnable = r
+            mainHandler.postDelayed(r, 320L)
+        } else {
+            dispatchSpeakNextSegment(mode, spoken)
+        }
+    }
+
+    private fun dispatchSpeakNextSegment(mode: Int, fallbackSpoken: String) {
         val res = speakNextSegment(mode)
         if (res != TextToSpeech.SUCCESS) {
             cancelTtsStuckWatchdog()
@@ -1648,8 +1677,51 @@ class TtsAlertEngine(
             onTtsSpeakingChanged?.invoke(false)
             abandonFocus()
             // Đầu Android ngủ sâu S3 có thể ngắt dịch vụ Google TTS -> tự khởi tạo lại và đọc ngay
-            pendingRetrySpeech = spoken
+            pendingRetrySpeech = fallbackSpoken
             reinitTtsEngine()
+        }
+    }
+
+    private fun cancelPendingPrimer() {
+        pendingPrimerRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingPrimerRunnable = null
+    }
+
+    private fun releasePrimerTrack() {
+        mainHandler.removeCallbacks(primerReleaseRunnable)
+        val old = activePrimerTrack
+        activePrimerTrack = null
+        if (old != null) {
+            runCatching { old.stop() }
+            runCatching { old.release() }
+        }
+    }
+
+    private fun fireDspGatePrimer(attrs: AudioAttributes) {
+        runCatching {
+            releasePrimerTrack()
+            val sampleRate = 16_000
+            val sampleCount = (sampleRate * 460) / 1000 // 460ms (phủ chồng 140ms lên lúc TTS bắt đầu ở mốc 320ms)
+            val pcm = ShortArray(sampleCount) { i ->
+                // Dither siêu nhỏ ±6 (~ -74 dBFS): hoàn toàn im lặng với tai người nhưng đủ đánh thức cổng chống ồn/DSP của MCU FYT
+                if ((i and 1) == 0) 6.toShort() else (-6).toShort()
+            }
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            activePrimerTrack = track
+            mainHandler.postDelayed(primerReleaseRunnable, 540L)
         }
     }
 
@@ -1921,6 +1993,9 @@ class TtsAlertEngine(
     }
 
     fun stopSpeaking() {
+        speechSessionSeq.incrementAndGet()
+        cancelPendingPrimer()
+        releasePrimerTrack()
         cancelTtsStuckWatchdog()
         synchronized(pendingSegments) { pendingSegments.clear() }
         FadilMelodyHumEngine.stopSoftPoetryPad()
@@ -2065,6 +2140,9 @@ class TtsAlertEngine(
     }
 
     fun shutdown() {
+        speechSessionSeq.incrementAndGet()
+        cancelPendingPrimer()
+        releasePrimerTrack()
         cancelTtsStuckWatchdog()
         deferredAfterNav = null
         onTtsSpeakingChanged = null

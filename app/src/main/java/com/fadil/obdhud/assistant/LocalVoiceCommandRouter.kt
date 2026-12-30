@@ -1015,13 +1015,17 @@ object LocalVoiceCommandRouter {
         }
 
         // 6A. Đổi nhanh các chế độ nháy màn & đánh nhạc mờ VIP bằng giọng nói (yêu cầu ngữ cảnh đèn/hiệu ứng/chế độ)
-        val hasLedContext = listOf("đèn", "led", "sóng", "hiệu ứng", "kiểu", "chế độ", "nháy", "bật", "đổi", "chuyển").any { lower.contains(it) }
+        val isTurningOffEffect = listOf("tắt", "ẩn", "dừng", "ngừng").any { lower.contains(it) }
+        val hasLedContext = !isTurningOffEffect && listOf("đèn", "led", "sóng", "hiệu ứng", "kiểu", "chế độ", "nháy", "bật", "đổi", "chuyển").any { lower.contains(it) }
         val requestedLedMode = when {
             hasLedContext && (lower.contains("cột sóng") || lower.contains("equalizer")) -> EdgeLedMode.MUSIC_EQ_OVERLAY
             hasLedContext && (lower.contains("sóng mờ") || lower.contains("sóng lụa") || lower.contains("đánh nhạc mờ")) -> EdgeLedMode.MUSIC_WAVE_OVERLAY
             hasLedContext && (lower.contains("cực quang") || lower.contains("maybach")) -> EdgeLedMode.VIP_AURORA_PULSE
             hasLedContext && (lower.contains("sao chổi") || lower.contains("tia sáng")) -> EdgeLedMode.VIP_STROBE_BEAM
-            lower.contains("đổi kiểu đèn") || lower.contains("đổi kiểu nháy") || lower.contains("đổi đèn viền") -> {
+            !isTurningOffEffect && listOf(
+                "đổi kiểu đèn", "đổi kiểu nháy", "đổi đèn viền",
+                "đổi hiệu ứng", "đổi kiểu hiệu ứng", "chuyển hiệu ứng", "đổi sóng nhạc"
+            ).any { lower.contains(it) } -> {
                 val vipModes = listOf(
                     EdgeLedMode.MUSIC_REACTIVE,
                     EdgeLedMode.MUSIC_EQ_OVERLAY,
@@ -1046,20 +1050,34 @@ object LocalVoiceCommandRouter {
             return CommandResult(true, "Đã chuyển sang chế độ ${requestedLedMode.labelVi}.", shouldAutoMinimize = true)
         }
 
-        // 6. Điều khiển đèn viền LED 4 cạnh
-        if (lower.contains("đèn viền") || lower.contains("viền led")) {
+        // 6. Bật / tắt hiệu ứng đèn viền LED 4 cạnh & sóng nhạc bằng giọng nói
+        val effectKeywords = listOf(
+            "hiệu ứng", "sóng nhạc", "đèn viền", "viền led",
+            "đèn led", "đèn nháy", "nháy màn", "nháy theo nhạc", "ánh sáng viền"
+        )
+        val nonVisualEffectExclusions = listOf(
+            "hiệu ứng âm thanh", "hiệu ứng giọng", "đèn pha", "đèn cos", "đèn cốt",
+            "đèn gầm", "đèn xi nhan", "đèn hậu", "đèn phanh", "đèn trần",
+            "đèn nội thất", "đèn xe", "đèn cảnh báo", "đèn check"
+        )
+        if (effectKeywords.any { lower.contains(it) } && nonVisualEffectExclusions.none { lower.contains(it) }) {
             val prefs = PrefsManager(context)
-            val turnOn = lower.contains("bật") || lower.contains("mở")
-            val turnOff = lower.contains("tắt") || lower.contains("ẩn")
+            val turnOn = listOf("bật", "mở", "hiện", "khởi động", "chạy").any { lower.contains(it) }
+            val turnOff = listOf("tắt", "ẩn", "dừng", "ngừng", "bỏ").any { lower.contains(it) }
             if (turnOn || turnOff) {
-                prefs.edgeLedEnabled = turnOn
+                val newState = when {
+                    turnOn && turnOff -> !prefs.edgeLedEnabled
+                    turnOff -> false
+                    else -> true
+                }
+                prefs.edgeLedEnabled = newState
                 context.startService(
                     Intent(context, ObdForegroundService::class.java)
                         .setAction(ObdForegroundService.ACTION_REFRESH_PREFS)
                 )
                 return CommandResult(
                     true,
-                    if (turnOn) "Đã bật đèn viền 4 cạnh." else "Đã tắt đèn viền 4 cạnh.",
+                    if (newState) "Đã bật hiệu ứng đèn viền và sóng nhạc." else "Đã tắt hiệu ứng đèn viền và sóng nhạc.",
                     shouldAutoMinimize = true
                 )
             }
@@ -3092,7 +3110,7 @@ object LocalVoiceCommandRouter {
                     true
                 } else false
             }
-            low.contains("bật đèn viền") || low.contains("mở đèn viền") -> {
+            listOf("bật đèn viền", "mở đèn viền", "bật hiệu ứng", "mở hiệu ứng", "bật sóng nhạc", "mở sóng nhạc", "bật đèn led", "mở đèn led").any { low.contains(it) } -> {
                 PrefsManager(context).edgeLedEnabled = true
                 runCatching {
                     context.startService(
@@ -3102,7 +3120,7 @@ object LocalVoiceCommandRouter {
                 }
                 true
             }
-            low.contains("tắt đèn viền") -> {
+            listOf("tắt đèn viền", "ẩn đèn viền", "tắt hiệu ứng", "ẩn hiệu ứng", "tắt sóng nhạc", "tắt đèn led").any { low.contains(it) } -> {
                 PrefsManager(context).edgeLedEnabled = false
                 runCatching {
                     context.startService(
