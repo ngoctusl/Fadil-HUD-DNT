@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * KHÔNG BAO GIỜ làm hỏng bản chạy ổn định đang lưu trong Cài đặt.
  *
  * Lõi phát: Zing MP3 (Zing-128) -> YouTube InnerTube VISIONOS (client 101 v1.02, không cần PO Token/JS)
- * với đầy đủ User-Agent + Origin + Referer (ưu tiên Range 512KB + Retry 5x và HLS .m3u8).
+ * với đầy đủ User-Agent + Origin + Referer (Cách 7: Vừa phát vừa Cache cục bộ 256KB→512KB + Retry 5x và HLS .m3u8).
  */
 object FrozenZingHiddenPlayer {
 
@@ -67,6 +67,13 @@ object FrozenZingHiddenPlayer {
     @Volatile private var focusRequest: AudioFocusRequest? = null
     @Volatile private var isPrepared: Boolean = false
     @Volatile private var isPausedByUser: Boolean = false
+    @Volatile private var ttsDuckVolume: Float? = null
+
+    fun setTtsDuckVolume(volume: Float?) {
+        ttsDuckVolume = volume?.coerceIn(0.0f, 1.0f)
+        val v = ttsDuckVolume ?: 1.0f
+        runCatching { mediaPlayer?.setVolume(v, v) }
+    }
     @Volatile private var consecutiveErrors: Int = 0
 
     private val queueLock = Any()
@@ -181,29 +188,33 @@ object FrozenZingHiddenPlayer {
 
         private fun runBackgroundDownload() {
             val client = SharedHttpClient.withTimeouts(6_000L, 12_000L)
-            val buf = ByteArray(32_768)
             var retries = 0
             try {
-                FileOutputStream(cacheFile, true).use { fos ->
+                FileOutputStream(cacheFile, false).use { fos ->
                     while (!closed) {
-                        if (knownTotal > 0L && downloadedBytes >= knownTotal) break
-                        if (downloadedBytes >= 16L * 1024L * 1024L) break
+                        val cur = downloadedBytes
+                        val total = knownTotal
+                        if (total > 0L && cur >= total) break
+                        if (cur >= 16L * 1024L * 1024L) break
+
+                        // Khúc đầu 256KB để ra tiếng ngay, các khúc sau 512KB có giới hạn Range rõ ràng (chống bị Zing/googlevideo chặn GET không Range)
+                        val chunkLen = if (cur == 0L) 262_144L else 524_288L
+                        val endPos = if (total > 0L) minOf(cur + chunkLen - 1L, total - 1L) else (cur + chunkLen - 1L)
 
                         val rb = Request.Builder()
                             .url(url)
                             .header("User-Agent", userAgent)
-                        if (downloadedBytes > 0L) {
-                            rb.header("Range", "bytes=$downloadedBytes-")
-                        }
+                            .header("Range", "bytes=$cur-$endPos")
                         if (referer.isNotBlank()) rb.header("Referer", referer)
                         if (origin.isNotBlank()) rb.header("Origin", origin)
 
                         val call = client.newCall(rb.get().build())
                         activeCall = call
-                        var progressed = false
-                        var completedStream = false
+                        var chunkBytes: ByteArray? = null
+                        var respCode = 0
                         try {
                             call.execute().use { resp ->
+                                respCode = resp.code
                                 if (!resp.isSuccessful && resp.code != 206) {
                                     retries++
                                     return@use
@@ -212,38 +223,15 @@ object FrozenZingHiddenPlayer {
                                 if (cr.contains("/")) {
                                     val parsed = cr.substringAfter("/").trim().toLongOrNull() ?: -1L
                                     if (parsed > 0L) knownTotal = parsed
-                                } else if (resp.code == 200 && downloadedBytes == 0L) {
+                                } else if (resp.code == 200 && cur == 0L) {
                                     val cl = resp.header("Content-Length")?.toLongOrNull() ?: -1L
                                     if (cl > 0L) knownTotal = cl
                                 }
-                                val body = resp.body ?: return@use
-                                body.byteStream().use { ins ->
-                                    if (resp.code == 200 && downloadedBytes > 0L) {
-                                        var toSkip = downloadedBytes
-                                        while (toSkip > 0L && !closed) {
-                                            val skipped = ins.read(buf, 0, minOf(buf.size.toLong(), toSkip).toInt())
-                                            if (skipped <= 0) break
-                                            toSkip -= skipped
-                                        }
-                                    }
-                                    while (!closed) {
-                                        val n = ins.read(buf)
-                                        if (n <= 0) {
-                                            completedStream = true
-                                            break
-                                        }
-                                        fos.write(buf, 0, n)
-                                        progressed = true
-                                        retries = 0
-                                        synchronized(lock) {
-                                            downloadedBytes += n
-                                            lock.notifyAll()
-                                        }
-                                        if (downloadedBytes >= 16L * 1024L * 1024L) {
-                                            completedStream = true
-                                            break
-                                        }
-                                    }
+                                val raw = resp.body?.bytes()
+                                if (raw != null && raw.isNotEmpty()) {
+                                    chunkBytes = if (resp.code == 200 && cur > 0L) {
+                                        if (cur >= raw.size) ByteArray(0) else raw.copyOfRange(cur.toInt(), raw.size)
+                                    } else raw
                                 }
                             }
                         } catch (_: Throwable) {
@@ -252,16 +240,27 @@ object FrozenZingHiddenPlayer {
                             activeCall = null
                         }
 
-                        if (closed) break
-                        if (knownTotal > 0L && downloadedBytes >= knownTotal) break
-                        if (completedStream && knownTotal <= 0L && downloadedBytes > 0L) break
-                        if (!progressed && retries >= 5) break
-                        if (retries > 0 && retries < 5) {
+                        val got = chunkBytes
+                        if (got != null && got.isNotEmpty()) {
+                            fos.write(got)
+                            fos.flush()
+                            retries = 0
+                            synchronized(lock) {
+                                downloadedBytes += got.size
+                                lock.notifyAll()
+                            }
+                            if (respCode == 200) break
+                        } else {
+                            if (retries == 1 || retries >= 5) {
+                                onLog?.invoke("   ↪ [Cách 7 Cache] Lỗi tải khúc byte $cur (HTTP $respCode, thử $retries/5)")
+                            }
+                            if (retries >= 5) break
                             runCatching { Thread.sleep(250L * retries) }
                         }
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                if (!closed) onLog?.invoke("   ↪ [Cách 7 Cache] Lỗi ghi file tạm: ${e.message?.take(60)}")
             } finally {
                 synchronized(lock) {
                     downloadFinished = true
@@ -269,13 +268,16 @@ object FrozenZingHiddenPlayer {
                     lock.notifyAll()
                 }
                 if (!closed && downloadedBytes > 32_768L) {
-                    onLog?.invoke("💾 Đã đệm xong cục bộ [$tag]: ${downloadedBytes / 1024}KB (mất sóng vẫn hát mượt)")
+                    onLog?.invoke("💾 [Cách 7] Đã đệm xong cục bộ [$tag]: ${downloadedBytes / 1024}KB")
                 }
             }
         }
 
         private fun fetchTailRangeDirect(position: Long, size: Int): ByteArray? {
-            val endPos = if (knownTotal > 0L) minOf(position + size.coerceAtMost(262_144) - 1L, knownTotal - 1L) else position + size.coerceAtMost(262_144) - 1L
+            val total = knownTotal
+            val readLen = size.coerceIn(1, 262_144).toLong()
+            val endPos = if (total > 0L) minOf(position + readLen - 1L, total - 1L) else (position + readLen - 1L)
+            if (total > 0L && position >= total) return null
             val rb = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
@@ -299,8 +301,8 @@ object FrozenZingHiddenPlayer {
             val total = knownTotal
             if (total > 0L && position >= total) return -1
 
-            // Nếu MediaPlayer nhảy đọc đoạn cuối (moov atom) trước khi luồng nền tải tới -> kéo nhanh Range trực tiếp
-            if (total > 0L && position > downloadedBytes + 262_144L && !downloadFinished) {
+            // Nếu MediaPlayer nhảy đọc đoạn cuối (moov atom MP4/M4A) trước khi luồng tải tới -> kéo trực tiếp khúc Range nhỏ
+            if (position > downloadedBytes + 262_144L && !downloadFinished) {
                 val tail = fetchTailRangeDirect(position, size)
                 if (tail != null && tail.isNotEmpty()) {
                     val avail = minOf(size, tail.size)
@@ -309,7 +311,7 @@ object FrozenZingHiddenPlayer {
                 }
             }
 
-            val deadline = System.currentTimeMillis() + 12_000L
+            val deadline = System.currentTimeMillis() + 10_000L
             synchronized(lock) {
                 while (!closed && downloadedBytes <= position && !downloadFinished) {
                     val rem = deadline - System.currentTimeMillis()
@@ -319,7 +321,16 @@ object FrozenZingHiddenPlayer {
             }
             if (closed) return -1
             val availBytes = downloadedBytes - position
-            if (availBytes <= 0L) return -1
+            if (availBytes <= 0L) {
+                // Fallback Range trực tiếp nếu luồng tải nền kết thúc sớm hoặc bị đứt
+                val direct = fetchTailRangeDirect(position, size)
+                if (direct != null && direct.isNotEmpty()) {
+                    val avail = minOf(size, direct.size)
+                    System.arraycopy(direct, 0, buffer, offset, avail)
+                    return avail
+                }
+                return -1
+            }
 
             return runCatching {
                 val reader = raf ?: java.io.RandomAccessFile(cacheFile, "r").also { raf = it }
@@ -636,7 +647,11 @@ object FrozenZingHiddenPlayer {
                         .build()
                 )
                 if (!stream.isHls && stream.contentLength > 0L) {
-                    mp.setDataSource(FrozenRangeDataSource(stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength))
+                    val musicDir = File(ctx.cacheDir, "hidden_music").apply { mkdirs() }
+                    runCatching { musicDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() } }
+                    val ext = if (stream.tag.contains("128")) "mp3" else "m4a"
+                    val progFile = File(musicDir, "frozen_prog_${gen}_${System.currentTimeMillis()}.$ext")
+                    mp.setDataSource(ProgressiveCacheMediaDataSource(progFile, stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength, stream.tag, onLog))
                 } else {
                     val headers = HashMap<String, String>().apply {
                         put("User-Agent", stream.userAgent)
@@ -664,7 +679,8 @@ object FrozenZingHiddenPlayer {
                     cancelPrepareWatchdog()
                     isPrepared = true
                     consecutiveErrors = 0
-                    player.setVolume(1.0f, 1.0f)
+                    val initVol = ttsDuckVolume ?: 1.0f
+                    player.setVolume(initVol, initVol)
                     if (!isPausedByUser) {
                         player.start()
                         updateSessionState(PlaybackState.STATE_PLAYING)

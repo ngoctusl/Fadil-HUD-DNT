@@ -171,7 +171,13 @@ class TtsAlertEngine(
         .build()
 
     private val focusRequestTransientPause = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(audioAttrsNavGuide)
+        .setAudioAttributes(audioAttrsMediaNoDuck)
+        .setAcceptsDelayedFocusGain(false)
+        .setOnAudioFocusChangeListener { }
+        .build()
+
+    private val focusRequestTransientDuck = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(audioAttrsMediaNoDuck)
         .setAcceptsDelayedFocusGain(false)
         .setOnAudioFocusChangeListener { }
         .build()
@@ -1651,7 +1657,8 @@ class TtsAlertEngine(
         // Chống cắt/mất phần đầu câu TTS trên đầu OXPRO/FYT:
         // Khi kênh loa/Navi Mix đang nghỉ (> 1.5s chưa đọc), phát trước 420ms xung PCM siêu êm (-74dB, tai người không nghe thấy)
         // trên đúng AudioAttributes để mở sẵn cổng DSP/amp của đầu xe, sau 320ms mới đẩy âm tiết đầu tiên của Google TTS vào.
-        val dspWasIdle = (now - lastSpokenEndMs) > 1_500L
+        val musicActiveNow = runCatching { audioManager.isMusicActive }.getOrDefault(false)
+        val dspWasIdle = !musicActiveNow && (now - lastSpokenEndMs) > 1_500L
         if (!queueAdd && dspWasIdle) {
             val primerAttrs = selectAudioAttributesForDuckMode()
             fireDspGatePrimer(primerAttrs)
@@ -2051,68 +2058,50 @@ class TtsAlertEngine(
     }
 
     private fun selectAudioAttributesForDuckMode(): AudioAttributes {
-        if (!prefs.ttsDuckMusicEnabled) return audioAttrsMediaNoDuck
-        val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
-        if (pct >= 100) return audioAttrsMediaNoDuck
-        // Tự kiểm tra 3: Kênh dẫn đường/thông báo bị vặn về 0 -> tự chuyển sang USAGE_MEDIA để chắc chắn ra loa
-        return if (isNavAudioChannelMuted()) audioAttrsMediaNoDuck else audioAttrsNavGuide
+        // Trên đầu OXPRO X360 (FYT UIS7862), luôn phát TTS trên USAGE_MEDIA để 100% ra loa lớn
+        // (không bị Navi Mix whitelist chặn/tắt tiếng khi đang phát nhạc, và không bị hạ theo STREAM_MUSIC).
+        return audioAttrsMediaNoDuck
     }
 
     private fun acquireFocusAndDuckMusic() {
         synchronized(duckLock) {
+            applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
             val duckOn = prefs.ttsDuckMusicEnabled
             val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
             if (!duckOn || pct >= 100) {
                 releaseFocusAndRestoreLocked()
-                applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
                 return
             }
-            applyAudioAttributesIfNeeded(tts, selectAudioAttributesForDuckMode())
-            if (pct == 0) {
-                restoreVolumesLocked()
-                if (activeFocusRequest == null) {
-                    runCatching { audioManager.requestAudioFocus(focusRequestTransientPause) }
-                    activeFocusRequest = focusRequestTransientPause
-                }
+            // 1. Hạ âm lượng trực tiếp trên trình phát nhạc ẩn của chính app (STREAM_MUSIC vẫn giữ 100% -> TTS luôn to rõ!)
+            val duckFactor = (pct / 100f).coerceIn(0.0f, 1.0f)
+            val internalPlaying = com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.isActiveOrPlaying() ||
+                com.fadil.obdhud.assistant.HiddenMusicPlayer.isActiveOrPlaying()
+            if (internalPlaying) {
+                com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.setTtsDuckVolume(duckFactor)
+                com.fadil.obdhud.assistant.HiddenMusicPlayer.setTtsDuckVolume(duckFactor)
                 isMusicDuckedNow = true
                 return
             }
-            // Hạ chính xác STREAM_MUSIC xuống còn pct% (1..99%) khi đang có nhạc phát, TTS phát qua kênh Navi Mix luôn rõ tiếng
-            activeFocusRequest?.let { req ->
-                runCatching { audioManager.abandonAudioFocusRequest(req) }
-                activeFocusRequest = null
-            }
+            // 2. Nếu nhạc đến từ app ngoài (YouTube / Zing app / Spotify): xin AudioFocus chuẩn để app ngoài tự hạ nhỏ,
+            //    KHÔNG gọi setStreamVolume(STREAM_MUSIC) để tránh tự bóp nhỏ giọng TTS của chính mình!
             val musicPlayingNow = runCatching { audioManager.isMusicActive }.getOrDefault(false)
-            if (!musicPlayingNow && savedPreDuckMusicVol < 0) {
+            if (!musicPlayingNow) {
                 isMusicDuckedNow = false
                 return
             }
-            val baseMusic = if (savedPreDuckMusicVol >= 0) {
-                savedPreDuckMusicVol
-            } else {
-                val smoothOrig = SmoothMusicDuckController.savedOriginalVolume
-                val curMusic = if (smoothOrig > 0) smoothOrig else runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
-                if (curMusic <= 1) {
-                    isMusicDuckedNow = false
-                    return
-                }
-                savedPreDuckMusicVol = curMusic
-                curMusic
+            val desiredReq = if (pct == 0) focusRequestTransientPause else focusRequestTransientDuck
+            if (activeFocusRequest !== desiredReq) {
+                activeFocusRequest?.let { old -> runCatching { audioManager.abandonAudioFocusRequest(old) } }
+                runCatching { audioManager.requestAudioFocus(desiredReq) }
+                activeFocusRequest = desiredReq
             }
-            val targetMusic = Math.round(baseMusic * pct / 100f).coerceIn(1, baseMusic)
-            if (targetMusic < baseMusic) {
-                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetMusic, 0) }
-                duckedTargetMusicVol = targetMusic
-                isMusicDuckedNow = true
-            } else {
-                savedPreDuckMusicVol = -1
-                duckedTargetMusicVol = -1
-                isMusicDuckedNow = false
-            }
+            isMusicDuckedNow = true
         }
     }
 
     private fun restoreVolumesLocked() {
+        com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.setTtsDuckVolume(null)
+        com.fadil.obdhud.assistant.HiddenMusicPlayer.setTtsDuckVolume(null)
         if (savedPreDuckMusicVol >= 0) {
             val curNow = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(-1)
             if (duckedTargetMusicVol < 0 || curNow < 0 || kotlin.math.abs(curNow - duckedTargetMusicVol) <= 1) {

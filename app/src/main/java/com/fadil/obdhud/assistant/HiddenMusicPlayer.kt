@@ -81,6 +81,13 @@ object HiddenMusicPlayer {
     @Volatile private var focusRequest: AudioFocusRequest? = null
     @Volatile private var isPrepared: Boolean = false
     @Volatile private var isPausedByUser: Boolean = false
+    @Volatile private var ttsDuckVolume: Float? = null
+
+    fun setTtsDuckVolume(volume: Float?) {
+        ttsDuckVolume = volume?.coerceIn(0.0f, 1.0f)
+        val v = ttsDuckVolume ?: 1.0f
+        runCatching { mediaPlayer?.setVolume(v, v) }
+    }
     @Volatile private var consecutiveErrors: Int = 0
     @Volatile private var activeHiddenMode: HiddenMode = HiddenMode.V35583_ORIGINAL
 
@@ -1078,7 +1085,8 @@ object HiddenMusicPlayer {
                     cancelPrepareWatchdog()
                     isPrepared = true
                     consecutiveErrors = 0
-                    player.setVolume(1.0f, 1.0f)
+                    val initVol = ttsDuckVolume ?: 1.0f
+                    player.setVolume(initVol, initVol)
                     if (!isPausedByUser) {
                         player.start()
                         updateSessionState(PlaybackState.STATE_PLAYING)

@@ -1212,11 +1212,14 @@ class ObdForegroundService : Service() {
 
     private fun handlePushToTalkTrigger() {
         val now = System.currentTimeMillis()
-        // Chống kích đúp toàn cục (Accessibility phím cứng + VoiceTriggerActivity + Kiki intercept)
-        if (now - lastPttTriggerMs < 1_200L) return
-        // Đã tắt chức năng bấm lần 2 để dừng/ngắt: nếu đang nghe thì giữ nguyên phiên nghe cho tới khi nói xong
-        if (::headlessVoice.isInitialized && headlessVoice.isListeningNow()) return
+        // Chống kích đúp toàn cục từ phần cứng/Accessibility trong 500ms
+        if (now - lastPttTriggerMs < 500L) return
         lastPttTriggerMs = now
+        // Ấn nút mic lần 2 khi đang nghe -> hủy ép nghe ngay (không gửi lệnh, ẩn khung đang nghe)
+        if (::headlessVoice.isInitialized && headlessVoice.isListeningNow()) {
+            headlessVoice.cancelListening()
+            return
+        }
 
         smoothMusicDuckController.onForcePushToTalkDuck()
         if (ttsEngine.isSpeakingNow) {

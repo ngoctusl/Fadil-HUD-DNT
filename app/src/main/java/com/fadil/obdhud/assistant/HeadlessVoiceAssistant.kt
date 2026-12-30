@@ -92,12 +92,7 @@ class HeadlessVoiceAssistant(
     fun isListeningNow(): Boolean = isListening
 
     /**
-     * Chốt & xử lý ngay câu đang nghe (dùng khi thả tay sau khi ấn giữ nút mic vô lăng,
-     * hoặc khi bấm nút mic lần 2 lúc đã có chữ).
-     */
-    /**
-     * Nút mic vô lăng (chỉ 1 lần bấm để nghe): nếu đang nghe thì giữ nguyên phiên nghe,
-     * không dừng/không hủy khi bấm lần 2.
+     * Nút mic vô lăng lần 1: bắt đầu ép nghe.
      */
     fun restartListen() {
         mainHandler.post {
@@ -105,6 +100,19 @@ class HeadlessVoiceAssistant(
             currentSpeakerName = null
             isAutoTriggeredTurn = false
             startListening()
+        }
+    }
+
+    /**
+     * Nút mic vô lăng lần 2 khi đang nghe: hủy ép nghe ngay lập tức (không chốt, không gửi xử lý).
+     */
+    fun cancelListening() {
+        mainHandler.post {
+            if (!isListening) return@post
+            hasCommittedTurn = true
+            lastPartialText = ""
+            stopListening(showCancelUi = true)
+            com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
         }
     }
 
