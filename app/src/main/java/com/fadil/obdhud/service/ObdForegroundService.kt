@@ -920,6 +920,12 @@ class ObdForegroundService : Service() {
             ACTION_PUSH_TO_TALK -> {
                 handlePushToTalkTrigger()
             }
+            ACTION_PUSH_TO_TALK_HOLD_START -> {
+                headlessVoice.setSteeringHoldActive(true)
+            }
+            ACTION_PUSH_TO_TALK_COMMIT -> {
+                headlessVoice.commitCurrentListenNow()
+            }
             ACTION_VOICE_LISTEN -> {
                 smoothMusicDuckController.onForcePushToTalkDuck()
                 if (ttsEngine.isSpeakingNow) {
@@ -1212,9 +1218,14 @@ class ObdForegroundService : Service() {
 
     private fun handlePushToTalkTrigger() {
         val now = System.currentTimeMillis()
+        val debounceMs = if (::headlessVoice.isInitialized && headlessVoice.isListeningNow()) 650L else 1_200L
         // Chống kích đúp toàn cục (Accessibility phím cứng + VoiceTriggerActivity + Kiki intercept)
-        if (now - lastPttTriggerMs < 1_200L) return
+        if (now - lastPttTriggerMs < debounceMs) return
         lastPttTriggerMs = now
+        if (::headlessVoice.isInitialized && headlessVoice.isListeningNow()) {
+            headlessVoice.restartListen()
+            return
+        }
 
         smoothMusicDuckController.onForcePushToTalkDuck()
         if (ttsEngine.isSpeakingNow) {
@@ -1415,6 +1426,8 @@ class ObdForegroundService : Service() {
         const val ACTION_TEST_GREETING = "com.fadil.obdhud.ACTION_TEST_GREETING"
         const val ACTION_VOICE_LISTEN = "com.fadil.obdhud.ACTION_VOICE_LISTEN"
         const val ACTION_PUSH_TO_TALK = "com.fadil.obdhud.ACTION_PUSH_TO_TALK"
+        const val ACTION_PUSH_TO_TALK_HOLD_START = "com.fadil.obdhud.ACTION_PUSH_TO_TALK_HOLD_START"
+        const val ACTION_PUSH_TO_TALK_COMMIT = "com.fadil.obdhud.ACTION_PUSH_TO_TALK_COMMIT"
         const val ACTION_PAUSE_VOICE_WATCH = "com.fadil.obdhud.ACTION_PAUSE_VOICE_WATCH"
         const val ACTION_RESUME_VOICE_WATCH = "com.fadil.obdhud.ACTION_RESUME_VOICE_WATCH"
         const val ACTION_SPEAK_TEXT = "com.fadil.obdhud.ACTION_SPEAK_TEXT"

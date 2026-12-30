@@ -49,6 +49,7 @@ class HeadlessVoiceAssistant(
     private var lastRmsEmitMs = 0L
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
+    @Volatile private var isSteeringHoldActive = false
     private var hasCommittedTurn = false
     private var currentSpeakerName: String? = null
     private var isAutoTriggeredTurn = false
@@ -89,13 +90,64 @@ class HeadlessVoiceAssistant(
         }
     }
 
+    fun isListeningNow(): Boolean = isListening
+
     /**
-     * Dành riêng cho nút mic vô lăng (PTT): bấm lại lúc đang nghe sẽ nghe lại từ đầu,
-     * tuyệt đối KHÔNG tắt mic.
+     * Chốt & xử lý ngay câu đang nghe (dùng khi thả tay sau khi ấn giữ nút mic vô lăng,
+     * hoặc khi bấm nút mic lần 2 lúc đã có chữ).
+     */
+    /**
+     * Khi người lái đang ấn giữ nút mic vô lăng (>= 350ms): tạm khóa tự chốt câu
+     * để nói chậm hay ngừng suy nghĩ giữa câu cũng không bị cắt ngang.
+     */
+    fun setSteeringHoldActive(active: Boolean) {
+        mainHandler.post {
+            isSteeringHoldActive = active
+            if (active && isListening && !hasCommittedTurn) {
+                clearPartialCommitTimer()
+                onVoiceUiUpdate("🎤 Đang giữ nút mic...", lastPartialText.ifBlank { "Cứ nói chậm thoải mái — thả tay là xử lý ngay!" }, true, 20_000L)
+            }
+        }
+    }
+
+    fun commitCurrentListenNow() {
+        mainHandler.post {
+            isSteeringHoldActive = false
+            if (!isListening || hasCommittedTurn) return@post
+            val text = lastPartialText.trim()
+            if (text.length >= 2) {
+                clearPartialCommitTimer()
+                clearListenWatchdog()
+                hasCommittedTurn = true
+                isListening = false
+                runCatching { speechRecognizer?.stopListening() }
+                onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
+                onVoiceUiUpdate("⚡ Đang xử lý...", "“$text”", false, 3_800L)
+                handleSpokenText(text)
+            } else {
+                // Chưa kịp có partial text -> báo SpeechRecognizer dừng thu ngay để trả kết quả sớm
+                runCatching { speechRecognizer?.stopListening() }
+                onVoiceUiUpdate("⚡ Đang xử lý...", "Đang chốt câu vừa nói...", false, 3_000L)
+            }
+        }
+    }
+
+    /**
+     * Dành riêng cho nút mic vô lăng (PTT):
+     * - Nếu đang nghe và ĐÃ có câu nói -> bấm lại sẽ CHỐT & XỬ LÝ NGAY thay vì hủy!
+     * - Nếu đang nghe nhưng chưa nói chữ nào -> nghe lại từ đầu.
+     * - Nếu chưa nghe -> bắt đầu nghe.
      */
     fun restartListen() {
         mainHandler.post {
             if (isListening) {
+                if (!hasCommittedTurn && lastPartialText.trim().length >= 2) {
+                    commitCurrentListenNow()
+                    return@post
+                }
                 stopListening(showCancelUi = false)
                 mainHandler.postDelayed({
                     currentSpeakerName = null
@@ -198,6 +250,7 @@ class HeadlessVoiceAssistant(
         requestSeq.incrementAndGet()
         clearPartialCommitTimer()
         hasCommittedTurn = false
+        isSteeringHoldActive = false
         lastPartialText = ""
         isListening = true
 
@@ -224,7 +277,7 @@ class HeadlessVoiceAssistant(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2400L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             if (!isOnline()) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
@@ -241,6 +294,7 @@ class HeadlessVoiceAssistant(
             runCatching { ensureWarmRecognizer()?.startListening(intent) }.onFailure {
                 clearListenWatchdog()
                 isListening = false
+                isSteeringHoldActive = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
@@ -255,6 +309,7 @@ class HeadlessVoiceAssistant(
         clearPartialCommitTimer()
         clearListenWatchdog()
         isListening = false
+        isSteeringHoldActive = false
         runCatching { speechRecognizer?.cancel() }
         onPauseAmbientMic(false)
         onActiveListeningChanged(false)
@@ -300,6 +355,7 @@ class HeadlessVoiceAssistant(
                 clearPartialCommitTimer()
                 clearListenWatchdog()
                 isListening = false
+                isSteeringHoldActive = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
@@ -336,6 +392,7 @@ class HeadlessVoiceAssistant(
                 clearPartialCommitTimer()
                 clearListenWatchdog()
                 isListening = false
+                isSteeringHoldActive = false
                 onPauseAmbientMic(false)
                 onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
@@ -364,9 +421,12 @@ class HeadlessVoiceAssistant(
                     ?.trim()
                     .orEmpty()
                 if (partial.isNotBlank()) {
+                    val changed = !partial.equals(lastPartialText, ignoreCase = true)
                     lastPartialText = partial
                     onVoiceUiUpdate("🎤 Đang nghe...", "“$partial”", true, 15_000L)
-                    scheduleFastPartialCommit(partial)
+                    if (changed || partialCommitRunnable == null) {
+                        scheduleFastPartialCommit(partial)
+                    }
                 }
             }
 
@@ -376,10 +436,57 @@ class HeadlessVoiceAssistant(
         return rec
     }
 
+    /**
+     * Tính ngưỡng chờ dứt câu thích ứng theo ngữ cảnh:
+     * - Câu đang bỏ lửng từ dẫn/từ nối ("mở bài...", "chỉ đường đến...", "và", "à"...) -> 2.35s để kịp nghĩ tiếp.
+     * - Lệnh cứng ngắn đã trọn ý ("dừng nhạc", "bài tiếp", "tăng âm lượng", "mấy giờ rồi"...) -> 0.90s xử lý nhanh.
+     * - Câu nói chuyện / hỏi đáp bình thường -> 1.55s đủ lấy hơi giữa câu.
+     */
+    private fun computeAdaptiveCommitDelayMs(partial: String): Long {
+        val norm = partial.lowercase(Locale.ROOT).trim().replace(Regex("\\s+"), " ")
+        if (norm.isBlank()) return 1_550L
+        val words = norm.split(" ")
+
+        // 1. Câu bỏ lửng ý ở cuối -> nới rộng 2.35s
+        val trailingTwoWord = if (words.size >= 2) "${words[words.size - 2]} ${words.last()}" else ""
+        val openTwoWords = setOf(
+            "mở bài", "nghe bài", "phát bài", "bật bài", "chỉ đường", "dẫn đường",
+            "đi đến", "đi tới", "đến chỗ", "tìm bài", "tìm đường", "nhắn cho", "gọi cho"
+        )
+        val openOneWord = setOf(
+            "mở", "bật", "nghe", "phát", "tìm", "tra", "hỏi", "gọi", "nhắn", "gửi",
+            "đến", "tới", "về", "ở", "tại", "và", "nhưng", "hay", "hoặc", "với",
+            "là", "thì", "mà", "của", "cho", "để", "nếu", "vì", "như", "từ",
+            "à", "ờ", "ừm", "ơ", "em", "ơi", "này", "ê"
+        )
+        if (trailingTwoWord in openTwoWords || words.last() in openOneWord || (words.size == 1 && norm.length <= 3)) {
+            return 2_350L
+        }
+
+        // 2. Lệnh ngắn đã hoàn chỉnh trọn ý -> chốt nhanh 0.90s
+        val completeShortCmds = listOf(
+            "dừng nhạc", "tắt nhạc", "tạm dừng", "tiếp tục", "phát tiếp",
+            "bài tiếp", "qua bài", "chuyển bài", "bài trước", "lùi bài",
+            "tăng âm lượng", "giảm âm lượng", "to lên", "nhỏ xuống", "tắt tiếng",
+            "mấy giờ", "nhiệt độ", "áp suất lốp", "tốc độ",
+            "cửa xe nào đang mở", "cửa nào mở", "đóng hết cửa chưa",
+            "tắt điều hòa", "bật điều hòa", "trạm xăng gần nhất",
+            "im đi", "thôi", "hủy", "dừng lại"
+        )
+        if (words.size <= 6 && completeShortCmds.any { norm == it || norm.endsWith(" $it") || norm.startsWith("$it ") }) {
+            return 900L
+        }
+
+        // 3. Câu nói bình thường -> 1.55s đủ lấy hơi không bị cắt ngang
+        return 1_550L
+    }
+
     private fun scheduleFastPartialCommit(partial: String) {
         clearPartialCommitTimer()
+        // Đang ấn giữ nút mic vô lăng -> khóa tự chốt câu, đợi người lái thả tay!
+        if (isSteeringHoldActive) return
         val r = Runnable {
-            if (!hasCommittedTurn && isListening && partial.length >= 2) {
+            if (!hasCommittedTurn && isListening && !isSteeringHoldActive && partial.length >= 2) {
                 clearListenWatchdog()
                 hasCommittedTurn = true
                 isListening = false
@@ -392,7 +499,7 @@ class HeadlessVoiceAssistant(
             }
         }
         partialCommitRunnable = r
-        mainHandler.postDelayed(r, PARTIAL_FAST_COMMIT_MS)
+        mainHandler.postDelayed(r, computeAdaptiveCommitDelayMs(partial))
     }
 
     private fun clearPartialCommitTimer() {

@@ -71,6 +71,18 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     private var lastSwcPttTriggerMs = 0L
+    private var voiceKeyDownMs = 0L
+    private var activeVoiceKeyCode = 0
+    private val swcHoldHandler = Handler(Looper.getMainLooper())
+    private val swcHoldActivateRunnable = Runnable {
+        if (activeVoiceKeyCode != 0 && voiceKeyDownMs > 0L) {
+            runCatching {
+                val intent = Intent(this, ObdForegroundService::class.java)
+                    .setAction(ObdForegroundService.ACTION_PUSH_TO_TALK_HOLD_START)
+                startService(intent)
+            }
+        }
+    }
     private var lastKikiInterceptMs = 0L
     private var lastVietmapRaiseMs = 0L
     private var lastForegroundWasVietmap = false
@@ -104,7 +116,11 @@ class OxproAccessibilityService : AccessibilityService() {
                 (customKey > 0 && code == customKey)
             if (isVoiceKey) {
                 val now = System.currentTimeMillis()
-                if (now - lastSwcPttTriggerMs >= 800L) {
+                voiceKeyDownMs = now
+                activeVoiceKeyCode = code
+                swcHoldHandler.removeCallbacks(swcHoldActivateRunnable)
+                swcHoldHandler.postDelayed(swcHoldActivateRunnable, 350L)
+                if (now - lastSwcPttTriggerMs >= 500L) {
                     lastSwcPttTriggerMs = now
                     runCatching {
                         val intent = Intent(this, ObdForegroundService::class.java)
@@ -114,6 +130,19 @@ class OxproAccessibilityService : AccessibilityService() {
                 }
                 return true
             }
+        } else if (event != null && event.action == KeyEvent.ACTION_UP && activeVoiceKeyCode != 0 && event.keyCode == activeVoiceKeyCode) {
+            swcHoldHandler.removeCallbacks(swcHoldActivateRunnable)
+            val heldMs = System.currentTimeMillis() - voiceKeyDownMs
+            voiceKeyDownMs = 0L
+            activeVoiceKeyCode = 0
+            if (heldMs >= 350L) {
+                runCatching {
+                    val intent = Intent(this, ObdForegroundService::class.java)
+                        .setAction(ObdForegroundService.ACTION_PUSH_TO_TALK_COMMIT)
+                    startService(intent)
+                }
+            }
+            return true
         }
         return super.onKeyEvent(event)
     }
