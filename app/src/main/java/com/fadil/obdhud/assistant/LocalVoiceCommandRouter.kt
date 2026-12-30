@@ -3742,6 +3742,7 @@ object LocalVoiceCommandRouter {
         query: String,
         allowFallbackToYouTube: Boolean = true
     ): Boolean {
+        stopAllHiddenMusicPlayers()
         if (!isPackageInstalled(context, pkg)) return false
         val cleanQuery = normalizeMusicSearchQuery(query)
         val isZing = pkg.contains("zing", ignoreCase = true)
@@ -4245,7 +4246,14 @@ object LocalVoiceCommandRouter {
         return true
     }
 
+    internal fun stopAllHiddenMusicPlayers() {
+        FrozenZingHiddenPlayer.stop()
+        HiddenMusicPlayer.stop()
+    }
+
     internal fun openYouTube(context: Context, query: String): Boolean {
+        // Dừng ngay nhạc ẩn Zing MP3 / HiddenMusicPlayer để YouTube không bị phát đè 2 luồng nhạc cùng lúc
+        stopAllHiddenMusicPlayers()
         val installedPkg = CarAppLauncher.resolvePreferredYouTubePackage(context)
 
         if (query.isNotBlank()) {

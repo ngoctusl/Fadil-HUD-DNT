@@ -160,11 +160,12 @@ object HiddenMusicPlayer {
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     if (TtsAlertEngine.isAnyTtsSpeaking) {
                         mp.setVolume(0.30f, 0.30f)
-                    } else if (activeHiddenMode != HiddenMode.V35583_ORIGINAL) {
-                        // Cách 2..6: chỉ hạ nhẹ 30% thay vì tắt ngúm khi Vietmap/hệ thống OXPRO gửi LOSS giả
-                        mp.setVolume(0.30f, 0.30f)
-                    } else if (isPrepared && mp.isPlaying) {
-                        mp.pause()
+                    } else {
+                        // App giải trí khác (YouTube / TikTok / Spotify / Radio) chiếm AudioFocus vĩnh viễn -> tạm dừng hẳn để không phát đè
+                        isPausedByUser = true
+                        if (isPrepared && mp.isPlaying) {
+                            mp.pause()
+                        }
                         updateSessionState(PlaybackState.STATE_PAUSED)
                     }
                 }

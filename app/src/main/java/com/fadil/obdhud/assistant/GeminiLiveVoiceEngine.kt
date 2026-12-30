@@ -49,7 +49,8 @@ class GeminiLiveVoiceEngine(
     private val onTranscriptUpdate: (header: String, body: String, durationMs: Long) -> Unit = { _, _, _ -> },
     private val onVisualizerPcm: (pcm: ShortArray, len: Int, rms: Float) -> Unit = { _, _, _ -> },
     private val onTurnCompleted: (userText: String, assistantTranscript: String, speakerName: String) -> Unit = { _, _, _ -> },
-    private val onTurnFallback: (userText: String, speakerName: String, reason: String) -> Unit = { _, _, _ -> }
+    private val onTurnFallback: (userText: String, speakerName: String, reason: String) -> Unit = { _, _, _ -> },
+    private val onSpeakTextFallback: (text: String) -> Unit = {}
 ) {
 
     companion object {
@@ -111,6 +112,7 @@ class GeminiLiveVoiceEngine(
     @Volatile private var activeUserText = ""
     @Volatile private var activeSpeakerName = ""
     @Volatile private var toolExecutedInCurrentTurn = false
+    @Volatile private var receivedAudioInCurrentTurn = false
     private val transcriptBuilder = StringBuilder()
     @Volatile private var lastCompletedTranscript = ""
     @Volatile private var lastCompletedTranscriptMs = 0L
@@ -280,6 +282,8 @@ class GeminiLiveVoiceEngine(
         }
         activeUserText = spokenText.trim()
         activeSpeakerName = speakerName.trim().ifBlank { prefs.resolveActiveOwnerName(appContext) }
+        receivedAudioInCurrentTurn = false
+        toolExecutedInCurrentTurn = false
 
         // Gộp dữ liệu sống của xe + câu hỏi người lái vào ĐÚNG 1 gói clientContent nguyên tử (tránh lệch nhịp trên 4G)
         val now = System.currentTimeMillis()
@@ -561,12 +565,18 @@ class GeminiLiveVoiceEngine(
                     skipActionExecution = alreadyRanTool
                 )
                 val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
-                onTurnCompleted(activeUserText, cleanText.ifBlank { finalTranscript }, spk)
+                val finalSpoken = cleanText.ifBlank { finalTranscript }
+                onTurnCompleted(activeUserText, finalSpoken, spk)
+                if (!receivedAudioInCurrentTurn && finalSpoken.isNotBlank()) {
+                    onSpeakTextFallback(finalSpoken)
+                }
             }
+            receivedAudioInCurrentTurn = false
         }
     }
 
     private fun enqueueAudioChunk(pcmBytes: ByteArray) {
+        receivedAudioInCurrentTurn = true
         ensurePlaybackThread()
         if (audioQueue.remainingCapacity() == 0) {
             audioQueue.poll()
@@ -659,11 +669,9 @@ class GeminiLiveVoiceEngine(
      */
     private fun createOxproAudioTrack(duckMusic: Boolean): AudioTrack? {
         return runCatching {
-            val usage = if (duckMusic) {
-                AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
-            } else {
-                AudioAttributes.USAGE_MEDIA
-            }
+            // Trên đầu OXPRO X360 (FYT UIS7862), luôn phát AudioTrack trên USAGE_MEDIA để 100% ra loa lớn
+            // (tránh bị MCU Navi Mix tắt tiếng khi đang bật nhạc hoặc chưa vào whitelist dẫn đường)
+            val usage = AudioAttributes.USAGE_MEDIA
             val attrs = AudioAttributes.Builder()
                 .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -692,6 +700,15 @@ class GeminiLiveVoiceEngine(
         val am = audioManager ?: return
         val wantDuck = prefs.ttsDuckMusicEnabled && prefs.ttsDuckMusicPercent < 100
         if (!wantDuck) return
+        val duckFactor = (prefs.ttsDuckMusicPercent.coerceIn(0, 100) / 100f)
+        val internalPlaying = FrozenZingHiddenPlayer.isActiveOrPlaying() || HiddenMusicPlayer.isActiveOrPlaying()
+        if (internalPlaying) {
+            FrozenZingHiddenPlayer.setTtsDuckVolume(duckFactor)
+            HiddenMusicPlayer.setTtsDuckVolume(duckFactor)
+            return
+        }
+        val musicPlayingNow = runCatching { am.isMusicActive }.getOrDefault(false)
+        if (!musicPlayingNow) return
         val gainType = if (prefs.ttsDuckMusicPercent <= 0) {
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
         } else {
@@ -710,6 +727,8 @@ class GeminiLiveVoiceEngine(
     }
 
     private fun abandonAudioFocusSafely() {
+        FrozenZingHiddenPlayer.setTtsDuckVolume(null)
+        HiddenMusicPlayer.setTtsDuckVolume(null)
         val req = activeFocusReq ?: return
         activeFocusReq = null
         runCatching { audioManager?.abandonAudioFocusRequest(req) }

@@ -744,21 +744,36 @@ class OxproAccessibilityService : AccessibilityService() {
         if (!opened) return false
         val h = android.os.Handler(android.os.Looper.getMainLooper())
         val clickedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(800)
+        val screenH = dm.heightPixels.coerceAtLeast(480)
         val idHints = listOf(
             "clear_all", "clearall", "recents_clear", "btn_clear", "delete_all",
-            "clean_all", "clear_recents", "dismiss_all", "button_clear", "trash", "clean_btn", "kill_all"
+            "clean_all", "clear_recents", "dismiss_all", "button_clear", "trash",
+            "clean_btn", "kill_all", "clear_memory", "memory_clear", "clean_memory",
+            "btn_delete", "delete_btn", "iv_clear", "ic_clear", "rubbish", "recents_clean"
         )
         val textHints = listOf(
             "xóa tất cả", "xoá tất cả", "đóng tất cả", "xóa hết", "xoá hết",
             "đóng hết", "dọn sạch", "clear all", "close all", "dismiss all", "clean all"
         )
-        fun tryFindAndClickClearButton(): Boolean {
+        fun tapPoint(x: Float, y: Float): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+            val p = Path().apply { moveTo(x, y) }
+            val g = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(p, 0L, 65L))
+                .build()
+            return runCatching { dispatchGesture(g, null, null) }.getOrDefault(false)
+        }
+        fun tryFindAndClickClearButton(allowCoordinateTapFallback: Boolean): Boolean {
             if (clickedFlag.get()) return true
             val roots = getAllWindowRoots()
             val q = ArrayDeque<AccessibilityNodeInfo>()
             for (r in roots) q.add(r)
             var visited = 0
-            while (q.isNotEmpty() && visited < 450) {
+            var ramLabelRect: Rect? = null
+            var bottomCenterCandidate: AccessibilityNodeInfo? = null
+            while (q.isNotEmpty() && visited < 500) {
                 val n = q.removeFirst()
                 visited++
                 if (n.isVisibleToUser && n.isEnabled) {
@@ -766,32 +781,74 @@ class OxproAccessibilityService : AccessibilityService() {
                     val txt = n.text?.toString()?.trim()?.lowercase(Locale("vi", "VN")).orEmpty()
                     val desc = n.contentDescription?.toString()?.trim()?.lowercase(Locale("vi", "VN")).orEmpty()
                     val combined = "$txt $desc".trim()
-                    val idMatch = resId.isNotBlank() && idHints.any { resId.contains(it) }
-                    val txtMatch = combined.length in 2..28 &&
-                        !combined.contains("dữ liệu") && !combined.contains("bộ nhớ đệm") &&
+                    val rect = Rect()
+                    n.getBoundsInScreen(rect)
+                    // Nhận diện dòng chữ RAM ("sẵn có 0,99 GB | 4,0 GB") ở phần dưới màn hình Recents OXPRO
+                    if (ramLabelRect == null && rect.centerY() > (screenH * 0.60f) &&
+                        (txt.contains(" gb") || txt.contains("sẵn có") || txt.contains("available"))
+                    ) {
+                        ramLabelRect = Rect(rect)
+                    }
+                    val isLockOrStorage = resId.contains("lock") || combined.contains("dữ liệu") || combined.contains("bộ nhớ đệm")
+                    val idMatch = !isLockOrStorage && resId.isNotBlank() && idHints.any { resId.contains(it) }
+                    val txtMatch = !isLockOrStorage && combined.length in 2..28 &&
                         textHints.any { combined.contains(it) }
                     if (idMatch || txtMatch) {
                         if (clickNodeOrTapBounds(n)) {
                             clickedFlag.set(true)
-                            h.postDelayed({ runCatching { performGlobalAction(GLOBAL_ACTION_HOME) } }, 450L)
+                            h.postDelayed({ runCatching { performGlobalAction(GLOBAL_ACTION_HOME) } }, 750L)
                             return true
                         }
+                    }
+                    // Tầng 2: Nút icon thùng rác tròn giữa đáy màn hình (OXPRO/FYT không gắn text/contentDesc)
+                    val cx = rect.centerX()
+                    val cy = rect.centerY()
+                    val bw = rect.width()
+                    val bh = rect.height()
+                    val cls = n.className?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                    if (!isLockOrStorage &&
+                        cx in (screenW * 0.36f).toInt()..(screenW * 0.64f).toInt() &&
+                        cy in (screenH * 0.78f).toInt()..(screenH * 0.98f).toInt() &&
+                        bw in 28..240 && bh in 28..240 &&
+                        (n.isClickable || cls.contains("image") || cls.contains("button"))
+                    ) {
+                        bottomCenterCandidate = n
                     }
                 }
                 for (i in 0 until n.childCount) {
                     n.getChild(i)?.let { q.add(it) }
                 }
             }
+            val candidate = bottomCenterCandidate
+            if (candidate != null && clickNodeOrTapBounds(candidate)) {
+                clickedFlag.set(true)
+                h.postDelayed({ runCatching { performGlobalAction(GLOBAL_ACTION_HOME) } }, 750L)
+                return true
+            }
+            // Tầng 3: Chạm trực tiếp vào tọa độ nút thùng rác tròn giữa đáy Recents OXPRO X360
+            if (allowCoordinateTapFallback) {
+                val tapX = screenW * 0.50f
+                val tapY = if (ramLabelRect != null) {
+                    val belowRam = ramLabelRect.bottom + ((screenH - ramLabelRect.bottom) * 0.52f)
+                    belowRam.coerceIn(screenH * 0.84f, screenH * 0.95f)
+                } else {
+                    screenH * 0.895f
+                }
+                if (tapPoint(tapX, tapY)) {
+                    clickedFlag.set(true)
+                    h.postDelayed({ runCatching { performGlobalAction(GLOBAL_ACTION_HOME) } }, 850L)
+                    return true
+                }
+            }
             return false
         }
-        for (delayMs in listOf(450L, 900L, 1_350L)) {
-            h.postDelayed({ runCatching { tryFindAndClickClearButton() } }, delayMs)
-        }
+        h.postDelayed({ runCatching { tryFindAndClickClearButton(false) } }, 500L)
+        h.postDelayed({ runCatching { tryFindAndClickClearButton(true) } }, 950L)
         h.postDelayed({
             if (!clickedFlag.get()) {
                 runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
             }
-        }, 1_650L)
+        }, 2_100L)
         return true
     }
     fun performNotificationsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)

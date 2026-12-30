@@ -62,6 +62,10 @@ class HeadlessVoiceAssistant(
     private var lastPartialText = ""
     private var partialCommitRunnable: Runnable? = null
     private val requestSeq = AtomicLong(0L)
+    private val listenSessionId = AtomicLong(0L)
+    private var pendingStartRunnable: Runnable? = null
+    private var pendingReleaseActiveRunnable: Runnable? = null
+    private var manualMicRetryCount = 0
     private val speakerQueue = ArrayDeque<QueuedSpeakerTurn>()
     private var isBusyHandlingTurn = false
     private var awaitingAsyncNetworkReply = false
@@ -118,7 +122,7 @@ class HeadlessVoiceAssistant(
 
     fun startAutoDetectedListen(speakerName: String?, newlyEnrolledName: String?) {
         mainHandler.post {
-            if (isListening) return@post
+            if (isListening || isBusyHandlingTurn || awaitingAsyncNetworkReply) return@post
             currentSpeakerName = speakerName
             isAutoTriggeredTurn = true
             startListening(newlyEnrolledName = newlyEnrolledName)
@@ -172,14 +176,26 @@ class HeadlessVoiceAssistant(
             runCatching { speechRecognizer?.cancel() }
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
-            onPauseAmbientMic(false)
-            onActiveListeningChanged(false)
             onMicLevelChanged(0f)
             onManualMicStateChanged(null)
+            releaseActiveListeningDelayed(1_200L)
         }
     }
 
-    private fun startListening(newlyEnrolledName: String? = null) {
+    private fun releaseActiveListeningDelayed(delayMs: Long = 1_300L) {
+        pendingReleaseActiveRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            pendingReleaseActiveRunnable = null
+            if (!isListening) {
+                onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
+            }
+        }
+        pendingReleaseActiveRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun startListening(newlyEnrolledName: String? = null, isMicRetry: Boolean = false) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(context, "Cấp quyền Micro cho ứng dụng để nói chuyện rảnh tay nhé.", Toast.LENGTH_LONG).show()
             runCatching {
@@ -198,13 +214,20 @@ class HeadlessVoiceAssistant(
             return
         }
 
+        pendingReleaseActiveRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingReleaseActiveRunnable = null
+        pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingStartRunnable = null
+
         onPauseAmbientMic(true)
         onActiveListeningChanged(true)
         onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
         requestSeq.incrementAndGet()
+        val sessionId = listenSessionId.incrementAndGet()
         clearPartialCommitTimer()
         hasCommittedTurn = false
         lastPartialText = ""
+        if (!isMicRetry) manualMicRetryCount = 0
         isListening = true
 
         val spkTag = currentSpeakerName?.let { " ($it)" } ?: ""
@@ -215,16 +238,11 @@ class HeadlessVoiceAssistant(
         }
         onVoiceUiUpdate("🎤 Fadil đang nghe$spkTag...", subHint, true, 15_000L)
 
-        val recognizer = ensureWarmRecognizer()
-        if (recognizer == null) {
-            isListening = false
-            onPauseAmbientMic(false)
-            onActiveListeningChanged(false)
-            onMicLevelChanged(0f)
-            onManualMicStateChanged(null)
-            onVoiceUiClear()
-            return
-        }
+        // Hủy SpeechRecognizer cũ hoàn toàn trước khi tạo mới (tránh lỗi cancel()+startListening() đè nhau trên Android 10)
+        runCatching { speechRecognizer?.cancel() }
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
@@ -238,55 +256,74 @@ class HeadlessVoiceAssistant(
         }
 
         scheduleListenWatchdog()
-        runCatching {
-            recognizer.cancel()
-            recognizer.startListening(intent)
-        }.onFailure {
-            runCatching { speechRecognizer?.destroy() }
-            speechRecognizer = null
-            runCatching { ensureWarmRecognizer()?.startListening(intent) }.onFailure {
+        // Chờ 120ms để AlwaysOnVoiceWatcher nhả hẳn micro phần cứng trên đầu OXPRO trước khi SpeechRecognizer mở mic
+        val startRun = Runnable {
+            pendingStartRunnable = null
+            if (!isListening || listenSessionId.get() != sessionId) return@Runnable
+            val recognizer = ensureWarmRecognizer(sessionId)
+            if (recognizer == null) {
                 clearListenWatchdog()
                 isListening = false
-                        onPauseAmbientMic(false)
-                onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
                 onManualMicStateChanged(null)
+                releaseActiveListeningDelayed(800L)
+                onVoiceUiClear()
+                return@Runnable
+            }
+            runCatching {
+                recognizer.startListening(intent)
+            }.onFailure {
+                runCatching { speechRecognizer?.destroy() }
+                speechRecognizer = null
+                clearListenWatchdog()
+                isListening = false
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
+                releaseActiveListeningDelayed(800L)
                 onVoiceUiClear()
             }
         }
+        pendingStartRunnable = startRun
+        mainHandler.postDelayed(startRun, if (isMicRetry) 220L else 120L)
     }
 
     private fun stopListening(showCancelUi: Boolean) {
         requestSeq.incrementAndGet()
+        listenSessionId.incrementAndGet()
+        pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingStartRunnable = null
         clearPartialCommitTimer()
         clearListenWatchdog()
         isListening = false
         runCatching { speechRecognizer?.cancel() }
-        onPauseAmbientMic(false)
-        onActiveListeningChanged(false)
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
         onMicLevelChanged(0f)
         onManualMicStateChanged(null)
+        releaseActiveListeningDelayed(1_200L)
         if (showCancelUi) {
             onVoiceUiClear()
         }
     }
 
-    private fun ensureWarmRecognizer(): SpeechRecognizer? {
-        speechRecognizer?.let { return it }
+    private fun ensureWarmRecognizer(sessionId: Long): SpeechRecognizer? {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) return null
         val rec = SpeechRecognizer.createSpeechRecognizer(context)
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                if (listenSessionId.get() != sessionId) return
                 isListening = true
                 onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
                 onVoiceUiUpdate("🎤 Em đang nghe...", "Nói đi ạ...", true, 15_000L)
             }
 
             override fun onBeginningOfSpeech() {
+                if (listenSessionId.get() != sessionId) return
                 onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.LISTENING)
             }
 
             override fun onRmsChanged(rmsdB: Float) {
+                if (listenSessionId.get() != sessionId) return
                 val now = System.currentTimeMillis()
                 if (now - lastRmsEmitMs < 50L) return
                 lastRmsEmitMs = now
@@ -297,34 +334,44 @@ class HeadlessVoiceAssistant(
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
+                if (listenSessionId.get() != sessionId || hasCommittedTurn) return
                 onMicLevelChanged(0f)
-                onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC)
-                onVoiceUiUpdate("⚡ Đang xử lý...", lastPartialText.ifBlank { "Đang nghe xong..." }, false, 4_000L)
+                if (lastPartialText.isNotBlank()) {
+                    onManualMicStateChanged(AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC)
+                    onVoiceUiUpdate("⚡ Đang xử lý...", lastPartialText, false, 4_000L)
+                }
             }
 
             override fun onError(error: Int) {
+                if (listenSessionId.get() != sessionId) return
                 clearPartialCommitTimer()
                 clearListenWatchdog()
                 isListening = false
-                        onPauseAmbientMic(false)
-                onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
                 onManualMicStateChanged(null)
-                if (error == SpeechRecognizer.ERROR_CLIENT ||
-                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
-                    error == SpeechRecognizer.ERROR_AUDIO ||
-                    error == SpeechRecognizer.ERROR_SERVER
-                ) {
-                    runCatching { speechRecognizer?.destroy() }
-                    speechRecognizer = null
+                runCatching { speechRecognizer?.destroy() }
+                speechRecognizer = null
+                if (hasCommittedTurn) {
+                    releaseActiveListeningDelayed(1_300L)
+                    return
                 }
-                if (hasCommittedTurn) return
                 if (lastPartialText.length >= 2) {
                     val committed = lastPartialText
                     hasCommittedTurn = true
+                    releaseActiveListeningDelayed(1_500L)
+                    com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
                     handleSpokenText(committed)
                     return
                 }
+                // Nếu bấm mic thủ công mà gặp lỗi bận micro (ERROR_AUDIO / ERROR_RECOGNIZER_BUSY) -> tự thử lại 1 lần duy nhất sau 220ms
+                if (!isAutoTriggeredTurn && manualMicRetryCount == 0 &&
+                    (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+                ) {
+                    manualMicRetryCount = 1
+                    startListening(isMicRetry = true)
+                    return
+                }
+                releaseActiveListeningDelayed(1_300L)
                 if (isAutoTriggeredTurn) {
                     onVoiceUiClear()
                     return
@@ -339,13 +386,13 @@ class HeadlessVoiceAssistant(
             }
 
             override fun onResults(results: Bundle?) {
+                if (listenSessionId.get() != sessionId) return
                 clearPartialCommitTimer()
                 clearListenWatchdog()
                 isListening = false
-                        onPauseAmbientMic(false)
-                onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
                 onManualMicStateChanged(null)
+                releaseActiveListeningDelayed(1_500L)
                 if (hasCommittedTurn) return
                 val spoken = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -364,7 +411,7 @@ class HeadlessVoiceAssistant(
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                if (hasCommittedTurn) return
+                if (listenSessionId.get() != sessionId || hasCommittedTurn) return
                 val partial = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -443,11 +490,10 @@ class HeadlessVoiceAssistant(
                 hasCommittedTurn = true
                 isListening = false
                 runCatching { speechRecognizer?.stopListening() }
-                onPauseAmbientMic(false)
-                onActiveListeningChanged(false)
                 onMicLevelChanged(0f)
                 com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
                 onManualMicStateChanged(null)
+                releaseActiveListeningDelayed(1_500L)
                 handleSpokenText(partial)
             }
         }

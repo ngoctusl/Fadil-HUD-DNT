@@ -143,7 +143,12 @@ object FrozenZingHiddenPlayer {
                     if (TtsAlertEngine.isAnyTtsSpeaking) {
                         mp.setVolume(0.30f, 0.30f)
                     } else {
-                        mp.setVolume(0.30f, 0.30f)
+                        // App giải trí khác (YouTube / TikTok / Spotify / Radio) chiếm AudioFocus vĩnh viễn -> tạm dừng hẳn để không phát đè
+                        isPausedByUser = true
+                        if (isPrepared && mp.isPlaying) {
+                            mp.pause()
+                        }
+                        updateSessionState(PlaybackState.STATE_PAUSED)
                     }
                 }
             }

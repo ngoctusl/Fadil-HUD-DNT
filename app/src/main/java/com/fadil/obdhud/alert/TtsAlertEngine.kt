@@ -98,8 +98,23 @@ class TtsAlertEngine(
         mainHandler.removeCallbacks(ttsStuckWatchdogRunnable)
         mainHandler.postDelayed(ttsStuckWatchdogRunnable, timeoutMs.coerceIn(8_000L, 45_000L))
     }
+    @Volatile private var utteranceStartedConfirmed: Boolean = false
+    private val ttsStartVerifyRunnable = Runnable {
+        if (!isSpeakingNow || utteranceStartedConfirmed || wasInterruptedByBargeIn) return@Runnable
+        val engineActuallySpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+        if (!engineActuallySpeaking) {
+            // Google TTS nhận lệnh SUCCESS nhưng không chịu phát sau 2.4s -> tự hồi sinh và đọc lại ngay!
+            handleAsyncTtsError()
+        }
+    }
+    private fun scheduleTtsStartVerify() {
+        utteranceStartedConfirmed = false
+        mainHandler.removeCallbacks(ttsStartVerifyRunnable)
+        mainHandler.postDelayed(ttsStartVerifyRunnable, 2_400L)
+    }
     private fun cancelTtsStuckWatchdog() {
         mainHandler.removeCallbacks(ttsStuckWatchdogRunnable)
+        mainHandler.removeCallbacks(ttsStartVerifyRunnable)
     }
     @Volatile private var isExternalNavSpeaking: Boolean = false
     @Volatile private var lastExternalNavAudioMs: Long = 0L
@@ -296,6 +311,8 @@ class TtsAlertEngine(
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 if (wasInterruptedByBargeIn) return
+                utteranceStartedConfirmed = true
+                mainHandler.removeCallbacks(ttsStartVerifyRunnable)
                 isSpeakingNow = true
                 lastSpokenStartMs = System.currentTimeMillis()
                 onTtsSpeakingChanged?.invoke(true)
@@ -1806,14 +1823,68 @@ class TtsAlertEngine(
             applyDynamicProsody(rawText, isPoetry = false)
             // Đọc văn xuôi liền mạch thành 1 utterance duy nhất (dấu chấm/phẩy tự tạo nhịp nghỉ chuẩn trong Google TTS)
             // -> Tránh lỗi đứt tiếng / nuốt câu đầu do playSilentUtterance liên tiếp trên đầu Android ô tô FYT/OXPRO!
-            val uid = "PROSE_${UUID.randomUUID()}"
-            finalUtteranceId = uid
-            val res = runCatching { tts?.speak(spoken, firstMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
+            // Chia câu trả lời AI dài (> 260 ký tự) thành các đoạn gọn theo dấu câu để Google TTS trên Android 10 không bị nuốt/rớt tiếng!
+            val chunks = splitLongProseChunks(spoken, maxLen = 260)
+            val baseUid = "PROSE_${UUID.randomUUID()}"
+            val lastIdx = chunks.lastIndex
+            finalUtteranceId = if (lastIdx <= 0) baseUid else "${baseUid}_$lastIdx"
+            var res = TextToSpeech.SUCCESS
+            for (idx in chunks.indices) {
+                val chunkMode = if (idx == 0) firstMode else TextToSpeech.QUEUE_ADD
+                val uid = if (lastIdx <= 0) baseUid else "${baseUid}_$idx"
+                res = runCatching { tts?.speak(chunks[idx], chunkMode, params, uid) }.getOrNull() ?: TextToSpeech.ERROR
+                if (res != TextToSpeech.SUCCESS) break
+            }
             if (res == TextToSpeech.SUCCESS) {
+                scheduleTtsStartVerify()
                 scheduleTtsStuckWatchdog(spoken.length * 140L + 6_000L)
             }
             return res
         }
+    }
+
+    private fun splitLongProseChunks(text: String, maxLen: Int = 260): List<String> {
+        val clean = text.trim()
+        if (clean.length <= maxLen) return listOf(clean)
+        val sentences = clean.split(REGEX_SENTENCE_SPLIT).map { it.trim() }.filter { it.isNotBlank() }
+        val result = mutableListOf<String>()
+        val cur = StringBuilder()
+        fun flushCur() {
+            if (cur.isNotEmpty()) {
+                result.add(cur.toString().trim())
+                cur.setLength(0)
+            }
+        }
+        for (sent in sentences) {
+            if (sent.length <= maxLen) {
+                if (cur.isEmpty()) {
+                    cur.append(sent)
+                } else if (cur.length + 1 + sent.length <= maxLen) {
+                    cur.append(' ').append(sent)
+                } else {
+                    flushCur()
+                    cur.append(sent)
+                }
+            } else {
+                flushCur()
+                // Câu đơn quá dài -> cắt êm theo dấu phẩy/chấm phẩy hoặc khoảng trắng
+                var rem = sent
+                while (rem.length > maxLen) {
+                    val cutComma = rem.lastIndexOf(',', maxLen).coerceAtLeast(rem.lastIndexOf(';', maxLen))
+                    val cutSpace = rem.lastIndexOf(' ', maxLen)
+                    val cut = when {
+                        cutComma >= maxLen / 2 -> cutComma + 1
+                        cutSpace >= maxLen / 3 -> cutSpace
+                        else -> maxLen
+                    }
+                    result.add(rem.substring(0, cut).trim())
+                    rem = rem.substring(cut).trim()
+                }
+                if (rem.isNotBlank()) result.add(rem)
+            }
+        }
+        flushCur()
+        return if (result.isEmpty()) listOf(clean) else result
     }
 
     /**

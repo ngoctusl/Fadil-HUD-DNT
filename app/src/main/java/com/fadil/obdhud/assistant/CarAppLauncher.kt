@@ -434,12 +434,16 @@ object CarAppLauncher {
                 return LaunchOutcome(goHome(context), "Màn hình chính")
             }
             norm.contains("radio") || norm == "fm" || norm.contains("dai fm") -> {
+                FrozenZingHiddenPlayer.stop()
+                HiddenMusicPlayer.stop()
                 return openRadio(context)
             }
             norm.contains("carplay") || norm.contains("zlink") || norm.contains("carlink") || norm.contains("android auto") -> {
                 return openCarPlay(context)
             }
             (norm == "youtube" || norm == "du tup" || norm == "iu tup") -> {
+                FrozenZingHiddenPlayer.stop()
+                HiddenMusicPlayer.stop()
                 val ytPkg = resolvePreferredYouTubePackage(context)
                 if (ytPkg != null && launchPackage(context, ytPkg)) {
                     return LaunchOutcome(true, "YouTube")
@@ -451,6 +455,16 @@ object CarAppLauncher {
         for ((aliases, pkgs) in APP_ALIAS_PACKAGES) {
             if (aliases.any { norm == it || norm.contains(it) }) {
                 for (pkg in pkgs) {
+                    val pl = pkg.lowercase(Locale.ROOT)
+                    if (pl.contains("youtube") || pl.contains("revanced") || pl.contains("smarttube") ||
+                        pl.contains("vanced") || pl.contains("tiktok") || pl.contains("musically") ||
+                        pl.contains("trill") || pl.contains("netflix") || pl.contains("vtvgo") ||
+                        pl.contains("fptplay") || pl.contains("vieon") || pl.contains("spotify") ||
+                        pl.contains("zing") || pl.contains("nct")
+                    ) {
+                        FrozenZingHiddenPlayer.stop()
+                        HiddenMusicPlayer.stop()
+                    }
                     if (launchPackage(context, pkg)) {
                         return LaunchOutcome(true, spokenNameRaw.trim())
                     }

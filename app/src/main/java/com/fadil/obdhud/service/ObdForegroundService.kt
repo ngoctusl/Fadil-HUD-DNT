@@ -496,17 +496,20 @@ class ObdForegroundService : Service() {
                     overlayController.updateMicState(micState)
                     val owner = prefs.resolveActiveOwnerName(this@ObdForegroundService)
                     val self = PrefsManager.selfPronounFor(owner)
+                    val passiveCardBlocked = prefs.steeringWheelPttOnlyEnabled ||
+                        (::headlessVoice.isInitialized && headlessVoice.isListeningNow()) ||
+                        overlayController.hasActiveReplyCard()
                     when (micState) {
                         AlwaysOnVoiceWatcher.MicVisualState.LISTENING -> {
                             smoothMusicDuckController.onHumanVoiceDetected()
-                            if (!overlayController.hasActiveReplyCard()) {
+                            if (!passiveCardBlocked) {
                                 showingPassiveListenCard = true
                                 overlayController.showVoiceCard("🎤 Đang nghe $owner...", "$owner cứ nói tự nhiên, $self đang lắng nghe...", true, 12_000L)
                             }
                         }
                         AlwaysOnVoiceWatcher.MicVisualState.ACTIVE_MIC -> {
                             smoothMusicDuckController.onHumanVoiceDetected()
-                            if (!overlayController.hasActiveReplyCard()) {
+                            if (!passiveCardBlocked) {
                                 showingPassiveListenCard = true
                                 overlayController.showVoiceCard("🎙️ Đang nhận diện...", "Đang xử lý câu nói của $owner...", true, 8_000L)
                             }
@@ -602,6 +605,9 @@ class ObdForegroundService : Service() {
                 if (::headlessVoice.isInitialized) {
                     headlessVoice.fallbackFromGeminiLive(userText, speakerName)
                 }
+            },
+            onSpeakTextFallback = { text ->
+                mainHandler.post { ttsEngine.speak(text, force = true, queueAdd = false) }
             }
         )
         geminiLiveEngine.startIfEnabled()
