@@ -691,7 +691,8 @@ class VoiceConversationCoordinator(
             "nho tieng", "giam am luong", "to len", "tang am luong", "im lang", "tat tieng",
             "mo nhac", "bat nhac", "zing", "youtube", "vietmap", "chi duong", "dan duong",
             "cam 360", "camera 360", "tat cam", "mo cam", "man hinh chinh", "trang chu", "ve home", "doi bai", "bai khac", "dong ung dung", "tat app",
-            "toc do", "nhiet do", "nuoc lam mat", "ac quy", "bao nhieu xang", "may gio roi", "thoi tiet"
+            "toc do", "nhiet do", "nuoc lam mat", "ac quy", "bao nhieu xang", "may gio", "ngay may", "thu may",
+            "thoi tiet", "dang o dau", "ap suat lop", "cua xe", "dong ung dung", "dong toan bo"
         ).any { f.contains(it) }
     }
 

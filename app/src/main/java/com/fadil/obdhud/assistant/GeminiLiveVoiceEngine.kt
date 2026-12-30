@@ -669,9 +669,16 @@ class GeminiLiveVoiceEngine(
      */
     private fun createOxproAudioTrack(duckMusic: Boolean): AudioTrack? {
         return runCatching {
-            // Trên đầu OXPRO X360 (FYT UIS7862), luôn phát AudioTrack trên USAGE_MEDIA để 100% ra loa lớn
-            // (tránh bị MCU Navi Mix tắt tiếng khi đang bật nhạc hoặc chưa vào whitelist dẫn đường)
-            val usage = AudioAttributes.USAGE_MEDIA
+            // Chọn kênh âm thanh tối ưu trên OXPRO X360:
+            // - Khi nhạc ẩn nội bộ đang chạy hoặc tắt hạ nhạc -> USAGE_MEDIA
+            // - Khi MCU đang ở nguồn BT/Radio hoặc bật hạ nhạc -> USAGE_ASSISTANCE_NAVIGATION_GUIDANCE (Navi Mix luôn mở loa)
+            val internalPlaying = FrozenZingHiddenPlayer.isActiveOrPlaying() || HiddenMusicPlayer.isActiveOrPlaying()
+            val mcuMediaActive = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive()
+            val usage = when {
+                internalPlaying -> AudioAttributes.USAGE_MEDIA
+                mcuMediaActive || duckMusic -> AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+                else -> AudioAttributes.USAGE_MEDIA
+            }
             val attrs = AudioAttributes.Builder()
                 .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)

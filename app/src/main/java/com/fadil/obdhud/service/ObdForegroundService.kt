@@ -478,12 +478,10 @@ class ObdForegroundService : Service() {
                 if (handled) {
                     showingPassiveListenCard = false
                     ambientCompanion.notifyConversationActivity()
-                } else if (cleanHeard.isBlank() && showingPassiveListenCard && !capturedDuringTts) {
+                } else if (!capturedDuringTts) {
                     showingPassiveListenCard = false
                     mainHandler.post {
-                        if (!overlayController.hasActiveReplyCard()) {
-                            overlayController.clearVoiceCard()
-                        }
+                        overlayController.clearVoiceCard()
                     }
                 }
             },

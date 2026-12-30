@@ -337,11 +337,17 @@ class TtsAlertEngine(
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                if (finalUtteranceId.isNotBlank() && utteranceId != null && !utteranceId.startsWith(finalUtteranceId)) return
+                val baseId = finalUtteranceId.substringBeforeLast('_')
+                if (finalUtteranceId.isNotBlank() && utteranceId != null &&
+                    utteranceId != finalUtteranceId && (baseId.isBlank() || !utteranceId.startsWith(baseId))
+                ) return
                 handleAsyncTtsError()
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
-                if (finalUtteranceId.isNotBlank() && utteranceId != null && !utteranceId.startsWith(finalUtteranceId)) return
+                val baseId = finalUtteranceId.substringBeforeLast('_')
+                if (finalUtteranceId.isNotBlank() && utteranceId != null &&
+                    utteranceId != finalUtteranceId && (baseId.isBlank() || !utteranceId.startsWith(baseId))
+                ) return
                 handleAsyncTtsError()
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
@@ -1560,10 +1566,10 @@ class TtsAlertEngine(
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
 
-        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic vừa đóng (< 420ms) trên đầu FYT/OXPRO
+        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic vừa đóng (< 520ms) trên đầu FYT/OXPRO
         val sinceMicClosed = now - lastMicReleasedMs
-        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..419L) {
-            val waitMs = (420L - sinceMicClosed).coerceIn(100L, 420L)
+        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..519L) {
+            val waitMs = (520L - sinceMicClosed).coerceIn(120L, 520L)
             delayedAfterMicRunnable?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
                 delayedAfterMicRunnable = null
@@ -1673,26 +1679,10 @@ class TtsAlertEngine(
             if (!queueAdd) pendingSegments.clear()
             pendingSegments.addAll(segments)
         }
-        val sessionId = speechSessionSeq.incrementAndGet()
+        speechSessionSeq.incrementAndGet()
         cancelPendingPrimer()
-        // Chống cắt/mất phần đầu câu TTS trên đầu OXPRO/FYT:
-        // Khi kênh loa/Navi Mix đang nghỉ (> 1.5s chưa đọc), phát trước 420ms xung PCM siêu êm (-74dB, tai người không nghe thấy)
-        // trên đúng AudioAttributes để mở sẵn cổng DSP/amp của đầu xe, sau 320ms mới đẩy âm tiết đầu tiên của Google TTS vào.
-        val musicActiveNow = runCatching { audioManager.isMusicActive }.getOrDefault(false)
-        val dspWasIdle = !musicActiveNow && (now - lastSpokenEndMs) > 1_500L
-        if (!queueAdd && dspWasIdle) {
-            val primerAttrs = selectAudioAttributesForDuckMode()
-            fireDspGatePrimer(primerAttrs)
-            val r = Runnable {
-                pendingPrimerRunnable = null
-                if (speechSessionSeq.get() != sessionId || wasInterruptedByBargeIn) return@Runnable
-                dispatchSpeakNextSegment(mode, spoken)
-            }
-            pendingPrimerRunnable = r
-            mainHandler.postDelayed(r, 320L)
-        } else {
-            dispatchSpeakNextSegment(mode, spoken)
-        }
+        releasePrimerTrack()
+        dispatchSpeakNextSegment(mode, spoken)
     }
 
     private fun dispatchSpeakNextSegment(mode: Int, fallbackSpoken: String) {
@@ -2145,13 +2135,24 @@ class TtsAlertEngine(
     }
 
     private fun selectAudioAttributesForDuckMode(): AudioAttributes {
-        // Trên đầu OXPRO X360 (FYT UIS7862), luôn phát TTS trên USAGE_MEDIA để 100% ra loa lớn
-        // (không bị Navi Mix whitelist chặn/tắt tiếng khi đang phát nhạc, và không bị hạ theo STREAM_MUSIC).
-        return audioAttrsMediaNoDuck
+        // Trên đầu OXPRO X360 (FYT UIS7862):
+        // - Khi trình phát nhạc ẩn nội bộ đang chạy -> MCU đã ở nguồn Android Media -> dùng USAGE_MEDIA + tự hạ âm lượng player nội bộ.
+        // - Khi không phát nhạc ẩn (đang ở Vietmap Live, màn chính, hoặc MCU đang phát BT Music/Radio) ->
+        //   dùng USAGE_ASSISTANCE_NAVIGATION_GUIDANCE (Navi Mix luôn mở loa ngay cả khi STREAM_MUSIC bị MCU ngắt),
+        //   chỉ lùi sang USAGE_MEDIA nếu kênh thông báo/dẫn đường đang bị vặn về 0 hoặc người dùng tắt hạ nhạc (100%).
+        val internalPlaying = com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.isActiveOrPlaying() ||
+            com.fadil.obdhud.assistant.HiddenMusicPlayer.isActiveOrPlaying()
+        if (internalPlaying) return audioAttrsMediaNoDuck
+        val mcuMediaActive = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive()
+        if (mcuMediaActive) return audioAttrsNavGuide
+        val duckOn = prefs.ttsDuckMusicEnabled
+        val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
+        if (!duckOn || pct >= 100) return audioAttrsMediaNoDuck
+        return if (isNavAudioChannelMuted()) audioAttrsMediaNoDuck else audioAttrsNavGuide
     }
 
     private fun acquireFocusAndDuckMusic() {
-        applyAudioAttributesIfNeeded(tts, audioAttrsMediaNoDuck)
+        applyAudioAttributesIfNeeded(tts, selectAudioAttributesForDuckMode())
         val duckOn = prefs.ttsDuckMusicEnabled
         val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
         if (!duckOn || pct >= 100) {
