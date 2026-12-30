@@ -3336,8 +3336,8 @@ object LocalVoiceCommandRouter {
                 FrozenZingHiddenPlayer.playQueryHidden(context.applicationContext, cleanQ)
                 return "Zing MP3"
             }
-            val savedZingMode = p.zingPlayMode.coerceIn(0, 5)
-            if (savedZingMode in 0..5) {
+            val savedZingMode = p.zingPlayMode.coerceIn(0, 9)
+            if (savedZingMode in 0..6) {
                 FrozenZingHiddenPlayer.stop()
                 testZingModeFromLab(context, savedZingMode, normalizeMusicSearchQuery(query)) { }
                 return "Zing MP3"
@@ -3602,7 +3602,7 @@ object LocalVoiceCommandRouter {
 
         // Riêng Zing MP3: Dùng đúng chế độ đang chọn trong Lab Test (mặc định Cách 3 = Mở thẳng app Zing MP3 MEDIA_PLAY_FROM_SEARCH)
         if (isZing) {
-            val zingMode = PrefsManager(context).zingPlayMode.coerceIn(0, 5)
+            val zingMode = PrefsManager(context).zingPlayMode.coerceIn(0, 9)
             testZingModeFromLab(context, zingMode, cleanQuery) { }
             return true
         }

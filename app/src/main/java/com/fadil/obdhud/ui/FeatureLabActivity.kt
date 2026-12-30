@@ -401,7 +401,13 @@ class FeatureLabActivity : AppCompatActivity() {
                 else -> 0
             }
             prefs.zingPlayMode = mode
-            appendLog("🎵 Chọn Zing MP3 -> ${zingModeLabels[mode]}")
+            if (prefs.useFrozenZingHiddenPlayer) {
+                prefs.useFrozenZingHiddenPlayer = false
+                appendLog("🎵 Chọn Zing MP3 -> ${zingModeLabels[mode]} (đã tắt khóa Cách 2 trong Cài đặt để Mic dùng ngay cách này)")
+                Toast.makeText(this, "Mic sẽ dùng ngay Cách ${mode + 1} (đã tắt khóa Cách 2)", Toast.LENGTH_SHORT).show()
+            } else {
+                appendLog("🎵 Chọn Zing MP3 -> ${zingModeLabels[mode]}")
+            }
         }
 
         binding.btnLabEnableAccessibility.setOnClickListener {
