@@ -133,12 +133,15 @@ object HiddenMusicPlayer {
         private val referer: String,
         private val totalSize: Long,
         private val chunkSize: Int = 262_144,
-        private val maxRetries: Int = 1
+        private val maxRetries: Int = 1,
+        private val tag: String = "",
+        private val onLog: ((String) -> Unit)? = null
     ) : MediaDataSource() {
 
         private var cacheStart: Long = -1L
         private var cacheData: ByteArray = ByteArray(0)
         @Volatile private var closed = false
+        @Volatile private var loggedErr = false
 
         override fun getSize(): Long = totalSize
 
@@ -173,7 +176,13 @@ object HiddenMusicPlayer {
 
                 val bytes = runCatching {
                     SharedHttpClient.withTimeouts(6_000L, 10_000L).newCall(reqBuilder.get().build()).execute().use { resp ->
-                        if (!resp.isSuccessful && resp.code != 206) return@use null
+                        if (!resp.isSuccessful && resp.code != 206) {
+                            if (!loggedErr) {
+                                loggedErr = true
+                                onLog?.invoke("   ↪ Đọc khúc Range [$tag] lỗi HTTP ${resp.code} tại byte $position")
+                            }
+                            return@use null
+                        }
                         val raw = resp.body?.bytes() ?: return@use null
                         if (resp.code == 200 && position > 0L) {
                             if (position >= raw.size) return@use ByteArray(0)
@@ -782,9 +791,9 @@ object HiddenMusicPlayer {
                 } else {
                     val ds: MediaDataSource = when (mode) {
                         HiddenMode.V35583_ORIGINAL ->
-                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 262_144, maxRetries = 1)
+                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 262_144, maxRetries = 1, tag = stream.tag, onLog = onLog)
                         HiddenMode.V35583_RESILIENT_RANGE ->
-                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 524_288, maxRetries = 5)
+                            OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 524_288, maxRetries = 5, tag = stream.tag, onLog = onLog)
                         HiddenMode.V35583_CONTINUOUS ->
                             OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = true)
                         else ->
@@ -1108,9 +1117,14 @@ object HiddenMusicPlayer {
                         })
                     })
                 }
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
                     .header("User-Agent", ua)
+                if (cName == "ANDROID_VR") {
+                    reqBuilder.header("X-YouTube-Client-Name", "28")
+                    reqBuilder.header("X-YouTube-Client-Version", cVer)
+                }
+                val req = reqBuilder
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
                 client.newCall(req).execute().use { resp ->

@@ -1640,10 +1640,14 @@ object LocalVoiceCommandRouter {
         }
 
         // 6D-4. Kiểm tra cửa xe, cốp xe và góc vô lăng Canbus
-        if (lower.contains("cửa xe có mở") || lower.contains("cửa nào đang mở") ||
-            lower.contains("kiểm tra cửa xe") || lower.contains("cốp xe có mở") ||
-            lower.contains("đã đóng kín cửa") || lower.contains("cửa đóng kín chưa")
-        ) {
+        val isDoorCheckQuery =
+            (lower.contains("cửa xe") && listOf("mở", "đóng", "hở", "chưa", "kiểm tra", "nào").any { lower.contains(it) }) ||
+            (lower.contains("cửa nào") && listOf("mở", "hở", "chưa đóng", "đóng chưa").any { lower.contains(it) }) ||
+            lower.contains("có cửa nào mở") || lower.contains("cửa có mở") ||
+            lower.contains("kiểm tra cửa") || lower.contains("cốp xe có mở") ||
+            lower.contains("cốp có mở") || lower.contains("đã đóng kín cửa") ||
+            lower.contains("cửa đóng kín chưa") || lower.contains("cửa đóng hết chưa")
+        if (isDoorCheckQuery) {
             val anyOpen = FytSyuCanbusBridge.anyDoorOpen
             val reply = when (anyOpen) {
                 true -> "Cảnh báo! Hiện đang mở: ${FytSyuCanbusBridge.buildOpenDoorsSummary()} ạ."
@@ -2428,13 +2432,19 @@ object LocalVoiceCommandRouter {
         }
 
         // 13. Mở bất kỳ ứng dụng nào đã cài trên màn hình Android ("mở Zalo", "mở Cài đặt", "mở VTVgo", "mở Facebook"...)
-        if (lower.startsWith("mở ") || lower.startsWith("bật ") || lower.contains(" mở ") || lower.contains(" bật ")) {
+        val isStateQuestionNotAppOpen = listOf(
+            "đang mở", "có mở", "nào mở", "mở chưa", "chưa mở", "đang bật", "có bật", "bật chưa",
+            "cửa xe", "cốp xe", "cửa kính", "cửa sổ", "nắp capo"
+        ).any { lower.contains(it) }
+        if (!isStateQuestionNotAppOpen && (lower.startsWith("mở ") || lower.startsWith("bật ") || lower.contains(" mở ") || lower.contains(" bật "))) {
             val appQuery = extractQuery(
                 text,
-                listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "giúp anh", "giúp em", "giúp mình", "hãy", "ứng dụng", "app", "mở", "bật", "chạy")
+                listOf("vinfast fadil", "fadil ơi", "fadil", "em ơi", "ê", "này", "giúp anh", "giúp em", "giúp mình", "hãy", "ứng dụng", "app", "mở", "bật", "chạy")
             )
             val blockedPhrases = listOf("đèn", "nhạc", "bài", "video", "điều hòa", "cửa", "cốp", "kính", "máy")
-            if (appQuery.length >= 2 && blockedPhrases.none { appQuery.lowercase(Locale("vi", "VN")).startsWith(it) }) {
+            val qLowerCheck = appQuery.lowercase(Locale("vi", "VN"))
+            if (appQuery.length >= 2 && blockedPhrases.none { qLowerCheck.startsWith(it) } &&
+                !qLowerCheck.contains("cửa xe") && !qLowerCheck.contains("cốp xe")) {
                 val qLow = appQuery.lowercase(Locale("vi", "VN"))
                 if (qLow.contains("zing") || qLow.contains("mp3")) {
                     val ok = openZingMp3(context, "")
@@ -3268,6 +3278,11 @@ object LocalVoiceCommandRouter {
         val zingPkg = findInstalledZingPackage(context)
         // Riêng Zing MP3: LUÔN phát CHẠY ẨN qua MediaBrowserService/MediaSession — KHÔNG BAO GIỜ mở giao diện đè màn hình!
         if (preferZing) {
+            val savedZingMode = PrefsManager(context).zingPlayMode.coerceIn(0, 5)
+            if (savedZingMode in 0..5) {
+                testZingModeFromLab(context, savedZingMode, normalizeMusicSearchQuery(query)) { }
+                return "Zing MP3"
+            }
             if (zingPkg != null && openMediaAppPlayFromSearch(context, zingPkg, query, allowFallbackToYouTube = !strictZingOnly)) return "Zing MP3"
             // Nếu máy chưa cài Zing MP3 -> thử các app nhạc nền khác trước!
             for ((bgPkg, bgName) in listOf(
