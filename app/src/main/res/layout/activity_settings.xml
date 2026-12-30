@@ -888,7 +888,7 @@
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
-                    <Switch android:id="@+id/swZingHiddenBgMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎵 Mở Zing MP3 ẩn dưới nền (Cách 1 chuẩn v3.55.83)" android:textColor="#34D399" android:textStyle="bold" />
+                    <Switch android:id="@+id/swZingHiddenBgMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔒 Mở Zing MP3 ẩn dưới nền (Lưu riêng, tách khỏi Lab Test)" android:textColor="#34D399" android:textStyle="bold" />
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">

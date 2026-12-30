@@ -3278,8 +3278,16 @@ object LocalVoiceCommandRouter {
         val zingPkg = findInstalledZingPackage(context)
         // Riêng Zing MP3: LUÔN phát CHẠY ẨN qua MediaBrowserService/MediaSession — KHÔNG BAO GIỜ mở giao diện đè màn hình!
         if (preferZing) {
-            val savedZingMode = PrefsManager(context).zingPlayMode.coerceIn(0, 5)
+            val p = PrefsManager(context)
+            val cleanQ = expandZingSearchQuery(normalizeMusicSearchQuery(query))
+            if (p.useFrozenZingHiddenPlayer) {
+                HiddenMusicPlayer.stop()
+                FrozenZingHiddenPlayer.playQueryHidden(context.applicationContext, cleanQ)
+                return "Zing MP3"
+            }
+            val savedZingMode = p.zingPlayMode.coerceIn(0, 5)
             if (savedZingMode in 0..5) {
+                FrozenZingHiddenPlayer.stop()
                 testZingModeFromLab(context, savedZingMode, normalizeMusicSearchQuery(query)) { }
                 return "Zing MP3"
             }
@@ -3599,6 +3607,7 @@ object LocalVoiceCommandRouter {
         val appCtx = context.applicationContext
         val pkg = findInstalledZingPackage(appCtx)
         if (mode in 0..5) {
+            FrozenZingHiddenPlayer.stop()
             val cleanQ0 = expandZingSearchQuery(normalizeMusicSearchQuery(query)).ifBlank { "nhạc trẻ Việt Nam hay nhất" }
             val hiddenMode = when (mode) {
                 0 -> HiddenMusicPlayer.HiddenMode.V35583_ORIGINAL
@@ -4018,7 +4027,14 @@ object LocalVoiceCommandRouter {
 
     private fun openZingMp3(context: Context, query: String): Boolean {
         val cleanQ = expandZingSearchQuery(normalizeMusicSearchQuery(query))
-        val savedMode = when (PrefsManager(context).zingPlayMode) {
+        val p = PrefsManager(context)
+        if (p.useFrozenZingHiddenPlayer) {
+            HiddenMusicPlayer.stop()
+            FrozenZingHiddenPlayer.playQueryHidden(context.applicationContext, cleanQ)
+            return true
+        }
+        FrozenZingHiddenPlayer.stop()
+        val savedMode = when (p.zingPlayMode) {
             1 -> HiddenMusicPlayer.HiddenMode.V35583_RESILIENT_RANGE
             2 -> HiddenMusicPlayer.HiddenMode.V35583_CONTINUOUS
             3 -> HiddenMusicPlayer.HiddenMode.V35583_CACHE_LOCAL
@@ -4291,7 +4307,7 @@ object LocalVoiceCommandRouter {
 
     private fun sendMediaKey(context: Context, keyCode: Int) {
         // Lớp 0: Nếu trình phát nhạc ngầm Kiki-Style của Fadil-HUD đang chạy -> điều khiển trực tiếp tức thì!
-        if (HiddenMusicPlayer.handleMediaKey(keyCode)) return
+        if (FrozenZingHiddenPlayer.handleMediaKey(keyCode) || HiddenMusicPlayer.handleMediaKey(keyCode)) return
         // Lớp 1: Điều khiển trực tiếp MediaController đang gắn với Zing MP3 / trình phát nền (không bị app màn hình chính nuốt phím)
         val directCtrl = activeMediaController
         if (directCtrl != null) {

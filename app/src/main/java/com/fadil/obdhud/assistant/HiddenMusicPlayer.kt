@@ -172,7 +172,7 @@ object HiddenMusicPlayer {
                     .url(url)
                     .header("User-Agent", userAgent)
                     .header("Range", "bytes=$position-$endPos")
-                if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
+                if (referer.isNotBlank()) { reqBuilder.header("Referer", referer); if (referer.contains("youtube.com")) reqBuilder.header("Origin", "https://www.youtube.com") }
 
                 val bytes = runCatching {
                     SharedHttpClient.withTimeouts(6_000L, 10_000L).newCall(reqBuilder.get().build()).execute().use { resp ->
@@ -260,7 +260,7 @@ object HiddenMusicPlayer {
                 }
                 reqBuilder.header("Range", "bytes=$startPos-$endPos")
             }
-            if (referer.isNotBlank()) reqBuilder.header("Referer", referer)
+            if (referer.isNotBlank()) { reqBuilder.header("Referer", referer); if (referer.contains("youtube.com")) reqBuilder.header("Origin", "https://www.youtube.com") }
             val resp = runCatching {
                 SharedHttpClient.withTimeouts(5_000L, 8_000L).newCall(reqBuilder.build()).execute()
             }.getOrNull() ?: return false
@@ -571,7 +571,7 @@ object HiddenMusicPlayer {
             val reqBuilder = Request.Builder()
                 .url(stream.url)
                 .header("User-Agent", stream.userAgent)
-                .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
+                .apply { if (stream.referer.isNotBlank()) { header("Referer", stream.referer); if (stream.referer.contains("youtube.com")) header("Origin", "https://www.youtube.com") } }
             if (!stream.isHls) {
                 val probeRange = if (mode == HiddenMode.V2026_HLS_512KB) "bytes=0-65535" else "bytes=0-1023"
                 reqBuilder.header("Range", probeRange)
@@ -676,7 +676,7 @@ object HiddenMusicPlayer {
                     val reqBuilder = Request.Builder()
                         .url(stream.url)
                         .header("User-Agent", stream.userAgent)
-                        .apply { if (stream.referer.isNotBlank()) header("Referer", stream.referer) }
+                        .apply { if (stream.referer.isNotBlank()) { header("Referer", stream.referer); if (stream.referer.contains("youtube.com")) header("Origin", "https://www.youtube.com") } }
                     if (knownTotal > 0L) {
                         val end = minOf(offset + chunkBytes - 1L, knownTotal - 1L)
                         reqBuilder.header("Range", "bytes=$offset-$end")
@@ -785,7 +785,7 @@ object HiddenMusicPlayer {
                 } else if (mode == HiddenMode.DIRECT_MP_HEADERS || stream.isHls || stream.contentLength <= 0L) {
                     val headers = HashMap<String, String>().apply {
                         put("User-Agent", stream.userAgent)
-                        if (stream.referer.isNotBlank()) put("Referer", stream.referer)
+                        if (stream.referer.isNotBlank()) { put("Referer", stream.referer); if (stream.referer.contains("youtube.com")) put("Origin", "https://www.youtube.com") }
                     }
                     mp.setDataSource(ctx, Uri.parse(stream.url), headers)
                 } else {
@@ -1080,14 +1080,87 @@ object HiddenMusicPlayer {
         return out
     }
 
+    private fun resolveYouTubeVisionOs(videoId: String, preferHlsFirst: Boolean = false): List<ResolvedStream> {
+        val client = SharedHttpClient.withTimeouts(5_000L, 6_000L)
+        val uaVision = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+        val results = mutableListOf<ResolvedStream>()
+        runCatching {
+            val payload = JSONObject().apply {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "VISIONOS")
+                        put("clientVersion", "1.02")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "RealityDevice17,1")
+                        put("osName", "visionOS")
+                        put("osVersion", "26.5.23O471")
+                        put("userAgent", uaVision)
+                        put("hl", "vi")
+                        put("gl", "VN")
+                    })
+                })
+            }
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", uaVision)
+                .header("X-YouTube-Client-Name", "101")
+                .header("X-YouTube-Client-Version", "1.02")
+                .header("Origin", "https://www.youtube.com")
+                .header("Referer", "https://www.youtube.com/")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                val hls = sd.optString("hlsManifestUrl").trim()
+                if (preferHlsFirst && hls.startsWith("http")) {
+                    results.add(ResolvedStream(hls, uaVision, "https://www.youtube.com/", "VISIONOS-hls", isHls = true))
+                }
+                val adaptive = sd.optJSONArray("adaptiveFormats")
+                if (adaptive != null) {
+                    for (i in 0 until adaptive.length()) {
+                        val f = adaptive.optJSONObject(i) ?: continue
+                        val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                        val u = f.optString("url").trim()
+                        if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
+                            results.add(ResolvedStream(u, uaVision, "https://www.youtube.com/", "VISIONOS-m4a"))
+                            break
+                        }
+                    }
+                }
+                if (!preferHlsFirst && hls.startsWith("http")) {
+                    results.add(ResolvedStream(hls, uaVision, "https://www.youtube.com/", "VISIONOS-hls", isHls = true))
+                }
+                val formats = sd.optJSONArray("formats")
+                if (formats != null) {
+                    for (i in 0 until formats.length()) {
+                        val f = formats.optJSONObject(i) ?: continue
+                        val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                        val u = f.optString("url").trim()
+                        if (u.isNotBlank() && mime.contains("mp4")) {
+                            results.add(ResolvedStream(u, uaVision, "https://www.youtube.com/", "VISIONOS-mp4"))
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        return results
+    }
+
     private fun resolveYouTubeDirectAudioUrlsV35583(videoId: String): List<ResolvedStream> {
         val client = SharedHttpClient.withTimeouts(5_000L, 5_500L)
+        val results = mutableListOf<ResolvedStream>()
+        // Ưu tiên VISIONOS (client 101 v1.02 - không cần PO Token/JS tháng 12/2026) trước khi rơi xuống VR/IOS/ANDROID cũ
+        results.addAll(resolveYouTubeVisionOs(videoId, preferHlsFirst = false))
         val clients = listOf(
             Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
             Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"),
             Triple("ANDROID", "19.45.38", "com.google.android.youtube/19.45.38 (Linux; U; Android 14) gzip")
         )
-        val results = mutableListOf<ResolvedStream>()
         for ((cName, cVer, ua) in clients) {
             runCatching {
                 val payload = JSONObject().apply {
@@ -1166,6 +1239,7 @@ object HiddenMusicPlayer {
         val uaSafari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
         val uaVr = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         val results = mutableListOf<ResolvedStream>()
+        results.addAll(resolveYouTubeVisionOs(videoId, preferHlsFirst = true))
 
         runCatching {
             val payload = JSONObject().apply {

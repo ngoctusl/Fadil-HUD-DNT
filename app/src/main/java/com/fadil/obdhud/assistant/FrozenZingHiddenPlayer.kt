@@ -1,0 +1,727 @@
+package com.fadil.obdhud.assistant
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaDataSource
+import android.media.MediaMetadata
+import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.view.KeyEvent
+import com.fadil.obdhud.alert.TtsAlertEngine
+import com.fadil.obdhud.data.SharedHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * TRÌNH PHÁT ZING MP3 ẨN DƯỚI NỀN ĐỘC LẬP (LƯU RIÊNG CHO CÔNG TẮC CÀI ĐẶT).
+ * Tách hoàn toàn khỏi HiddenMusicPlayer (Lab Test) để mọi thử nghiệm Cách 1..6 trong Lab Test
+ * KHÔNG BAO GIỜ làm hỏng bản chạy ổn định đang lưu trong Cài đặt.
+ *
+ * Lõi phát: Zing MP3 (Zing-128) -> YouTube InnerTube VISIONOS (client 101 v1.02, không cần PO Token/JS)
+ * với đầy đủ User-Agent + Origin + Referer (ưu tiên Range 512KB + Retry 5x và HLS .m3u8).
+ */
+object FrozenZingHiddenPlayer {
+
+    data class TrackItem(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val sourceType: String,
+        val zingCode: String = ""
+    )
+
+    private data class ResolvedStream(
+        val url: String,
+        val userAgent: String,
+        val referer: String,
+        val origin: String,
+        val tag: String,
+        val contentLength: Long = -1L,
+        val isHls: Boolean = false
+    )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val requestGen = AtomicInteger(0)
+
+    @Volatile private var appContext: Context? = null
+    @Volatile private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var mediaSession: MediaSession? = null
+    private var prepareWatchdogRunnable: Runnable? = null
+    @Volatile private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var isPrepared: Boolean = false
+    @Volatile private var isPausedByUser: Boolean = false
+    @Volatile private var consecutiveErrors: Int = 0
+
+    private val queueLock = Any()
+    private val queue = mutableListOf<TrackItem>()
+    @Volatile private var queueIndex: Int = -1
+    @Volatile private var currentTrack: TrackItem? = null
+
+    private const val UA_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    private const val UA_VISIONOS = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val mp = mediaPlayer ?: return@OnAudioFocusChangeListener
+        runCatching {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> mp.setVolume(0.30f, 0.30f)
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> mp.setVolume(0.25f, 0.25f)
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    mp.setVolume(1.0f, 1.0f)
+                    if (isPrepared && !isPausedByUser && !mp.isPlaying) {
+                        mp.start()
+                        updateSessionState(PlaybackState.STATE_PLAYING)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    if (TtsAlertEngine.isAnyTtsSpeaking) {
+                        mp.setVolume(0.30f, 0.30f)
+                    } else {
+                        mp.setVolume(0.30f, 0.30f)
+                    }
+                }
+            }
+        }
+    }
+
+    private class FrozenRangeDataSource(
+        private val url: String,
+        private val userAgent: String,
+        private val referer: String,
+        private val origin: String,
+        private val totalSize: Long
+    ) : MediaDataSource() {
+
+        private val chunkSize = 524_288
+        private var cacheStart: Long = -1L
+        private var cacheData: ByteArray = ByteArray(0)
+        @Volatile private var closed = false
+
+        override fun getSize(): Long = totalSize
+
+        @Synchronized
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (closed || size <= 0) return 0
+            if (totalSize > 0L && position >= totalSize) return -1
+            val maxToRead = if (totalSize > 0L) minOf(size.toLong(), totalSize - position).toInt() else size
+            if (maxToRead <= 0) return -1
+
+            if (cacheStart >= 0L && position >= cacheStart && position < cacheStart + cacheData.size) {
+                val rel = (position - cacheStart).toInt()
+                val avail = minOf(maxToRead, cacheData.size - rel)
+                System.arraycopy(cacheData, rel, buffer, offset, avail)
+                return avail
+            }
+
+            val endPos = if (totalSize > 0L) minOf(position + chunkSize - 1L, totalSize - 1L) else position + chunkSize - 1L
+            for (attempt in 0 until 5) {
+                if (closed) return -1
+                val rb = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", userAgent)
+                    .header("Range", "bytes=$position-$endPos")
+                if (referer.isNotBlank()) rb.header("Referer", referer)
+                if (origin.isNotBlank()) rb.header("Origin", origin)
+                val bytes = runCatching {
+                    SharedHttpClient.withTimeouts(6_000L, 10_000L).newCall(rb.get().build()).execute().use { resp ->
+                        if (!resp.isSuccessful && resp.code != 206) return@use null
+                        val raw = resp.body?.bytes() ?: return@use null
+                        if (resp.code == 200 && position > 0L) {
+                            if (position >= raw.size) return@use ByteArray(0)
+                            raw.copyOfRange(position.toInt(), raw.size)
+                        } else raw
+                    }
+                }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    cacheStart = position
+                    cacheData = bytes
+                    val avail = minOf(maxToRead, bytes.size)
+                    System.arraycopy(bytes, 0, buffer, offset, avail)
+                    return avail
+                }
+                if (attempt + 1 < 5) runCatching { Thread.sleep(250L * (attempt + 1)) }
+            }
+            return -1
+        }
+
+        override fun close() {
+            closed = true
+            cacheData = ByteArray(0)
+            cacheStart = -1L
+        }
+    }
+
+    fun isActiveOrPlaying(): Boolean {
+        val mp = mediaPlayer ?: return false
+        return runCatching { isPrepared && mp.isPlaying }.getOrDefault(false)
+    }
+
+    fun hasActiveSession(): Boolean = mediaPlayer != null && currentTrack != null
+
+    fun getCurrentTrackSummary(): String? {
+        val t = currentTrack ?: return null
+        return if (t.artist.isNotBlank()) "${t.title} - ${t.artist}" else t.title
+    }
+
+    fun handleMediaKey(keyCode: Int): Boolean {
+        if (!hasActiveSession()) return false
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> { pause(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { resume(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (isActiveOrPlaying()) pause() else resume(); true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { skipNext(); true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { skipPrevious(); true }
+            else -> false
+        }
+    }
+
+    fun pause() {
+        isPausedByUser = true
+        runCatching {
+            val mp = mediaPlayer
+            if (mp != null && isPrepared && mp.isPlaying) {
+                mp.pause()
+                updateSessionState(PlaybackState.STATE_PAUSED)
+            }
+        }
+    }
+
+    fun resume() {
+        isPausedByUser = false
+        val ctx = appContext ?: return
+        runCatching {
+            val mp = mediaPlayer
+            if (mp != null && isPrepared && !mp.isPlaying) {
+                requestAudioFocus(ctx)
+                mp.setVolume(1.0f, 1.0f)
+                mp.start()
+                updateSessionState(PlaybackState.STATE_PLAYING)
+            }
+        }
+    }
+
+    fun stop() {
+        requestGen.incrementAndGet()
+        isPausedByUser = true
+        isPrepared = false
+        currentTrack = null
+        mainHandler.post {
+            releasePlayerOnly()
+            updateSessionState(PlaybackState.STATE_STOPPED)
+            abandonAudioFocus()
+        }
+    }
+
+    fun skipNext(onLog: ((String) -> Unit)? = null) {
+        val ctx = appContext ?: return
+        val nextTrack = synchronized(queueLock) {
+            if (queue.isEmpty()) return
+            queueIndex = (queueIndex + 1) % queue.size
+            queue[queueIndex]
+        }
+        val gen = requestGen.incrementAndGet()
+        ioExecutor.execute { resolveAndPlayTrack(ctx, nextTrack, gen, onLog, allowAdvanceOnFail = true) }
+    }
+
+    fun skipPrevious(onLog: ((String) -> Unit)? = null) {
+        val ctx = appContext ?: return
+        val prevTrack = synchronized(queueLock) {
+            if (queue.isEmpty()) return
+            queueIndex = if (queueIndex <= 0) queue.lastIndex else queueIndex - 1
+            queue[queueIndex]
+        }
+        val gen = requestGen.incrementAndGet()
+        ioExecutor.execute { resolveAndPlayTrack(ctx, prevTrack, gen, onLog, allowAdvanceOnFail = false) }
+    }
+
+    fun playQueryHidden(context: Context, query: String, onLog: ((String) -> Unit)? = null) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        ensureMediaSession(ctx)
+
+        val cleanQ = query.trim().ifBlank { "nhạc trẻ Việt Nam hay nhất" }
+        val gen = requestGen.incrementAndGet()
+        isPausedByUser = false
+        consecutiveErrors = 0
+        onLog?.invoke("🔒 [Bản lưu riêng Cài đặt] Đang tìm nhạc ẩn cho '$cleanQ'...")
+
+        ioExecutor.execute {
+            val zingTracks = runCatching { searchZingTracks(cleanQ) }.getOrDefault(emptyList())
+            if (gen != requestGen.get()) return@execute
+
+            if (zingTracks.isNotEmpty()) {
+                for (zIdx in zingTracks.indices.take(3)) {
+                    if (gen != requestGen.get()) return@execute
+                    val candZ = zingTracks[zIdx]
+                    val zStream = runCatching { resolveZingDirectAudioUrl(candZ) }.getOrNull()
+                    if (gen != requestGen.get()) return@execute
+                    if (zStream != null) {
+                        val verified = verifyStream(zStream)
+                        if (verified != null) {
+                            synchronized(queueLock) {
+                                queue.clear()
+                                queue.addAll(zingTracks)
+                                queueIndex = zIdx
+                            }
+                            startStreaming(ctx, candZ, verified, gen, onLog)
+                            return@execute
+                        }
+                    }
+                }
+            }
+
+            val ytQuery = zingTracks.firstOrNull()?.let {
+                if (it.artist.isNotBlank()) "${it.title} ${it.artist}" else it.title
+            } ?: cleanQ
+            val ytTracks = runCatching { searchYouTubeAudioTracks(ytQuery) }.getOrDefault(emptyList())
+            if (gen != requestGen.get() || ytTracks.isEmpty()) return@execute
+
+            synchronized(queueLock) {
+                queue.clear()
+                queue.addAll(ytTracks)
+                queueIndex = 0
+            }
+
+            for (idx in ytTracks.indices.take(4)) {
+                if (gen != requestGen.get()) return@execute
+                val cand = ytTracks[idx]
+                val candidates = runCatching { resolveVisionOsStreams(cand.id) }.getOrDefault(emptyList())
+                for (s in candidates) {
+                    if (gen != requestGen.get()) return@execute
+                    val verified = verifyStream(s)
+                    if (verified != null) {
+                        synchronized(queueLock) { queueIndex = idx }
+                        startStreaming(ctx, cand, verified, gen, onLog)
+                        return@execute
+                    }
+                }
+            }
+            onLog?.invoke("❌ [Bản lưu riêng] Không lấy được luồng audio hợp lệ cho '$cleanQ'.")
+        }
+    }
+
+    private fun resolveAndPlayTrack(ctx: Context, track: TrackItem, gen: Int, onLog: ((String) -> Unit)?, allowAdvanceOnFail: Boolean) {
+        if (gen != requestGen.get()) return
+        val candidates = mutableListOf<ResolvedStream>()
+        if (track.sourceType == "ZING") {
+            runCatching { resolveZingDirectAudioUrl(track) }.getOrNull()?.let { candidates.add(it) }
+            if (candidates.isEmpty()) {
+                val q = if (track.artist.isNotBlank()) "${track.title} ${track.artist}" else track.title
+                val yt = runCatching { searchYouTubeAudioTracks(q).firstOrNull() }.getOrNull()
+                if (yt != null) candidates.addAll(runCatching { resolveVisionOsStreams(yt.id) }.getOrDefault(emptyList()))
+            }
+        } else {
+            candidates.addAll(runCatching { resolveVisionOsStreams(track.id) }.getOrDefault(emptyList()))
+        }
+        for (s in candidates) {
+            if (gen != requestGen.get()) return
+            val verified = verifyStream(s)
+            if (verified != null) {
+                startStreaming(ctx, track, verified, gen, onLog)
+                return
+            }
+        }
+        if (allowAdvanceOnFail) {
+            val next = synchronized(queueLock) {
+                if (queue.size <= 1) null else {
+                    queueIndex = (queueIndex + 1) % queue.size
+                    queue[queueIndex]
+                }
+            }
+            if (next != null && next.id != track.id) {
+                resolveAndPlayTrack(ctx, next, gen, onLog, allowAdvanceOnFail = false)
+            }
+        }
+    }
+
+    private fun verifyStream(stream: ResolvedStream): ResolvedStream? {
+        return runCatching {
+            val rb = Request.Builder()
+                .url(stream.url)
+                .header("User-Agent", stream.userAgent)
+            if (stream.referer.isNotBlank()) rb.header("Referer", stream.referer)
+            if (stream.origin.isNotBlank()) rb.header("Origin", stream.origin)
+            if (!stream.isHls) rb.header("Range", "bytes=0-65535")
+            SharedHttpClient.withTimeouts(5_000L, 6_000L).newCall(rb.get().build()).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 206) return@use null
+                if (stream.isHls) {
+                    val head = resp.body?.string().orEmpty().take(256)
+                    if (!head.contains("#EXTM3U")) return@use null
+                    return@use stream.copy(contentLength = -1L, isHls = true)
+                }
+                val cr = resp.header("Content-Range").orEmpty()
+                val total = if (cr.contains("/")) cr.substringAfter("/").trim().toLongOrNull() ?: -1L
+                else if (resp.code == 206) -1L
+                else resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                stream.copy(contentLength = total)
+            }
+        }.getOrNull()
+    }
+
+    private fun startStreaming(ctx: Context, track: TrackItem, stream: ResolvedStream, gen: Int, onLog: ((String) -> Unit)?) {
+        mainHandler.post {
+            if (gen != requestGen.get()) return@post
+            cancelPrepareWatchdog()
+            releasePlayerOnly()
+            currentTrack = track
+            isPrepared = false
+            requestAudioFocus(ctx)
+            updateSessionMetadata(track)
+            updateSessionState(PlaybackState.STATE_BUFFERING)
+
+            val mp = MediaPlayer()
+            mediaPlayer = mp
+            runCatching {
+                mp.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK)
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                if (!stream.isHls && stream.contentLength > 0L) {
+                    mp.setDataSource(FrozenRangeDataSource(stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength))
+                } else {
+                    val headers = HashMap<String, String>().apply {
+                        put("User-Agent", stream.userAgent)
+                        if (stream.referer.isNotBlank()) put("Referer", stream.referer)
+                        if (stream.origin.isNotBlank()) put("Origin", stream.origin)
+                    }
+                    mp.setDataSource(ctx, Uri.parse(stream.url), headers)
+                }
+                val watchdog = Runnable {
+                    if (gen != requestGen.get() || mediaPlayer !== mp || isPrepared) return@Runnable
+                    consecutiveErrors++
+                    if (consecutiveErrors <= 2) skipNext(onLog) else {
+                        releasePlayerOnly()
+                        updateSessionState(PlaybackState.STATE_ERROR)
+                    }
+                }
+                prepareWatchdogRunnable = watchdog
+                mainHandler.postDelayed(watchdog, 7_500L)
+
+                mp.setOnPreparedListener { player ->
+                    if (gen != requestGen.get() || mediaPlayer !== player) {
+                        runCatching { player.release() }
+                        return@setOnPreparedListener
+                    }
+                    cancelPrepareWatchdog()
+                    isPrepared = true
+                    consecutiveErrors = 0
+                    player.setVolume(1.0f, 1.0f)
+                    if (!isPausedByUser) {
+                        player.start()
+                        updateSessionState(PlaybackState.STATE_PLAYING)
+                        onLog?.invoke("✅ [Bản lưu riêng | ${stream.tag}] ĐANG PHÁT ẨN: '${track.title}'")
+                    }
+                }
+                mp.setOnCompletionListener {
+                    if (gen != requestGen.get()) return@setOnCompletionListener
+                    cancelPrepareWatchdog()
+                    skipNext(onLog)
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    if (gen != requestGen.get()) return@setOnErrorListener true
+                    cancelPrepareWatchdog()
+                    isPrepared = false
+                    consecutiveErrors++
+                    if (consecutiveErrors <= 2) skipNext(onLog) else updateSessionState(PlaybackState.STATE_ERROR)
+                    true
+                }
+                mp.prepareAsync()
+            }.onFailure {
+                cancelPrepareWatchdog()
+                releasePlayerOnly()
+                updateSessionState(PlaybackState.STATE_ERROR)
+            }
+        }
+    }
+
+    private fun cancelPrepareWatchdog() {
+        prepareWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        prepareWatchdogRunnable = null
+    }
+
+    private fun releasePlayerOnly() {
+        cancelPrepareWatchdog()
+        val old = mediaPlayer
+        mediaPlayer = null
+        isPrepared = false
+        if (old != null) {
+            runCatching { old.stop() }
+            runCatching { old.reset() }
+            runCatching { old.release() }
+        }
+    }
+
+    private fun ensureMediaSession(ctx: Context) {
+        if (mediaSession != null) return
+        mainHandler.post {
+            if (mediaSession != null) return@post
+            runCatching {
+                val ms = MediaSession(ctx, "FadilFrozenZingMusic")
+                ms.setCallback(object : MediaSession.Callback() {
+                    override fun onPlay() { resume() }
+                    override fun onPause() { pause() }
+                    override fun onStop() { stop() }
+                    override fun onSkipToNext() { skipNext() }
+                    override fun onSkipToPrevious() { skipPrevious() }
+                })
+                ms.isActive = true
+                mediaSession = ms
+            }
+        }
+    }
+
+    private fun updateSessionMetadata(track: TrackItem) {
+        val ms = mediaSession ?: return
+        runCatching {
+            ms.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist.ifBlank { "Fadil HUD Music" })
+                    .build()
+            )
+        }
+    }
+
+    private fun updateSessionState(state: Int) {
+        val ms = mediaSession ?: return
+        runCatching {
+            val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            val pos = runCatching { if (isPrepared) (mediaPlayer?.currentPosition?.toLong() ?: 0L) else 0L }.getOrDefault(0L)
+            ms.setPlaybackState(
+                PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(state, pos, if (state == PlaybackState.STATE_PLAYING) 1.0f else 0.0f)
+                    .build()
+            )
+            ms.isActive = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_PAUSED
+        }
+    }
+
+    private fun requestAudioFocus(ctx: Context) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val ctx = appContext ?: return
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusChangeListener)
+            }
+        }
+    }
+
+    private fun searchZingTracks(query: String): List<TrackItem> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
+        val req = Request.Builder()
+            .url("https://ac.mp3.zing.vn/complete?type=song&num=10&query=$encoded")
+            .header("User-Agent", UA_CHROME)
+            .header("Referer", "https://zingmp3.vn/")
+            .get().build()
+        val out = mutableListOf<TrackItem>()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val dataArr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return emptyList()
+            for (i in 0 until dataArr.length()) {
+                val songs = dataArr.optJSONObject(i)?.optJSONArray("song") ?: continue
+                for (k in 0 until songs.length()) {
+                    val s = songs.optJSONObject(k) ?: continue
+                    val id = s.optString("id").trim()
+                    if (id.isBlank()) continue
+                    out.add(TrackItem(id, s.optString("name").trim().ifBlank { query }, s.optString("artist").trim(), "ZING"))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun resolveZingDirectAudioUrl(track: TrackItem): ResolvedStream? {
+        val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
+        val infoReq = Request.Builder()
+            .url("https://mp3.zing.vn/xhr/media/get-info?type=audio&id=${track.id}")
+            .header("User-Agent", UA_CHROME)
+            .header("Referer", "https://mp3.zing.vn/")
+            .get().build()
+        var code = track.zingCode
+        runCatching {
+            client.newCall(infoReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val data = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")
+                    val directSrc = data?.optJSONObject("source")?.optString("128").orEmpty().trim()
+                    if (directSrc.length > 10 && directSrc != "VIP") {
+                        val u = if (directSrc.startsWith("//")) "https:$directSrc" else directSrc
+                        return ResolvedStream(u, UA_CHROME, "https://zingmp3.vn/", "https://zingmp3.vn", "Zing-128")
+                    }
+                    if (code.isBlank()) code = data?.optString("code").orEmpty().trim()
+                }
+            }
+        }
+        if (code.isBlank()) return null
+        val srcReq = Request.Builder()
+            .url("https://mp3.zing.vn/xhr/media/get-source?type=audio&key=$code")
+            .header("User-Agent", UA_CHROME)
+            .header("Referer", "https://mp3.zing.vn/")
+            .get().build()
+        client.newCall(srcReq).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val src = JSONObject(resp.body?.string().orEmpty()).optJSONObject("data")?.optJSONObject("source")?.optString("128").orEmpty().trim()
+            if (src.length > 10 && src != "VIP") {
+                val u = if (src.startsWith("//")) "https:$src" else src
+                return ResolvedStream(u, UA_CHROME, "https://zingmp3.vn/", "https://zingmp3.vn", "Zing-128")
+            }
+        }
+        return null
+    }
+
+    private fun searchYouTubeAudioTracks(query: String): List<TrackItem> {
+        val client = SharedHttpClient.withTimeouts(4_000L, 4_000L)
+        val payload = JSONObject().apply {
+            put("query", query)
+            put("context", JSONObject().apply {
+                put("client", JSONObject().apply {
+                    put("clientName", "WEB")
+                    put("clientVersion", "2.20260708.00.00")
+                    put("hl", "vi")
+                    put("gl", "VN")
+                })
+            })
+        }
+        val req = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+            .header("User-Agent", UA_CHROME)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val out = mutableListOf<TrackItem>()
+        val seen = HashSet<String>()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val raw = resp.body?.string().orEmpty()
+            val regex = Regex(""""videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"""")
+            for (m in regex.findAll(raw)) {
+                val vid = m.groupValues[1]
+                if (!seen.add(vid)) continue
+                val title = m.groupValues[2].replace("\\u0026", "&").replace("\\\"", "\"").trim()
+                out.add(TrackItem(vid, title, "Audio Ngầm", "YT"))
+                if (out.size >= 8) break
+            }
+            if (out.isEmpty()) {
+                for (m in Regex(""""videoId":"([A-Za-z0-9_-]{11})"""").findAll(raw)) {
+                    val vid = m.groupValues[1]
+                    if (!seen.add(vid)) continue
+                    out.add(TrackItem(vid, query, "Audio Ngầm", "YT"))
+                    if (out.size >= 6) break
+                }
+            }
+        }
+        return out
+    }
+
+    private fun resolveVisionOsStreams(videoId: String): List<ResolvedStream> {
+        val client = SharedHttpClient.withTimeouts(5_000L, 6_000L)
+        val results = mutableListOf<ResolvedStream>()
+        runCatching {
+            val payload = JSONObject().apply {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "VISIONOS")
+                        put("clientVersion", "1.02")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "RealityDevice17,1")
+                        put("osName", "visionOS")
+                        put("osVersion", "26.5.23O471")
+                        put("userAgent", UA_VISIONOS)
+                        put("hl", "vi")
+                        put("gl", "VN")
+                    })
+                })
+            }
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", UA_VISIONOS)
+                .header("X-YouTube-Client-Name", "101")
+                .header("X-YouTube-Client-Version", "1.02")
+                .header("Origin", "https://www.youtube.com")
+                .header("Referer", "https://www.youtube.com/")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val sd = JSONObject(resp.body?.string().orEmpty()).optJSONObject("streamingData") ?: return@use
+                val adaptive = sd.optJSONArray("adaptiveFormats")
+                if (adaptive != null) {
+                    for (i in 0 until adaptive.length()) {
+                        val f = adaptive.optJSONObject(i) ?: continue
+                        val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                        val u = f.optString("url").trim()
+                        if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
+                            results.add(ResolvedStream(u, UA_VISIONOS, "https://www.youtube.com/", "https://www.youtube.com", "VISIONOS-m4a"))
+                            break
+                        }
+                    }
+                }
+                val hls = sd.optString("hlsManifestUrl").trim()
+                if (hls.startsWith("http")) {
+                    results.add(ResolvedStream(hls, UA_VISIONOS, "https://www.youtube.com/", "https://www.youtube.com", "VISIONOS-hls", isHls = true))
+                }
+                val formats = sd.optJSONArray("formats")
+                if (formats != null) {
+                    for (i in 0 until formats.length()) {
+                        val f = formats.optJSONObject(i) ?: continue
+                        val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                        val u = f.optString("url").trim()
+                        if (u.isNotBlank() && mime.contains("mp4")) {
+                            results.add(ResolvedStream(u, UA_VISIONOS, "https://www.youtube.com/", "https://www.youtube.com", "VISIONOS-mp4"))
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        return results
+    }
+}

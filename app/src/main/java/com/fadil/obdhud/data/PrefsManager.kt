@@ -934,6 +934,10 @@ class PrefsManager(context: Context) {
             .putBoolean("zing_mode_v355108_migrated", true)
             .apply()
 
+    var useFrozenZingHiddenPlayer: Boolean
+        get() = prefs.getBoolean(KEY_USE_FROZEN_ZING_HIDDEN, true)
+        set(value) = prefs.edit().putBoolean(KEY_USE_FROZEN_ZING_HIDDEN, value).apply()
+
     var micPresetMode: Int
         get() = prefs.getInt(KEY_MIC_PRESET_MODE, 0).coerceIn(0, 3)
         set(value) = prefs.edit().putInt(KEY_MIC_PRESET_MODE, value.coerceIn(0, 3)).apply()
@@ -1161,6 +1165,7 @@ class PrefsManager(context: Context) {
         private const val KEY_CAM360_PACKAGE = "cam360_package"
         private const val KEY_VOICE_NOTES_JSON = "voice_notes_json"
         private const val KEY_ZING_PLAY_MODE = "lab_zing_play_mode"
+        private const val KEY_USE_FROZEN_ZING_HIDDEN = "use_frozen_zing_hidden_player"
         private const val KEY_MIC_PRESET_MODE = "lab_mic_preset_mode"
         private const val KEY_MIC_AUDIO_SOURCE_OVERRIDE = "lab_mic_audio_source_override"
         private const val KEY_LAB_FEATURE_RATINGS = "lab_feature_ratings"
