@@ -601,7 +601,7 @@ class HeadlessVoiceAssistant(
                 } else if (!quickFallback.isNullOrBlank()) {
                     OfflineVietnameseBrain.recordExternalTurn(cleanSpoken, quickFallback, resolvedSpeaker, appCtxAi)
                     val dur = (quickFallback.length * 72L).coerceIn(6_000L, 22_000L)
-                    onVoiceUiUpdate("🌐 Tra cứu ẩn • $resolvedSpeaker", "“$cleanSpoken”\n→ $quickFallback", false, dur)
+                    onVoiceUiUpdate(if (quickFallback.startsWith("Theo Google", ignoreCase = true)) "🔎 Tra Google • $resolvedSpeaker" else "🌐 Tra cứu ẩn • $resolvedSpeaker", "“$cleanSpoken”\n→ $quickFallback", false, dur)
                     onSpeak(quickFallback, false)
                     scheduleBusyReleaseAndDrain(quickFallback.length)
                 } else {
@@ -842,6 +842,27 @@ class HeadlessVoiceAssistant(
             runOnAiExecutor {
                 val aiStartMs = System.currentTimeMillis()
                 val totalCloudBudgetMs = 8_200L
+                val lowSpokenForGoogle = spoken.lowercase(Locale("vi", "VN"))
+                val isExplicitGoogleReq = listOf(
+                    "tra google", "tìm trên google", "tìm google", "hỏi google", "search google", "tra gú gồ", "tìm gú gồ"
+                ).any { lowSpokenForGoogle.contains(it) }
+                if (isExplicitGoogleReq) {
+                    val googleAns = runCatching { OnlineQuickLookupEngine.quickSearchAnswer(appCtxAi, spoken) }.getOrNull()
+                    if (!googleAns.isNullOrBlank()) {
+                        mainHandler.post {
+                            if (reqId != requestSeq.get() || !turnCompleted.compareAndSet(false, true)) return@post
+                            awaitingAsyncNetworkReply = false
+                            val finalGoogle = "$queuePrefix$googleAns"
+                            OfflineVietnameseBrain.recordExternalTurn(spoken, googleAns, resolvedSpeaker, appCtxAi)
+                            val dur = (finalGoogle.length * 72L).coerceIn(6_000L, 22_000L)
+                            onVoiceUiUpdate("🔎 Tra Google • $resolvedSpeaker", "“$spoken”
+→ $finalGoogle", false, dur)
+                            onSpeak(finalGoogle, isQueuedFollowUp)
+                            scheduleBusyReleaseAndDrain(finalGoogle.length)
+                        }
+                        return@runOnAiExecutor
+                    }
+                }
                 if (useGeminiLive) {
                     val sentToLive = runCatching {
                         onTryGeminiLiveTurn?.invoke(spoken, resolvedSpeaker, telSnap, tripSnap) == true
@@ -896,7 +917,7 @@ class HeadlessVoiceAssistant(
                         val finalQuick = "$queuePrefix$quickFallback"
                         OfflineVietnameseBrain.recordExternalTurn(spoken, quickFallback, resolvedSpeaker, appCtxAi)
                         val dur = (finalQuick.length * 72L).coerceIn(6_000L, 22_000L)
-                        onVoiceUiUpdate("🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalQuick", false, dur)
+                        onVoiceUiUpdate(if (quickFallback.startsWith("Theo Google", ignoreCase = true)) "🔎 Tra Google • $resolvedSpeaker" else "🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalQuick", false, dur)
                         onSpeak(finalQuick, isQueuedFollowUp)
                         scheduleBusyReleaseAndDrain(finalQuick.length)
                     } else {
@@ -1023,7 +1044,7 @@ class HeadlessVoiceAssistant(
                     val finalAns = "$queuePrefix$quickAns"
                     OfflineVietnameseBrain.recordExternalTurn(spoken, quickAns, resolvedSpeaker, appCtx)
                     val dur = (finalAns.length * 72L).coerceIn(6_500L, 22_000L)
-                    onVoiceUiUpdate("🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
+                    onVoiceUiUpdate(if (quickAns.startsWith("Theo Google", ignoreCase = true)) "🔎 Tra Google • $resolvedSpeaker" else "🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
                     onSpeak(finalAns, isQueuedFollowUp)
                     scheduleBusyReleaseAndDrain(finalAns.length)
                 } else if (!silentAiAns.isNullOrBlank()) {

@@ -674,6 +674,17 @@ object OnlineQuickLookupEngine {
             fetchFreeCryptoPriceAnswer(low)?.let { return it }
         }
 
+        // 4B. Nếu người dùng yêu cầu rõ ràng tra Google -> tra thẳng Google Search trước tiên
+        val isExplicitGoogle = listOf(
+            "tra google", "tìm trên google", "tìm google", "hỏi google", "search google", "tra gú gồ", "tìm gú gồ"
+        ).any { low.contains(it) }
+        if (isExplicitGoogle) {
+            fetchGoogleWebSearchAnswer(q)?.let { return it }
+            fetchVietnameseWikiSummary(q)?.let { return it }
+            fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = false)?.let { return it }
+            return null
+        }
+
         // 5. Tin tức hôm nay / giá vàng / giá xăng / kết quả bóng đá / xổ số / chứng khoán qua Google News RSS Tiếng Việt (0 đồng, không CAPTCHA)
         val isNewsOrLivePrice = listOf(
             "tin tức", "thời sự", "có tin gì", "tin mới", "tin nóng",
@@ -683,20 +694,24 @@ object OnlineQuickLookupEngine {
         if (isNewsOrLivePrice) {
             fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = listOf("tin tức hôm nay", "thời sự hôm nay", "có tin gì mới", "tin nóng hôm nay", "đọc báo", "điểm tin").any { low.contains(it) })
                 ?.let { return it }
+            fetchGoogleWebSearchAnswer(q)?.let { return it }
             return null
         }
 
-        // 6. Tra nhanh Wikipedia Tiếng Việt cho kiến thức/địa danh/nhân vật/khái niệm
-        fetchVietnameseWikiSummary(q)?.let { return it }
-
-        // 7. Dự phòng DuckDuckGo Instant Answer (0 đồng, không key)
-        // TUYỆT ĐỐI không đẩy câu hỏi thiết bị/hệ thống/xe sang Google News RSS để tránh đọc tin tức lạc đề!
+        // TUYỆT ĐỐI không đẩy lệnh thiết bị/hệ thống/xe sang tra cứu web để tránh đọc lạc đề!
         val isDeviceOrSystemQuery = listOf(
             "âm lượng", "tâm lượng", "volume", "độ sáng", "màn hình", "wifi", "wi-fi",
             "bluetooth", "ứng dụng", "phần mềm", "loa", "nhạc", "bài hát", "dẫn đường", "cam 360", "camera 360"
         ).any { low.contains(it) }
         if (isDeviceOrSystemQuery) return null
 
+        // 6. Tra trực tiếp Google Search (trả lời ngắn gọn từ Featured Snippet / đoạn trích top Google)
+        fetchGoogleWebSearchAnswer(q)?.let { return it }
+
+        // 7. Dự phòng Wikipedia Tiếng Việt cho kiến thức/địa danh/nhân vật/khái niệm
+        fetchVietnameseWikiSummary(q)?.let { return it }
+
+        // 8. Dự phòng DuckDuckGo Instant Answer (0 đồng, không key)
         fetchDuckDuckGoInstantAnswer(q)?.let { return it }
 
         val looksLikeNewsOrWeb = listOf(
@@ -704,6 +719,157 @@ object OnlineQuickLookupEngine {
             "tra mạng", "tìm trên mạng", "mới nhất", "hôm nay"
         ).any { low.contains(it) }
         return if (looksLikeNewsOrWeb) fetchGoogleNewsRssAnswer(q, isGeneralHeadlines = false) else null
+    }
+
+    /**
+     * Tra cứu câu hỏi trực tiếp trên Google Search (bản HTML nhẹ gbv=1 không cần JavaScript, không cần API key),
+     * trích xuất câu trả lời nhanh (Featured Snippet / Knowledge Box / đoạn trích top) gọn 1-2 câu để đọc TTS tự nhiên.
+     * Tự động dự phòng DuckDuckGo HTML Lite tiếng Việt nếu mạng 4G tạm bị Google yêu cầu xác minh.
+     */
+    fun fetchGoogleWebSearchAnswer(rawQuestion: String): String? {
+        val cleaned = rawQuestion
+            .replace(
+                Regex(
+                    """(?i)(vinfast fadil|fadil ơi|fadil|em ơi|hãy|cho (anh|em|mình|tôi|ông chủ) (hỏi|biết|xem)|tra giúp|tìm giúp|tra google|tìm trên google|tìm google|hỏi google|search google|tra gú gồ|tìm gú gồ|trên google|trên mạng|nhé|nha|ạ)"""
+                ),
+                " "
+            )
+            .replace(REGEX_WHITESPACE, " ")
+            .trim(' ', '?', '.', ',', '!', ':', ';')
+        if (cleaned.length < 3) return null
+
+        // Lớp 1: Google Search Basic HTML (gbv=1)
+        val googleAns = queryGoogleBasicHtml(cleaned)
+        if (!googleAns.isNullOrBlank()) return "Theo Google, $googleAns"
+
+        // Lớp 2: Dự phòng DuckDuckGo HTML Lite (kl=vn-vi) nếu IP 4G bị Google giới hạn tạm thời
+        val ddgAns = queryDuckDuckGoHtmlLite(cleaned)
+        if (!ddgAns.isNullOrBlank()) return "Theo tra cứu mạng, $ddgAns"
+
+        return null
+    }
+
+    private fun queryGoogleBasicHtml(cleanedQuery: String): String? {
+        return runCatching {
+            val encoded = Uri.encode(cleanedQuery)
+            val urlStr = "https://www.google.com/search?q=$encoded&hl=vi&gl=vn&gbv=1&num=5"
+            val req = Request.Builder()
+                .url(urlStr)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                )
+                .header("Accept-Language", "vi-VN,vi;q=0.9,en-US;q=0.5")
+                .get()
+                .build()
+            val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+            val html = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+            if (html.length < 400 || html.contains("unusual traffic", ignoreCase = true) || html.contains("/sorry/", ignoreCase = true)) {
+                return@runCatching null
+            }
+
+            val strippedHtml = html
+                .replace(Regex("""<script[\s\S]*?</script>""", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("""<style[\s\S]*?</style>""", RegexOption.IGNORE_CASE), " ")
+
+            fun cleanBlock(rawHtml: String): String {
+                val plain = decodeHtmlEntities(
+                    rawHtml
+                        .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), ". ")
+                        .replace(Regex("""<[^>]+>"""), " ")
+                ).replace(REGEX_WHITESPACE, " ").trim()
+                return plain
+            }
+
+            val junkCues = listOf(
+                "bỏ qua để xem nội dung", "đăng nhập", "công cụ tìm kiếm", "mọi người cũng hỏi",
+                "tìm kiếm có liên quan", "cookie", "chính sách quyền riêng tư", "hình ảnh", "video",
+                "›", "http://", "https://", "www.", "xem thêm", "kết quả tìm kiếm"
+            )
+
+            fun isUsableSnippet(txt: String): Boolean {
+                if (txt.length < 18 || txt.length > 520) return false
+                val lowTxt = txt.lowercase(Locale("vi", "VN"))
+                if (junkCues.any { lowTxt.contains(it) }) return false
+                // Tránh dòng chỉ toàn ngày tháng / ký tự đặc biệt
+                val letters = txt.count { it.isLetter() }
+                return letters >= 12
+            }
+
+            // 1. Ưu tiên hộp trả lời trực tiếp của Google (BNeawe iBp4i AP7Wnd)
+            val directRx = Regex("""class="BNeawe iBp4i AP7Wnd"[^>]*>([\s\S]*?)</div>""", RegexOption.IGNORE_CASE)
+            val directAnswer = directRx.find(strippedHtml)?.groupValues?.getOrNull(1)?.let { cleanBlock(it) }
+
+            // 2. Đoạn trích Featured Snippet / mô tả top (BNeawe s3v9rd AP7Wnd)
+            val snippetRx = Regex("""class="BNeawe s3v9rd AP7Wnd"[^>]*>([\s\S]*?)</div>""", RegexOption.IGNORE_CASE)
+            val snippets = snippetRx.findAll(strippedHtml)
+                .map { cleanBlock(it.groupValues[1]) }
+                .filter { isUsableSnippet(it) }
+                .distinct()
+                .take(3)
+                .toList()
+
+            val chosen = when {
+                !directAnswer.isNullOrBlank() && directAnswer.length in 2..140 -> {
+                    val support = snippets.firstOrNull { !it.equals(directAnswer, ignoreCase = true) }
+                    if (support != null && directAnswer.length < 60) {
+                        "$directAnswer. $support"
+                    } else {
+                        directAnswer
+                    }
+                }
+                snippets.isNotEmpty() -> snippets.first()
+                else -> null
+            } ?: return@runCatching null
+
+            trimForVoice(chosen)
+        }.getOrNull()
+    }
+
+    private fun queryDuckDuckGoHtmlLite(cleanedQuery: String): String? {
+        return runCatching {
+            val encoded = Uri.encode(cleanedQuery)
+            val urlStr = "https://html.duckduckgo.com/html/?q=$encoded&kl=vn-vi"
+            val req = Request.Builder()
+                .url(urlStr)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                )
+                .header("Accept-Language", "vi-VN,vi;q=0.9")
+                .get()
+                .build()
+            val client = SharedHttpClient.withTimeouts(3_200L, 3_200L)
+            val html = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+            if (html.length < 300) return@runCatching null
+            val snippetRx = Regex("""class="result__snippet"[^>]*>([\s\S]*?)</(?:a|div|span)>""", RegexOption.IGNORE_CASE)
+            val best = snippetRx.findAll(html)
+                .map {
+                    decodeHtmlEntities(it.groupValues[1].replace(Regex("""<[^>]+>"""), " "))
+                        .replace(REGEX_WHITESPACE, " ")
+                        .trim()
+                }
+                .firstOrNull { it.length >= 25 && it.count { ch -> ch.isLetter() } >= 15 }
+                ?: return@runCatching null
+            trimForVoice(best)
+        }.getOrNull()
+    }
+
+    private fun trimForVoice(text: String): String {
+        val cleaned = text
+            .replace(Regex("""\s*\.\.\.\s*"""), ". ")
+            .replace(Regex("""\s*…\s*"""), ". ")
+            .replace(REGEX_WHITESPACE, " ")
+            .trim()
+        val sentences = cleaned.split(REGEX_SENTENCE_SPLIT).map { it.trim() }.filter { it.length >= 6 }
+        val joined = if (sentences.isNotEmpty()) sentences.take(2).joinToString(" ") else cleaned
+        return if (joined.length <= 320) joined else joined.take(316).substringBeforeLast(' ') + "."
     }
 
     private fun fetchFreeExchangeRateAnswer(lowQuery: String): String? {
