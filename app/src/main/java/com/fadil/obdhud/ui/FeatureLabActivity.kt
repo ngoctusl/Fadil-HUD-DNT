@@ -193,7 +193,8 @@ class FeatureLabActivity : AppCompatActivity() {
         "Cách 3 (Từ Cách 1 - Luồng HTTP liên tục): Giữ nguyên nguồn .83, mở 1 kết nối dài chống cắt giữa bài",
         "Cách 4 (Từ Cách 1 - Tải đệm Cache cục bộ): Giữ nguyên nguồn .83, tải trọn bài về máy rồi phát cục bộ",
         "Cách 5 (Từ Cách 1 - Nguồn 2026 HLS/512KB): Ẩn 100% dùng WEB_SAFARI HLS + EMBED/TVHTML5 + 512KB",
-        "Cách 6 (Từ Cách 1 - MediaPlayer trực tiếp): Bỏ MediaDataSource trung gian, phát thẳng URL + Header"
+        "Cách 6 (Từ Cách 1 - MediaPlayer trực tiếp): Bỏ MediaDataSource trung gian, phát thẳng URL + Header",
+        "Cách 7 (Kết hợp 3+4 - Vừa phát vừa Cache): Ra tiếng ngay như Cách 3, tải ngầm trọn bài về máy như Cách 4"
     )
 
     private val micPresetLabels = listOf(

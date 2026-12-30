@@ -157,7 +157,9 @@
                                 android:id="@+id/rbZingMode6"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:visibility="gone" />
+                                android:text="Cách 7 (Kết hợp 3+4 - Vừa phát vừa Cache): Ra tiếng ngay như Cách 3, tải ngầm trọn bài về máy như Cách 4"
+                                android:textColor="#34D399"
+                                android:textSize="12.5sp" />
 
                             <RadioButton
                                 android:id="@+id/rbZingMode7"

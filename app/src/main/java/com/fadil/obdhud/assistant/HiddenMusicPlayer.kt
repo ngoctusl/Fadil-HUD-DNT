@@ -47,7 +47,8 @@ object HiddenMusicPlayer {
         V35583_CONTINUOUS("Cách 3-Luồng HTTP liên tục"),
         V35583_CACHE_LOCAL("Cách 4-Tải đệm Cache cục bộ"),
         V2026_HLS_512KB("Cách 5-Nguồn 2026 HLS/512KB"),
-        DIRECT_MP_HEADERS("Cách 6-MediaPlayer trực tiếp")
+        DIRECT_MP_HEADERS("Cách 6-MediaPlayer trực tiếp"),
+        PROGRESSIVE_STREAM_CACHE("Cách 7-Vừa phát vừa Cache (3+4)")
     }
 
     data class TrackItem(
@@ -250,6 +251,206 @@ object HiddenMusicPlayer {
             closed = true
             cacheData = ByteArray(0)
             cacheStart = -1L
+        }
+    }
+
+
+    /**
+     * ProgressiveCacheMediaDataSource (Kết hợp Cách 3 + Cách 4):
+     * - Mở 1 luồng HTTP liên tục (Cách 3) ghi thẳng vào file cache cục bộ (Cách 4).
+     * - MediaPlayer đọc ngay từ những KB đầu tiên -> ra tiếng tức thì như Cách 3.
+     * - Trong lúc nghe, luồng nền tải nốt trọn bài về máy -> mất sóng 4G giữa đường vẫn hát mượt hết bài.
+     * - Tự nối lại (Range bytes=downloaded-) tối đa 5 lần nếu rớt mạng giữa chừng.
+     * - Nếu MediaPlayer nhảy đọc đoạn cuối file (moov atom MP4/M4A) trước khi luồng tải tới, tự kéo Range nhỏ trả về ngay.
+     */
+    private class ProgressiveCacheMediaDataSource(
+        private val cacheFile: File,
+        private val url: String,
+        private val userAgent: String,
+        private val referer: String,
+        private val origin: String,
+        private val totalSize: Long,
+        private val tag: String = "",
+        private val onLog: ((String) -> Unit)? = null
+    ) : MediaDataSource() {
+
+        private val lock = Object()
+        @Volatile private var downloadedBytes: Long = 0L
+        @Volatile private var knownTotal: Long = totalSize
+        @Volatile private var downloadFinished: Boolean = false
+        @Volatile private var closed: Boolean = false
+        @Volatile private var activeCall: okhttp3.Call? = null
+        private var raf: java.io.RandomAccessFile? = null
+
+        init {
+            runCatching {
+                cacheFile.parentFile?.mkdirs()
+                if (cacheFile.exists()) cacheFile.delete()
+                cacheFile.createNewFile()
+            }
+            val t = Thread({ runBackgroundDownload() }, "FadilProgCache")
+            t.isDaemon = true
+            t.start()
+        }
+
+        private fun runBackgroundDownload() {
+            val client = SharedHttpClient.withTimeouts(6_000L, 12_000L)
+            val buf = ByteArray(32_768)
+            var retries = 0
+            try {
+                FileOutputStream(cacheFile, true).use { fos ->
+                    while (!closed) {
+                        if (knownTotal > 0L && downloadedBytes >= knownTotal) break
+                        if (downloadedBytes >= 16L * 1024L * 1024L) break
+
+                        val rb = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", userAgent)
+                        if (downloadedBytes > 0L) {
+                            rb.header("Range", "bytes=$downloadedBytes-")
+                        }
+                        if (referer.isNotBlank()) rb.header("Referer", referer)
+                        if (origin.isNotBlank()) rb.header("Origin", origin)
+
+                        val call = client.newCall(rb.get().build())
+                        activeCall = call
+                        var progressed = false
+                        var completedStream = false
+                        try {
+                            call.execute().use { resp ->
+                                if (!resp.isSuccessful && resp.code != 206) {
+                                    retries++
+                                    return@use
+                                }
+                                val cr = resp.header("Content-Range").orEmpty()
+                                if (cr.contains("/")) {
+                                    val parsed = cr.substringAfter("/").trim().toLongOrNull() ?: -1L
+                                    if (parsed > 0L) knownTotal = parsed
+                                } else if (resp.code == 200 && downloadedBytes == 0L) {
+                                    val cl = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                                    if (cl > 0L) knownTotal = cl
+                                }
+                                val body = resp.body ?: return@use
+                                body.byteStream().use { ins ->
+                                    if (resp.code == 200 && downloadedBytes > 0L) {
+                                        var toSkip = downloadedBytes
+                                        while (toSkip > 0L && !closed) {
+                                            val skipped = ins.read(buf, 0, minOf(buf.size.toLong(), toSkip).toInt())
+                                            if (skipped <= 0) break
+                                            toSkip -= skipped
+                                        }
+                                    }
+                                    while (!closed) {
+                                        val n = ins.read(buf)
+                                        if (n <= 0) {
+                                            completedStream = true
+                                            break
+                                        }
+                                        fos.write(buf, 0, n)
+                                        progressed = true
+                                        retries = 0
+                                        synchronized(lock) {
+                                            downloadedBytes += n
+                                            lock.notifyAll()
+                                        }
+                                        if (downloadedBytes >= 16L * 1024L * 1024L) {
+                                            completedStream = true
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            if (!closed) retries++
+                        } finally {
+                            activeCall = null
+                        }
+
+                        if (closed) break
+                        if (knownTotal > 0L && downloadedBytes >= knownTotal) break
+                        if (completedStream && knownTotal <= 0L && downloadedBytes > 0L) break
+                        if (!progressed && retries >= 5) break
+                        if (retries > 0 && retries < 5) {
+                            runCatching { Thread.sleep(250L * retries) }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                synchronized(lock) {
+                    downloadFinished = true
+                    if (knownTotal <= 0L && downloadedBytes > 0L) knownTotal = downloadedBytes
+                    lock.notifyAll()
+                }
+                if (!closed && downloadedBytes > 32_768L) {
+                    onLog?.invoke("💾 Đã đệm xong cục bộ [$tag]: ${downloadedBytes / 1024}KB (mất sóng vẫn hát mượt)")
+                }
+            }
+        }
+
+        private fun fetchTailRangeDirect(position: Long, size: Int): ByteArray? {
+            val endPos = if (knownTotal > 0L) minOf(position + size.coerceAtMost(262_144) - 1L, knownTotal - 1L) else position + size.coerceAtMost(262_144) - 1L
+            val rb = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Range", "bytes=$position-$endPos")
+            if (referer.isNotBlank()) rb.header("Referer", referer)
+            if (origin.isNotBlank()) rb.header("Origin", origin)
+            return runCatching {
+                SharedHttpClient.withTimeouts(5_000L, 8_000L).newCall(rb.get().build()).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 206) return@use null
+                    resp.body?.bytes()
+                }
+            }.getOrNull()
+        }
+
+        override fun getSize(): Long = knownTotal
+
+        @Synchronized
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (closed) return -1
+            if (size <= 0) return 0
+            val total = knownTotal
+            if (total > 0L && position >= total) return -1
+
+            // Nếu MediaPlayer nhảy đọc đoạn cuối (moov atom) trước khi luồng nền tải tới -> kéo nhanh Range trực tiếp
+            if (total > 0L && position > downloadedBytes + 262_144L && !downloadFinished) {
+                val tail = fetchTailRangeDirect(position, size)
+                if (tail != null && tail.isNotEmpty()) {
+                    val avail = minOf(size, tail.size)
+                    System.arraycopy(tail, 0, buffer, offset, avail)
+                    return avail
+                }
+            }
+
+            val deadline = System.currentTimeMillis() + 12_000L
+            synchronized(lock) {
+                while (!closed && downloadedBytes <= position && !downloadFinished) {
+                    val rem = deadline - System.currentTimeMillis()
+                    if (rem <= 0L) break
+                    runCatching { lock.wait(minOf(100L, rem)) }
+                }
+            }
+            if (closed) return -1
+            val availBytes = downloadedBytes - position
+            if (availBytes <= 0L) return -1
+
+            return runCatching {
+                val reader = raf ?: java.io.RandomAccessFile(cacheFile, "r").also { raf = it }
+                reader.seek(position)
+                val toRead = minOf(size.toLong(), availBytes).toInt()
+                val n = reader.read(buffer, offset, toRead)
+                if (n <= 0) -1 else n
+            }.getOrDefault(-1)
+        }
+
+        override fun close() {
+            closed = true
+            runCatching { activeCall?.cancel() }
+            synchronized(lock) { lock.notifyAll() }
+            runCatching { raf?.close() }
+            raf = null
+            runCatching { cacheFile.delete() }
         }
     }
 
@@ -503,14 +704,15 @@ object HiddenMusicPlayer {
 
     private fun resolveYouTubeCandidatesForMode(videoId: String, mode: HiddenMode, onLog: ((String) -> Unit)? = null): List<ResolvedStream> {
         return when (mode) {
+            HiddenMode.V35583_ORIGINAL -> resolveYouTubeDirectAudioUrlsV35583Pure(videoId, onLog)
             HiddenMode.V2026_HLS_512KB -> resolveYouTubeDirectAudioUrlsV2026(videoId, onLog)
             HiddenMode.DIRECT_MP_HEADERS -> {
                 val combined = mutableListOf<ResolvedStream>()
-                combined.addAll(resolveYouTubeDirectAudioUrlsV35583(videoId, onLog))
+                combined.addAll(resolveYouTubeDirectAudioUrlsEnhanced(videoId, onLog))
                 combined.addAll(resolveYouTubeDirectAudioUrlsV2026(videoId, onLog))
                 combined
             }
-            else -> resolveYouTubeDirectAudioUrlsV35583(videoId, onLog)
+            else -> resolveYouTubeDirectAudioUrlsEnhanced(videoId, onLog)
         }
     }
 
@@ -835,6 +1037,14 @@ object HiddenMusicPlayer {
                             OkHttpRangeMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, chunkSize = 524_288, maxRetries = 5, tag = stream.tag, onLog = onLog)
                         HiddenMode.V35583_CONTINUOUS ->
                             OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = true)
+                        HiddenMode.PROGRESSIVE_STREAM_CACHE -> {
+                            val musicDir = File(ctx.cacheDir, "hidden_music").apply { mkdirs() }
+                            runCatching { musicDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() } }
+                            val ext = if (stream.tag.contains("128")) "mp3" else "m4a"
+                            val progFile = File(musicDir, "prog_${gen}_${System.currentTimeMillis()}.$ext")
+                            val origin = if (stream.referer.contains("youtube.com")) "https://www.youtube.com" else ""
+                            ProgressiveCacheMediaDataSource(progFile, stream.url, stream.userAgent, stream.referer, origin, stream.contentLength, stream.tag, onLog)
+                        }
                         else ->
                             OkHttpStreamingMediaDataSource(stream.url, stream.userAgent, stream.referer, stream.contentLength, continuousOpenStream = false)
                     }
@@ -998,7 +1208,7 @@ object HiddenMusicPlayer {
     }
 
     private fun searchZingTracks(query: String): List<TrackItem> {
-        val normZingQ = query.replace(Regex("(?i)\bmtp\b"), "M-TP")
+        val normZingQ = query.replace(Regex("(?i)\\bmtp\\b"), "M-TP")
         val encoded = URLEncoder.encode(normZingQ, "UTF-8")
         val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
         val req = Request.Builder()
@@ -1217,7 +1427,112 @@ object HiddenMusicPlayer {
         return results
     }
 
-    private fun resolveYouTubeDirectAudioUrlsV35583(
+    /**
+     * NGUYÊN BẢN 100% v3.55.83 (KHÔNG VISIONOS, KHÔNG visitorData/cpn, KHÔNG đổi endpoint):
+     * Đúng 3 client gốc của bản .83: ANDROID_VR 1.60.19 -> IOS 19.45.4 -> ANDROID 19.45.38
+     * tại https://www.youtube.com/youtubei/v1/player?prettyPrint=false.
+     * Chỉ đọc thêm status để in log đối chứng khi Lab Test chạy Cách 1.
+     */
+    private fun resolveYouTubeDirectAudioUrlsV35583Pure(
+        videoId: String,
+        onLog: ((String) -> Unit)? = null
+    ): List<ResolvedStream> {
+        val client = SharedHttpClient.withTimeouts(5_000L, 5_500L)
+        val results = mutableListOf<ResolvedStream>()
+        val clients = listOf(
+            Triple("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
+            Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"),
+            Triple("ANDROID", "19.45.38", "com.google.android.youtube/19.45.38 (Linux; U; Android 14) gzip")
+        )
+        for ((cName, cVer, ua) in clients) {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                    put("context", JSONObject().apply {
+                        put("client", JSONObject().apply {
+                            put("clientName", cName)
+                            put("clientVersion", cVer)
+                            put("hl", "vi")
+                            put("gl", "VN")
+                            if (cName == "ANDROID_VR") {
+                                put("deviceMake", "Oculus")
+                                put("deviceModel", "Quest 3")
+                                put("osName", "Android")
+                                put("osVersion", "12L")
+                                put("androidSdkVersion", 32)
+                            } else if (cName == "IOS") {
+                                put("deviceMake", "Apple")
+                                put("deviceModel", "iPhone16,2")
+                                put("osName", "iOS")
+                                put("osVersion", "18.1.0")
+                            } else {
+                                put("androidSdkVersion", 34)
+                            }
+                        })
+                    })
+                }
+                val reqBuilder = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                    .header("User-Agent", ua)
+                if (cName == "ANDROID_VR") {
+                    reqBuilder.header("X-YouTube-Client-Name", "28")
+                    reqBuilder.header("X-YouTube-Client-Version", cVer)
+                } else if (cName == "IOS") {
+                    reqBuilder.header("X-YouTube-Client-Name", "5")
+                    reqBuilder.header("X-YouTube-Client-Version", cVer)
+                }
+                val req = reqBuilder
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        onLog?.invoke("   ↪ [Gốc.83 $cName] HTTP ${resp.code}")
+                        return@use
+                    }
+                    val rootJson = JSONObject(resp.body?.string().orEmpty())
+                    val status = rootJson.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+                    val sd = rootJson.optJSONObject("streamingData")
+                    if (sd == null) {
+                        val reason = rootJson.optJSONObject("playabilityStatus")?.optString("reason").orEmpty().take(50)
+                        onLog?.invoke("   ↪ [Gốc.83 $cName] status=$status ${if (reason.isNotBlank()) "($reason)" else "(no streamingData)"}")
+                        return@use
+                    }
+                    val adaptive = sd.optJSONArray("adaptiveFormats")
+                    if (adaptive != null) {
+                        for (i in 0 until adaptive.length()) {
+                            val f = adaptive.optJSONObject(i) ?: continue
+                            val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                            val u = f.optString("url").trim()
+                            if (u.isNotBlank() && mime.startsWith("audio/mp4")) {
+                                results.add(ResolvedStream(u, ua, "", "$cName-m4a"))
+                                break
+                            }
+                        }
+                    }
+                    val formats = sd.optJSONArray("formats")
+                    if (formats != null) {
+                        for (i in 0 until formats.length()) {
+                            val f = formats.optJSONObject(i) ?: continue
+                            val mime = f.optString("mimeType").lowercase(Locale.ROOT)
+                            val u = f.optString("url").trim()
+                            if (u.isNotBlank() && mime.contains("mp4")) {
+                                results.add(ResolvedStream(u, ua, "", "$cName-mp4"))
+                                break
+                            }
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                onLog?.invoke("   ↪ [Gốc.83 $cName] lỗi mạng: ${err.message?.take(50)}")
+            }
+            if (results.size >= 4) break
+        }
+        return results
+    }
+
+    private fun resolveYouTubeDirectAudioUrlsEnhanced(
         videoId: String,
         onLog: ((String) -> Unit)? = null
     ): List<ResolvedStream> {

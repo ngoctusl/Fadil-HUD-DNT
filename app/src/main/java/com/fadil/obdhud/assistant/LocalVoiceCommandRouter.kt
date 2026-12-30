@@ -3606,7 +3606,7 @@ object LocalVoiceCommandRouter {
         val launchCtx = context
         val appCtx = context.applicationContext
         val pkg = findInstalledZingPackage(appCtx)
-        if (mode in 0..5) {
+        if (mode in 0..6) {
             FrozenZingHiddenPlayer.stop()
             val cleanQ0 = expandZingSearchQuery(normalizeMusicSearchQuery(query)).ifBlank { "nhạc trẻ Việt Nam hay nhất" }
             val hiddenMode = when (mode) {
@@ -3615,7 +3615,8 @@ object LocalVoiceCommandRouter {
                 2 -> HiddenMusicPlayer.HiddenMode.V35583_CONTINUOUS
                 3 -> HiddenMusicPlayer.HiddenMode.V35583_CACHE_LOCAL
                 4 -> HiddenMusicPlayer.HiddenMode.V2026_HLS_512KB
-                else -> HiddenMusicPlayer.HiddenMode.DIRECT_MP_HEADERS
+                5 -> HiddenMusicPlayer.HiddenMode.DIRECT_MP_HEADERS
+                else -> HiddenMusicPlayer.HiddenMode.PROGRESSIVE_STREAM_CACHE
             }
             HiddenMusicPlayer.playQueryHidden(appCtx, cleanQ0, onLog, hiddenMode)
             val am0 = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -4040,6 +4041,7 @@ object LocalVoiceCommandRouter {
             3 -> HiddenMusicPlayer.HiddenMode.V35583_CACHE_LOCAL
             4 -> HiddenMusicPlayer.HiddenMode.V2026_HLS_512KB
             5 -> HiddenMusicPlayer.HiddenMode.DIRECT_MP_HEADERS
+            6 -> HiddenMusicPlayer.HiddenMode.PROGRESSIVE_STREAM_CACHE
             else -> HiddenMusicPlayer.HiddenMode.V35583_ORIGINAL
         }
         HiddenMusicPlayer.playQueryHidden(context.applicationContext, cleanQ, mode = savedMode)

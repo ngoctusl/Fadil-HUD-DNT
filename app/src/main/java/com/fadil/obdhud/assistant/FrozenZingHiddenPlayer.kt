@@ -21,6 +21,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -135,6 +137,206 @@ object FrozenZingHiddenPlayer {
                     }
                 }
             }
+        }
+    }
+
+
+    /**
+     * ProgressiveCacheMediaDataSource (Kết hợp Cách 3 + Cách 4):
+     * - Mở 1 luồng HTTP liên tục (Cách 3) ghi thẳng vào file cache cục bộ (Cách 4).
+     * - MediaPlayer đọc ngay từ những KB đầu tiên -> ra tiếng tức thì như Cách 3.
+     * - Trong lúc nghe, luồng nền tải nốt trọn bài về máy -> mất sóng 4G giữa đường vẫn hát mượt hết bài.
+     * - Tự nối lại (Range bytes=downloaded-) tối đa 5 lần nếu rớt mạng giữa chừng.
+     * - Nếu MediaPlayer nhảy đọc đoạn cuối file (moov atom MP4/M4A) trước khi luồng tải tới, tự kéo Range nhỏ trả về ngay.
+     */
+    private class ProgressiveCacheMediaDataSource(
+        private val cacheFile: File,
+        private val url: String,
+        private val userAgent: String,
+        private val referer: String,
+        private val origin: String,
+        private val totalSize: Long,
+        private val tag: String = "",
+        private val onLog: ((String) -> Unit)? = null
+    ) : MediaDataSource() {
+
+        private val lock = Object()
+        @Volatile private var downloadedBytes: Long = 0L
+        @Volatile private var knownTotal: Long = totalSize
+        @Volatile private var downloadFinished: Boolean = false
+        @Volatile private var closed: Boolean = false
+        @Volatile private var activeCall: okhttp3.Call? = null
+        private var raf: java.io.RandomAccessFile? = null
+
+        init {
+            runCatching {
+                cacheFile.parentFile?.mkdirs()
+                if (cacheFile.exists()) cacheFile.delete()
+                cacheFile.createNewFile()
+            }
+            val t = Thread({ runBackgroundDownload() }, "FadilProgCache")
+            t.isDaemon = true
+            t.start()
+        }
+
+        private fun runBackgroundDownload() {
+            val client = SharedHttpClient.withTimeouts(6_000L, 12_000L)
+            val buf = ByteArray(32_768)
+            var retries = 0
+            try {
+                FileOutputStream(cacheFile, true).use { fos ->
+                    while (!closed) {
+                        if (knownTotal > 0L && downloadedBytes >= knownTotal) break
+                        if (downloadedBytes >= 16L * 1024L * 1024L) break
+
+                        val rb = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", userAgent)
+                        if (downloadedBytes > 0L) {
+                            rb.header("Range", "bytes=$downloadedBytes-")
+                        }
+                        if (referer.isNotBlank()) rb.header("Referer", referer)
+                        if (origin.isNotBlank()) rb.header("Origin", origin)
+
+                        val call = client.newCall(rb.get().build())
+                        activeCall = call
+                        var progressed = false
+                        var completedStream = false
+                        try {
+                            call.execute().use { resp ->
+                                if (!resp.isSuccessful && resp.code != 206) {
+                                    retries++
+                                    return@use
+                                }
+                                val cr = resp.header("Content-Range").orEmpty()
+                                if (cr.contains("/")) {
+                                    val parsed = cr.substringAfter("/").trim().toLongOrNull() ?: -1L
+                                    if (parsed > 0L) knownTotal = parsed
+                                } else if (resp.code == 200 && downloadedBytes == 0L) {
+                                    val cl = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                                    if (cl > 0L) knownTotal = cl
+                                }
+                                val body = resp.body ?: return@use
+                                body.byteStream().use { ins ->
+                                    if (resp.code == 200 && downloadedBytes > 0L) {
+                                        var toSkip = downloadedBytes
+                                        while (toSkip > 0L && !closed) {
+                                            val skipped = ins.read(buf, 0, minOf(buf.size.toLong(), toSkip).toInt())
+                                            if (skipped <= 0) break
+                                            toSkip -= skipped
+                                        }
+                                    }
+                                    while (!closed) {
+                                        val n = ins.read(buf)
+                                        if (n <= 0) {
+                                            completedStream = true
+                                            break
+                                        }
+                                        fos.write(buf, 0, n)
+                                        progressed = true
+                                        retries = 0
+                                        synchronized(lock) {
+                                            downloadedBytes += n
+                                            lock.notifyAll()
+                                        }
+                                        if (downloadedBytes >= 16L * 1024L * 1024L) {
+                                            completedStream = true
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            if (!closed) retries++
+                        } finally {
+                            activeCall = null
+                        }
+
+                        if (closed) break
+                        if (knownTotal > 0L && downloadedBytes >= knownTotal) break
+                        if (completedStream && knownTotal <= 0L && downloadedBytes > 0L) break
+                        if (!progressed && retries >= 5) break
+                        if (retries > 0 && retries < 5) {
+                            runCatching { Thread.sleep(250L * retries) }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                synchronized(lock) {
+                    downloadFinished = true
+                    if (knownTotal <= 0L && downloadedBytes > 0L) knownTotal = downloadedBytes
+                    lock.notifyAll()
+                }
+                if (!closed && downloadedBytes > 32_768L) {
+                    onLog?.invoke("💾 Đã đệm xong cục bộ [$tag]: ${downloadedBytes / 1024}KB (mất sóng vẫn hát mượt)")
+                }
+            }
+        }
+
+        private fun fetchTailRangeDirect(position: Long, size: Int): ByteArray? {
+            val endPos = if (knownTotal > 0L) minOf(position + size.coerceAtMost(262_144) - 1L, knownTotal - 1L) else position + size.coerceAtMost(262_144) - 1L
+            val rb = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Range", "bytes=$position-$endPos")
+            if (referer.isNotBlank()) rb.header("Referer", referer)
+            if (origin.isNotBlank()) rb.header("Origin", origin)
+            return runCatching {
+                SharedHttpClient.withTimeouts(5_000L, 8_000L).newCall(rb.get().build()).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 206) return@use null
+                    resp.body?.bytes()
+                }
+            }.getOrNull()
+        }
+
+        override fun getSize(): Long = knownTotal
+
+        @Synchronized
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (closed) return -1
+            if (size <= 0) return 0
+            val total = knownTotal
+            if (total > 0L && position >= total) return -1
+
+            // Nếu MediaPlayer nhảy đọc đoạn cuối (moov atom) trước khi luồng nền tải tới -> kéo nhanh Range trực tiếp
+            if (total > 0L && position > downloadedBytes + 262_144L && !downloadFinished) {
+                val tail = fetchTailRangeDirect(position, size)
+                if (tail != null && tail.isNotEmpty()) {
+                    val avail = minOf(size, tail.size)
+                    System.arraycopy(tail, 0, buffer, offset, avail)
+                    return avail
+                }
+            }
+
+            val deadline = System.currentTimeMillis() + 12_000L
+            synchronized(lock) {
+                while (!closed && downloadedBytes <= position && !downloadFinished) {
+                    val rem = deadline - System.currentTimeMillis()
+                    if (rem <= 0L) break
+                    runCatching { lock.wait(minOf(100L, rem)) }
+                }
+            }
+            if (closed) return -1
+            val availBytes = downloadedBytes - position
+            if (availBytes <= 0L) return -1
+
+            return runCatching {
+                val reader = raf ?: java.io.RandomAccessFile(cacheFile, "r").also { raf = it }
+                reader.seek(position)
+                val toRead = minOf(size.toLong(), availBytes).toInt()
+                val n = reader.read(buffer, offset, toRead)
+                if (n <= 0) -1 else n
+            }.getOrDefault(-1)
+        }
+
+        override fun close() {
+            closed = true
+            runCatching { activeCall?.cancel() }
+            synchronized(lock) { lock.notifyAll() }
+            runCatching { raf?.close() }
+            raf = null
+            runCatching { cacheFile.delete() }
         }
     }
 
@@ -434,7 +636,11 @@ object FrozenZingHiddenPlayer {
                         .build()
                 )
                 if (!stream.isHls && stream.contentLength > 0L) {
-                    mp.setDataSource(FrozenRangeDataSource(stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength))
+                    val musicDir = File(ctx.cacheDir, "frozen_music").apply { mkdirs() }
+                    runCatching { musicDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() } }
+                    val ext = if (stream.tag.contains("128")) "mp3" else "m4a"
+                    val progFile = File(musicDir, "frozen_${gen}_${System.currentTimeMillis()}.$ext")
+                    mp.setDataSource(ProgressiveCacheMediaDataSource(progFile, stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength, stream.tag, onLog))
                 } else {
                     val headers = HashMap<String, String>().apply {
                         put("User-Agent", stream.userAgent)
@@ -592,7 +798,7 @@ object FrozenZingHiddenPlayer {
     }
 
     private fun searchZingTracks(query: String): List<TrackItem> {
-        val normZingQ = query.replace(Regex("(?i)\bmtp\b"), "M-TP")
+        val normZingQ = query.replace(Regex("(?i)\\bmtp\\b"), "M-TP")
         val encoded = URLEncoder.encode(normZingQ, "UTF-8")
         val client = SharedHttpClient.withTimeouts(6_000L, 6_000L)
         val req = Request.Builder()
