@@ -515,6 +515,17 @@ class SettingsActivity : AppCompatActivity() {
         )
         binding.spPreferredYouTubeApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ytLabels)
         binding.spPreferredYouTubeApp.setSelection(ytModes.indexOf(prefs.preferredYouTubeApp.uppercase()).coerceAtLeast(0))
+        val navModes = listOf("VIETMAP_LIVE", "GOOGLE_MAPS", "VIETMAP_S2", "GOFA", "NAVITEL", "AUTO")
+        val navLabels = listOf(
+            "🧭 Vietmap Live (Tra Google → Mở Vietmap)" + if (CarAppLauncher.isNavModeInstalled(this, "VIETMAP_LIVE")) " ✓" else "",
+            "🗺️ Google Maps" + if (CarAppLauncher.isNavModeInstalled(this, "GOOGLE_MAPS")) " ✓" else "",
+            "🛣️ Vietmap S2 / S1" + if (CarAppLauncher.isNavModeInstalled(this, "VIETMAP_S2")) " ✓" else "",
+            "🚗 Gofa" + if (CarAppLauncher.isNavModeInstalled(this, "GOFA")) " ✓" else "",
+            "📍 Navitel" + if (CarAppLauncher.isNavModeInstalled(this, "NAVITEL")) " ✓" else "",
+            "🔄 Tự động (Vietmap Live → Google Maps → S2)"
+        )
+        binding.spPreferredNavApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, navLabels)
+        binding.spPreferredNavApp.setSelection(navModes.indexOf(prefs.preferredNavApp.uppercase()).coerceAtLeast(0))
         binding.swZingHiddenBgMode.isChecked = prefs.useFrozenZingHiddenPlayer
         binding.swOverspeedAlert.isChecked = prefs.overspeedAlertEnabled
         binding.etOverspeedLimit.setText(prefs.overspeedLimitKmh.toString())
@@ -1401,6 +1412,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.autoSkipYouTubeAdsEnabled = binding.swAutoSkipYtAds.isChecked
         val ytModesSave = listOf("AUTO", "SMARTTUBE", "REVANCED", "YOUTUBE", "NEWPIPE")
         prefs.preferredYouTubeApp = ytModesSave.getOrElse(binding.spPreferredYouTubeApp.selectedItemPosition) { "AUTO" }
+        val navModesSave = listOf("VIETMAP_LIVE", "GOOGLE_MAPS", "VIETMAP_S2", "GOFA", "NAVITEL", "AUTO")
+        prefs.preferredNavApp = navModesSave.getOrElse(binding.spPreferredNavApp.selectedItemPosition) { "VIETMAP_LIVE" }
         prefs.useFrozenZingHiddenPlayer = binding.swZingHiddenBgMode.isChecked
         prefs.overspeedAlertEnabled = binding.swOverspeedAlert.isChecked
         prefs.overspeedLimitKmh = (binding.etOverspeedLimit.text.toString().toIntOrNull() ?: 80).coerceIn(30, 140)

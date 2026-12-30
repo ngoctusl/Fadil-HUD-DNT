@@ -204,6 +204,25 @@ object CarAppLauncher {
         "free.tube.premium.advanced.tuber"
     )
 
+    private val NAV_VIETMAP_LIVE_PACKAGES = listOf(
+        "vn.vietmap.live"
+    )
+    private val NAV_GOOGLE_MAPS_PACKAGES = listOf(
+        "com.google.android.apps.maps"
+    )
+    private val NAV_VIETMAP_S2_PACKAGES = listOf(
+        "vn.vietmap.s2",
+        "vn.vietmap.s1"
+    )
+    private val NAV_GOFA_PACKAGES = listOf(
+        "vn.gofa.app",
+        "com.gofa.app",
+        "com.gofa.map"
+    )
+    private val NAV_NAVITEL_PACKAGES = listOf(
+        "com.navitel"
+    )
+
     private fun isPkgInstalled(context: Context, pkg: String): Boolean {
         return runCatching {
             context.packageManager.getPackageInfo(pkg, 0)
@@ -258,6 +277,54 @@ object CarAppLauncher {
             val pl = app.packageName.lowercase(Locale.ROOT)
             (pl.contains("youtube") && !pl.contains("music")) || pl.contains("revanced") || pl.contains("smarttube")
         }?.packageName
+    }
+
+    fun navDisplayNameForPackage(pkg: String): String = when (pkg) {
+        "vn.vietmap.live" -> "Vietmap Live"
+        "com.google.android.apps.maps" -> "Google Maps"
+        "vn.vietmap.s2" -> "Vietmap S2"
+        "vn.vietmap.s1" -> "Vietmap S1"
+        "vn.gofa.app", "com.gofa.app", "com.gofa.map" -> "Gofa"
+        "com.navitel" -> "Navitel"
+        else -> when {
+            pkg.contains("vietmap", ignoreCase = true) -> "Vietmap"
+            pkg.contains("gofa", ignoreCase = true) -> "Gofa"
+            pkg.contains("navitel", ignoreCase = true) -> "Navitel"
+            pkg.contains("maps", ignoreCase = true) -> "Google Maps"
+            else -> "Bản đồ"
+        }
+    }
+
+    fun isNavModeInstalled(context: Context, modeKey: String): Boolean {
+        val list = when (modeKey.uppercase(Locale.ROOT)) {
+            "VIETMAP_LIVE" -> NAV_VIETMAP_LIVE_PACKAGES
+            "GOOGLE_MAPS" -> NAV_GOOGLE_MAPS_PACKAGES
+            "VIETMAP_S2" -> NAV_VIETMAP_S2_PACKAGES
+            "GOFA" -> NAV_GOFA_PACKAGES
+            "NAVITEL" -> NAV_NAVITEL_PACKAGES
+            else -> NAV_VIETMAP_LIVE_PACKAGES + NAV_GOOGLE_MAPS_PACKAGES + NAV_VIETMAP_S2_PACKAGES + NAV_GOFA_PACKAGES + NAV_NAVITEL_PACKAGES
+        }
+        return list.any { isPkgInstalled(context, it) }
+    }
+
+    fun resolvePreferredNavPackage(context: Context, overrideMode: String? = null): Pair<String, String>? {
+        val mode = (overrideMode ?: PrefsManager(context).preferredNavApp).trim().uppercase(Locale.ROOT)
+        val primaryList = when (mode) {
+            "VIETMAP_LIVE" -> NAV_VIETMAP_LIVE_PACKAGES
+            "GOOGLE_MAPS" -> NAV_GOOGLE_MAPS_PACKAGES
+            "VIETMAP_S2" -> NAV_VIETMAP_S2_PACKAGES
+            "GOFA" -> NAV_GOFA_PACKAGES
+            "NAVITEL" -> NAV_NAVITEL_PACKAGES
+            else -> NAV_VIETMAP_LIVE_PACKAGES + NAV_GOOGLE_MAPS_PACKAGES + NAV_VIETMAP_S2_PACKAGES + NAV_GOFA_PACKAGES + NAV_NAVITEL_PACKAGES
+        }
+        primaryList.firstOrNull { isPkgInstalled(context, it) }?.let { pkg ->
+            return pkg to navDisplayNameForPackage(pkg)
+        }
+        val fallbackList = NAV_VIETMAP_LIVE_PACKAGES + NAV_GOOGLE_MAPS_PACKAGES + NAV_VIETMAP_S2_PACKAGES + NAV_GOFA_PACKAGES + NAV_NAVITEL_PACKAGES
+        fallbackList.firstOrNull { isPkgInstalled(context, it) }?.let { pkg ->
+            return pkg to navDisplayNameForPackage(pkg)
+        }
+        return null
     }
 
     @Volatile

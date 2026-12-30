@@ -888,6 +888,11 @@
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:text="🗺️ Ứng dụng dẫn đường mặc định:" android:textColor="#34D399" android:textSize="13sp" android:textStyle="bold" />
+                    <Spinner android:id="@+id/spPreferredNavApp" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@color/card_dark" android:padding="6dp" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swZingHiddenBgMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔒 Mở Zing MP3 ẩn dưới nền (Lưu riêng: Cách 7 - Vừa phát vừa Cache)" android:textColor="#34D399" android:textStyle="bold" />
                 </LinearLayout>
 

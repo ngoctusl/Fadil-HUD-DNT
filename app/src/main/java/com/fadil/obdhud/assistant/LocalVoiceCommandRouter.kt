@@ -847,9 +847,22 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // 5. Dẫn đường & tìm địa điểm gần đây thông minh (ƯU TIÊN Vietmap Live -> Google Maps)
-        val wantsGoogleMapsExplicit = lower.contains("google map") || lower.contains("gú gồ") || lower.contains("gu gồ")
-        val wantsVietmapExplicit = lower.contains("vietmap") || lower.contains("việt map")
+        // 5. Dẫn đường & tìm địa điểm thông minh (Tìm địa chỉ trên Google -> Mở ứng dụng dẫn đường đã chọn)
+        val wantsGoogleMapsExplicit = lower.contains("bằng google map") || lower.contains("trên google map") || lower.contains("google maps") || lower.contains("google map") || lower.contains("gú gồ") || lower.contains("gu gồ")
+        val wantsVietmapS2Explicit = lower.contains("vietmap s2") || lower.contains("việt map s2") || lower.contains("vietmap s1")
+        val wantsVietmapLiveExplicit = lower.contains("vietmap live") || lower.contains("việt map live")
+        val wantsVietmapExplicit = wantsVietmapLiveExplicit || wantsVietmapS2Explicit || lower.contains("vietmap") || lower.contains("việt map")
+        val wantsGofaExplicit = lower.contains("bằng gofa") || lower.contains("trên gofa") || lower.contains("mở gofa")
+        val wantsNavitelExplicit = lower.contains("bằng navitel") || lower.contains("trên navitel") || lower.contains("mở navitel")
+        val explicitNavMode: String? = when {
+            wantsVietmapLiveExplicit -> "VIETMAP_LIVE"
+            wantsVietmapS2Explicit -> "VIETMAP_S2"
+            wantsGofaExplicit -> "GOFA"
+            wantsNavitelExplicit -> "NAVITEL"
+            wantsGoogleMapsExplicit -> "GOOGLE_MAPS"
+            wantsVietmapExplicit -> "VIETMAP_LIVE"
+            else -> null
+        }
         val hasNearbyCue = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) }
         val isFuelMetaQuestion = listOf("giá xăng", "xăng gì", "xăng nào", "mấy lít", "bao nhiêu lít", "lần đổ", "tiền xăng").any { lower.contains(it) }
         val isNearbySearch = hasNearbyCue && (
@@ -872,7 +885,8 @@ object LocalVoiceCommandRouter {
         val isNavIntent = !isSavedHomeOrWorkShortcut && (isNearbySearch ||
             listOf(
                 "dẫn đường", "chỉ đường", "đưa anh đến", "đưa em đến", "đưa mình đến",
-                "đưa anh tới", "đưa em tới", "đưa mình tới", "đi đến ", "đi tới ", "tìm đường"
+                "đưa anh tới", "đưa em tới", "đưa mình tới", "đi đến ", "đi tới ", "tìm đường",
+                "tìm địa điểm", "tìm địa chỉ", "tìm vị trí"
             ).any { lower.contains(it) })
 
         if (isNavIntent) {
@@ -912,62 +926,65 @@ object LocalVoiceCommandRouter {
                     "dẫn đường đến", "dẫn đường tới", "dẫn đường về", "dẫn đường ra", "dẫn đường đi", "dẫn đường",
                     "chỉ đường cho anh đến", "chỉ đường đến", "chỉ đường tới", "chỉ đường về", "chỉ đường ra", "chỉ đường",
                     "đưa anh đến", "đưa em đến", "đưa mình đến", "đưa anh tới", "đưa em tới", "đưa mình tới",
+                    "tìm địa điểm", "tìm địa chỉ", "tìm vị trí",
                     "tìm đường đến", "tìm đường tới", "đi đến", "đi tới", "tìm cho anh", "tìm giúp anh", "tìm",
-                    "bằng vietmap live", "bằng vietmap", "trên vietmap", "vietmap live", "vietmap", "việt map",
-                    "bằng google maps", "bằng google map", "google maps", "google map"
+                    "bằng vietmap live", "bằng vietmap s2", "bằng vietmap", "trên vietmap", "vietmap live", "vietmap s2", "vietmap", "việt map",
+                    "bằng google maps", "bằng google map", "google maps", "google map",
+                    "bằng gofa", "trên gofa", "gofa", "bằng navitel", "trên navitel", "navitel"
                 )
             )
             if (dest.isNotBlank()) {
                 val appCtx = context.applicationContext
                 if (OnlineQuickLookupEngine.isOnline(appCtx)) {
-                    // Đọc câu yêu cầu đợi ngay lập tức, sau đó tìm tọa độ chính xác trên mạng rồi ưu tiên mở Vietmap Live
+                    // Đọc câu chờ ngay lập tức -> Tìm địa chỉ & tọa độ chuẩn trên Google -> Mở ứng dụng dẫn đường đã chọn
                     routerIoExecutor.execute {
                         val found = runCatching {
                             OnlineQuickLookupEngine.findNearestPlace(appCtx, dest, preferNearby = isNearbySearch)
                         }.getOrNull()
                         mainHandler.post {
-                            val openedApp = if (found != null) {
-                                openNavigationSmart(
-                                    context = appCtx,
-                                    destination = found.name,
-                                    lat = found.lat,
-                                    lon = found.lon,
-                                    preferGoogleMaps = wantsGoogleMapsExplicit
-                                )
+                            val navDestLabel = if (found != null) {
+                                if (found.shortAddress.isNotBlank() && !found.name.contains(found.shortAddress, ignoreCase = true)) {
+                                    "${found.name}, ${found.shortAddress}"
+                                } else {
+                                    found.name
+                                }
                             } else {
-                                openNavigationSmart(
-                                    context = appCtx,
-                                    destination = dest,
-                                    lat = null,
-                                    lon = null,
-                                    preferGoogleMaps = wantsGoogleMapsExplicit
-                                )
+                                dest
                             }
+                            val openedApp = openNavigationSmart(
+                                context = appCtx,
+                                destination = navDestLabel,
+                                lat = found?.lat,
+                                lon = found?.lon,
+                                preferGoogleMaps = wantsGoogleMapsExplicit,
+                                explicitNavMode = explicitNavMode
+                            )
                             val msg = when {
-                                openedApp == null -> "Chưa tìm thấy Vietmap Live hay Google Maps trên màn hình xe ạ."
+                                openedApp == null -> "Chưa tìm thấy ứng dụng dẫn đường nào trên màn hình xe ạ."
                                 found != null -> {
+                                    val addrTxt = if (found.shortAddress.isNotBlank()) " tại ${found.shortAddress}" else ""
                                     val distTxt = found.distanceKm?.let {
                                         val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
                                         ", cách đây khoảng $kmStr ki-lô-mét"
                                     } ?: ""
-                                    "Em thấy ${found.name}$distTxt rồi! Mở $openedApp dẫn đường ngay đây ạ!"
+                                    "Google tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!"
                                 }
                                 else -> "Dạ em mở $openedApp dẫn đường đến $dest ngay ạ!"
                             }
-                            onAsyncStatus?.invoke("🗺️ Dẫn đường $openedApp", msg, true)
+                            onAsyncStatus?.invoke("🗺️ Google → ${openedApp ?: "Dẫn đường"}", msg, true)
                         }
                     }
                     return CommandResult(
                         handled = true,
-                        spokenReply = "Để em tra địa chỉ $dest cho chuẩn rồi mở dẫn đường ngay, đợi em vài giây nhé!",
+                        spokenReply = "Để em tìm địa chỉ $dest trên Google rồi mở dẫn đường ngay, đợi em vài giây nhé!",
                         shouldAutoMinimize = false
                     )
                 } else {
-                    val openedApp = openNavigationSmart(context, dest, null, null, preferGoogleMaps = wantsGoogleMapsExplicit)
+                    val openedApp = openNavigationSmart(context, dest, null, null, preferGoogleMaps = wantsGoogleMapsExplicit, explicitNavMode = explicitNavMode)
                     val reply = if (openedApp != null) {
                         "Đang mở $openedApp dẫn đường đến $dest."
                     } else {
-                        "Không mở được Vietmap Live hoặc Google Maps trên màn hình."
+                        "Không mở được ứng dụng dẫn đường trên màn hình."
                     }
                     return CommandResult(true, reply, shouldAutoMinimize = openedApp != null)
                 }
@@ -975,10 +992,22 @@ object LocalVoiceCommandRouter {
         }
 
         if (wantsVietmapExplicit || lower.contains("mở bản đồ")) {
-            val ok = openVietmap(context)
+            val resolved = CarAppLauncher.resolvePreferredNavPackage(
+                context,
+                overrideMode = if (wantsVietmapExplicit) explicitNavMode else null
+            )
+            val ok = if (resolved != null) {
+                val launch = context.packageManager.getLaunchIntentForPackage(resolved.first)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                launch != null && tryStartActivity(context, launch)
+            } else {
+                openVietmap(context)
+            }
+            val label = resolved?.second ?: "Vietmap Live"
             return CommandResult(
                 true,
-                if (ok) "Đang mở Vietmap Live." else "Không tìm thấy Vietmap trên màn hình.",
+                if (ok) "Đang mở $label." else "Không tìm thấy ứng dụng bản đồ trên màn hình.",
                 shouldAutoMinimize = ok
             )
         }
@@ -2633,24 +2662,46 @@ object LocalVoiceCommandRouter {
                 "navigate_to" -> {
                     val dest = safeArgs.optString("destination", "").trim()
                     val appPref = safeArgs.optString("app", "").trim().lowercase(Locale.ROOT)
-                    val preferGmaps = appPref.contains("google") || appPref == "gmaps"
+                    val overrideMode: String? = when {
+                        appPref.contains("google") || appPref == "gmaps" -> "GOOGLE_MAPS"
+                        appPref.contains("s2") || appPref.contains("s1") -> "VIETMAP_S2"
+                        appPref.contains("vietmap") -> "VIETMAP_LIVE"
+                        appPref.contains("gofa") -> "GOFA"
+                        appPref.contains("navitel") -> "NAVITEL"
+                        else -> null
+                    }
+                    val preferGmaps = overrideMode == "GOOGLE_MAPS"
                     if (dest.isBlank()) {
-                        val opened = if (preferGmaps) {
-                            CarAppLauncher.openAppBySpokenName(context, "Google Maps").opened
+                        val resolved = CarAppLauncher.resolvePreferredNavPackage(context, overrideMode)
+                        val opened = if (resolved != null) {
+                            val launch = context.packageManager.getLaunchIntentForPackage(resolved.first)?.apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            launch != null && tryStartActivity(context, launch)
                         } else {
                             openVietmap(context)
                         }
                         if (opened) {
-                            LiveToolExecutionResult(true, if (preferGmaps) "Đã mở Google Maps." else "Đã mở Vietmap Live.")
+                            LiveToolExecutionResult(true, "Đã mở ${resolved?.second ?: "Vietmap Live"}.")
                         } else {
                             LiveToolExecutionResult(false, "Không tìm thấy ứng dụng bản đồ yêu cầu trên màn hình.")
                         }
                     } else {
-                        val used = openNavigationSmart(context, dest, null, null, preferGoogleMaps = preferGmaps)
-                        if (used != null) {
-                            LiveToolExecutionResult(true, "Đã mở $used dẫn đường tới $dest.")
+                        val appCtx = context.applicationContext
+                        val found = if (OnlineQuickLookupEngine.isOnline(appCtx)) {
+                            runCatching { OnlineQuickLookupEngine.findNearestPlace(appCtx, dest, preferNearby = false) }.getOrNull()
+                        } else null
+                        val navLabel = if (found != null && found.shortAddress.isNotBlank() && !found.name.contains(found.shortAddress, ignoreCase = true)) {
+                            "${found.name}, ${found.shortAddress}"
                         } else {
-                            LiveToolExecutionResult(false, "Không mở được Vietmap Live hay Google Maps để dẫn đường tới $dest.")
+                            found?.name ?: dest
+                        }
+                        val used = openNavigationSmart(appCtx, navLabel, found?.lat, found?.lon, preferGoogleMaps = preferGmaps, explicitNavMode = overrideMode)
+                        if (used != null) {
+                            val addrNote = if (found != null && found.shortAddress.isNotBlank()) " (${found.shortAddress})" else ""
+                            LiveToolExecutionResult(true, "Đã tìm trên Google và mở $used dẫn đường tới ${found?.name ?: dest}$addrNote.")
+                        } else {
+                            LiveToolExecutionResult(false, "Không mở được ứng dụng dẫn đường tới $dest.")
                         }
                     }
                 }
@@ -4397,62 +4448,71 @@ object LocalVoiceCommandRouter {
     }
 
     /**
-     * Dẫn đường ưu tiên số 1: Vietmap Live (kèm tọa độ lat,lon hoặc tên địa điểm),
-     * nếu Vietmap Live chưa cài hoặc không nhận intent -> tự chuyển sang Google Maps chế độ lái xe.
+     * Dẫn đường thông minh: mở đúng ứng dụng dẫn đường được chọn trong Cài đặt
+     * (Vietmap Live / Google Maps / Vietmap S2 / Gofa / Navitel / Tự động) với tọa độ & địa chỉ đã tìm từ Google.
      */
     private fun openNavigationSmart(
         context: Context,
         destination: String,
         lat: Double?,
         lon: Double?,
-        preferGoogleMaps: Boolean = false
+        preferGoogleMaps: Boolean = false,
+        explicitNavMode: String? = null
     ): String? {
-        val effectivePreferGoogle = preferGoogleMaps || runCatching { PrefsManager(context).labPreferGoogleMaps }.getOrDefault(false)
-        val vietmapPkgs = listOf("vn.vietmap.live", "vn.vietmap.s2", "vn.vietmap.s1")
+        val targetMode = when {
+            !explicitNavMode.isNullOrBlank() -> explicitNavMode
+            preferGoogleMaps -> "GOOGLE_MAPS"
+            else -> runCatching { PrefsManager(context).preferredNavApp }.getOrDefault("VIETMAP_LIVE")
+        }
         val geoUri = if (lat != null && lon != null) {
             Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(destination)})")
         } else {
             Uri.parse("geo:0,0?q=${Uri.encode(destination)}")
         }
+        val queryGeoUri = Uri.parse("geo:0,0?q=${Uri.encode(destination)}")
 
-        fun tryVietmapWithDest(): Boolean {
-            for (pkg in vietmapPkgs) {
-                if (!isPackageInstalled(context, pkg)) continue
-                val vmIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+        fun launchPackageWithDest(pkg: String): Boolean {
+            if (!isPackageInstalled(context, pkg)) return false
+            if (pkg == "com.google.android.apps.maps") {
+                val navUri = if (lat != null && lon != null) {
+                    Uri.parse("google.navigation:q=$lat,$lon&mode=d")
+                } else {
+                    Uri.parse("google.navigation:q=${Uri.encode(destination)}&mode=d")
+                }
+                val gmapNav = Intent(Intent.ACTION_VIEW, navUri).apply {
                     setPackage(pkg)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (tryStartActivity(context, vmIntent)) return true
+                if (tryStartActivity(context, gmapNav)) return true
+            }
+            val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, geoIntent)) return true
+            if (lat != null && lon != null) {
+                val fallbackQueryIntent = Intent(Intent.ACTION_VIEW, queryGeoUri).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (tryStartActivity(context, fallbackQueryIntent)) return true
             }
             return false
         }
 
-        fun tryGoogleMapsWithDest(): Boolean {
-            if (!isPackageInstalled(context, "com.google.android.apps.maps")) return false
-            val navUri = if (lat != null && lon != null) {
-                Uri.parse("google.navigation:q=$lat,$lon&mode=d")
-            } else {
-                Uri.parse("google.navigation:q=${Uri.encode(destination)}&mode=d")
-            }
-            val gmapNav = Intent(Intent.ACTION_VIEW, navUri).apply {
-                setPackage("com.google.android.apps.maps")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (tryStartActivity(context, gmapNav)) return true
-
-            val gmapGeo = Intent(Intent.ACTION_VIEW, geoUri).apply {
-                setPackage("com.google.android.apps.maps")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            return tryStartActivity(context, gmapGeo)
+        // 1. Ưu tiên mở đúng ứng dụng được người dùng chọn (hoặc override bằng giọng nói)
+        val preferred = CarAppLauncher.resolvePreferredNavPackage(context, targetMode)
+        if (preferred != null && launchPackageWithDest(preferred.first)) {
+            return preferred.second
         }
 
-        if (!effectivePreferGoogle) {
-            if (tryVietmapWithDest()) return "Vietmap Live"
-            if (tryGoogleMapsWithDest()) return "Google Maps"
-        } else {
-            if (tryGoogleMapsWithDest()) return "Google Maps"
-            if (tryVietmapWithDest()) return "Vietmap Live"
+        // 2. Dự phòng lần lượt các ứng dụng bản đồ khác đã cài
+        val fallbacks = listOf("vn.vietmap.live", "com.google.android.apps.maps", "vn.vietmap.s2", "vn.vietmap.s1", "vn.gofa.app", "com.navitel")
+        for (pkg in fallbacks) {
+            if (pkg == preferred?.first) continue
+            if (launchPackageWithDest(pkg)) {
+                return CarAppLauncher.navDisplayNameForPackage(pkg)
+            }
         }
 
         val genericGeo = Intent(Intent.ACTION_VIEW, geoUri).apply {
