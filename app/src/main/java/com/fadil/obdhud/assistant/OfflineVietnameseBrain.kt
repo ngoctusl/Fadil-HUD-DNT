@@ -309,7 +309,17 @@ object OfflineVietnameseBrain {
             "nho giup", "ghi nho", "nay anh dan gi", "xoa ghi nho",
             "do vui", "choi noi tu", "do dung sai", "tung dong xu", "so ngau nhien",
             "du xang di", "may gio toi", "cham diem tay lai", "nen dung nghi",
-            "do day binh", "tien xang", "chia ", "cong ", "nhan ", "tru "
+            "do day binh", "tien xang", "chia ", "cong ", "nhan ", "tru ",
+            "an xang", "tieu thu xang", "hao xang", "het bao nhieu lit", "ton bao nhieu lit",
+            "di duoc bao nhieu", "chay duoc bao nhieu", "quang duong", "van toc trung binh", "toc do trung binh",
+            "lai duoc bao lau", "thoi gian lai", "diem eco", "diem tiet kiem",
+            "chan ga", "buom ga", "tai may", "tai dong co", "khi nap", "nhiet do khi nap", "nhiet do ngoai xe",
+            "check engine", "ma loi", "loi gi", "co loi khong", "den vang", "bao loi",
+            "cua xe", "cua nao", "dong het cua", "cop xe", "day an toan",
+            "dang phat bai", "bai gi day", "dang nghe bai", "ten bai hat", "dang mo bai",
+            "dung tich binh", "co lop", "ap suat lop chuan", "may lit dau", "may lit nhot", "loai nhot",
+            "thong so fadil", "dong co fadil", "hop so fadil", "dau so fadil", "nuoc lam mat fadil",
+            "obd co chay", "ket noi obd", "doc duoc obd"
         )
     }
 
@@ -557,6 +567,147 @@ object OfflineVietnameseBrain {
         return s.replace(MULTI_SPACE_REGEX, " ").replace(" ,", ",").replace(" .", ".").trim()
     }
 
+
+    /**
+     * Tầng trả lời dữ liệu xe thật & thông số chuẩn VinFast Fadil Plus 2019 (chống AI bịa số liệu):
+     * Nếu đã có dữ liệu OBD2/chuyến đi thì đọc chính xác con số; nếu chưa có thì nói thẳng là chưa đọc được.
+     */
+    private fun tryAnswerExtendedLiveCarFacts(
+        raw: String,
+        norm: String,
+        telemetry: TelemetryData?,
+        tripStats: TripStats?,
+        driver: String
+    ): String? {
+        // 1. Nhạc đang phát ngầm (FrozenZingHiddenPlayer / HiddenMusicPlayer)
+        if (containsAny(norm, "dang phat bai", "bai gi day", "dang nghe bai", "ten bai hat", "dang mo bai", "bai nay la bai gi")) {
+            val track = FrozenZingHiddenPlayer.getCurrentTrackSummary()
+                ?: HiddenMusicPlayer.getCurrentTrackSummary()
+            return if (!track.isNullOrBlank()) {
+                "$driver đang nghe bài $track nhé."
+            } else {
+                "Hiện app chưa phát bài nhạc ẩn nào ạ."
+            }
+        }
+
+        // 2. Cửa xe / cốp / dây an toàn thực tế từ OBD2/Canbus
+        if (containsAny(norm, "cua nao dang mo", "cua xe nao", "cua nao mo", "dong het cua", "co cua nao mo", "cop xe co mo")) {
+            return when {
+                telemetry?.doorAjar == true -> {
+                    val detail = telemetry.openDoorsSummary.ifBlank { "có cửa đang mở" }
+                    "$driver kiểm tra nhé, $detail đấy."
+                }
+                telemetry?.doorAjar == false -> "Tất cả các cửa và cốp xe đều đã đóng kín rồi $driver nhé."
+                else -> "Hiện chưa nhận được tín hiệu cảm biến cửa từ OBD2 hoặc Canbus, $driver nhìn bảng đồng hồ taplo giúp em cho chắc nhé."
+            }
+        }
+        if (containsAny(norm, "day an toan", "that day chua")) {
+            return when (telemetry?.seatbeltUnbuckled) {
+                true -> "Cảm biến báo chưa thắt dây an toàn, $driver thắt vào trước khi chạy nhé."
+                false -> "Đã thắt dây an toàn rồi $driver nhé."
+                else -> "Hiện chưa có tín hiệu cảm biến dây an toàn từ OBD2 ạ."
+            }
+        }
+
+        // 3. Mức tiêu thụ xăng thực tế
+        if (containsAny(norm, "an xang", "tieu thu xang", "het bao nhieu lit", "ton bao nhieu lit")) {
+            val inst100 = telemetry?.instantFuelLPer100Km
+            val instHr = telemetry?.instantFuelLPerHour
+            val tripL = tripStats?.tripFuelLiters?.takeIf { it > 0.0 } ?: telemetry?.tripFuelLiters ?: 0.0
+            val tripCost = tripStats?.tripFuelCostVnd?.takeIf { it > 0L } ?: telemetry?.tripFuelCostVnd ?: 0L
+            val dist = tripStats?.distanceKm ?: 0.0
+            if (inst100 != null || instHr != null || tripL > 0.05) {
+                val parts = mutableListOf<String>()
+                if (inst100 != null && inst100 in 1.0..35.0) {
+                    parts.add("tức thời khoảng ${String.format(Locale.US, "%.1f", inst100)} lít trên 100 cây")
+                } else if (instHr != null && instHr > 0.1) {
+                    parts.add("đang nổ tại chỗ khoảng ${String.format(Locale.US, "%.1f", instHr)} lít mỗi giờ")
+                }
+                if (tripL >= 0.05) {
+                    val costStr = if (tripCost > 0L) ", tiền xăng khoảng ${tripCost / 1000} nghìn đồng" else ""
+                    val avgStr = if (dist >= 1.0) " (trung bình ${String.format(Locale.US, "%.1f", tripL * 100.0 / dist)} lít trên 100 cây)" else ""
+                    parts.add("cả chuyến đã dùng ${String.format(Locale.US, "%.2f", tripL)} lít$avgStr$costStr")
+                }
+                if (parts.isNotEmpty()) return "Mức tiêu thụ hiện tại: ${parts.joinToString("; ")} $driver nhé."
+            }
+            return "Hiện chưa đủ dữ liệu OBD2 để tính xăng chính xác, $driver kiểm tra kết nối OBD2 giúp em nhé."
+        }
+
+        // 4. Quãng đường / thời gian / tốc độ TB / điểm Eco chuyến đi
+        if (containsAny(norm, "di duoc bao nhieu", "chay duoc bao nhieu", "quang duong", "van toc trung binh", "toc do trung binh", "lai duoc bao lau", "thoi gian lai", "diem eco", "diem tiet kiem")) {
+            val ts = tripStats
+            if (ts != null && (ts.distanceKm >= 0.1 || ts.durationSec >= 30L)) {
+                val mins = ts.durationSec / 60L
+                val hrs = mins / 60L
+                val remMins = mins % 60L
+                val timeStr = if (hrs > 0) "$hrs giờ $remMins phút" else "$mins phút"
+                val avgStr = if (ts.avgSpeedKmh >= 1.0) ", tốc độ trung bình ${String.format(Locale.US, "%.0f", ts.avgSpeedKmh)} cây một giờ" else ""
+                return "Chuyến này $driver đã đi ${String.format(Locale.US, "%.1f", ts.distanceKm)} cây trong $timeStr$avgStr, điểm lái tiết kiệm ${ts.ecoScore} trên 100."
+            }
+            return "Chuyến đi hiện tại chưa ghi nhận quãng đường từ OBD2 ạ."
+        }
+
+        // 5. Chân ga / tải máy / khí nạp / nhiệt độ ngoài xe
+        if (containsAny(norm, "chan ga", "buom ga", "tai may", "tai dong co", "khi nap", "nhiet do khi nap")) {
+            val parts = mutableListOf<String>()
+            telemetry?.throttlePct?.let { parts.add("bướm ga ${String.format(Locale.US, "%.0f", it)}%") }
+            telemetry?.engineLoadPct?.let { parts.add("tải động cơ ${String.format(Locale.US, "%.0f", it)}%") }
+            telemetry?.intakeTempC?.let { parts.add("khí nạp ${it} độ C") }
+            telemetry?.rpm?.let { parts.add("vòng tua $it") }
+            return if (parts.isNotEmpty()) {
+                "Thông số hiện tại: ${parts.joinToString(", ")} $driver nhé."
+            } else {
+                "Hiện chưa đọc được thông số tải máy và khí nạp từ OBD2 ạ."
+            }
+        }
+
+        // 6. Kiểm tra đèn Check Engine / mã lỗi
+        if (containsAny(norm, "check engine", "ma loi", "co loi khong", "den vang", "bao loi", "xe bi loi gi")) {
+            val recent = getRecentHealthSummaryForLlm()
+            return if (!recent.isNullOrBlank()) {
+                "Gần đây xe có ghi nhận cảnh báo: $recent. $driver mở mục Quét lỗi để xem chi tiết nhé."
+            } else if (telemetry?.coolantTempC != null || telemetry?.rpm != null) {
+                "Hiện chưa ghi nhận mã lỗi Check Engine nào mới trong chuyến này. Nếu đèn vàng đang sáng trên taplo thì $driver bấm mục Quét lỗi OBD2 để đọc mã chính xác nhé."
+            } else {
+                "Chưa kết nối OBD2 nên em chưa kiểm tra được mã lỗi xe ạ."
+            }
+        }
+
+        // 7. Trạng thái kết nối OBD2 thực tế
+        if (containsAny(norm, "obd co chay", "ket noi obd", "doc duoc obd")) {
+            val hasData = telemetry != null && (telemetry.voltageV != null || telemetry.coolantTempC != null || telemetry.rpm != null)
+            return if (hasData) {
+                val ect = telemetry?.coolantTempC?.let { "nước mát $it độ C" } ?: "chưa có nhiệt độ nước"
+                val volt = telemetry?.voltageV?.let { "điện áp ${String.format(Locale.US, "%.1f", it)} vôn" } ?: "chưa có điện áp"
+                "OBD2 đang kết nối tốt $driver nhé: $ect, $volt."
+            } else {
+                "Hiện OBD2 chưa trả dữ liệu về, $driver kiểm tra lại cục Bluetooth/WiFi OBD2 nhé."
+            }
+        }
+
+        // 8. Thông số chuẩn VinFast Fadil Plus 2019 (chính xác 100%, không bịa)
+        if (containsAny(norm, "dung tich binh", "binh xang fadil", "binh xang may lit")) {
+            return "Bình xăng VinFast Fadil dung tích chuẩn là 32 lít, khuyến cáo đổ xăng RON 95 nhé."
+        }
+        if (containsAny(norm, "may lit dau", "may lit nhot", "loai nhot fadil", "thay dau fadil")) {
+            return "Động cơ 1.4L trên VinFast Fadil thay dầu máy khoảng 3,5 lít (cả lọc dầu), dùng chuẩn nhớt 5W-30 đạt API SN/SP hoặc Dexos1 Gen 2/3, định kỳ mỗi 5.000 đến 7.500 cây ạ."
+        }
+        if (containsAny(norm, "dau so fadil", "dau cvt fadil", "thay dau hop so")) {
+            return "Hộp số CVT của VinFast Fadil dùng dầu hộp số chuyên dụng CVT (chuẩn GM DEX-CVT / tương đương), thường thay tuần hoàn hoặc xả đáy mỗi 40.000 đến 60.000 cây nhé."
+        }
+        if (containsAny(norm, "co lop fadil", "ap suat lop chuan", "bom lop bao nhieu")) {
+            return "VinFast Fadil Plus dùng cỡ lốp 185/55R15; áp suất chuẩn khoảng 2,2 đến 2,3 bar (32 đến 33 PSI) cho cả 4 bánh khi đi ít người, chở đủ tải có thể bơm sau lên 2,4 bar."
+        }
+        if (containsAny(norm, "nuoc lam mat fadil", "loai nuoc mat fadil")) {
+            return "VinFast Fadil dùng nước làm mát màu cam gốc OAT (chuẩn GM Dex-Cool), tuyệt đối không pha lẫn nước xanh lá/xanh dương để tránh đóng cặn két nước nhé."
+        }
+        if (containsAny(norm, "dong co fadil", "thong so fadil", "xe fadil may cham")) {
+            return "VinFast Fadil 2019 dùng động cơ xăng 1.4L (4 xi-lanh, công suất 98 mã lực, mô-men xoắn 128 Nm), hộp số vô cấp CVT, dẫn động cầu trước ạ."
+        }
+
+        return null
+    }
+
     private fun tryReplyCore(
         context: Context,
         rawText: String,
@@ -571,6 +722,12 @@ object OfflineVietnameseBrain {
         if (raw.isBlank()) return null
         val norm = normalizeAsrPhoneticTypos(foldVi(raw))
         detectAndTrackEntity(norm)
+        val _driverName = speakerOverride?.trim()?.takeIf { it.isNotBlank() } ?: PrefsManager(context).resolveActiveOwnerName(context)
+        tryAnswerExtendedLiveCarFacts(raw, norm, telemetry, tripStats, _driverName)?.let { factReply ->
+            rememberTurn(raw, norm, "live_car_facts", factReply, _driverName, context)
+            recordTurn("car_info")
+            return factReply
+        }
 
         // 0. CHỈ chuyển sang tầng AI online khi thực sự cần tra mạng / dữ liệu trực tuyến hoặc sáng tác dài
         if (needsOnlineLookup(norm)) {

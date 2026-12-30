@@ -2922,6 +2922,10 @@ object LocalVoiceCommandRouter {
         if (!executedAnyAction && cleanText.isNotBlank()) {
             if (inferAndExecuteFromAiReply(context, cleanText)) {
                 executedExternalApp = true
+                executedAnyAction = true
+            } else if (isFakeActionClaimWithoutExecution(cleanText)) {
+                // Chặn dứt điểm AI "nói làm ảo" (báo đã mở/bật/tắt/gọi/giảm/tăng/dừng nhưng thực tế không có thao tác nào chạy!)
+                return "Em chưa thực hiện được thao tác đó trên đầu xe — bạn nói rõ lại lệnh hoặc bấm trực tiếp giúp em nhé." to false
             }
         }
         return cleanText to executedExternalApp
@@ -2931,6 +2935,35 @@ object LocalVoiceCommandRouter {
      * Suy luận & thực thi dự phòng trực tiếp từ câu trả lời xác nhận của AI khi AI hiểu đúng ý chủ xe
      * nhưng quên gắn thẻ [CMD:...] ở cuối câu (khắc phục dứt điểm tình trạng "nói mà không làm").
      */
+    /**
+     * Phát hiện câu trả lời của AI khẳng định đã thực hiện hành động điều khiển xe/app/nhạc
+     * trong khi thực tế không có bất kỳ lệnh nào được thực thi.
+     */
+    private fun isFakeActionClaimWithoutExecution(aiReply: String): Boolean {
+        val low = aiReply.lowercase(Locale("vi", "VN")).trim()
+        if (low.length < 8 || low.endsWith("?")) return false
+        val honestRefusals = listOf(
+            "không thể", "chưa thể", "không hỗ trợ", "chưa hỗ trợ", "không tìm thấy",
+            "chưa tìm thấy", "không mở được", "chưa mở được", "chưa kết nối", "không có quyền",
+            "chưa có quyền", "chưa cài", "xin lỗi", "bạn thử tự", "anh thử tự", "cần kiểm tra"
+        )
+        if (honestRefusals.any { low.contains(it) }) return false
+        val fakeClaims = listOf(
+            "em đã mở ", "mình đã mở ", "đã mở ",
+            "em đã bật ", "mình đã bật ", "đã bật ",
+            "em đã tắt ", "mình đã tắt ", "đã tắt ",
+            "em đã dừng ", "mình đã dừng ", "đã dừng ",
+            "em đã chuyển ", "mình đã chuyển ", "đã chuyển bài",
+            "em đã tăng ", "em đã giảm ", "đã chỉnh âm lượng",
+            "em đã gọi ", "mình đã gọi ", "đã gọi cho ",
+            "em đã gửi ", "mình đã gửi ", "đã nhắn cho ",
+            "em mở ngay", "mở ngay cho", "em bật ngay", "em tắt ngay",
+            "dạ em mở ", "dạ em bật ", "dạ em tắt ", "dạ em gọi ", "dạ em gửi ",
+            "ok em mở ", "ok em bật ", "ok em tắt ", "vâng em mở ", "vâng em bật ", "vâng em tắt "
+        )
+        return fakeClaims.any { low.contains(it) }
+    }
+
     private fun inferAndExecuteFromAiReply(context: Context, aiReply: String): Boolean {
         val trimmed = aiReply.trim()
         if (trimmed.length < 4 || trimmed.endsWith("?")) return false
