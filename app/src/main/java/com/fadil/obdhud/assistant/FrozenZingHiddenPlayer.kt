@@ -636,11 +636,7 @@ object FrozenZingHiddenPlayer {
                         .build()
                 )
                 if (!stream.isHls && stream.contentLength > 0L) {
-                    val musicDir = File(ctx.cacheDir, "frozen_music").apply { mkdirs() }
-                    runCatching { musicDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() } }
-                    val ext = if (stream.tag.contains("128")) "mp3" else "m4a"
-                    val progFile = File(musicDir, "frozen_${gen}_${System.currentTimeMillis()}.$ext")
-                    mp.setDataSource(ProgressiveCacheMediaDataSource(progFile, stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength, stream.tag, onLog))
+                    mp.setDataSource(FrozenRangeDataSource(stream.url, stream.userAgent, stream.referer, stream.origin, stream.contentLength))
                 } else {
                     val headers = HashMap<String, String>().apply {
                         put("User-Agent", stream.userAgent)
