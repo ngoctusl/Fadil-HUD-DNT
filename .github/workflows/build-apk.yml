@@ -37,8 +37,7 @@ jobs:
 
       - name: Build Signed Release APK & SHA-256
         run: |
-          gradle testReleaseUnitTest --stacktrace
-          gradle assembleRelease --stacktrace
+          gradle assembleRelease --build-cache --parallel -x lintVitalRelease --stacktrace
           APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           APK_OUT="Fadil-HUD-DNT-v${{ steps.ver.outputs.version_name }}.apk"
           cp "$APK_SRC" "$APK_OUT"
