@@ -89,13 +89,49 @@ class HeadlessVoiceAssistant(
         }
     }
 
+    fun isListeningNow(): Boolean = isListening
+
     /**
-     * Dành riêng cho nút mic vô lăng (PTT): bấm lại lúc đang nghe sẽ nghe lại từ đầu,
-     * tuyệt đối KHÔNG tắt mic.
+     * Chốt & xử lý ngay câu đang nghe (dùng khi thả tay sau khi ấn giữ nút mic vô lăng,
+     * hoặc khi bấm nút mic lần 2 lúc đã có chữ).
+     */
+    fun commitCurrentListenNow() {
+        mainHandler.post {
+            if (!isListening || hasCommittedTurn) return@post
+            val text = lastPartialText.trim()
+            if (text.length >= 2) {
+                clearPartialCommitTimer()
+                clearListenWatchdog()
+                hasCommittedTurn = true
+                isListening = false
+                runCatching { speechRecognizer?.stopListening() }
+                onPauseAmbientMic(false)
+                onActiveListeningChanged(false)
+                onMicLevelChanged(0f)
+                onManualMicStateChanged(null)
+                onVoiceUiUpdate("⚡ Đang xử lý...", "“$text”", false, 3_800L)
+                handleSpokenText(text)
+            } else {
+                // Chưa kịp có partial text -> báo SpeechRecognizer dừng thu ngay để trả kết quả sớm
+                runCatching { speechRecognizer?.stopListening() }
+                onVoiceUiUpdate("⚡ Đang xử lý...", "Đang chốt câu vừa nói...", false, 3_000L)
+            }
+        }
+    }
+
+    /**
+     * Dành riêng cho nút mic vô lăng (PTT):
+     * - Nếu đang nghe và ĐÃ có câu nói -> bấm lại sẽ CHỐT & XỬ LÝ NGAY thay vì hủy!
+     * - Nếu đang nghe nhưng chưa nói chữ nào -> nghe lại từ đầu.
+     * - Nếu chưa nghe -> bắt đầu nghe.
      */
     fun restartListen() {
         mainHandler.post {
             if (isListening) {
+                if (!hasCommittedTurn && lastPartialText.trim().length >= 2) {
+                    commitCurrentListenNow()
+                    return@post
+                }
                 stopListening(showCancelUi = false)
                 mainHandler.postDelayed({
                     currentSpeakerName = null
@@ -224,8 +260,9 @@ class HeadlessVoiceAssistant(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            val endMs = prefs.labEndOfSpeechMs.coerceIn(500, 1800).toLong()
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, (endMs + 300L).coerceIn(800L, 1800L))
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, endMs.coerceIn(600L, 1500L))
             if (!isOnline()) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -364,9 +401,12 @@ class HeadlessVoiceAssistant(
                     ?.trim()
                     .orEmpty()
                 if (partial.isNotBlank()) {
+                    val changed = !partial.equals(lastPartialText, ignoreCase = true)
                     lastPartialText = partial
                     onVoiceUiUpdate("🎤 Đang nghe...", "“$partial”", true, 15_000L)
-                    scheduleFastPartialCommit(partial)
+                    if (changed || partialCommitRunnable == null) {
+                        scheduleFastPartialCommit(partial)
+                    }
                 }
             }
 
@@ -392,7 +432,8 @@ class HeadlessVoiceAssistant(
             }
         }
         partialCommitRunnable = r
-        mainHandler.postDelayed(r, PARTIAL_FAST_COMMIT_MS)
+        val commitDelayMs = (prefs.labEndOfSpeechMs.coerceIn(450, 1600) + 250).toLong()
+        mainHandler.postDelayed(r, commitDelayMs)
     }
 
     private fun clearPartialCommitTimer() {
