@@ -71,8 +71,6 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     private var lastSwcPttTriggerMs = 0L
-    private var voiceKeyDownMs = 0L
-    private var activeVoiceKeyCode = 0
     private var lastKikiInterceptMs = 0L
     private var lastVietmapRaiseMs = 0L
     private var lastForegroundWasVietmap = false
@@ -106,9 +104,7 @@ class OxproAccessibilityService : AccessibilityService() {
                 (customKey > 0 && code == customKey)
             if (isVoiceKey) {
                 val now = System.currentTimeMillis()
-                voiceKeyDownMs = now
-                activeVoiceKeyCode = code
-                if (now - lastSwcPttTriggerMs >= 500L) {
+                if (now - lastSwcPttTriggerMs >= 800L) {
                     lastSwcPttTriggerMs = now
                     runCatching {
                         val intent = Intent(this, ObdForegroundService::class.java)
@@ -118,18 +114,6 @@ class OxproAccessibilityService : AccessibilityService() {
                 }
                 return true
             }
-        } else if (event != null && event.action == KeyEvent.ACTION_UP && activeVoiceKeyCode != 0 && event.keyCode == activeVoiceKeyCode) {
-            val heldMs = System.currentTimeMillis() - voiceKeyDownMs
-            voiceKeyDownMs = 0L
-            activeVoiceKeyCode = 0
-            if (heldMs >= 450L) {
-                runCatching {
-                    val intent = Intent(this, ObdForegroundService::class.java)
-                        .setAction(ObdForegroundService.ACTION_PUSH_TO_TALK_COMMIT)
-                    startService(intent)
-                }
-            }
-            return true
         }
         return super.onKeyEvent(event)
     }
