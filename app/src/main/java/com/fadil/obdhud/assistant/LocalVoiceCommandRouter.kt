@@ -756,8 +756,13 @@ object LocalVoiceCommandRouter {
                         if (places.isNotEmpty()) {
                             val spokenList = places.mapIndexed { idx, p ->
                                 val distTxt = p.distanceKm?.let {
-                                    val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
-                                    " cách $kmStr cây"
+                                    if (it < 1.0) {
+                                        val meters = ((it * 1000.0).toInt() / 50 * 50).coerceAtLeast(50)
+                                        " cách $meters mét"
+                                    } else {
+                                        val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
+                                        " cách $kmStr cây"
+                                    }
                                 } ?: ""
                                 val hoursTxt = if (p.openingHours.isNotBlank()) ", mở cửa ${p.openingHours}" else ""
                                 "Số ${idx + 1}: ${p.name}$distTxt$hoursTxt"
@@ -964,11 +969,17 @@ object LocalVoiceCommandRouter {
                                 found != null -> {
                                     val addrTxt = if (found.shortAddress.isNotBlank()) " tại ${found.shortAddress}" else ""
                                     val distTxt = found.distanceKm?.let {
-                                        val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
-                                        ", cách đây khoảng $kmStr ki-lô-mét"
+                                        if (it < 1.0) {
+                                            val meters = ((it * 1000.0).toInt() / 50 * 50).coerceAtLeast(50)
+                                            ", cách đây khoảng $meters mét"
+                                        } else {
+                                            val kmStr = String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")
+                                            ", cách đây khoảng $kmStr ki-lô-mét"
+                                        }
                                     } ?: ""
                                     "Google tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!"
                                 }
+                                isNearbySearch -> "Trong bán kính 30 cây chưa thấy $dest khớp sẵn, em mở $openedApp quanh vị trí xe để anh chọn nhé!"
                                 else -> "Dạ em mở $openedApp dẫn đường đến $dest ngay ạ!"
                             }
                             onAsyncStatus?.invoke("🗺️ Google → ${openedApp ?: "Dẫn đường"}", msg, true)

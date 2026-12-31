@@ -308,9 +308,14 @@ object OnlineQuickLookupEngine {
         }.getOrNull()
     }
 
+    private val NEARBY_RADII_KM = listOf(1.0, 5.0, 15.0, 30.0)
+    private const val MAX_NEARBY_RADIUS_KM = 30.0
+
     /**
      * Tìm địa điểm & địa chỉ chuẩn qua Google trước (Google Maps Web + Android Google Geocoder),
      * chỉ dùng OpenStreetMap Nominatim làm dự phòng khi Google không trả kết quả.
+     * Với yêu cầu "gần đây" (preferNearby = true): quét mở rộng dần theo 4 nấc 1 km → 5 km → 15 km → 30 km
+     * và khóa cứng trần 30 km để không bao giờ chỉ quán ở tỉnh khác.
      */
     fun findNearestPlace(context: Context, rawQuery: String, preferNearby: Boolean): PlaceResult? {
         if (!isOnline(context)) return null
@@ -319,49 +324,73 @@ object OnlineQuickLookupEngine {
 
         val coords = getBestAvailableCoords(context)
 
-        // Lớp 1: Google Maps Search (lấy tên địa điểm, địa chỉ chuẩn & tọa độ chính xác từ Google)
-        findPlaceViaGoogleMapsWeb(context, cleaned, coords, preferNearby)?.let { return it }
+        if (preferNearby && coords != null) {
+            for (radiusKm in NEARBY_RADII_KM) {
+                val zoom = when {
+                    radiusKm <= 1.5 -> 16
+                    radiusKm <= 6.0 -> 14
+                    radiusKm <= 16.0 -> 12
+                    else -> 11
+                }
+                // Lớp 1: Google Maps Web trong bán kính hiện tại
+                findPlaceViaGoogleMapsWeb(context, cleaned, coords, preferNearby = true, zoom = zoom, maxRadiusKm = radiusKm)
+                    ?.takeIf { it.distanceKm == null || it.distanceKm <= radiusKm }
+                    ?.let { return it }
 
-        // Lớp 2: Android Geocoder (dùng backend Google Geocoding của Google Play Services)
-        findPlaceViaAndroidGoogleGeocoder(context, cleaned, coords, preferNearby)?.let { return it }
+                // Lớp 2: Android Google Geocoder giới hạn đúng bán kính hiện tại
+                findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = radiusKm, allowNationwide = false)
+                    .firstOrNull { it.distanceKm == null || it.distanceKm <= radiusKm }
+                    ?.let { return it }
 
-        // Lớp 3: Dự phòng OpenStreetMap Nominatim
+                // Lớp 3: Dự phòng OSM Nominatim giới hạn đúng bán kính hiện tại
+                queryNominatimBounded(cleaned, coords, radiusKm, limit = 5)
+                    .firstOrNull { it.distanceKm == null || it.distanceKm <= radiusKm }
+                    ?.let { return it.copy(source = "OSM") }
+            }
+            // Đã quét tới 30 km mà không có -> KHÔNG mở rộng toàn quốc để tránh chỉ quán xa
+            return null
+        }
+
+        // Địa điểm có tên cụ thể (không giới hạn 30 km): Google Maps Web -> Android Google Geocoder -> Nominatim
+        findPlaceViaGoogleMapsWeb(context, cleaned, coords, preferNearby = false, zoom = 13, maxRadiusKm = null)?.let { return it }
+        findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = null, allowNationwide = true).firstOrNull()?.let { return it }
+
         val encodedQ = Uri.encode(cleaned)
-        val urlStr = if (coords != null && preferNearby) {
-            val (lat, lon) = coords
-            val delta = 0.12 // ~13 km bán kính quanh xe
-            val left = lon - delta
-            val right = lon + delta
-            val top = lat + delta
-            val bottom = lat - delta
-            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi&viewbox=$left,$top,$right,$bottom&bounded=1"
-        } else {
-            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi"
-        }
-
-        val body = httpGetText(urlStr, timeoutMs = 3_500)
-            ?: if (coords != null && preferNearby) {
-                httpGetText("https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi", timeoutMs = 3_500)
-            } else null
-
-        if (body.isNullOrBlank()) return null
+        val body = httpGetText(
+            "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi",
+            timeoutMs = 3_500
+        ) ?: return null
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return null
-        if (arr.length() == 0 && coords != null && preferNearby) {
-            val wideBody = httpGetText(
-                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi",
-                timeoutMs = 3_500
-            ) ?: return null
-            val wideArr = runCatching { JSONArray(wideBody) }.getOrNull() ?: return null
-            return pickBestPlace(wideArr, coords)?.copy(source = "OSM")
-        }
         return pickBestPlace(arr, coords)?.copy(source = "OSM")
+    }
+
+    private fun queryNominatimBounded(
+        cleanedQuery: String,
+        coords: Pair<Double, Double>,
+        radiusKm: Double,
+        limit: Int
+    ): List<PlaceResult> {
+        val encodedQ = Uri.encode(cleanedQuery)
+        val (lat, lon) = coords
+        val delta = (radiusKm / 111.0).coerceIn(0.009, 0.30)
+        val left = lon - delta
+        val right = lon + delta
+        val top = lat + delta
+        val bottom = lat - delta
+        val urlStr = "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=$limit&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi&viewbox=$left,$top,$right,$bottom&bounded=1"
+        val body = httpGetText(urlStr, timeoutMs = 2_600) ?: return emptyList()
+        val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
+        return parsePlaceCandidates(arr, coords)
+            .filter { it.distanceKm == null || it.distanceKm <= radiusKm }
     }
 
     private fun findPlaceViaGoogleMapsWeb(
         context: Context,
         cleanedQuery: String,
         coords: Pair<Double, Double>?,
-        preferNearby: Boolean
+        preferNearby: Boolean,
+        zoom: Int = 13,
+        maxRadiusKm: Double? = null
     ): PlaceResult? {
         return runCatching {
             val searchQuery = if (preferNearby && !cleanedQuery.lowercase(Locale.ROOT).contains("gần")) {
@@ -373,7 +402,7 @@ object OnlineQuickLookupEngine {
             val urlStr = if (coords != null) {
                 val latStr = String.format(Locale.US, "%.6f", coords.first)
                 val lonStr = String.format(Locale.US, "%.6f", coords.second)
-                "https://www.google.com/maps/search/$encoded/@$latStr,$lonStr,13z?hl=vi&gl=vn"
+                "https://www.google.com/maps/search/$encoded/@$latStr,$lonStr,${zoom}z?hl=vi&gl=vn"
             } else {
                 "https://www.google.com/maps/search/$encoded?hl=vi&gl=vn"
             }
@@ -386,7 +415,7 @@ object OnlineQuickLookupEngine {
                 .header("Accept-Language", "vi-VN,vi;q=0.9,en-US;q=0.5")
                 .get()
                 .build()
-            val client = SharedHttpClient.withTimeouts(3_500L, 3_500L)
+            val client = SharedHttpClient.withTimeouts(2_800L, 2_800L)
             val (finalUrl, html) = client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val bodyStr = resp.body?.string().orEmpty()
@@ -394,12 +423,14 @@ object OnlineQuickLookupEngine {
             }
             if (html.isBlank()) return@runCatching null
 
-            // Trích xuất tọa độ (ưu tiên marker/place lat,lon thực tế khác vị trí tâm tìm kiếm ban đầu)
             fun isValidCoord(la: Double, lo: Double): Boolean {
                 if (la !in -85.0..85.0 || lo !in -180.0..180.0) return false
                 if (la == 0.0 && lo == 0.0) return false
                 if (coords != null && kotlin.math.abs(la - coords.first) < 0.0002 && kotlin.math.abs(lo - coords.second) < 0.0002) {
                     return false
+                }
+                if (coords != null && maxRadiusKm != null) {
+                    if (haversineKm(coords.first, coords.second, la, lo) > maxRadiusKm) return false
                 }
                 return true
             }
@@ -413,7 +444,6 @@ object OnlineQuickLookupEngine {
                 Regex("""center=(-?\d{1,2}\.\d{4,})(?:%2C|,)(-?\d{1,3}\.\d{4,})"""),
                 Regex("""/@(-?\d{1,2}\.\d{4,}),(-?\d{1,3}\.\d{4,}),""")
             )
-            // Kiểm tra URL sau redirect trước (!3d...!4d...)
             for (rx in patterns) {
                 val m = rx.find(finalUrl)
                 if (m != null) {
@@ -426,8 +456,7 @@ object OnlineQuickLookupEngine {
             }
             if (foundLat == null) {
                 for (rx in patterns) {
-                    val matches = rx.findAll(html)
-                    for (m in matches) {
+                    for (m in rx.findAll(html)) {
                         val la = m.groupValues[1].toDoubleOrNull()
                         val lo = m.groupValues[2].toDoubleOrNull()
                         if (la != null && lo != null && isValidCoord(la, lo)) {
@@ -439,7 +468,6 @@ object OnlineQuickLookupEngine {
             }
             if (foundLat == null || foundLon == null) return@runCatching null
 
-            // Trích xuất tên địa điểm & địa chỉ từ meta tags Google Maps
             fun extractMeta(prop: String): String {
                 val rx1 = Regex("""<meta[^>]+(?:property|itemprop|name)=["']$prop["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                 val rx2 = Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|itemprop|name)=["']$prop["']""", RegexOption.IGNORE_CASE)
@@ -473,6 +501,7 @@ object OnlineQuickLookupEngine {
             }
 
             val distKm = coords?.let { haversineKm(it.first, it.second, foundLat, foundLon) }
+            if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) return@runCatching null
             PlaceResult(
                 name = placeName,
                 shortAddress = shortAddr,
@@ -485,22 +514,23 @@ object OnlineQuickLookupEngine {
     }
 
     @Suppress("DEPRECATION")
-    private fun findPlaceViaAndroidGoogleGeocoder(
+    private fun findPlacesViaAndroidGoogleGeocoder(
         context: Context,
         cleanedQuery: String,
         coords: Pair<Double, Double>?,
-        preferNearby: Boolean
-    ): PlaceResult? {
+        radiusKm: Double?,
+        allowNationwide: Boolean
+    ): List<PlaceResult> {
         return runCatching {
-            if (!android.location.Geocoder.isPresent()) return@runCatching null
+            if (!android.location.Geocoder.isPresent()) return@runCatching emptyList()
             val geocoder = android.location.Geocoder(context, Locale("vi", "VN"))
             var list: List<android.location.Address>? = null
-            if (coords != null && preferNearby) {
-                val delta = 0.22 // ~24km bán kính
+            if (coords != null && radiusKm != null) {
+                val delta = (radiusKm / 111.0).coerceIn(0.009, 0.30)
                 list = runCatching {
                     geocoder.getFromLocationName(
                         cleanedQuery,
-                        5,
+                        6,
                         (coords.first - delta).coerceAtLeast(-89.0),
                         (coords.second - delta).coerceAtLeast(-179.0),
                         (coords.first + delta).coerceAtMost(89.0),
@@ -508,7 +538,7 @@ object OnlineQuickLookupEngine {
                     )
                 }.getOrNull()
             }
-            if (list.isNullOrEmpty()) {
+            if (list.isNullOrEmpty() && allowNationwide) {
                 val queryVn = if (cleanedQuery.lowercase(Locale.ROOT).contains("việt nam") || cleanedQuery.lowercase(Locale.ROOT).contains("vietnam")) {
                     cleanedQuery
                 } else {
@@ -516,12 +546,15 @@ object OnlineQuickLookupEngine {
                 }
                 list = runCatching { geocoder.getFromLocationName(queryVn, 5) }.getOrNull()
             }
-            if (list.isNullOrEmpty()) return@runCatching null
+            if (list.isNullOrEmpty()) return@runCatching emptyList()
 
+            val seen = HashSet<String>()
             val candidates = list.mapNotNull { addr ->
                 if (!addr.hasLatitude() || !addr.hasLongitude()) return@mapNotNull null
                 val la = addr.latitude
                 val lo = addr.longitude
+                val distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                if (radiusKm != null && distKm != null && distKm > radiusKm) return@mapNotNull null
                 val fullLine = addr.getAddressLine(0)?.trim().orEmpty()
                 val parts = listOfNotNull(
                     addr.thoroughfare,
@@ -535,7 +568,8 @@ object OnlineQuickLookupEngine {
                     feat.isNotBlank() && feat.length >= 3 && !feat.all { it.isDigit() || it == '-' || it == '/' } -> feat
                     else -> cleanedQuery
                 }
-                val distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                val key = "${placeName.lowercase(Locale.ROOT)}_${shortAddr.lowercase(Locale.ROOT)}"
+                if (!seen.add(key)) return@mapNotNull null
                 PlaceResult(
                     name = placeName,
                     shortAddress = shortAddr,
@@ -545,48 +579,52 @@ object OnlineQuickLookupEngine {
                     source = "Google"
                 )
             }
-            if (candidates.isEmpty()) return@runCatching null
-            if (coords != null && preferNearby) {
-                candidates.minByOrNull { it.distanceKm ?: Double.MAX_VALUE }
-            } else {
-                candidates.firstOrNull()
-            }
-        }.getOrNull()
+            if (coords != null) candidates.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else candidates
+        }.getOrDefault(emptyList())
     }
 
     /**
-     * Tìm danh sách 3-5 quán ăn / nhà hàng / cà phê / địa điểm gần xe nhất kèm địa chỉ, khoảng cách,
-     * giờ mở cửa & số điện thoại (nếu có trong extratags OSM) và lưu cache 5 phút để chủ xe chọn bằng giọng nói.
+     * Tìm danh sách 3-5 quán ăn / nhà hàng / cà phê / địa điểm gần xe nhất theo 4 nấc 1 km → 5 km → 15 km → 30 km
+     * (ưu tiên Google trước, OSM bổ sung, khóa cứng trần 30 km) và lưu cache 5 phút để chủ xe chọn bằng giọng nói.
      */
     fun findNearbyPlaces(context: Context, rawQuery: String, limit: Int = 4): List<PlaceResult> {
         if (!isOnline(context)) return emptyList()
         val cleaned = normalizePlaceQuery(rawQuery)
         if (cleaned.isBlank()) return emptyList()
-        val coords = getBestAvailableCoords(context)
-        val encodedQ = Uri.encode(cleaned)
-        val maxFetch = (limit * 3).coerceIn(6, 12)
+        val coords = getBestAvailableCoords(context) ?: return emptyList()
+        val targetLimit = limit.coerceIn(1, 6)
+        val merged = mutableListOf<PlaceResult>()
+        val seenKeys = HashSet<String>()
 
-        fun queryBox(delta: Double): List<PlaceResult> {
-            val urlStr = if (coords != null && delta > 0.0) {
-                val (lat, lon) = coords
-                val left = lon - delta
-                val right = lon + delta
-                val top = lat + delta
-                val bottom = lat - delta
-                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=$maxFetch&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi&viewbox=$left,$top,$right,$bottom&bounded=1"
-            } else {
-                "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=$maxFetch&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi"
+        fun addCandidates(items: List<PlaceResult>) {
+            for (item in items) {
+                if (item.distanceKm != null && item.distanceKm > MAX_NEARBY_RADIUS_KM) continue
+                val key = item.name.lowercase(Locale.ROOT).trim()
+                if (seenKeys.add(key)) {
+                    merged.add(item)
+                }
             }
-            val body = httpGetText(urlStr, timeoutMs = 3_800) ?: return emptyList()
-            val arr = runCatching { JSONArray(body) }.getOrNull() ?: return emptyList()
-            return parsePlaceCandidates(arr, coords)
         }
 
-        var list = if (coords != null) queryBox(0.11) else queryBox(0.0)
-        if (list.isEmpty() && coords != null) {
-            list = queryBox(0.25) // ~28km cho quốc lộ / vùng núi
+        for (radiusKm in NEARBY_RADII_KM) {
+            val zoom = when {
+                radiusKm <= 1.5 -> 16
+                radiusKm <= 6.0 -> 14
+                radiusKm <= 16.0 -> 12
+                else -> 11
+            }
+            findPlaceViaGoogleMapsWeb(context, cleaned, coords, preferNearby = true, zoom = zoom, maxRadiusKm = radiusKm)
+                ?.let { addCandidates(listOf(it)) }
+            addCandidates(findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = radiusKm, allowNationwide = false))
+            if (merged.size < targetLimit) {
+                addCandidates(queryNominatimBounded(cleaned, coords, radiusKm, limit = targetLimit * 2).map { it.copy(source = "OSM") })
+            }
+            if (merged.size >= targetLimit) break
         }
-        val finalTop = list.take(limit.coerceIn(1, 6))
+
+        val finalTop = merged
+            .sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+            .take(targetLimit)
         if (finalTop.isNotEmpty()) {
             lastSuggestedPlaces = finalTop
             lastSuggestedAtMs = System.currentTimeMillis()
