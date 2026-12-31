@@ -855,6 +855,68 @@ class OxproAccessibilityService : AccessibilityService() {
     fun performQuickSettingsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
     fun performSplitScreenAction(): Boolean = performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
 
+    /**
+     * Tự động dán địa chỉ/tọa độ vào ô tìm kiếm của Vietmap Live khi mở app dẫn đường
+     * (dự phòng khi phiên bản Vietmap Live không hỗ trợ mở thẳng geo:/ACTION_SEND intent).
+     */
+    fun autoSearchInVietmapLive(queryText: String) {
+        val target = queryText.trim()
+        if (target.isBlank()) return
+        val attempts = longArrayOf(1_400L, 2_600L, 4_000L)
+        var done = false
+        for (delayMs in attempts) {
+            mainHandler.postDelayed({
+                if (done) return@postDelayed
+                runCatching {
+                    val roots = getAllWindowRoots()
+                    val vmRoot = roots.firstOrNull {
+                        it.packageName?.toString()?.contains("vietmap", ignoreCase = true) == true
+                    } ?: return@runCatching
+
+                    // 1. Tìm ô EditText đang hiển thị -> điền trực tiếp
+                    fun findNode(node: AccessibilityNodeInfo?, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+                        if (node == null) return null
+                        if (predicate(node)) return node
+                        for (i in 0 until node.childCount) {
+                            val hit = findNode(node.getChild(i), predicate)
+                            if (hit != null) return hit
+                        }
+                        return null
+                    }
+
+                    val editBox = findNode(vmRoot) { n ->
+                        n.isVisibleToUser && (
+                            n.isEditable ||
+                                n.className?.toString()?.contains("EditText", ignoreCase = true) == true
+                            )
+                    }
+                    if (editBox != null) {
+                        editBox.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                        val args = android.os.Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, target)
+                        }
+                        if (editBox.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                            done = true
+                            return@runCatching
+                        }
+                    }
+
+                    // 2. Nếu chưa mở ô nhập -> bấm vào thanh tìm kiếm ("Tìm kiếm" / "Đi đâu" / "Nhập địa chỉ")
+                    val searchTrigger = findNode(vmRoot) { n ->
+                        if (!n.isVisibleToUser) return@findNode false
+                        val t = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
+                        val id = n.viewIdResourceName?.lowercase().orEmpty()
+                        t.contains("tìm kiếm") || t.contains("đi đâu") || t.contains("nhập địa chỉ") ||
+                            t.contains("tìm địa") || id.contains("search")
+                    }
+                    if (searchTrigger != null) {
+                        clickNodeOrTapBounds(searchTrigger)
+                    }
+                }
+            }, delayMs)
+        }
+    }
+
     fun performScreenshotAction(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)

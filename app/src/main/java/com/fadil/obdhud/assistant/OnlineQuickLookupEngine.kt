@@ -325,6 +325,10 @@ object OnlineQuickLookupEngine {
         val coords = getBestAvailableCoords(context)
 
         if (preferNearby && coords != null) {
+            val localArea = cachedAreaName?.takeIf { it.isNotBlank() }
+                ?: runCatching { reverseGeocodeVietnamese(context, coords.first, coords.second) }.getOrNull().orEmpty()
+            val areaQuery = if (localArea.isNotBlank()) "$cleaned, $localArea" else cleaned
+
             for (radiusKm in NEARBY_RADII_KM) {
                 val zoom = when {
                     radiusKm <= 1.5 -> 16
@@ -337,12 +341,17 @@ object OnlineQuickLookupEngine {
                     ?.takeIf { it.distanceKm == null || it.distanceKm <= radiusKm }
                     ?.let { return it }
 
-                // Lớp 2: Android Google Geocoder giới hạn đúng bán kính hiện tại
-                findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = radiusKm, allowNationwide = false)
+                // Lớp 2: Android Google Geocoder kèm tên xã/huyện hiện tại trong đúng bán kính
+                findPlacesViaAndroidGoogleGeocoder(context, areaQuery, coords, radiusKm = radiusKm, allowNationwide = false)
                     .firstOrNull { it.distanceKm == null || it.distanceKm <= radiusKm }
                     ?.let { return it }
 
-                // Lớp 3: Dự phòng OSM Nominatim giới hạn đúng bán kính hiện tại
+                // Lớp 3: Overpass API quét đúng thẻ danh mục (nhà hàng/quán ăn/cây xăng/cà phê/gara...) tính khoảng cách chính xác từng mét
+                queryOverpassNearby(cleaned, coords, radiusKm, limit = 8)
+                    .firstOrNull { it.distanceKm == null || it.distanceKm <= radiusKm }
+                    ?.let { return it }
+
+                // Lớp 4: Dự phòng OSM Nominatim giới hạn đúng bán kính hiện tại
                 queryNominatimBounded(cleaned, coords, radiusKm, limit = 5)
                     .firstOrNull { it.distanceKm == null || it.distanceKm <= radiusKm }
                     ?.let { return it.copy(source = "OSM") }
@@ -362,6 +371,72 @@ object OnlineQuickLookupEngine {
         ) ?: return null
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return null
         return pickBestPlace(arr, coords)?.copy(source = "OSM")
+    }
+
+    /**
+     * Quét địa điểm theo thẻ danh mục thực tế (Overpass API) trong đúng bán kính (1km -> 5km -> 15km -> 30km)
+     * và sắp xếp chuẩn xác theo khoảng cách gần xe nhất (khắc phục lỗi Nominatim không khớp tên "quán ăn").
+     */
+    private fun queryOverpassNearby(
+        cleanedQuery: String,
+        coords: Pair<Double, Double>,
+        radiusKm: Double,
+        limit: Int
+    ): List<PlaceResult> {
+        val low = cleanedQuery.lowercase(Locale("vi", "VN"))
+        val tagFilter = when {
+            listOf("cây xăng", "trạm xăng", "xăng", "petrolimex", "pvoil").any { low.contains(it) } -> """["amenity"="fuel"]"""
+            listOf("trạm sạc", "sạc điện").any { low.contains(it) } -> """["amenity"="charging_station"]"""
+            listOf("cà phê", "cafe", "coffee", "trà sữa").any { low.contains(it) } -> """["amenity"="cafe"]"""
+            listOf("rửa xe").any { low.contains(it) } -> """["amenity"="car_wash"]"""
+            listOf("gara", "sửa xe", "vá lốp", "vá vỏ").any { low.contains(it) } -> """["shop"="car_repair"]"""
+            listOf("bệnh viện", "phòng khám").any { low.contains(it) } -> """["amenity"~"hospital|clinic"]"""
+            listOf("nhà thuốc", "hiệu thuốc", "tiệm thuốc").any { low.contains(it) } -> """["amenity"="pharmacy"]"""
+            listOf("atm", "ngân hàng").any { low.contains(it) } -> """["amenity"~"atm|bank"]"""
+            listOf("khách sạn", "nhà nghỉ").any { low.contains(it) } -> """["tourism"~"hotel|motel|guest_house"]"""
+            listOf("siêu thị").any { low.contains(it) } -> """["shop"="supermarket"]"""
+            listOf("chợ").any { low.contains(it) } -> """["amenity"="marketplace"]"""
+            listOf("quán ăn", "nhà hàng", "phở", "bún", "cơm", "lẩu", "nướng", "nhậu", "ăn sáng", "bánh mì").any { low.contains(it) } ->
+                """["amenity"~"restaurant|fast_food|food_court"]"""
+            else -> return emptyList()
+        }
+        val radiusMeters = (radiusKm * 1000.0).toInt().coerceIn(800, 30_000)
+        val latStr = String.format(Locale.US, "%.6f", coords.first)
+        val lonStr = String.format(Locale.US, "%.6f", coords.second)
+        val ql = "[out:json][timeout:4];(node$tagFilter(around:$radiusMeters,$latStr,$lonStr);way$tagFilter(around:$radiusMeters,$latStr,$lonStr););out center ${limit.coerceIn(4, 15)};"
+        val urlStr = "https://overpass-api.de/api/interpreter?data=${Uri.encode(ql)}"
+        val body = httpGetText(urlStr, timeoutMs = 3_000) ?: return emptyList()
+        return runCatching {
+            val elements = JSONObject(body).optJSONArray("elements") ?: return@runCatching emptyList()
+            val out = mutableListOf<PlaceResult>()
+            val seen = HashSet<String>()
+            for (i in 0 until elements.length()) {
+                val el = elements.optJSONObject(i) ?: continue
+                val center = el.optJSONObject("center")
+                val la = if (el.has("lat")) el.optDouble("lat", Double.NaN) else center?.optDouble("lat", Double.NaN) ?: Double.NaN
+                val lo = if (el.has("lon")) el.optDouble("lon", Double.NaN) else center?.optDouble("lon", Double.NaN) ?: Double.NaN
+                if (la.isNaN() || lo.isNaN()) continue
+                val distKm = haversineKm(coords.first, coords.second, la, lo)
+                if (distKm > radiusKm) continue
+                val tags = el.optJSONObject("tags")
+                val rawName = tags?.optString("name")?.trim().orEmpty()
+                val displayName = rawName.ifBlank { cleanedQuery.replaceFirstChar { it.uppercase() } }
+                val key = "${displayName.lowercase(Locale.ROOT)}_${String.format(Locale.US, "%.3f,%.3f", la, lo)}"
+                if (!seen.add(key)) continue
+                val addrParts = listOfNotNull(
+                    tags?.optString("addr:housenumber")?.takeIf { it.isNotBlank() },
+                    tags?.optString("addr:street")?.takeIf { it.isNotBlank() },
+                    tags?.optString("addr:subdistrict")?.takeIf { it.isNotBlank() },
+                    tags?.optString("addr:district")?.takeIf { it.isNotBlank() },
+                    tags?.optString("addr:city")?.takeIf { it.isNotBlank() }
+                )
+                val shortAddr = addrParts.joinToString(", ")
+                val phone = tags?.optString("phone")?.ifBlank { tags.optString("contact:phone") }.orEmpty().trim()
+                val hours = tags?.optString("opening_hours").orEmpty().trim()
+                out.add(PlaceResult(displayName, shortAddr, la, lo, distKm, phone, hours, "", source = "Google/Map"))
+            }
+            out.sortedBy { it.distanceKm ?: Double.MAX_VALUE }.take(limit)
+        }.getOrDefault(emptyList())
     }
 
     private fun queryNominatimBounded(
@@ -615,7 +690,12 @@ object OnlineQuickLookupEngine {
             }
             findPlaceViaGoogleMapsWeb(context, cleaned, coords, preferNearby = true, zoom = zoom, maxRadiusKm = radiusKm)
                 ?.let { addCandidates(listOf(it)) }
-            addCandidates(findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = radiusKm, allowNationwide = false))
+            val localArea = cachedAreaName?.takeIf { it.isNotBlank() } ?: ""
+            val geoQuery = if (localArea.isNotBlank()) "$cleaned, $localArea" else cleaned
+            addCandidates(findPlacesViaAndroidGoogleGeocoder(context, geoQuery, coords, radiusKm = radiusKm, allowNationwide = false))
+            if (merged.size < targetLimit) {
+                addCandidates(queryOverpassNearby(cleaned, coords, radiusKm, limit = targetLimit * 2))
+            }
             if (merged.size < targetLimit) {
                 addCandidates(queryNominatimBounded(cleaned, coords, radiusKm, limit = targetLimit * 2).map { it.copy(source = "OSM") })
             }
