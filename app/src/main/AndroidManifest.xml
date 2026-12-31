@@ -213,9 +213,11 @@
 
         <service
             android:name=".service.OxproAccessibilityService"
+            android:directBootAware="true"
             android:exported="true"
             android:label="Fadil HUD — Điều khiển OXPRO"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:stopWithTask="false">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>

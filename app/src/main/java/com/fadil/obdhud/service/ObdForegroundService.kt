@@ -220,8 +220,11 @@ class ObdForegroundService : Service() {
     }
 
     private fun handleAccWakeSequence(fromSuspendJump: Boolean = false) {
-        // Tự khôi phục kết nối cầu IPC Canbus/MCU FYT nếu com.syu.ms bị khởi động lại sau ngủ sâu S3
+        // Tự khôi phục kết nối cầu IPC Canbus/MCU FYT & Dịch vụ Trợ năng nếu bị đầu OXPRO tắt sau ngủ sâu S3
         runCatching { FytSyuCanbusBridge.connect(this) }
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { OxproSystemController.tryAutoRestoreAccessibility(applicationContext) }
+        }
         val now = System.currentTimeMillis()
         val sleptSnapshotMs = ttsEngine.peekElapsedSinceAccSleep(now)
         if (now - lastAccWakeMs < 8_000L) {
@@ -281,6 +284,9 @@ class ObdForegroundService : Service() {
         com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         isRunning = true
         activeInstance = this
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { OxproSystemController.tryAutoRestoreAccessibility(applicationContext) }
+        }
         mainHandler.postDelayed({
             if (isRunning) {
                 com.fadil.obdhud.diagnostics.RuntimeHealthMonitor.flushPendingBugReportsIfOnline(this)

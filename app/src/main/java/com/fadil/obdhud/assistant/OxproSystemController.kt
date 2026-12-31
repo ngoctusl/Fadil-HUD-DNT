@@ -78,6 +78,34 @@ object OxproSystemController {
         }.getOrDefault(false)
     }
 
+    /**
+     * Tự động bật lại / ép Android kết nối lại Dịch vụ Trợ năng sau khi đầu OXPRO ngủ sâu ACC hoặc cập nhật APK:
+     * - Lớp 1: Ghi thẳng Settings.Secure (nếu đã cấp WRITE_SECURE_SETTINGS qua ADB/ROM hệ thống).
+     * - Lớp 2: Nếu dịch vụ bị "treo xác sống" (có tên trong danh sách nhưng mất kết nối) -> tắt/bật lại để ép rebind.
+     */
+    fun tryAutoRestoreAccessibility(context: Context): Boolean {
+        if (OxproAccessibilityService.isConnected && OxproAccessibilityService.instance != null) return true
+        val serviceId = "${context.packageName}/${OxproAccessibilityService::class.java.name}"
+        val shortServiceId = "${context.packageName}/.service.OxproAccessibilityService"
+        return runCatching {
+            val cr = context.contentResolver
+            val current = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            val parts = current.split(':').map { it.trim() }.filter { it.isNotBlank() }
+            val alreadyListed = parts.any { it.equals(serviceId, ignoreCase = true) || it.equals(shortServiceId, ignoreCase = true) }
+            val withoutSelf = parts.filterNot { it.equals(serviceId, ignoreCase = true) || it.equals(shortServiceId, ignoreCase = true) }
+            val withSelf = (withoutSelf + serviceId).joinToString(":")
+
+            // Nếu đã có trong danh sách nhưng bị mất kết nối (zombie) -> gỡ tạm rồi gắn lại để Android rebind ngay
+            if (alreadyListed) {
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, withoutSelf.joinToString(":"))
+                runCatching { Thread.sleep(150L) }
+            }
+            val okPut = Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, withSelf)
+            val okEnable = Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            okPut && okEnable
+        }.getOrDefault(false)
+    }
+
     fun hasUsageStatsPermission(context: Context): Boolean {
         return runCatching {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false

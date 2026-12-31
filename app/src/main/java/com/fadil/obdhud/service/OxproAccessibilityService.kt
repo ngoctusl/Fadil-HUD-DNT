@@ -34,13 +34,15 @@ class OxproAccessibilityService : AccessibilityService() {
     private val prefs by lazy { PrefsManager(this) }
 
     override fun onServiceConnected() {
-        super.onServiceConnected()
-        instance = this
-        isConnected = true
-        if (ObdForegroundService.isRunning) {
-            mainHandler.postDelayed({
-                ObdForegroundService.activeInstance?.refreshOverlayWindowLayerNow()
-            }, 250L)
+        runCatching {
+            super.onServiceConnected()
+            instance = this
+            isConnected = true
+            if (ObdForegroundService.isRunning) {
+                mainHandler.postDelayed({
+                    runCatching { ObdForegroundService.activeInstance?.refreshOverlayWindowLayerNow() }
+                }, 250L)
+            }
         }
     }
 
@@ -76,6 +78,12 @@ class OxproAccessibilityService : AccessibilityService() {
     private var lastForegroundWasVietmap = false
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
+        return runCatching {
+            onKeyEventInternal(event)
+        }.getOrElse { super.onKeyEvent(event) }
+    }
+
+    private fun onKeyEventInternal(event: KeyEvent?): Boolean {
         if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val code = event.keyCode
             val keyName = runCatching { KeyEvent.keyCodeToString(code) }.getOrDefault("KEY_$code")
@@ -123,6 +131,10 @@ class OxproAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        runCatching { onAccessibilityEventInternal(event) }
+    }
+
+    private fun onAccessibilityEventInternal(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString()?.trim().orEmpty()
         if (pkg.isBlank()) return
@@ -862,16 +874,20 @@ class OxproAccessibilityService : AccessibilityService() {
      * 3) Tự điền tọa độ (lat, lon) hoặc địa chỉ chuẩn vào ô tìm kiếm.
      * 4) Tự chọn kết quả gợi ý đầu tiên -> tự bấm "Dẫn đường / Đi ngay / Bắt đầu đi".
      */
+    private val vietmapAutoNavSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
     fun autoSearchInVietmapLive(queryText: String, alreadyHasRoutePreview: Boolean = false) {
         val target = queryText.trim()
         if (target.isBlank()) return
+        val mySeq = vietmapAutoNavSeq.incrementAndGet()
         val startMs = System.currentTimeMillis()
-        val maxDurationMs = 15_000L
+        val maxDurationMs = 16_000L
         var typedText = false
         var typedAtMs = 0L
         var pickedResult = false
         var pickedAtMs = 0L
         var clickedDirections = false
+        var cancelledOldRoute = false
         var lastSearchTapMs = 0L
         var editBottomPx = 0
 
@@ -890,6 +906,7 @@ class OxproAccessibilityService : AccessibilityService() {
         }
 
         fun runStep() {
+            if (mySeq != vietmapAutoNavSeq.get()) return
             val elapsed = System.currentTimeMillis() - startMs
             if (elapsed > maxDurationMs) return
             var finished = false
@@ -903,6 +920,16 @@ class OxproAccessibilityService : AccessibilityService() {
                 val allNodes = mutableListOf<AccessibilityNodeInfo>()
                 collectAll(vmRoot, allNodes)
                 val visibleNodes = allNodes.filter { it.isVisibleToUser }
+
+                // Bước 0: Nếu Vietmap Live hiện hộp thoại hỏi "Thay thế lộ trình hiện tại / Lộ trình mới / Đồng ý" -> bấm thay thế ngay!
+                val replaceBtn = visibleNodes.firstOrNull { n ->
+                    val lbl = nodeLabel(n)
+                    lbl == "thay thế" || lbl == "thay thế lộ trình" || lbl == "lộ trình mới" ||
+                        lbl == "dẫn đường mới" || lbl == "đồng ý" || lbl == "xác nhận" || lbl == "replace"
+                }
+                if (replaceBtn != null && clickNodeOrTapBounds(replaceBtn)) {
+                    return@runCatching
+                }
 
                 // Bước ưu tiên cao nhất: Bấm nút "Bắt đầu / Bắt đầu đi / Đi ngay" để thực sự chạy dẫn đường!
                 val startBtn = visibleNodes.firstOrNull { n ->
@@ -1013,6 +1040,19 @@ class OxproAccessibilityService : AccessibilityService() {
                     if (searchTrigger != null) {
                         clickNodeOrTapBounds(searchTrigger)
                         lastSearchTapMs = System.currentTimeMillis()
+                    } else if (!cancelledOldRoute && elapsed >= 1_800L) {
+                        // Đang chạy dẫn đường cũ nên thanh tìm kiếm bị ẩn -> bấm nút Dừng/Hủy/Thoát lộ trình cũ trước!
+                        val stopRouteBtn = visibleNodes.firstOrNull { n ->
+                            val lbl = nodeLabel(n)
+                            val id = n.viewIdResourceName?.lowercase().orEmpty()
+                            lbl == "dừng" || lbl == "dừng dẫn đường" || lbl == "kết thúc" ||
+                                lbl == "thoát" || lbl == "hủy lộ trình" || lbl == "stop" ||
+                                id.contains("stop_nav") || id.contains("cancel_nav") || id.contains("exit_nav") || id.contains("btn_close_nav")
+                        }
+                        if (stopRouteBtn != null && clickNodeOrTapBounds(stopRouteBtn)) {
+                            cancelledOldRoute = true
+                            lastSearchTapMs = System.currentTimeMillis() - 1_000L
+                        }
                     }
                 }
             }
