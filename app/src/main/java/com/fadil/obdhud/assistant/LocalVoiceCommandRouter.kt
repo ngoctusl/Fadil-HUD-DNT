@@ -4512,6 +4512,21 @@ object LocalVoiceCommandRouter {
                 if (canResolveIntent(gmapNav) && tryStartActivity(context, gmapNav)) return true
             }
 
+            val vietmapSearchText = if (lat != null && lon != null) {
+                String.format(Locale.US, "%.5f, %.5f", lat, lon)
+            } else {
+                destination
+            }
+
+            fun armVietmapAutoStart(alreadyHasPreview: Boolean) {
+                if (!pkg.contains("vietmap", ignoreCase = true) || vietmapSearchText.isBlank()) return
+                runCatching {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilNav", vietmapSearchText))
+                }
+                OxproAccessibilityService.instance?.autoSearchInVietmapLive(vietmapSearchText, alreadyHasRoutePreview = alreadyHasPreview)
+            }
+
             // Lớp A (đặc trị Vietmap Live v3): Chia sẻ link tọa độ Google Maps qua ACTION_SEND (giống nút Chia sẻ từ Google Maps -> Vietmap Live)
             if (pkg.contains("vietmap", ignoreCase = true) && lat != null && lon != null) {
                 val latStr = String.format(Locale.US, "%.6f", lat)
@@ -4524,7 +4539,10 @@ object LocalVoiceCommandRouter {
                     putExtra(Intent.EXTRA_TEXT, shareText)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) return true
+                if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
+                    armVietmapAutoStart(alreadyHasPreview = true)
+                    return true
+                }
             }
 
             // Lớp B: google.navigation URI (nhiều bản Vietmap / bản đồ xe hỗ trợ)
@@ -4534,7 +4552,10 @@ object LocalVoiceCommandRouter {
                     setPackage(pkg)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (canResolveIntent(navIntent) && tryStartActivity(context, navIntent)) return true
+                if (canResolveIntent(navIntent) && tryStartActivity(context, navIntent)) {
+                    armVietmapAutoStart(alreadyHasPreview = true)
+                    return true
+                }
             }
 
             // Lớp C: geo: URI tiêu chuẩn (có tọa độ + nhãn, hoặc chỉ tọa độ)
@@ -4542,14 +4563,20 @@ object LocalVoiceCommandRouter {
                 setPackage(pkg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) return true
+            if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) {
+                armVietmapAutoStart(alreadyHasPreview = true)
+                return true
+            }
 
             if (lat != null && lon != null) {
                 val plainGeo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon")).apply {
                     setPackage(pkg)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (canResolveIntent(plainGeo) && tryStartActivity(context, plainGeo)) return true
+                if (canResolveIntent(plainGeo) && tryStartActivity(context, plainGeo)) {
+                    armVietmapAutoStart(alreadyHasPreview = true)
+                    return true
+                }
 
                 val gmapHttp = Intent(
                     Intent.ACTION_VIEW,
@@ -4558,32 +4585,29 @@ object LocalVoiceCommandRouter {
                     setPackage(pkg)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                if (canResolveIntent(gmapHttp) && tryStartActivity(context, gmapHttp)) return true
+                if (canResolveIntent(gmapHttp) && tryStartActivity(context, gmapHttp)) {
+                    armVietmapAutoStart(alreadyHasPreview = true)
+                    return true
+                }
             }
 
             val fallbackQueryIntent = Intent(Intent.ACTION_VIEW, queryGeoUri).apply {
                 setPackage(pkg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (canResolveIntent(fallbackQueryIntent) && tryStartActivity(context, fallbackQueryIntent)) return true
+            if (canResolveIntent(fallbackQueryIntent) && tryStartActivity(context, fallbackQueryIntent)) {
+                armVietmapAutoStart(alreadyHasPreview = true)
+                return true
+            }
 
             // Lớp D (CHỐT CHẶN): Nếu là app người dùng đã CHỦ ĐỘNG CHỌN (VD: Vietmap Live) và đã cài trên máy,
-            // tuyệt đối KHÔNG âm thầm nhảy sang Google Maps -> mở thẳng app đã chọn + tự dán địa chỉ/tọa độ vào ô tìm kiếm!
+            // tuyệt đối KHÔNG âm thầm nhảy sang Google Maps -> mở thẳng app đã chọn + tự gõ tọa độ + tự chọn + bấm Bắt đầu dẫn đường!
             if (allowDirectLaunchFallback) {
                 val launch = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 if (launch != null && tryStartActivity(context, launch)) {
-                    val clipText = if (destination.isNotBlank()) destination else if (lat != null && lon != null) "$lat,$lon" else ""
-                    if (clipText.isNotBlank()) {
-                        runCatching {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilNav", clipText))
-                        }
-                        if (pkg.contains("vietmap", ignoreCase = true)) {
-                            OxproAccessibilityService.instance?.autoSearchInVietmapLive(clipText)
-                        }
-                    }
+                    armVietmapAutoStart(alreadyHasPreview = false)
                     return true
                 }
             }

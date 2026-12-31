@@ -856,65 +856,174 @@ class OxproAccessibilityService : AccessibilityService() {
     fun performSplitScreenAction(): Boolean = performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
 
     /**
-     * Tự động dán địa chỉ/tọa độ vào ô tìm kiếm của Vietmap Live khi mở app dẫn đường
-     * (dự phòng khi phiên bản Vietmap Live không hỗ trợ mở thẳng geo:/ACTION_SEND intent).
+     * Máy trạng thái Trợ năng 4 bước tự động dẫn đường trọn gói trong Vietmap Live:
+     * 1) Nếu đã có nút "Bắt đầu / Đi ngay / Dẫn đường" (sau khi nhận intent) -> bấm ngay.
+     * 2) Nếu đang ở màn bản đồ chính -> tự bấm kính lúp / thanh tìm kiếm.
+     * 3) Tự điền tọa độ (lat, lon) hoặc địa chỉ chuẩn vào ô tìm kiếm.
+     * 4) Tự chọn kết quả gợi ý đầu tiên -> tự bấm "Dẫn đường / Đi ngay / Bắt đầu đi".
      */
-    fun autoSearchInVietmapLive(queryText: String) {
+    fun autoSearchInVietmapLive(queryText: String, alreadyHasRoutePreview: Boolean = false) {
         val target = queryText.trim()
         if (target.isBlank()) return
-        val attempts = longArrayOf(1_400L, 2_600L, 4_000L)
-        var done = false
-        for (delayMs in attempts) {
-            mainHandler.postDelayed({
-                if (done) return@postDelayed
-                runCatching {
-                    val roots = getAllWindowRoots()
-                    val vmRoot = roots.firstOrNull {
-                        it.packageName?.toString()?.contains("vietmap", ignoreCase = true) == true
-                    } ?: return@runCatching
+        val startMs = System.currentTimeMillis()
+        val maxDurationMs = 15_000L
+        var typedText = false
+        var typedAtMs = 0L
+        var pickedResult = false
+        var pickedAtMs = 0L
+        var clickedDirections = false
+        var lastSearchTapMs = 0L
+        var editBottomPx = 0
 
-                    // 1. Tìm ô EditText đang hiển thị -> điền trực tiếp
-                    fun findNode(node: AccessibilityNodeInfo?, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
-                        if (node == null) return null
-                        if (predicate(node)) return node
-                        for (i in 0 until node.childCount) {
-                            val hit = findNode(node.getChild(i), predicate)
-                            if (hit != null) return hit
-                        }
-                        return null
-                    }
+        fun collectAll(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
+            if (node == null) return
+            out.add(node)
+            for (i in 0 until node.childCount) {
+                collectAll(node.getChild(i), out)
+            }
+        }
 
-                    val editBox = findNode(vmRoot) { n ->
-                        n.isVisibleToUser && (
-                            n.isEditable ||
-                                n.className?.toString()?.contains("EditText", ignoreCase = true) == true
-                            )
+        fun nodeLabel(n: AccessibilityNodeInfo): String {
+            return (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty())
+                .trim()
+                .lowercase(java.util.Locale("vi", "VN"))
+        }
+
+        fun runStep() {
+            val elapsed = System.currentTimeMillis() - startMs
+            if (elapsed > maxDurationMs) return
+            var finished = false
+
+            runCatching {
+                val roots = getAllWindowRoots()
+                val vmRoot = roots.firstOrNull {
+                    it.packageName?.toString()?.contains("vietmap", ignoreCase = true) == true
+                } ?: return@runCatching
+
+                val allNodes = mutableListOf<AccessibilityNodeInfo>()
+                collectAll(vmRoot, allNodes)
+                val visibleNodes = allNodes.filter { it.isVisibleToUser }
+
+                // Bước ưu tiên cao nhất: Bấm nút "Bắt đầu / Bắt đầu đi / Đi ngay" để thực sự chạy dẫn đường!
+                val startBtn = visibleNodes.firstOrNull { n ->
+                    val lbl = nodeLabel(n)
+                    val id = n.viewIdResourceName?.lowercase().orEmpty()
+                    val isStartText = lbl == "bắt đầu" || lbl == "bắt đầu đi" || lbl == "đi ngay" ||
+                        lbl.startsWith("bắt đầu ") || lbl == "start" || lbl == "go" ||
+                        id.contains("btn_start") || id.contains("start_nav") || id.contains("btn_go")
+                    isStartText && !lbl.contains("hủy") && !lbl.contains("tìm")
+                }
+                if (startBtn != null) {
+                    if (clickNodeOrTapBounds(startBtn)) {
+                        finished = true
+                        return@runCatching
                     }
-                    if (editBox != null) {
+                }
+
+                // Bước trung gian: Bấm nút "Dẫn đường / Chỉ đường / Đi đến đây" (mở màn xem trước lộ trình -> tick sau bấm "Bắt đầu")
+                if (!clickedDirections) {
+                    val dirBtn = visibleNodes.firstOrNull { n ->
+                        val lbl = nodeLabel(n)
+                        val id = n.viewIdResourceName?.lowercase().orEmpty()
+                        val isDirText = lbl == "dẫn đường" || lbl == "chỉ đường" || lbl == "đi đến đây" ||
+                            lbl == "đi tới đây" || lbl == "đến đây" || lbl == "navigate" || lbl == "directions" ||
+                            id.contains("btn_nav") || id.contains("btn_direction") || id.contains("route")
+                        isDirText && !lbl.contains("tìm") && !lbl.contains("cài đặt") && !lbl.contains("lịch sử")
+                    }
+                    if (dirBtn != null && clickNodeOrTapBounds(dirBtn)) {
+                        clickedDirections = true
+                        return@runCatching
+                    }
+                }
+
+                // Nếu vừa mở bằng deep link, chờ 2.2s xem Vietmap Live có tự hiện màn lộ trình không trước khi tự gõ tay
+                if (alreadyHasRoutePreview && elapsed < 2_200L) {
+                    return@runCatching
+                }
+
+                // Bước 2: Nếu ô EditText đang mở -> điền địa chỉ/tọa độ
+                val editBox = visibleNodes.firstOrNull { n ->
+                    n.isEditable || n.className?.toString()?.contains("EditText", ignoreCase = true) == true
+                }
+                if (editBox != null) {
+                    val r = android.graphics.Rect()
+                    editBox.getBoundsInScreen(r)
+                    if (r.bottom > 0) editBottomPx = r.bottom
+
+                    if (!typedText) {
                         editBox.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                         val args = android.os.Bundle().apply {
                             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, target)
                         }
                         if (editBox.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                            done = true
+                            typedText = true
+                            typedAtMs = System.currentTimeMillis()
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                runCatching {
+                                    editBox.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                                }
+                            }
                             return@runCatching
                         }
+                    } else if (!pickedResult && System.currentTimeMillis() - typedAtMs >= 950L) {
+                        // Bước 3: Chọn kết quả gợi ý đầu tiên nằm bên dưới ô tìm kiếm
+                        val ignoreLabels = listOf(
+                            "xóa", "hủy", "quay lại", "gần đây", "nhà riêng", "cơ quan",
+                            "lịch sử", "tìm kiếm", "bản đồ", "đã lưu", "yêu thích", "thêm"
+                        )
+                        val candidateRow = visibleNodes
+                            .filter { n ->
+                                if (n == editBox || n.isEditable) return@filter false
+                                val rect = android.graphics.Rect()
+                                n.getBoundsInScreen(rect)
+                                if (rect.top < (editBottomPx - 8).coerceAtLeast(60)) return@filter false
+                                if (rect.height() < 42 || rect.width() < 180) return@filter false
+                                val txt = nodeLabel(n)
+                                if (txt.length < 3) return@filter false
+                                if (ignoreLabels.any { txt == it }) return@filter false
+                                if (txt == target.lowercase(java.util.Locale("vi", "VN"))) return@filter false
+                                n.isClickable || (n.parent?.isClickable == true)
+                            }
+                            .minByOrNull { n ->
+                                val rect = android.graphics.Rect()
+                                n.getBoundsInScreen(rect)
+                                rect.top
+                            }
+                        if (candidateRow != null) {
+                            val targetClick = if (candidateRow.isClickable) candidateRow else (candidateRow.parent ?: candidateRow)
+                            if (clickNodeOrTapBounds(targetClick)) {
+                                pickedResult = true
+                                pickedAtMs = System.currentTimeMillis()
+                                return@runCatching
+                            }
+                        }
                     }
+                    return@runCatching
+                }
 
-                    // 2. Nếu chưa mở ô nhập -> bấm vào thanh tìm kiếm ("Tìm kiếm" / "Đi đâu" / "Nhập địa chỉ")
-                    val searchTrigger = findNode(vmRoot) { n ->
-                        if (!n.isVisibleToUser) return@findNode false
-                        val t = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
+                // Bước 1: Đang ở màn bản đồ chính -> bấm thanh tìm kiếm / nút kính lúp
+                if (!typedText && System.currentTimeMillis() - lastSearchTapMs >= 1_800L) {
+                    val searchTrigger = visibleNodes.firstOrNull { n ->
+                        val lbl = nodeLabel(n)
                         val id = n.viewIdResourceName?.lowercase().orEmpty()
-                        t.contains("tìm kiếm") || t.contains("đi đâu") || t.contains("nhập địa chỉ") ||
-                            t.contains("tìm địa") || id.contains("search")
+                        lbl.contains("tìm kiếm") || lbl.contains("đi đâu") || lbl.contains("nhập địa chỉ") ||
+                            lbl.contains("tìm địa") || lbl.contains("search") ||
+                            id.contains("search") || id.contains("find")
                     }
                     if (searchTrigger != null) {
                         clickNodeOrTapBounds(searchTrigger)
+                        lastSearchTapMs = System.currentTimeMillis()
                     }
                 }
-            }, delayMs)
+            }
+
+            if (!finished) {
+                val nextDelay = if (pickedResult && System.currentTimeMillis() - pickedAtMs < 3_000L) 600L else 700L
+                mainHandler.postDelayed({ runStep() }, nextDelay)
+            }
         }
+
+        mainHandler.postDelayed({ runStep() }, if (alreadyHasRoutePreview) 1_100L else 1_250L)
     }
 
     fun performScreenshotAction(): Boolean {
