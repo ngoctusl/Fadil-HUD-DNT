@@ -855,8 +855,7 @@ class HeadlessVoiceAssistant(
                             val finalGoogle = "$queuePrefix$googleAns"
                             OfflineVietnameseBrain.recordExternalTurn(spoken, googleAns, resolvedSpeaker, appCtxAi)
                             val dur = (finalGoogle.length * 72L).coerceIn(6_000L, 22_000L)
-                            onVoiceUiUpdate("🔎 Tra Google • $resolvedSpeaker", "“$spoken”
-→ $finalGoogle", false, dur)
+                            onVoiceUiUpdate("🔎 Tra Google • $resolvedSpeaker", "“$spoken”\n→ $finalGoogle", false, dur)
                             onSpeak(finalGoogle, isQueuedFollowUp)
                             scheduleBusyReleaseAndDrain(finalGoogle.length)
                         }
