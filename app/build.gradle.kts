@@ -12,8 +12,8 @@ android {
         applicationId = "com.fadil.obdhud"
         minSdk = 26
         targetSdk = 34
-        versionCode = 401
-        versionName = "3.55.158"
+        versionCode = 402
+        versionName = "3.55.159"
     }
 
     signingConfigs {

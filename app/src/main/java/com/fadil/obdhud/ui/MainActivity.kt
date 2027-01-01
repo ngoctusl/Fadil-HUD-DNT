@@ -435,7 +435,9 @@ class MainActivity : AppCompatActivity() {
 
         val extraParts = mutableListOf<String>()
         if (prefs.customPidConfig.enabled || data.customPidValue != null) {
-            val v = data.customPidValue?.let { String.format(Locale.US, "%.1f%s", it, data.customPidUnit) } ?: "--"
+            val isTempCustom = data.customPidUnit.contains("°C", ignoreCase = true) || data.customPidUnit.equals("C", ignoreCase = true)
+            val safeCustom = data.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((data.rpm ?: 0) <= 50 && it <= -35.0)) }
+            val v = safeCustom?.let { String.format(Locale.US, "%.1f%s", it, data.customPidUnit) } ?: "--"
             extraParts.add("${data.customPidLabel.ifBlank { prefs.customPidConfig.name }}: $v")
         }
         data.oilLifePct?.let {
@@ -1237,15 +1239,25 @@ class MainActivity : AppCompatActivity() {
             }
             "❄️ Áp suất gas điều hòa (221144): $kpa kPa$tag"
         }
-        val cvtLiveLine = if (liveT?.customPidValue != null && liveT.customPidLabel.contains("CVT", ignoreCase = true)) {
-            "🌡️ Nhiệt độ dầu CVT thực tế: ${String.format(Locale.US, "%.1f", liveT.customPidValue)}${liveT.customPidUnit}"
+        val safeCvtLive = liveT?.customPidValue?.takeUnless { it <= -39.5 || ((liveT.rpm ?: 0) <= 50 && it <= -35.0) }
+        val cvtLiveLine = if (safeCvtLive != null && liveT.customPidLabel.contains("CVT", ignoreCase = true)) {
+            "🌡️ Nhiệt độ dầu CVT thực tế: ${String.format(Locale.US, "%.1f", safeCvtLive)}${liveT.customPidUnit}"
         } else null
+        val catLine = liveT?.catalystTempC?.let { "🔥 Bầu xúc tác khí thải (013C): ${it.toInt()}°C" }
+        val fanLine = liveT?.coolingFanPct?.let { "🌀 Lệnh quạt két nước (2211A1): ${it.toInt()}%" }
+        val misfireLine = liveT?.misfireCylTotal?.let {
+            val tag = if (it == 0) " ✅ Êm đều" else " ⚠️ Có bỏ máy"
+            "⚡ Bỏ máy 4 xi-lanh (2211EA..ED): $it lần$tag"
+        }
 
         val msg = buildString {
             appendLine("🚗 ODO hiện tại: ${if (odo > 0) "$odo km" else "Chưa nhập"}")
             if (ecuOilLine != null) appendLine(ecuOilLine)
             if (acLine != null) appendLine(acLine)
             if (cvtLiveLine != null) appendLine(cvtLiveLine)
+            if (catLine != null) appendLine(catLine)
+            if (fanLine != null) appendLine(fanLine)
+            if (misfireLine != null) appendLine(misfireLine)
             appendLine("🛢️ Dầu máy (mỗi ${prefs.oilIntervalKm} km): thay gần nhất ở ${if (oilLast > 0) "$oilLast km" else "Chưa ghi"}")
             appendLine("⚙️ Dầu hộp số CVT (mỗi ${prefs.cvtIntervalKm} km): thay gần nhất ở ${if (cvtLast > 0) "$cvtLast km" else "Chưa ghi"}")
             appendLine("🛞 Kiểm tra/bơm 4 lốp: $tireAge")

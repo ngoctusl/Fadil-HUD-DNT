@@ -2848,11 +2848,16 @@ object OfflineVietnameseBrain {
             val parts = mutableListOf<String>()
             telemetry.coolantTempC?.let { parts.add("nước làm mát $it độ") }
             telemetry.voltageV?.let { parts.add("điện áp ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} vôn") }
-            if (telemetry.customPidValue != null && telemetry.customPidLabel.isNotBlank()) {
-                parts.add("${telemetry.customPidLabel} ${String.format(Locale.US, "%.0f", telemetry.customPidValue)} ${telemetry.customPidUnit}".trim())
+            val isTempCustom = telemetry.customPidUnit.contains("°C", ignoreCase = true) || telemetry.customPidUnit.equals("C", ignoreCase = true)
+            val safeCustomVal = telemetry.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((telemetry.rpm ?: 0) <= 50 && it <= -35.0)) }
+            if (safeCustomVal != null && telemetry.customPidLabel.isNotBlank()) {
+                parts.add("${telemetry.customPidLabel} ${String.format(Locale.US, "%.0f", safeCustomVal)} ${telemetry.customPidUnit}".trim())
             }
             telemetry.oilLifePct?.let { parts.add("tuổi thọ dầu máy ECU còn ${it.roundToInt()} phần trăm") }
             telemetry.acPressureKpa?.let { parts.add("áp suất gas điều hòa ${it.roundToInt()} kPa") }
+            telemetry.catalystTempC?.let { parts.add("bầu xúc tác ${it.roundToInt()} độ") }
+            telemetry.coolingFanPct?.let { parts.add("quạt két nước ${it.roundToInt()} phần trăm") }
+            telemetry.misfireCylTotal?.let { parts.add(if (it == 0) "4 xi lanh nổ đều không bỏ máy" else "ghi nhận bỏ máy $it lần") }
             telemetry.fuelLevelPct?.let { parts.add("mức xăng còn $it phần trăm") }
             val alertTail = if (telemetry.activeAlertText.isNotBlank()) {
                 " Hiện đang có lưu ý: ${telemetry.activeAlertText}."

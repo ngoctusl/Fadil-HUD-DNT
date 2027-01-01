@@ -556,6 +556,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.etEctDanger.setText(prefs.ectDangerTempC.toString())
         binding.etVoltRun.setText(prefs.voltRunningMin.toString())
         binding.etVoltAcc.setText(prefs.voltAccMin.toString())
+        val vOff = prefs.voltOffsetV
+        binding.sbVoltOffset.progress = ((vOff + 1.5f) * 10f).toInt().coerceIn(0, 30)
+        binding.tvVoltOffsetVal.text = String.format(java.util.Locale.US, "Hiệu chỉnh bù lệch điện áp ắc quy: %+.1fV (so với đồng hồ VOM)", vOff)
         binding.etCooldown.setText(prefs.alertCooldownSec.toString())
         binding.etHyst.setText(prefs.ectHysteresisC.toString())
 
@@ -864,6 +867,15 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowAdvAlert.visibility = if (show) View.VISIBLE else View.GONE
             binding.btnToggleAdvAlert.text = if (show) "Ẩn nâng cao ▴" else "Ngưỡng nâng cao ▾"
         }
+        binding.sbVoltOffset.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                val vOff = ((p - 15) / 10f).coerceIn(-1.5f, 1.5f)
+                binding.tvVoltOffsetVal.text = String.format(java.util.Locale.US, "Hiệu chỉnh bù lệch điện áp ắc quy: %+.1fV (so với đồng hồ VOM)", vOff)
+                if (fromUser) prefs.voltOffsetV = vOff
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
         binding.btnPickBtDevice.setOnClickListener { showPairedBluetoothPicker() }
         listOf(binding.rbBluetooth, binding.rbBle, binding.rbWifi, binding.rbUsb).forEach { rb -> rb.setOnCheckedChangeListener { _, isChecked -> if (isChecked) updateConnectionModeHint() } }
         binding.spTtsVoiceStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -1439,7 +1451,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ectWarnTempC = binding.etEctWarn.text.toString().toIntOrNull() ?: 100
         prefs.ectDangerTempC = binding.etEctDanger.text.toString().toIntOrNull() ?: 105
         prefs.voltRunningMin = binding.etVoltRun.text.toString().toFloatOrNull() ?: 12.8f
-        prefs.voltAccMin = binding.etVoltAcc.text.toString().toFloatOrNull() ?: 11.8f
+        prefs.voltAccMin = binding.etVoltAcc.text.toString().toFloatOrNull() ?: 11.4f
         prefs.alertCooldownSec = binding.etCooldown.text.toString().toIntOrNull() ?: 45
         prefs.ectHysteresisC = binding.etHyst.text.toString().toIntOrNull() ?: 3
 
@@ -2643,32 +2655,42 @@ class SettingsActivity : AppCompatActivity() {
                     tvTestResult.text = "Phản hồi thô: $raw\nGiá trị tính được: ${parsed ?: "Không giải mã được"}"
                 }
             }
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                tvTestResult.text = "Đang dò 12 hộp ECU + giải mã 100% SAE Mode 01 + quét sâu 70+ PID ẩn GM/Fadil..."
+            val btnScan = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            btnScan.setOnClickListener {
+                btnScan.isEnabled = false
+                btnScan.text = "ĐANG QUÉT..."
+                tvTestResult.text = "⏳ Đang tạm dừng HUD nền & bắt đầu quét nhanh 12 hộp ECU..."
                 lifecycleScope.launch {
                     val svc = ObdForegroundService.activeInstance
                     if (svc == null) {
                         tvTestResult.text = "Dịch vụ OBD2 chưa chạy."
+                        btnScan.isEnabled = true
+                        btnScan.text = "QUÉT PID ẨN TỰ ĐỘNG"
                         return@launch
                     }
-                    val ecuProbes = runCatching { svc.probeActiveEcuModules() }.getOrDefault(emptyList())
-                    val aliveSet = ecuProbes.filter { it.second }.map { it.first.header.uppercase(java.util.Locale.ROOT) }.toSet()
-                    val aliveEcus = ecuProbes.filter { it.second }.map { "${it.first.header} (${it.first.label})" }
-                    val ecuLine = if (aliveEcus.isNotEmpty()) {
-                        "🔌 Hộp ECU mở cổng HS-CAN (${aliveEcus.size}/12):\n${aliveEcus.joinToString(", ")}\n\n"
-                    } else {
-                        "🔌 Chưa nhận diện được hộp ECU phụ (chỉ có 7E0/7DF chuẩn).\n\n"
-                    }
+                    svc.setScanPaused(true)
+                    try {
+                        val updateProgress: (String) -> Unit = { msg ->
+                            runOnUiThread { tvTestResult.text = msg }
+                        }
+                        val ecuProbes = runCatching { svc.probeActiveEcuModules(updateProgress) }.getOrDefault(emptyList())
+                        val aliveSet = ecuProbes.filter { it.second }.map { it.first.header.uppercase(java.util.Locale.ROOT) }.toSet()
+                        val aliveEcus = ecuProbes.filter { it.second }.map { "${it.first.header} (${it.first.label})" }
+                        val ecuLine = if (aliveEcus.isNotEmpty()) {
+                            "🔌 Hộp ECU mở cổng HS-CAN (${aliveEcus.size}/12):\n${aliveEcus.joinToString(", ")}\n\n"
+                        } else {
+                            "🔌 Chưa nhận diện được hộp ECU phụ (chỉ có 7E0/7DF chuẩn).\n\n"
+                        }
 
-                    val mode01Supported = runCatching { svc.scanSupportedMode01Pids() }.getOrDefault(emptyList())
-                    val mode01Section = if (mode01Supported.isNotEmpty()) {
-                        "📋 Toàn bộ SAE Mode 01 xe hỗ trợ (${mode01Supported.size} mã):\n" +
-                            mode01Supported.joinToString(", ") { (pid, name) ->
-                                String.format(java.util.Locale.US, "01%02X (%s)", pid, name)
-                            } + "\n\n"
-                    } else ""
+                        val mode01Supported = runCatching { svc.scanSupportedMode01Pids(updateProgress) }.getOrDefault(emptyList())
+                        val mode01Section = if (mode01Supported.isNotEmpty()) {
+                            "📋 Toàn bộ SAE Mode 01 xe hỗ trợ (${mode01Supported.size} mã):\n" +
+                                mode01Supported.joinToString(", ") { (pid, name) ->
+                                    String.format(java.util.Locale.US, "01%02X (%s)", pid, name)
+                                } + "\n\n"
+                        } else ""
 
-                    val results = svc.scanHiddenPids(aliveEcuHeaders = aliveSet.ifEmpty { null })
+                        val results = svc.scanHiddenPids(aliveEcuHeaders = aliveSet, onProgress = updateProgress)
                     val found = results.filter { it.supported }
                     val reportText = if (found.isEmpty()) {
                         "${ecuLine}${mode01Section}Không có PID mở rộng nào phản hồi trên adapter/chế độ hiện tại."
@@ -2688,10 +2710,15 @@ class SettingsActivity : AppCompatActivity() {
                                 "• ${r.candidate.config.name} ($hdr${r.candidate.config.command}) = $v$u"
                             } + "\n\n${mode01Section}(Đã tự sao chép kết quả quét vào bộ nhớ tạm để bạn tiện dán gửi kiểm tra)"
                     }
-                    tvTestResult.text = reportText
-                    runCatching {
-                        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilObdScan", reportText))
+                        tvTestResult.text = reportText
+                        runCatching {
+                            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilObdScan", reportText))
+                        }
+                    } finally {
+                        svc.setScanPaused(false)
+                        btnScan.isEnabled = true
+                        btnScan.text = "QUÉT PID ẨN TỰ ĐỘNG"
                     }
                 }
             }

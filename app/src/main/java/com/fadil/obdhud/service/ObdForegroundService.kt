@@ -1306,11 +1306,17 @@ class ObdForegroundService : Service() {
         }
     }
 
-    suspend fun probeActiveEcuModules(): List<Pair<EcuModuleProbe, Boolean>> {
+    fun setScanPaused(paused: Boolean) {
+        elmManager?.setScanPaused(paused)
+    }
+
+    suspend fun probeActiveEcuModules(onProgress: ((String) -> Unit)? = null): List<Pair<EcuModuleProbe, Boolean>> {
         val mgr = elmManager ?: return emptyList()
-        return HiddenPidScanner.GM_ECU_MODULES.map { mod ->
+        val modules = HiddenPidScanner.GM_ECU_MODULES
+        return modules.mapIndexed { idx, mod ->
+            onProgress?.invoke("⏳ Bước 1/3: Dò hộp ECU ${idx + 1}/${modules.size} (${mod.header} - ${mod.label})...")
             val raw = runCatching {
-                mgr.executeExclusiveCommand(mod.probeCmd, header = mod.header, timeoutMs = 1200L)
+                mgr.executeExclusiveCommand(mod.probeCmd, header = mod.header, timeoutMs = 900L)
             }.getOrDefault("")
             val upper = raw.uppercase(Locale.ROOT).replace(" ", "")
             // Phản hồi dương của TesterPresent (3E00 -> 7E00) hoặc bất kỳ phản hồi UDS 7F nào đều chứng tỏ hộp ECU có mặt trên HS-CAN
@@ -1321,12 +1327,14 @@ class ObdForegroundService : Service() {
         }
     }
 
-    suspend fun scanSupportedMode01Pids(): List<Pair<Int, String>> {
+    suspend fun scanSupportedMode01Pids(onProgress: ((String) -> Unit)? = null): List<Pair<Int, String>> {
         val mgr = elmManager ?: return emptyList()
         val blocks = listOf("0100" to 0x01, "0120" to 0x21, "0140" to 0x41, "0160" to 0x61)
         val found = mutableListOf<Int>()
-        for ((cmd, base) in blocks) {
-            val raw = runCatching { mgr.executeExclusiveCommand(cmd, header = "", timeoutMs = 1500L) }.getOrDefault("")
+        for ((idx, pair) in blocks.withIndex()) {
+            val (cmd, base) = pair
+            onProgress?.invoke("⏳ Bước 2/3: Giải mã bảng SAE Mode 01 (${idx + 1}/${blocks.size}: $cmd)...")
+            val raw = runCatching { mgr.executeExclusiveCommand(cmd, header = "", timeoutMs = 1200L) }.getOrDefault("")
             val pids = HiddenPidScanner.decodeMode01Bitmask(raw, base)
             if (pids.isEmpty() && base > 0x01) break
             found.addAll(pids)
@@ -1336,16 +1344,21 @@ class ObdForegroundService : Service() {
         }
     }
 
-    suspend fun scanHiddenPids(aliveEcuHeaders: Set<String>? = null): List<PidScanResult> {
+    suspend fun scanHiddenPids(
+        aliveEcuHeaders: Set<String>? = null,
+        onProgress: ((String) -> Unit)? = null
+    ): List<PidScanResult> {
         val secondaryOnlyHeaders = setOf("241", "242", "243", "244", "245", "246", "247", "248", "24A", "7E1")
-        return HiddenPidScanner.candidatesForCar(prefs.selectedCarId).mapNotNull { cand ->
+        val filtered = HiddenPidScanner.candidatesForCar(prefs.selectedCarId).filter { cand ->
             val hdr = cand.config.header.trim().uppercase(Locale.ROOT)
-            // Tự bỏ qua các hộp phụ không phản hồi probe 3E00 để quét 70+ mã chỉ mất ~10-15 giây
-            if (aliveEcuHeaders != null && hdr in secondaryOnlyHeaders && hdr !in aliveEcuHeaders) {
-                return@mapNotNull null
-            }
+            !(aliveEcuHeaders != null && hdr in secondaryOnlyHeaders && hdr !in aliveEcuHeaders)
+        }
+        var okCount = 0
+        return filtered.mapIndexed { idx, cand ->
+            onProgress?.invoke("⏳ Bước 3/3: Quét PID ${idx + 1}/${filtered.size} (${cand.config.command}) • Đã thấy $okCount mã...")
             val (raw, parsed) = testCustomPid(cand.config)
             val ok = parsed != null && !PidParser.isErrorResponse(raw)
+            if (ok) okCount++
             PidScanResult(cand, raw, parsed, ok)
         }
     }

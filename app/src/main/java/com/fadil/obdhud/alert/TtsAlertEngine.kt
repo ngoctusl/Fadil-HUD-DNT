@@ -279,6 +279,9 @@ class TtsAlertEngine(
     private var startedColdThisTrip = false
     private var warmupReadySpokenThisTrip = false
     private var lastHighIatWarnMs = 0L
+    private var coolingFanWarnedThisTrip = false
+    private var catalystHotWarnedThisTrip = false
+    private var misfireWarnedThisTrip = false
     private var lastAcWarnMs = 0L
     private var fuelTrimAbnormalHits = 0
     private var lastFuelTrimWarnMs = 0L
@@ -543,6 +546,9 @@ class TtsAlertEngine(
         fuelCriticalWarnedThisTrip = false
         startedColdThisTrip = false
         warmupReadySpokenThisTrip = false
+        coolingFanWarnedThisTrip = false
+        catalystHotWarnedThisTrip = false
+        misfireWarnedThisTrip = false
         exitFarewellSpokenThisTrip = false
         wasDrivingEngineOn = false
         engineOffStreak = 0
@@ -602,7 +608,7 @@ class TtsAlertEngine(
             if (!isEngineRunning && data.voltageV != null) {
                 if (accOnlyStartMs == 0L) accOnlyStartMs = now
                 val accElapsed = now - accOnlyStartMs
-                val lowAccVolt = data.voltageV < 12.1 && accElapsed >= 60_000L
+                val lowAccVolt = data.voltageV < prefs.voltAccMin.toDouble() && accElapsed >= 60_000L
                 if (!accDrainWarnedThisSession && (accElapsed >= 10 * 60_000L || lowAccVolt)) {
                     accDrainWarnedThisSession = true
                     if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
@@ -1283,6 +1289,33 @@ class TtsAlertEngine(
                 lastHighIatWarnMs = now
                 speak("${activeOwnerName()} ơi khí nạp khoang máy đang khá nóng $iat độ, máy sẽ hơi ì hơn bình thường một chút nhé!")
             }
+        }
+
+        // 6J. Giám sát quạt két nước ECU (PID 2211A1): nước >= 102°C nhưng lệnh quạt vẫn 0%
+        val fanCmdPct = data.coolingFanPct
+        if (isEngineRunning && ect != null && ect >= 102 && fanCmdPct != null && fanCmdPct < 5.0 && !coolingFanWarnedThisTrip) {
+            coolingFanWarnedThisTrip = true
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Quạt két nước 0% (${ect}°C)")
+            speak("${activeOwnerName()} chú ý nhé, nước làm mát đã lên $ect độ nhưng lệnh quạt két nước vẫn bằng không, nên kiểm tra rơ le hoặc cầu chì quạt sớm ạ!")
+        }
+
+        // 6K. Giám sát nhiệt bầu xúc tác khí thải (PID 013C >= 880°C)
+        val catTempVal = data.catalystTempC
+        if (isEngineRunning && catTempVal != null && catTempVal >= 880.0 && !catalystHotWarnedThisTrip) {
+            catalystHotWarnedThisTrip = true
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Bầu xúc tác nóng ${catTempVal.toInt()}°C")
+            speak("${activeOwnerName()} ơi bầu xúc tác khí thải đang rất nóng ${catTempVal.toInt()} độ, mình giảm nhẹ chân ga cho máy đỡ quá tải nhé!")
+        }
+
+        // 6L. Giám sát bỏ máy 4 xi-lanh trực tiếp (PID 2211EA..ED >= 5 lần khi nổ máy)
+        val misfireCnt = data.misfireCylTotal
+        if (isEngineRunning && misfireCnt != null && misfireCnt >= 5 && !misfireWarnedThisTrip) {
+            misfireWarnedThisTrip = true
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Bỏ máy $misfireCnt lần")
+            speak("${activeOwnerName()} ơi ECU vừa ghi nhận hiện tượng bỏ máy $misfireCnt lần, hôm nào tiện mình kiểm tra bugi hoặc bô bin đánh lửa nhé!")
         }
 
         // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)

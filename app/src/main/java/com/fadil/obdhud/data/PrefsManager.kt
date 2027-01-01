@@ -765,8 +765,12 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putFloat(KEY_VOLT_RUNNING_MAX, value).apply()
 
     var voltAccMin: Float
-        get() = prefs.getFloat(KEY_VOLT_ACC_MIN, 11.8f)
+        get() = prefs.getFloat(KEY_VOLT_ACC_MIN, 11.4f)
         set(value) = prefs.edit().putFloat(KEY_VOLT_ACC_MIN, value).apply()
+
+    var voltOffsetV: Float
+        get() = prefs.getFloat(KEY_VOLT_OFFSET_V, 0.0f).coerceIn(-1.5f, 1.5f)
+        set(value) = prefs.edit().putFloat(KEY_VOLT_OFFSET_V, value.coerceIn(-1.5f, 1.5f)).apply()
 
     var voltHysteresisV: Float
         get() = prefs.getFloat(KEY_VOLT_HYST, 0.3f).coerceIn(0.1f, 1.0f)
@@ -1118,6 +1122,7 @@ class PrefsManager(context: Context) {
         private const val KEY_VOLT_RUNNING_MIN = "volt_running_min"
         private const val KEY_VOLT_RUNNING_MAX = "volt_running_max"
         private const val KEY_VOLT_ACC_MIN = "volt_acc_min"
+        private const val KEY_VOLT_OFFSET_V = "volt_offset_v"
         private const val KEY_VOLT_HYST = "volt_hyst"
         private const val KEY_ALERT_COOLDOWN_SEC = "alert_cooldown_sec"
 

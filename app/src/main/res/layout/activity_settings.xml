@@ -927,7 +927,7 @@
                 <LinearLayout android:id="@+id/rowAdvAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:visibility="gone">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Áp ACC min (V)" android:textColor="#94A3B8" android:textSize="11sp" />
-                        <EditText android:id="@+id/etVoltAcc" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="11.8" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
+                        <EditText android:id="@+id/etVoltAcc" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="11.4" android:inputType="numberDecimal" android:textColor="@color/text_primary" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="6dp" android:orientation="vertical">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Giãn cách báo (s)" android:textColor="#94A3B8" android:textSize="11sp" />
@@ -937,6 +937,10 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Độ trễ hạ nhiệt (°C)" android:textColor="#94A3B8" android:textSize="11sp" />
                         <EditText android:id="@+id/etHyst" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="3" android:inputType="number" android:textColor="@color/text_primary" />
                     </LinearLayout>
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tvVoltOffsetVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hiệu chỉnh bù lệch điện áp ắc quy: +0.0V (so với đồng hồ VOM)" android:textColor="#94A3B8" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/sbVoltOffset" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="30" android:progress="15" />
                 </LinearLayout>
             </LinearLayout>
 

@@ -1131,7 +1131,8 @@ class FloatingOverlayController(
                 lastData.customPidLabel.contains("hộp số", ignoreCase = true)
             val labelShort = if (isCvt) "CVT" else lastData.customPidLabel.take(8)
             sb.appendStyled("$labelShort ", colMuted, relSize = 0.78f)
-            val rawC = lastData.customPidValue
+            val isTempCustom = lastData.customPidUnit.contains("°C", ignoreCase = true) || lastData.customPidUnit.equals("C", ignoreCase = true)
+            val rawC = lastData.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((lastData.rpm ?: 0) <= 50 && it <= -35.0)) }
             val cVal = rawC?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
             val cCol = when {
                 isCvt && rawC != null && rawC >= 115.0 -> 0xFFFB7185.toInt()

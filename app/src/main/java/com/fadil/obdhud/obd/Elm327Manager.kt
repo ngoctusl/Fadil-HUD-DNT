@@ -57,6 +57,19 @@ class Elm327Manager(
     private var oilLifeFailCount = 0
     private var acPressureUnsupported = false
     private var acPressureFailCount = 0
+    private var catalystUnsupported = false
+    private var catalystFailCount = 0
+    private var coolingFanUnsupported = false
+    private var coolingFanFailCount = 0
+    private var misfireUnsupported = false
+    private var misfireFailCount = 0
+
+    @Volatile
+    private var scanPaused = false
+
+    fun setScanPaused(paused: Boolean) {
+        scanPaused = paused
+    }
     private var ambientTempFailCount = 0
     private var bodySensorUnsupported = false
     private var bodyProbeFailCount = 0
@@ -194,6 +207,10 @@ class Elm327Manager(
         var lastReportedDtcSet: Set<String> = emptySet()
         var lastMilOnState = false
         while (currentCoroutineContext().isActive && transport?.isConnected == true) {
+            if (scanPaused) {
+                delay(150L)
+                continue
+            }
             val stepDelay = prefs.pollDelayMs
             pollCycleCount++
 
@@ -213,6 +230,9 @@ class Elm327Manager(
             var ambientTempC = latestTelemetry.ambientTempC
             var oilLifePct = latestTelemetry.oilLifePct
             var acPressureKpa = latestTelemetry.acPressureKpa
+            var catalystTempC = latestTelemetry.catalystTempC
+            var coolingFanPct = latestTelemetry.coolingFanPct
+            var misfireCylTotal = latestTelemetry.misfireCylTotal
             var customVal = latestTelemetry.customPidValue
             var seatbeltUnbuckled = latestTelemetry.seatbeltUnbuckled
             var doorAjar = latestTelemetry.doorAjar
@@ -234,8 +254,9 @@ class Elm327Manager(
             if (!controlModuleVoltUnsupported) {
                 val raw42 = safeQuery("0142")
                 val parsed42 = raw42?.let { PidParser.parseControlModuleVoltage(it) }
+                val voltOffset = prefs.voltOffsetV.toDouble()
                 if (parsed42 != null) {
-                    volt = parsed42
+                    volt = (parsed42 + voltOffset).coerceIn(5.0, 18.5)
                     voltSrc = "ECU"
                     voltOk = true
                     gotAnyValidData = true
@@ -244,9 +265,10 @@ class Elm327Manager(
                 }
             }
             if (!voltOk) {
+                val voltOffset = prefs.voltOffsetV.toDouble()
                 safeQuery("ATRV")?.let { raw ->
                     PidParser.parseAtrvVoltage(raw)?.let {
-                        volt = it
+                        volt = (it + voltOffset).coerceIn(5.0, 18.5)
                         voltSrc = "ATRV"
                         gotAnyValidData = true
                     }
@@ -358,14 +380,68 @@ class Elm327Manager(
                 delay(stepDelay)
             }
 
+            // 5F. Nhiệt độ bầu xúc tác khí thải (01 3C, ((A*256)+B)/10 - 40 °C) — đọc mỗi 25 vòng (~25s)
+            if (!catalystUnsupported && (pollCycleCount == 8 || pollCycleCount % 25 == 0)) {
+                val rawCat = safeQuery("013C", 1800L)
+                val parsedCat = rawCat?.let { PidParser.parseCustomPid(it, "013C", "((A*256)+B)/10-40") }
+                if (parsedCat != null && parsedCat in -20.0..1200.0) {
+                    catalystTempC = parsedCat
+                    catalystFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawCat != null && rawCat.uppercase().contains("NO DATA")) {
+                    catalystFailCount++
+                    if (catalystFailCount >= 3) catalystUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5G. Lệnh quạt két nước GM/Fadil (7E0 / 22 11 A1, A*100/255 %) — đọc mỗi 20 vòng (~20s)
+            if (!coolingFanUnsupported && ((rpm ?: 0) > 200 || (ect ?: 0) >= 85) && (pollCycleCount == 9 || pollCycleCount % 20 == 0)) {
+                val rawFan = safeQuery("2211A1", 1800L)
+                val parsedFan = rawFan?.let { PidParser.parseCustomPid(it, "2211A1", "A*100/255") }
+                if (parsedFan != null && parsedFan in 0.0..100.0) {
+                    coolingFanPct = parsedFan
+                    coolingFanFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawFan != null && (rawFan.uppercase().contains("NO DATA") || rawFan.uppercase().contains("7F 22"))) {
+                    coolingFanFailCount++
+                    if (coolingFanFailCount >= 3) coolingFanUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5H. Đếm bỏ máy 4 xi-lanh GM/Fadil (22 11 EA..ED) — đọc mỗi 30 vòng khi máy đang nổ
+            if (!misfireUnsupported && (rpm ?: 0) > 300 && (pollCycleCount == 10 || pollCycleCount % 30 == 0)) {
+                val rawM1 = safeQuery("2211EA", 1500L)
+                val m1 = rawM1?.let { PidParser.parseCustomPid(it, "2211EA", "A") }
+                if (m1 != null && m1 in 0.0..255.0) {
+                    val m2 = safeQuery("2211EB", 1200L)?.let { PidParser.parseCustomPid(it, "2211EB", "A") } ?: 0.0
+                    val m3 = safeQuery("2211EC", 1200L)?.let { PidParser.parseCustomPid(it, "2211EC", "A") } ?: 0.0
+                    val m4 = safeQuery("2211ED", 1200L)?.let { PidParser.parseCustomPid(it, "2211ED", "A") } ?: 0.0
+                    misfireCylTotal = (m1 + m2 + m3 + m4).toInt().coerceAtLeast(0)
+                    misfireFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawM1 != null && (rawM1.uppercase().contains("NO DATA") || rawM1.uppercase().contains("7F 22"))) {
+                    misfireFailCount++
+                    if (misfireFailCount >= 3) misfireUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
             // 6. PID mở rộng tùy chỉnh (CVT/AT/DCT, tuổi thọ dầu...) — phân tầng tần suất an toàn CAN bus
             // Nếu có đổi header ECU (ATSH) thì quét mỗi 10 vòng (~12s); cùng header mặc định thì mỗi 5 vòng (~6s)
             val customCfg = prefs.customPidConfig
             val customPollModulo = if (customCfg.header.isNotBlank()) 10 else 5
             if (customCfg.enabled && customCfg.command.isNotBlank() && (pollCycleCount == 3 || pollCycleCount % customPollModulo == 0)) {
-                queryCustomPidInternal(customCfg)?.let {
-                    customVal = it
-                    gotAnyValidData = true
+                queryCustomPidInternal(customCfg)?.let { parsed ->
+                    val isTempPid = customCfg.unit.contains("°C", ignoreCase = true) || customCfg.unit.equals("C", ignoreCase = true)
+                    // Lọc byte rác 0x00 -> -40°C khi xe tắt máy hoặc hộp số đang ngủ
+                    if (isTempPid && (parsed <= -39.5 || ((rpm ?: 0) <= 50 && parsed <= -35.0))) {
+                        customVal = null
+                    } else {
+                        customVal = parsed
+                        gotAnyValidData = true
+                    }
                 }
                 delay(stepDelay)
             }
@@ -428,6 +504,9 @@ class Elm327Manager(
                     ambientTempC = ambientTempC,
                     oilLifePct = oilLifePct,
                     acPressureKpa = acPressureKpa,
+                    catalystTempC = catalystTempC,
+                    coolingFanPct = coolingFanPct,
+                    misfireCylTotal = misfireCylTotal,
                     customPidLabel = if (customCfg.enabled) customCfg.name else "",
                     customPidValue = if (customCfg.enabled) customVal else null,
                     customPidUnit = if (customCfg.enabled) customCfg.unit else "",
@@ -483,6 +562,17 @@ class Elm327Manager(
         if (!acPressureUnsupported && t.acPressureKpa != null) {
             val kpaStr = String.format(java.util.Locale.US, "%.0f kPa", t.acPressureKpa)
             autoLines.add("• Áp suất gas điều hòa A/C (PID 221144: $kpaStr) & cảnh báo hụt/quá áp — ~20 giây/lần")
+        }
+        if (!catalystUnsupported && t.catalystTempC != null) {
+            val catStr = String.format(java.util.Locale.US, "%.0f°C", t.catalystTempC)
+            autoLines.add("• Nhiệt độ bầu xúc tác khí thải (PID 013C: $catStr) — ~25 giây/lần")
+        }
+        if (!coolingFanUnsupported && t.coolingFanPct != null) {
+            val fanStr = String.format(java.util.Locale.US, "%.0f%%", t.coolingFanPct)
+            autoLines.add("• Lệnh quạt két nước ECU (PID 2211A1: $fanStr) — ~20 giây/lần")
+        }
+        if (!misfireUnsupported && t.misfireCylTotal != null) {
+            autoLines.add("• Giám sát bỏ máy 4 xi-lanh (PID 2211EA..ED: ${t.misfireCylTotal} lần) — ~30 giây/lần")
         }
 
         // PID mở rộng (CVT/dầu số/tuổi thọ dầu...)
