@@ -257,6 +257,15 @@ class ObdForegroundService : Service() {
             mainHandler.post { onAccWakeAutoHideUi?.invoke() }
         }
         applyAutoNightMoodIfEnabled()
+        serviceScope.launch(Dispatchers.Default) {
+            while (true) {
+                kotlinx.coroutines.delay(5_000L)
+                if (prefs.contextAutoMusicEnabled && !demoSimulator.isRunning) {
+                    val isPoorWeather = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel() != null
+                    maybeAutoPlayContextMusic(_telemetry.value, isPoorWeather)
+                }
+            }
+        }
         if (!overlayController.isShowing) overlayController.show()
         if (prefs.edgeLedEnabled && !edgeLedController.isShowing) edgeLedController.show()
         if (prefs.autoConnectOnLaunch && !demoSimulator.isRunning) {
@@ -886,12 +895,10 @@ class ObdForegroundService : Service() {
         if (::reverseDetector.isInitialized && reverseDetector.isInReverse) return
 
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (nowElapsed - contextMusicWakeElapsedMs < 15_000L) return
-        if (nowElapsed - lastContextMusicAttemptMs < 90_000L) return
+        if (nowElapsed - contextMusicWakeElapsedMs < 10_000L) return
+        if (lastContextMusicAttemptMs > 0L && nowElapsed - lastContextMusicAttemptMs < 90_000L) return
 
         val speed = data.speedKmh ?: 0
-        val rpm = data.rpm ?: 0
-        if (speed < 6 && rpm < 650) return
 
         if (FrozenZingHiddenPlayer.isActiveOrPlaying() || FrozenZingHiddenPlayer.hasActiveSession()) return
 
@@ -902,8 +909,12 @@ class ObdForegroundService : Service() {
                 mode == AudioManager.MODE_IN_COMMUNICATION ||
                 mode == AudioManager.MODE_RINGTONE
             ) return
-            if (runCatching { am.isMusicActive }.getOrDefault(false)) return
         }
+        // Dùng kiểm tra nhạc THẬT trên đầu OXPRO/FYT (tránh AudioManager.isMusicActive báo true giả do EQ/DSP chạy ngầm)
+        val sessionMusic = OxproNotificationListenerService.isAnyMediaPlayingNow(this)
+        val directDigitalMusic = EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
+        val mcuMediaActive = FytSyuCanbusBridge.isMcuMediaSourceActive()
+        if (sessionMusic || directDigitalMusic || mcuMediaActive) return
 
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)
