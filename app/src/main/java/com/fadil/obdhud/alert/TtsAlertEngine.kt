@@ -1245,22 +1245,22 @@ class TtsAlertEngine(
         }
 
         // 6G. Cảnh báo sắp hết xăng (PID 012F) + lưu đề xuất để chủ xe nói "Ừ tìm đi" là mở dẫn đường cây xăng ngay
-        val fuelPct = data.fuelLevelPct
-        if (fuelPct != null && fuelPct in 1..100 && isEngineRunning && data.tripDurationSec >= 20L) {
-            val estKm = ((fuelPct / 100.0) * 32.0 / 0.072).toInt().coerceAtLeast(5)
-            if (fuelPct <= 8) {
+        val reserveFuelPct = data.fuelLevelPct
+        if (reserveFuelPct != null && reserveFuelPct in 1..100 && isEngineRunning && data.tripDurationSec >= 20L) {
+            val estKm = ((reserveFuelPct / 100.0) * 32.0 / 0.072).toInt().coerceAtLeast(5)
+            if (reserveFuelPct <= 8) {
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
-                activeMessages.add("Sắp cạn xăng (${fuelPct}% ~${estKm}km)")
+                activeMessages.add("Sắp cạn xăng (${reserveFuelPct}% ~${estKm}km)")
                 if (!fuelCriticalWarnedThisTrip) {
                     fuelCriticalWarnedThisTrip = true
                     fuelLowWarnedThisTrip = true
-                    val msg = "${activeOwnerName()} ơi bình xăng chỉ còn $fuelPct phần trăm, đi được tầm $estKm cây nữa thôi! Anh có muốn em tìm cây xăng gần nhất không?"
+                    val msg = "${activeOwnerName()} ơi bình xăng chỉ còn $reserveFuelPct phần trăm, đi được tầm $estKm cây nữa thôi! Anh có muốn em tìm cây xăng gần nhất không?"
                     OfflineVietnameseBrain.recordProactiveAssistantTurn(msg)
                     speak(msg, urgent = true)
                 }
-            } else if (fuelPct <= 15 && !fuelLowWarnedThisTrip) {
+            } else if (reserveFuelPct <= 15 && !fuelLowWarnedThisTrip) {
                 fuelLowWarnedThisTrip = true
-                val msg = "${activeOwnerName()} ơi xăng còn khoảng $fuelPct phần trăm, chạy được tầm $estKm cây nữa. Anh có muốn em tìm cây xăng gần đây đổ sớm không?"
+                val msg = "${activeOwnerName()} ơi xăng còn khoảng $reserveFuelPct phần trăm, chạy được tầm $estKm cây nữa. Anh có muốn em tìm cây xăng gần đây đổ sớm không?"
                 OfflineVietnameseBrain.recordProactiveAssistantTurn(msg)
                 speak(msg)
             }
