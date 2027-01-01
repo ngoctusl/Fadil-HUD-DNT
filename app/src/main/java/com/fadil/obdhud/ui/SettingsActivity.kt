@@ -2887,7 +2887,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun launchDeepOxproCanbusScan() {
         val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("🔍 Quét sâu Canbus / MCU OXPRO")
-            .setMessage("⏳ Đang khởi động trình quét sâu 240 mã Canbus + 60 mã Main MCU...")
+            .setMessage("⏳ Đang khởi động trình quét sâu toàn diện 6 module (MAIN 0..150 • CANBUS 0..450 & 1000..1040 • TPMS/STEER/OBD)...")
             .setCancelable(false)
             .setNegativeButton("Đóng", null)
             .create()
@@ -2898,7 +2898,7 @@ class SettingsActivity : AppCompatActivity() {
             val report = runCatching {
                 com.fadil.obdhud.obd.FytSyuCanbusBridge.runDeepCanbusScan(
                     context = this@SettingsActivity,
-                    liveWatchSeconds = 10,
+                    liveWatchSeconds = 20,
                     onProgress = { msg ->
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed && dlg.isShowing) {
@@ -2926,7 +2926,7 @@ class SettingsActivity : AppCompatActivity() {
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_deep", report))
                         Toast.makeText(this, "Đã sao chép kết quả quét Canbus/MCU!", Toast.LENGTH_SHORT).show()
                     }
-                    .setNeutralButton("Quét lại (10s)") { _, _ ->
+                    .setNeutralButton("Quét lại (20s)") { _, _ ->
                         launchDeepOxproCanbusScan()
                     }
                     .setNegativeButton("Đóng", null)

@@ -36,6 +36,9 @@ object FytSyuCanbusBridge {
     private const val MODULE_MAIN = 0
     private const val MODULE_SOUND = 4
     private const val MODULE_CANBUS = 7
+    private const val MODULE_TPMS = 8
+    private const val MODULE_STEER = 10
+    private const val MODULE_OBD = 12
 
     // Mã cập nhật chuẩn FYT/SYU FinalCanbus (Module 7)
     private const val U_DOOR_ENGINE = 0
@@ -45,9 +48,12 @@ object FytSyuCanbusBridge {
     private const val U_DOOR_RR = 4
     private const val U_DOOR_BACK = 5
     private const val U_STEERING_CANDIDATES = 100
+    private const val U_CAN_BATTERY_VOLT = 203   // Điện áp thật ắc quy từ hộp Canbus/OXPRO (đơn vị 0.1V, VD 124 = 12.4V)
+    private const val U_CAN_BOX_ID = 1000        // Mã nhận diện loại hộp CanBox đang cấu hình trên đầu OXPRO
 
     // Mã cập nhật chuẩn FYT/SYU Main/Sound (Module 0 / 4)
     private const val U_MAIN_APP_ID = 0
+    private const val U_MAIN_ILL = 4             // Tín hiệu đèn pha / đèn lăng-téc (ILL): 0 = tắt, 1 = bật
     private const val U_MAIN_BACKCAR = 12
     private const val U_MAIN_BRIGHT_LEVEL = 17
     private const val U_SOUND_VOL = 2
@@ -91,6 +97,24 @@ object FytSyuCanbusBridge {
         private set
     @Volatile var liveReverseState: Boolean? = null
         private set
+    @Volatile var liveHeadlightsOn: Boolean? = null
+        private set
+    @Volatile var liveHeadlightsMs: Long = 0L
+        private set
+    @Volatile var liveCanbusBatteryVolt: Double? = null
+        private set
+    @Volatile var liveCanbusBatteryVoltMs: Long = 0L
+        private set
+    @Volatile var liveCanBoxId: Int? = null
+        private set
+
+    fun getFreshBatteryVolt(maxAgeMs: Long = 120_000L): Double? {
+        val v = liveCanbusBatteryVolt ?: return null
+        if (System.currentTimeMillis() - liveCanbusBatteryVoltMs > maxAgeMs) return null
+        return v
+    }
+
+    fun getFreshHeadlightsOn(): Boolean? = if (isConnected) liveHeadlightsOn else null
 
     fun isMcuMediaSourceActive(): Boolean {
         if (!isConnected) return false
@@ -112,6 +136,9 @@ object FytSyuCanbusBridge {
     private val mainCodeValues = ConcurrentHashMap<Int, String>()
     private val canbusCodeValues = ConcurrentHashMap<Int, String>()
     private val soundCodeValues = ConcurrentHashMap<Int, String>()
+    private val tpmsCodeValues = ConcurrentHashMap<Int, String>()
+    private val steerCodeValues = ConcurrentHashMap<Int, String>()
+    private val obdModCodeValues = ConcurrentHashMap<Int, String>()
     @Volatile private var recordingLiveDiffs: Boolean = false
     private val liveDiffLock = Any()
     private val liveDiffLog = ArrayDeque<String>()
@@ -186,6 +213,9 @@ object FytSyuCanbusBridge {
             MODULE_MAIN -> mainCodeValues
             MODULE_CANBUS -> canbusCodeValues
             MODULE_SOUND -> soundCodeValues
+            MODULE_TPMS -> tpmsCodeValues
+            MODULE_STEER -> steerCodeValues
+            MODULE_OBD -> obdModCodeValues
             else -> return
         }
         val prev = map.put(updateCode, payload)
@@ -193,13 +223,17 @@ object FytSyuCanbusBridge {
             val tag = when (moduleCode) {
                 MODULE_MAIN -> "MAIN"
                 MODULE_CANBUS -> "CAN"
-                else -> "SND"
+                MODULE_SOUND -> "SND"
+                MODULE_TPMS -> "TPMS"
+                MODULE_STEER -> "STEER"
+                MODULE_OBD -> "OBD_M12"
+                else -> "M$moduleCode"
             }
             val line = "$tag[$updateCode]: $prev → $payload"
             synchronized(liveDiffLock) {
                 if (liveDiffLog.firstOrNull() != line) {
                     liveDiffLog.addFirst(line)
-                    while (liveDiffLog.size > 40) liveDiffLog.removeLast()
+                    while (liveDiffLog.size > 60) liveDiffLog.removeLast()
                 }
             }
         }
@@ -224,6 +258,15 @@ object FytSyuCanbusBridge {
                     U_DOOR_RL -> { doorRlOpen = (v0 != 0); hasDoorUpdate = true }
                     U_DOOR_RR -> { doorRrOpen = (v0 != 0); hasDoorUpdate = true }
                     U_DOOR_BACK -> { doorTrunkOpen = (v0 != 0); hasDoorUpdate = true }
+                    U_CAN_BATTERY_VOLT -> {
+                        if (v0 in 80..175) {
+                            liveCanbusBatteryVolt = v0 / 10.0
+                            liveCanbusBatteryVoltMs = System.currentTimeMillis()
+                        }
+                    }
+                    U_CAN_BOX_ID -> {
+                        liveCanBoxId = v0
+                    }
                     else -> {
                         // Một số hộp Canbus gửi góc vô lăng trên các mã 35..120 (giá trị -540..540 hoặc 0..1080 tâm 540)
                         if (updateCode in 30..130 && (v0 in -540..540 || v0 in 541..1080)) {
@@ -260,6 +303,11 @@ object FytSyuCanbusBridge {
                             logEvent("MAIN_APP=$v0")
                         }
                     }
+                    U_MAIN_ILL -> {
+                        liveHeadlightsOn = (v0 != 0)
+                        liveHeadlightsMs = System.currentTimeMillis()
+                        logEvent("MAIN_ILL=$v0")
+                    }
                     U_MAIN_BACKCAR -> {
                         liveReverseState = (v0 != 0)
                         logEvent("MAIN_REV=$v0")
@@ -292,7 +340,10 @@ object FytSyuCanbusBridge {
             canbusModule = getRemoteModule(service, MODULE_CANBUS)
 
             canbusModule?.let { mod ->
-                for (code in listOf(U_DOOR_ENGINE, U_DOOR_FL, U_DOOR_FR, U_DOOR_RL, U_DOOR_RR, U_DOOR_BACK, U_STEERING_CANDIDATES)) {
+                for (code in listOf(
+                    U_DOOR_ENGINE, U_DOOR_FL, U_DOOR_FR, U_DOOR_RL, U_DOOR_RR, U_DOOR_BACK,
+                    U_STEERING_CANDIDATES, U_CAN_BATTERY_VOLT, U_CAN_BOX_ID
+                )) {
                     registerModuleCallback(mod, canbusCallback, code)
                 }
             }
@@ -302,6 +353,7 @@ object FytSyuCanbusBridge {
             }
             mainModule?.let { mod ->
                 registerModuleCallback(mod, mainCallback, U_MAIN_APP_ID)
+                registerModuleCallback(mod, mainCallback, U_MAIN_ILL)
                 registerModuleCallback(mod, mainCallback, U_MAIN_BACKCAR)
                 registerModuleCallback(mod, mainCallback, U_MAIN_BRIGHT_LEVEL)
             }
@@ -344,6 +396,24 @@ object FytSyuCanbusBridge {
             data.writeInt(updateCode)
             data.writeInt(1) // update immediately
             val ok = module.transact(TX_MODULE_REGISTER, data, reply, 0)
+            if (ok) reply.readException()
+            ok
+        } catch (_: Throwable) {
+            false
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
+
+    private fun unregisterModuleCallback(module: IBinder, callback: Binder, updateCode: Int): Boolean {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(DESC_MODULE)
+            data.writeStrongBinder(callback)
+            data.writeInt(updateCode)
+            val ok = module.transact(TX_MODULE_UNREGISTER, data, reply, 0)
             if (ok) reply.readException()
             ok
         } catch (_: Throwable) {
@@ -540,6 +610,11 @@ object FytSyuCanbusBridge {
             appendLine("Trạng thái IPC: ${if (isConnected) "✅ ĐÃ KẾT NỐI" else "○ Chưa kết nối"} ($connectionNote)")
             appendLine("Module: Main=${mainModule != null}, Sound=${soundModule != null}, Canbus=${canbusModule != null}")
             appendLine("Cửa xe: ${if (!hasDoorUpdate) "Chưa nhận gói" else if (anyDoorOpen == true) "MỞ (${buildOpenDoorsSummary()})" else "Đóng kín"}")
+            val vOxproTxt = liveCanbusBatteryVolt?.let { String.format(Locale.US, "%.1fV (CAN[203])", it) } ?: "--"
+            val illTxt = when (liveHeadlightsOn) { true -> "ĐANG BẬT (MAIN[4]=1)"; false -> "Đang tắt (MAIN[4]=0)"; null -> "--" }
+            val boxTxt = liveCanBoxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "--"
+            appendLine("Điện áp OXPRO: $vOxproTxt  •  Đèn pha/ILL: $illTxt")
+            appendLine("CanBox ID (CAN[1000]): $boxTxt")
             appendLine("Vô lăng Canbus: ${getFreshSteeringAngleDeg()?.let { "$it°" } ?: "Chưa nhận gói"}  •  Loa MCU: ${liveMcuVolume?.let { "$it/36" } ?: "--"}")
             if (evSnapshot.isNotBlank()) {
                 appendLine("Gói IPC gần nhất: $evSnapshot")
@@ -555,15 +630,18 @@ object FytSyuCanbusBridge {
     }
 
     /**
-     * Quét sâu TOÀN BỘ các mã IPC trên đầu OXPRO X360 (FYT/SYU com.syu.ms):
-     * - Bước 1: Quét danh sách Module sống (0..15)
-     * - Bước 2: Đăng ký nhận trạng thái hiện tại cho MAIN (0..60), SOUND (0..25), CANBUS (0..240)
-     * - Bước 3: Nghe trực tiếp biến đổi (Live Diff) trong liveWatchSeconds giây để chủ xe thử
-     *   tháo/cài dây an toàn, kéo phanh tay, bật đèn pha, mở cửa, đánh vô lăng, bật A/C...
+     * Quét sâu TOÀN DIỆN các mã IPC trên đầu OXPRO X360 (FYT/SYU com.syu.ms) không bỏ sót:
+     * - Bước 1: Kiểm tra toàn bộ 16 Module (0..15) đang sống trên IRemoteToolkit
+     * - Bước 2: Dùng callback quét tạm đăng ký đồng loạt 6 module liên quan đến xe:
+     *     + MAIN (M0): 0..150 (đèn pha ILL, số lùi, phanh tay, độ sáng, ACC/MCU)
+     *     + SOUND (M4): 0..35 (âm lượng, mute)
+     *     + CANBUS (M7): 0..450 + 1000..1040 (cửa, điện áp CAN[203], CanBox ID CAN[1000], A/C, radar, cảnh báo...)
+     *     + TPMS (M8): 0..40, STEER (M10): 0..30, OBD_M12 (M12): 0..40
+     * - Bước 3: Nghe trực tiếp biến đổi (Live Diff) trong 20 giây trên cả 6 module rồi hủy đăng ký callback tạm sạch sẽ.
      */
     fun runDeepCanbusScan(
         context: Context,
-        liveWatchSeconds: Int = 10,
+        liveWatchSeconds: Int = 20,
         onProgress: (String) -> Unit = {}
     ): String {
         val appCtx = context.applicationContext
@@ -579,90 +657,165 @@ object FytSyuCanbusBridge {
 
         val aliveModules = mutableListOf<Int>()
         val tk = toolkitBinder
+        var tpmsMod: IBinder? = null
+        var steerMod: IBinder? = null
+        var obdMod: IBinder? = null
         if (tk != null && isConnected) {
             for (m in 0..15) {
-                if (getRemoteModule(tk, m) != null) aliveModules.add(m)
+                val b = getRemoteModule(tk, m)
+                if (b != null) {
+                    aliveModules.add(m)
+                    when (m) {
+                        MODULE_TPMS -> tpmsMod = b
+                        MODULE_STEER -> steerMod = b
+                        MODULE_OBD -> obdMod = b
+                    }
+                }
             }
         }
 
         mainCodeValues.clear()
         canbusCodeValues.clear()
         soundCodeValues.clear()
+        tpmsCodeValues.clear()
+        steerCodeValues.clear()
+        obdModCodeValues.clear()
         synchronized(liveDiffLock) { liveDiffLog.clear() }
         recordingLiveDiffs = false
 
         var mainRegOk = 0
         var canRegOk = 0
         var sndRegOk = 0
+        var tpmsRegOk = 0
+        var steerRegOk = 0
+        var obdRegOk = 0
+
+        val mainRange = (0..150).toList()
+        val sndRange = (0..35).toList()
+        val canRange = (0..450).toList() + (1000..1040).toList()
+        val tpmsRange = (0..40).toList()
+        val steerRange = (0..30).toList()
+        val obdRange = (0..40).toList()
+
+        // Dùng callback tạm riêng cho phiên quét để sau khi quét xong hủy sạch, không ảnh hưởng callback thường trực
+        val tmpMainCb = makeCallbackStub(MODULE_MAIN)
+        val tmpSndCb = makeCallbackStub(MODULE_SOUND)
+        val tmpCanCb = makeCallbackStub(MODULE_CANBUS)
+        val tmpTpmsCb = makeCallbackStub(MODULE_TPMS)
+        val tmpSteerCb = makeCallbackStub(MODULE_STEER)
+        val tmpObdCb = makeCallbackStub(MODULE_OBD)
 
         if (isConnected) {
-            onProgress("🔍 Bước 2/3: Đang quét MAIN (0..60), SOUND (0..25) & CANBUS (0..240)...")
+            onProgress("🔍 Bước 2/3: Đang quét toàn diện 6 module (MAIN 0..150 • CANBUS 0..450 & 1000..1040 • TPMS/STEER/OBD)...")
             mainModule?.let { mod ->
-                for (code in 0..60) {
-                    if (registerModuleCallback(mod, mainCallback, code)) mainRegOk++
+                for (code in mainRange) {
+                    if (registerModuleCallback(mod, tmpMainCb, code)) mainRegOk++
                 }
             }
             soundModule?.let { mod ->
-                for (code in 0..25) {
-                    if (registerModuleCallback(mod, soundCallback, code)) sndRegOk++
+                for (code in sndRange) {
+                    if (registerModuleCallback(mod, tmpSndCb, code)) sndRegOk++
                 }
             }
             canbusModule?.let { mod ->
-                for (code in 0..240) {
-                    if (registerModuleCallback(mod, canbusCallback, code)) canRegOk++
+                for (code in canRange) {
+                    if (registerModuleCallback(mod, tmpCanCb, code)) canRegOk++
                 }
             }
-            // Chờ 700ms để các callback khởi tạo đổ giá trị nền xong rồi mới bắt đầu ghi Live Diff
-            runCatching { Thread.sleep(700) }
+            tpmsMod?.let { mod ->
+                for (code in tpmsRange) {
+                    if (registerModuleCallback(mod, tmpTpmsCb, code)) tpmsRegOk++
+                }
+            }
+            steerMod?.let { mod ->
+                for (code in steerRange) {
+                    if (registerModuleCallback(mod, tmpSteerCb, code)) steerRegOk++
+                }
+            }
+            obdMod?.let { mod ->
+                for (code in obdRange) {
+                    if (registerModuleCallback(mod, tmpObdCb, code)) obdRegOk++
+                }
+            }
+
+            // Chờ 900ms để toàn bộ callback khởi tạo đổ giá trị nền xong rồi mới bật ghi Live Diff
+            runCatching { Thread.sleep(900) }
             recordingLiveDiffs = true
 
-            val totalSec = liveWatchSeconds.coerceIn(3, 20)
+            val totalSec = liveWatchSeconds.coerceIn(5, 30)
             for (secLeft in totalSec downTo 1) {
                 val diffCnt = synchronized(liveDiffLock) { liveDiffLog.size }
                 onProgress(
-                    "🎯 Bước 3/3: Đang nghe biến đổi trực tiếp (còn ${secLeft}s • bắt được $diffCnt thay đổi)\n" +
-                    "Hãy thử: tháo/cài dây an toàn, kéo/hạ phanh tay, bật/tắt đèn pha, đánh vô lăng, mở 1 cánh cửa hoặc chỉnh A/C!"
+                    "🎯 Bước 3/3: Đang nghe biến đổi trực tiếp 6 module (còn ${secLeft}s • bắt được $diffCnt thay đổi)\n" +
+                    "Hãy thử lần lượt: tháo/cài dây an toàn, kéo/hạ phanh tay, bật/tắt đèn pha, đánh vô lăng, mở 1 cánh cửa, vào số R hoặc bấm nút vô lăng!"
                 )
                 runCatching { Thread.sleep(1000) }
             }
             recordingLiveDiffs = false
+
+            // Hủy toàn bộ callback tạm để giữ CPU 0% sau khi quét
+            mainModule?.let { mod -> for (code in mainRange) unregisterModuleCallback(mod, tmpMainCb, code) }
+            soundModule?.let { mod -> for (code in sndRange) unregisterModuleCallback(mod, tmpSndCb, code) }
+            canbusModule?.let { mod -> for (code in canRange) unregisterModuleCallback(mod, tmpCanCb, code) }
+            tpmsMod?.let { mod -> for (code in tpmsRange) unregisterModuleCallback(mod, tmpTpmsCb, code) }
+            steerMod?.let { mod -> for (code in steerRange) unregisterModuleCallback(mod, tmpSteerCb, code) }
+            obdMod?.let { mod -> for (code in obdRange) unregisterModuleCallback(mod, tmpObdCb, code) }
         }
 
         val diffs = synchronized(liveDiffLock) { liveDiffLog.toList() }
-        val nonZeroMain = mainCodeValues.entries
-            .filter { it.value != "0" && it.value != "0,0" }
+        fun nonZeroOf(map: ConcurrentHashMap<Int, String>) = map.entries
+            .filter { it.value != "0" && it.value != "0,0" && it.value != "0,0,0" }
             .sortedBy { it.key }
-        val nonZeroCan = canbusCodeValues.entries
-            .filter { it.value != "0" && it.value != "0,0" }
-            .sortedBy { it.key }
+
+        val nonZeroMain = nonZeroOf(mainCodeValues)
+        val nonZeroCan = nonZeroOf(canbusCodeValues)
+        val nonZeroTpms = nonZeroOf(tpmsCodeValues)
+        val nonZeroSteer = nonZeroOf(steerCodeValues)
+        val nonZeroObdM12 = nonZeroOf(obdModCodeValues)
 
         val baseReport = scanHeadUnitCanbusServices(appCtx)
 
         return buildString {
-            appendLine("=== QUÉT SÂU CANBUS / MCU OXPRO X360 ===")
+            appendLine("=== QUÉT SÂU TOÀN DIỆN CANBUS / MCU OXPRO X360 ===")
             appendLine("IPC: ${if (isConnected) "✅ ĐÃ KẾT NỐI" else "❌ CHƯA KẾT NỐI"} ($connectionNote)")
             appendLine("Module sống (0..15): ${if (aliveModules.isEmpty()) "Không có" else aliveModules.joinToString(", ")}")
-            appendLine("Đăng ký: MAIN=$mainRegOk/61 (nhận ${mainCodeValues.size}) • CAN=$canRegOk/241 (nhận ${canbusCodeValues.size}) • SND=$sndRegOk/26")
+            appendLine("Phạm vi quét: MAIN=$mainRegOk/${mainRange.size} (nhận ${mainCodeValues.size}) • CAN=$canRegOk/${canRange.size} (nhận ${canbusCodeValues.size}) • SND=$sndRegOk/${sndRange.size}")
+            appendLine("Module phụ: TPMS(M8)=$tpmsRegOk/${tpmsRange.size} (nhận ${tpmsCodeValues.size}) • STEER(M10)=$steerRegOk/${steerRange.size} (nhận ${steerCodeValues.size}) • OBD(M12)=$obdRegOk/${obdRange.size} (nhận ${obdModCodeValues.size})")
             appendLine()
             appendLine("🔥 BIẾN ĐỔI BẮT ĐƯỢC KHI THỬ NGHIỆM (${diffs.size}):")
             if (diffs.isEmpty()) {
-                appendLine("• Chưa thấy mã nào đổi trạng thái trong lúc thử (nếu IPC chưa kết nối thì ROM đang khóa bind com.syu.ms).")
+                appendLine("• Chưa thấy mã nào đổi trạng thái trong lúc thử.")
             } else {
-                diffs.take(30).forEach { appendLine("• $it") }
+                diffs.take(45).forEach { appendLine("• $it") }
             }
             appendLine()
-            appendLine("📌 MÃ MODULE_CANBUS KHÁC 0 (${nonZeroCan.size}/${canbusCodeValues.size} mã nhận được):")
+            appendLine("📌 MODULE_CANBUS (0..450 & 1000..1040) KHÁC 0 (${nonZeroCan.size}/${canbusCodeValues.size}):")
             if (nonZeroCan.isEmpty()) {
                 appendLine("• Không có mã Canbus nào khác 0")
             } else {
                 appendLine(nonZeroCan.joinToString(" | ") { "[${it.key}]=${it.value}" })
             }
             appendLine()
-            appendLine("📌 MÃ MODULE_MAIN KHÁC 0 (${nonZeroMain.size}/${mainCodeValues.size} mã nhận được):")
+            appendLine("📌 MODULE_MAIN (0..150) KHÁC 0 (${nonZeroMain.size}/${mainCodeValues.size}):")
             if (nonZeroMain.isEmpty()) {
                 appendLine("• Không có mã Main nào khác 0")
             } else {
                 appendLine(nonZeroMain.joinToString(" | ") { "[${it.key}]=${it.value}" })
+            }
+            if (nonZeroTpms.isNotEmpty()) {
+                appendLine()
+                appendLine("📌 MODULE_TPMS (M8) KHÁC 0 (${nonZeroTpms.size}/${tpmsCodeValues.size}):")
+                appendLine(nonZeroTpms.joinToString(" | ") { "[${it.key}]=${it.value}" })
+            }
+            if (nonZeroSteer.isNotEmpty()) {
+                appendLine()
+                appendLine("📌 MODULE_STEER (M10) KHÁC 0 (${nonZeroSteer.size}/${steerCodeValues.size}):")
+                appendLine(nonZeroSteer.joinToString(" | ") { "[${it.key}]=${it.value}" })
+            }
+            if (nonZeroObdM12.isNotEmpty()) {
+                appendLine()
+                appendLine("📌 MODULE_OBD (M12) KHÁC 0 (${nonZeroObdM12.size}/${obdModCodeValues.size}):")
+                appendLine(nonZeroObdM12.joinToString(" | ") { "[${it.key}]=${it.value}" })
             }
             appendLine()
             append(baseReport)

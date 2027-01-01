@@ -486,8 +486,8 @@ object ObdSensorCatalog {
             id = "battery_charging",
             icon = "🔋",
             title = "Hiểu đúng Điện áp Ắc quy, Sạc thông minh RVC & Nấc phụ kiện",
-            subtitle = "Tại sao nổ máy về 12.4V vẫn khỏe & nấc ACC tự bù +1.0V?",
-            body = "• Nấc phụ kiện / Khóa ON (0 rpm): Trên Fadil, cổng OBD2 bị sụt áp ~1.0V so với đồng hồ cọc bình/tẩu sạc. App đã tự động bù +1.0V riêng khi máy tắt (rpm <= 50) để khớp đồng hồ tẩu sạc và chặn cảnh báo giả bình yếu.\n" +
+            subtitle = "Tại sao nổ máy về 12.4V vẫn khỏe & đọc thẳng CAN[203] ở nấc ACC?",
+            body = "• Nấc phụ kiện / Khóa ON (0 rpm): App ưu tiên đọc trực tiếp điện áp thật từ hộp Canbus/OXPRO (CAN[203]) để khớp chính xác từng 0.1V với đồng hồ xe; nếu không có Canbus mới dùng chế độ tự bù +1.0V cho sụt áp cổng OBD2.\n" +
                 "• Lúc đề nổ máy: Bình DIN45 + màn OXPRO + cam 360 sụt thoáng về 8.8–9.6V rồi bật lên 14.5V là hoàn toàn bình thường. App chỉ nhắc kiểm tra bình khi tụt sâu dưới 8.6V.\n" +
                 "• Cơ chế sạc thông minh RVC (GM/Fadil): Mới nổ máy sạc 14.2–14.6V để bù dòng đề; chạy một lúc bình no, ít tải điện thì ECU tự hạ về 12.4–12.9V để tiết kiệm xăng — hoàn toàn bình thường! Mẹo thử 5 giây: bật đèn pha + A/C, nếu áp vọt lên ~14V là máy phát khỏe 100%.\n" +
                 "• Cảnh báo thật: Đang nổ máy mà tụt dưới 12.2V kéo dài (kể cả khi bật đèn/A/C) hoặc vọt trên 15.0V mới cần kiểm tra máy phát/tiết chế."
@@ -543,11 +543,11 @@ object ObdSensorCatalog {
             id = "oxpro_canbus_scan",
             icon = "🔌",
             title = "Hướng dẫn Quét sâu Canbus / MCU trên đầu OXPRO X360",
-            subtitle = "Cách bắt mã dây an toàn, phanh tay, đèn pha, vô lăng qua hộp Canbus",
-            body = "• Khác biệt: Cục Vgate Bluetooth đọc khối Động cơ & Hộp số CVT qua HS-CAN (7E0/7DF); còn hộp Canbus gắn sau đầu OXPRO nối trực tiếp vào SW-CAN của xe (cửa, vô lăng, lùi, có thể có cả dây an toàn, phanh tay, đèn pha, A/C).\n" +
-                "• Cách quét: Vào Cài đặt → tab 1 Kết nối → bấm Quét Canbus / MCU OXPRO khi xe đang bật khóa ON hoặc nổ máy.\n" +
-                "• Trong 10 giây đếm ngược nghe biến đổi trực tiếp (Live Diff): Hãy thử tháo/cài dây an toàn, kéo/hạ phanh tay, bật/tắt đèn pha, đánh nhẹ vô lăng, mở 1 cánh cửa hoặc chỉnh A/C.\n" +
-                "• Kết quả tự copy vào bộ nhớ tạm — gửi báo cáo đó để map chính xác từng mã thật của hộp Canbus xe bạn!"
+            subtitle = "Quét toàn diện 6 module ở Tab 1 Kết nối & tự động đọc Điện áp + Đèn pha",
+            body = "• Tín hiệu đã tích hợp sẵn từ OXPRO X360: Điện áp ắc quy thật (CAN[203]) dùng chuẩn ở nấc ACC, Trạng thái bật/tắt đèn pha ILL (MAIN[4]) giúp nhắc đèn buổi tối chính xác tuyệt đối, Cửa xe, Góc vô lăng & Loa MCU.\n" +
+                "• Cách quét toàn diện: Vào Cài đặt → Tab 1 Kết nối → kéo xuống mục Canbus/MCU OXPRO → bấm Quét sâu toàn bộ Canbus / MCU OXPRO (20s).\n" +
+                "• Phạm vi quét không bỏ sót: 6 module gồm MAIN (0..150), SOUND (0..35), CANBUS (0..450 & 1000..1040 kèm CanBox ID), TPMS (M8), STEER (M10), OBD (M12) — tự hủy callback tạm sau khi xong.\n" +
+                "• Trong 20 giây nghe biến đổi trực tiếp: Thử lần lượt dây an toàn, phanh tay, đèn pha, vô lăng, mở cửa, vào số R, nút vô lăng rồi gửi báo cáo đã tự copy!"
         )
     )
 

@@ -1531,16 +1531,27 @@ class TtsAlertEngine(
             }
         }
 
-        // 10. Nhắc bật đèn chiếu sáng thông minh cho Fadil 2019 (chỉ nhắc 1 lần/chuyến khi bắt đầu chạy >= 15 km/h lúc trời tối hoặc mưa to/sương mù)
-        if (prefs.headlightReminderEnabled && !headlightRemindedThisTrip && (liveSpd ?: 0) >= 15) {
+        // 10. Nhắc bật đèn chiếu sáng thông minh cho Fadil 2019 (đọc tín hiệu đèn thật MAIN[4] từ OXPRO Canbus: đã bật đèn thì không nhắc nữa!)
+        val canHeadlightsOn = com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshHeadlightsOn()
+        if (prefs.headlightReminderEnabled && !headlightRemindedThisTrip && (liveSpd ?: 0) >= 15 && canHeadlightsOn != true) {
             val poorVis = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel()
             val isDarkEvening = curHour >= 18 || curHour < 5 || (curHour == 5 && Calendar.getInstance().get(Calendar.MINUTE) <= 30)
             if (poorVis != null) {
                 headlightRemindedThisTrip = true
-                speak("${activeOwnerName()} ơi ngoài trời đang có $poorVis, mình nhớ kiểm tra bật đèn chiếu gần và đèn sương mù cho xe đối diện dễ thấy nhé!")
+                val suffix = if (canHeadlightsOn == false) {
+                    "đèn xe hiện đang tắt, mình nhớ bật đèn chiếu gần và đèn sương mù cho xe đối diện dễ thấy nhé!"
+                } else {
+                    "mình nhớ kiểm tra bật đèn chiếu gần và đèn sương mù cho xe đối diện dễ thấy nhé!"
+                }
+                speak("${activeOwnerName()} ơi ngoài trời đang có $poorVis, $suffix")
             } else if (isDarkEvening) {
                 headlightRemindedThisTrip = true
-                speak("${activeOwnerName()} ơi trời đang tối rồi, mình nhớ kiểm tra bật đèn chiếu gần nhé!")
+                val suffix = if (canHeadlightsOn == false) {
+                    "đèn xe hiện đang tắt, mình nhớ bật đèn chiếu gần nhé!"
+                } else {
+                    "mình nhớ kiểm tra bật đèn chiếu gần nhé!"
+                }
+                speak("${activeOwnerName()} ơi trời đang tối rồi, $suffix")
             }
         }
 

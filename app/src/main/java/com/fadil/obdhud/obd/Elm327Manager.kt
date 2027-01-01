@@ -342,11 +342,23 @@ class Elm327Manager(
                     }
                 }
             }
-            // Bù sụt áp riêng cho nấc phụ kiện / bật khóa ON chưa nổ máy (rpm == 0):
-            // Trên VinFast Fadil, cổng OBD2/ECU khi chưa nổ máy sụt ~1.0V so với đồng hồ cọc bình/tẩu sạc (VD: 11.6V thay vì 12.6V).
-            // Chỉ bù khi máy đang tắt (rpm <= 50) để điện áp nổ máy (14.5V hoặc RVC 12.4V) giữ nguyên chuẩn xác 100%!
-            if (engineOffNow && volt != null && volt!! in 9.5..12.1) {
-                volt = (volt!! + 1.0).coerceAtMost(12.8)
+            // Nấc phụ kiện / bật khóa ON chưa nổ máy (rpm <= 50):
+            // Ưu tiên số 1: Đọc trực tiếp điện áp thật từ hộp Canbus/OXPRO CAN[203] (khớp tuyệt đối đồng hồ tẩu sạc / cọc bình).
+            // Dự phòng: Nếu chưa có CAN[203], tự bù +1.0V cho sụt áp cổng OBD2 trên Fadil. Khi nổ máy giữ nguyên điện áp ECU/RVC 100%!
+            if (engineOffNow) {
+                val oxproVolt = FytSyuCanbusBridge.getFreshBatteryVolt()
+                if (oxproVolt != null && oxproVolt in 9.0..15.5) {
+                    volt = oxproVolt
+                    voltSrc = "OXPRO"
+                } else if (volt != null && volt!! in 9.5..12.1) {
+                    volt = (volt!! + 1.0).coerceAtMost(12.8)
+                }
+            } else if (volt == null) {
+                val oxproVolt = FytSyuCanbusBridge.getFreshBatteryVolt()
+                if (oxproVolt != null && oxproVolt in 9.0..15.5) {
+                    volt = oxproVolt
+                    voltSrc = "OXPRO"
+                }
             }
             delay(stepDelay)
 
