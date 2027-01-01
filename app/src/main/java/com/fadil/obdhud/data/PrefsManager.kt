@@ -522,6 +522,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_SPEED_AUTO_VOLUME, false)
         set(value) = prefs.edit().putBoolean(KEY_SPEED_AUTO_VOLUME, value).apply()
 
+    var contextAutoMusicEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CONTEXT_AUTO_MUSIC, false)
+        set(value) = prefs.edit().putBoolean(KEY_CONTEXT_AUTO_MUSIC, value).apply()
+
+    var cabinCareSoundEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CABIN_CARE_SOUND, true)
+        set(value) = prefs.edit().putBoolean(KEY_CABIN_CARE_SOUND, value).apply()
+
     var lastParkedLat: Double
         get() = prefs.getString(KEY_PARKED_LAT, "0")?.toDoubleOrNull() ?: 0.0
         set(value) = prefs.edit().putString(KEY_PARKED_LAT, value.toString()).apply()
@@ -1088,6 +1096,8 @@ class PrefsManager(context: Context) {
         private const val KEY_DAY_DRIVE_MOOD = "day_drive_mood"
         private const val KEY_AUTO_NIGHT_MOOD = "auto_night_mood"
         private const val KEY_SPEED_AUTO_VOLUME = "speed_auto_volume"
+        private const val KEY_CONTEXT_AUTO_MUSIC = "context_auto_music_enabled"
+        private const val KEY_CABIN_CARE_SOUND = "cabin_care_sound_enabled"
         private const val KEY_REVERSE_AUTO_HIDE = "reverse_auto_hide"
         private const val KEY_COMPANION_MODE = "companion_mode"
         private const val KEY_AMBIENT_MIC_WATCH = "ambient_mic_watch"

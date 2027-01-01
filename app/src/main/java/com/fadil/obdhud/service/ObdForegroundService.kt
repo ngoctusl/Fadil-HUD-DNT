@@ -40,6 +40,9 @@ import com.fadil.obdhud.assistant.SpeakerVoiceprintEngine
 import com.fadil.obdhud.assistant.SpeakerVoiceprintStore
 import com.fadil.obdhud.assistant.SystemAudioRefCapturer
 import com.fadil.obdhud.assistant.VoiceConversationCoordinator
+import android.media.AudioManager
+import com.fadil.obdhud.assistant.FrozenZingHiddenPlayer
+import com.fadil.obdhud.assistant.LocalVoiceCommandRouter
 import com.fadil.obdhud.assistant.OnlineQuickLookupEngine
 import com.fadil.obdhud.assistant.VoiceModelDownloader
 import com.fadil.obdhud.data.AlertLevel
@@ -119,6 +122,11 @@ class ObdForegroundService : Service() {
     @Volatile private var showingPassiveListenCard = false
     private var wasOverlayBeforeReverse = false
     private var wasLedBeforeReverse = false
+    private var contextMusicWakeElapsedMs = SystemClock.elapsedRealtime()
+    private var lastContextMusicAttemptMs = 0L
+    private var lastContextMusicTag = ""
+    private var contextMusicStartedThisTrip = false
+    @Volatile private var contextMusicLaunching = false
     private var powerReceiverRegistered = false
     private var pendingGreetingJob: Job? = null
     @Volatile private var pendingGreetingForceSuspend: Boolean = false
@@ -167,6 +175,9 @@ class ObdForegroundService : Service() {
                     if (::speedAutoVol.isInitialized) {
                         runCatching { speedAutoVol.restoreBaseline() }
                     }
+                    contextMusicStartedThisTrip = false
+                    lastContextMusicTag = ""
+                    contextMusicWakeElapsedMs = SystemClock.elapsedRealtime()
                     if (edgeLedController.isShowing) {
                         mainHandler.post { edgeLedController.hide() }
                     }
@@ -539,6 +550,8 @@ class ObdForegroundService : Service() {
             },
             onVoicePcmFrame = { pcm, len, rms, floor ->
                 edgeLedController.feedVoicePcm(pcm, len, rms, floor)
+                val inRev = ::reverseDetector.isInitialized && reverseDetector.isInReverse
+                ambientCompanion.onExternalPcmFrame(pcm, len, rms, floor, isReversing = inRev)
             },
             onCabinRmsSample = { rms ->
                 ambientCompanion.onExternalRmsSample(rms)
@@ -822,9 +835,18 @@ class ObdForegroundService : Service() {
         if (::alwaysOnVoiceWatcher.isInitialized) {
             alwaysOnVoiceWatcher.updateVehicleSpeed(enriched.speedKmh)
         }
+        val isPoorVisibilityWeather = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel() != null
         if (!ttsEngine.isSpeakingNow && !ttsEngine.isMusicDuckedNow) {
-            speedAutoVol.onSpeedSample(enriched.speedKmh)
+            speedAutoVol.onContextSample(
+                speedKmh = enriched.speedKmh,
+                isReversing = ::reverseDetector.isInitialized && reverseDetector.isInReverse,
+                doorAjar = enriched.doorAjar == true,
+                isHeavyClimb = enriched.isHeavyClimb,
+                isRainingOrFog = isPoorVisibilityWeather,
+                idlingSec = enriched.idlingDurationSec
+            )
         }
+        maybeAutoPlayContextMusic(enriched, isPoorVisibilityWeather)
         ambientCompanion.onTelemetryTick(enriched, trip)
         csvLogger.appendSample(enriched, prefs.csvLoggingEnabled && !demoSimulator.isRunning)
         if (!demoSimulator.isRunning && trip.distanceKm - lastPersistedTripKm >= 0.5) {
@@ -841,6 +863,80 @@ class ObdForegroundService : Service() {
             overlayController.update(curState, enriched)
             edgeLedController.update(enriched)
             updateNotificationThrottled(curState, enriched)
+        }
+    }
+
+    /**
+     * Tự động mở nhạc nền ẩn (Zing Cách 7) phù hợp theo hoàn cảnh xe:
+     * - Chỉ chạy khi người dùng bật tùy chọn trong Cài đặt, xe đã chạy ổn định (>=15s sau khởi động/ACC),
+     *   không có nhạc/YouTube/cuộc gọi/TTS đang phát, không đang bật chế độ yên tĩnh, và không đang lùi xe.
+     * - Tôn trọng thao tác tạm dừng thủ công (FrozenZingHiddenPlayer.hasActiveSession()).
+     */
+    private fun maybeAutoPlayContextMusic(data: TelemetryData, isPoorVisibilityWeather: Boolean) {
+        if (!prefs.contextAutoMusicEnabled) return
+        if (contextMusicLaunching || demoSimulator.isRunning) return
+        if (ttsEngine.isSpeakingNow || ttsEngine.isMusicDuckedNow) return
+        if (prefs.quietUntilMs > System.currentTimeMillis()) return
+        if (::reverseDetector.isInitialized && reverseDetector.isInReverse) return
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (nowElapsed - contextMusicWakeElapsedMs < 15_000L) return
+        if (nowElapsed - lastContextMusicAttemptMs < 90_000L) return
+
+        val speed = data.speedKmh ?: 0
+        val rpm = data.rpm ?: 0
+        if (speed < 6 && rpm < 650) return
+
+        if (FrozenZingHiddenPlayer.isActiveOrPlaying() || FrozenZingHiddenPlayer.hasActiveSession()) return
+
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (am != null) {
+            val mode = runCatching { am.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+            if (mode == AudioManager.MODE_IN_CALL ||
+                mode == AudioManager.MODE_IN_COMMUNICATION ||
+                mode == AudioManager.MODE_RINGTONE
+            ) return
+            if (runCatching { am.isMusicActive }.getOrDefault(false)) return
+        }
+
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val slopeAbs = kotlin.math.abs(data.slopePct ?: 0f)
+        val (contextTag, query) = when {
+            isPoorVisibilityWeather -> "RAIN" to "nhạc acoustic mưa chill nhẹ nhàng lái xe"
+            hour >= 21 || hour < 5 -> "NIGHT" to "nhạc không lời piano chill lái xe ban đêm"
+            data.isHeavyClimb || slopeAbs >= 5.0f -> "MOUNTAIN" to "nhạc không lời tập trung lái xe đường đèo"
+            speed >= 65 -> "HIGHWAY" to "nhạc remix sôi động lái xe đường dài"
+            hour in 5..10 -> "MORNING" to "nhạc trẻ vui tươi năng lượng buổi sáng"
+            else -> "CITY" to "nhạc Việt chill nhẹ nhàng lái xe"
+        }
+
+        if (contextMusicStartedThisTrip) {
+            val changedContext = contextTag != lastContextMusicTag
+            if (!changedContext || nowElapsed - lastContextMusicAttemptMs < 25 * 60_000L) return
+        }
+
+        if (!OnlineQuickLookupEngine.isOnline(this)) {
+            lastContextMusicAttemptMs = nowElapsed
+            return
+        }
+
+        contextMusicLaunching = true
+        lastContextMusicAttemptMs = nowElapsed
+        lastContextMusicTag = contextTag
+        contextMusicStartedThisTrip = true
+
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                LocalVoiceCommandRouter.playMusicLikeKiki(
+                    context = applicationContext,
+                    query = query,
+                    preferZing = true,
+                    strictZingOnly = true
+                )
+            } catch (_: Throwable) {
+            } finally {
+                contextMusicLaunching = false
+            }
         }
     }
 

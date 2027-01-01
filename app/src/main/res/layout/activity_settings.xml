@@ -863,7 +863,7 @@
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                    <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự động tăng âm lượng theo tốc độ" android:textColor="@color/text_primary" />
+                    <Switch android:id="@+id/swSpeedAutoVolume" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="🎚️ Tự động tăng/giảm âm lượng nhạc theo hoàn cảnh xe" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swAutoNightMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:text="Tự chuyển Lái đêm (18h-6h)" android:textColor="@color/text_primary" />
                     <Switch android:id="@+id/swReverseAutoHide" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự ẩn HUD/LED khi vào số lùi (Cam 360)" android:textColor="@color/text_primary" />
                 </LinearLayout>
@@ -894,6 +894,14 @@
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
                     <Switch android:id="@+id/swZingHiddenBgMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔒 Mở Zing MP3 ẩn dưới nền (Lưu riêng: Cách 7 - Vừa phát vừa Cache)" android:textColor="#34D399" android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swContextAutoMusic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎵 Tự động mở nhạc nền phù hợp theo hoàn cảnh xe (phát ẩn)" android:textColor="#38BDF8" android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <Switch android:id="@+id/swCabinCareSound" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💗 Phát hiện tiếng ho, hắt xì, khóc, ngáp để chủ động hỏi thăm" android:textColor="#F472B6" android:textStyle="bold" />
                 </LinearLayout>
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">

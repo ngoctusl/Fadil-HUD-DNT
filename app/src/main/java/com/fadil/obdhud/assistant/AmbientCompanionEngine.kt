@@ -76,6 +76,10 @@ class AmbientCompanionEngine(
 
     // Cooldown riêng theo từng nhóm chủ đề (chống lặp & chống nói nhiều)
     private val categoryCooldowns = HashMap<String, Long>()
+    private val cabinCareDetector = CabinCareSoundDetector(sampleRate = 16000)
+    @Volatile private var pendingCareEvent: CabinCareSoundDetector.DetectionEvent? = null
+    @Volatile private var lastKnownMusicActive = false
+    @Volatile private var lastKnownReversing = false
 
     fun start() {
         if (running) return
@@ -128,6 +132,28 @@ class AmbientCompanionEngine(
         }
     }
 
+    /**
+     * Nhận trực tiếp khung PCM 16kHz từ AlwaysOnVoiceWatcher để phân tích tiếng ho, hắt xì, khóc, ngáp, cười
+     * mà không cần mở thêm AudioRecord thứ 2.
+     */
+    fun onExternalPcmFrame(pcm: ShortArray, len: Int, rms: Float, noiseFloor: Float, isReversing: Boolean = false) {
+        lastKnownReversing = isReversing
+        if (!prefs.companionModeEnabled || !prefs.cabinCareSoundEnabled) return
+        if (voiceTurnActive || lastKnownMusicActive || isReversing) return
+        val now = System.currentTimeMillis()
+        if (prefs.quietUntilMs > now) return
+        val audioMode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
+        if (audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+            audioMode == AudioManager.MODE_RINGTONE
+        ) return
+
+        val evt = cabinCareDetector.processFrame(pcm, len, rms, noiseFloor, now)
+        if (evt != null) {
+            pendingCareEvent = evt
+        }
+    }
+
     fun resetTrip() {
         quietCruiseStartMs = 0L
         boredomCountThisTrip = 0
@@ -144,6 +170,8 @@ class AmbientCompanionEngine(
         lastMilestoneKmSpoken = 0
         lastDriveHourSpoken = 0
         categoryCooldowns.clear()
+        cabinCareDetector.reset()
+        pendingCareEvent = null
     }
 
     fun getCabinNoiseLevelVi(): String {
@@ -199,6 +227,20 @@ class AmbientCompanionEngine(
             (sessionMusic || directDigitalMusic || currentCabinRms >= 175.0)
         val mcuHardwareMusic = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive() && currentCabinRms >= 220.0
         val musicActive = (!mcuMutedOrZero && (amMusicVerified || sessionMusic || directDigitalMusic)) || mcuHardwareMusic
+        lastKnownMusicActive = musicActive
+
+        // Ưu tiên phản hồi quan tâm khi phát hiện tiếng ho, hắt xì, tiếng khóc, ngáp/thở dài hoặc tiếng cười trong cabin
+        val careEvt = pendingCareEvent
+        if (careEvt != null) {
+            val ageMs = now - careEvt.detectedAtMs
+            if (ageMs > 12_000L || !prefs.cabinCareSoundEnabled || prefs.quietUntilMs > now || lastKnownReversing) {
+                pendingCareEvent = null
+            } else if (ageMs >= 1_200L && !musicActive && !voiceTurnActive) {
+                pendingCareEvent = null
+                handleCabinCareSound(careEvt, who, now, stats)
+                return
+            }
+        }
         val who = prefs.resolveActiveOwnerName(appContext)
         val hasLiveMicFeed = running || (lastExternalRmsMs > 0L && (now - lastExternalRmsMs) <= 10_000L)
         val cabinBusyChatting = hasLiveMicFeed && (now - lastLoudVoiceMs < 45_000L) && currentCabinRms >= 750.0
@@ -625,6 +667,67 @@ class AmbientCompanionEngine(
     }
 
     @SuppressLint("MissingPermission")
+    private fun handleCabinCareSound(
+        event: CabinCareSoundDetector.DetectionEvent,
+        who: String,
+        now: Long,
+        stats: TripStats
+    ) {
+        val (cat, catCooldownMs, variants) = when (event.type) {
+            CabinCareSoundDetector.CareSoundType.COUGH -> Triple(
+                "care_cough",
+                4 * 60_000L,
+                listOf(
+                    "Ơ $who vừa ho đấy à? Ngồi điều hòa lâu dễ khô cổ lắm, $who nhấp ngụm nước ấm hoặc giảm gió điều hòa một chút cho đỡ rát họng nhé!",
+                    "Nghe tiếng $who ho hơi rát cổ rồi đấy. Nếu cần em tìm hiệu thuốc gần đây hoặc tăng nhẹ nhiệt độ cho ấm xe thì cứ bảo em nhé!",
+                    "$who có bị lạnh hay khát nước không mà ho thế? Đợi chỗ tiện dừng mình uống chút nước ấm cho êm họng nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.SNEEZE -> Triple(
+                "care_sneeze",
+                3 * 60_000L,
+                listOf(
+                    "Ái chà, hắt xì to thế! $who có bị lạnh điều hòa hay dị ứng bụi không? Em chúc $who sức khỏe nhé, nhớ giữ ấm đấy!",
+                    "Trộm vía, $who vừa hắt xì xong à? Chắc gió điều hòa thổi thẳng mặt hoặc trời đổi gió rồi, $who chỉnh hướng gió lên kính một chút cho đỡ lạnh mũi nhé!",
+                    "Hắt xì một cái tỉnh cả người luôn $who nhỉ! Nhưng cẩn thận kẻo cảm lạnh đấy, nếu thấy hơi se lạnh thì tăng nhiệt độ điều hòa lên một hai độ nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.CRYING -> Triple(
+                "care_crying",
+                4 * 60_000L,
+                listOf(
+                    "Em nghe như trên xe có tiếng em bé khóc hay ai đang buồn thế $who? Nếu bé quấy, $who bảo em mở nhạc thiếu nhi vui nhộn hoặc giảm nhỏ âm lượng cho dễ dỗ nhé!",
+                    "Hình như có tiếng khóc trên xe phải không $who? Nếu bé khó chịu thì mình tìm chỗ thoáng dừng nghỉ một chút, hoặc bảo em bật bài ru nhẹ nhàng cho bé nhé!",
+                    "Có chuyện gì làm mọi người trên xe buồn hay bé đang quấy thế $who? Em luôn ở đây, cần em mở nhạc dịu nhẹ hay tìm chỗ dừng nghỉ cứ nói em nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.SIGH_OR_YAWN -> {
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                val tiredContext = hour >= 20 || hour < 6 || stats.durationSec >= 20 * 60L
+                if (!tiredContext) return
+                Triple(
+                    "care_sigh_yawn",
+                    10 * 60_000L,
+                    listOf(
+                        "$who vừa ngáp hay thở dài đấy à? Chạy xe lâu dễ mỏi mắt buồn ngủ lắm, cần em mở chút nhạc sôi động cho tỉnh táo hay tìm quán cà phê gần đây nghỉ 5 phút không?",
+                        "Nghe tiếng thở dài hơi mệt rồi đấy $who ơi. Nếu thấy buồn ngủ hay căng thẳng thì cứ bảo em kể chuyện vui hoặc mở nhạc chill thư giãn nhé!"
+                    )
+                )
+            }
+            CabinCareSoundDetector.CareSoundType.LAUGHTER -> Triple(
+                "care_laughter",
+                20 * 60_000L,
+                listOf(
+                    "Nghe mọi người trên xe cười vui quá, em cũng thấy vui lây luôn! Chúc cả xe mình có một chuyến đi thật nhiều tiếng cười nhé!",
+                    "Trên xe có chuyện gì vui mà cười giòn tan thế $who? Không khí thế này đi đường xa mấy cũng thấy nhanh tới nơi nhỉ!"
+                )
+            )
+        }
+        if (canSpeakCategory(cat, now, categoryCooldownMs = catCooldownMs, globalCooldownMs = 45_000L)) {
+            emitProactive(cat, now, pickVariant(variants))
+        }
+    }
+
     private fun runAudioLoop() {
         val sampleRate = 8000
         val minBuf = AudioRecord.getMinBufferSize(
@@ -693,6 +796,10 @@ class AmbientCompanionEngine(
                     }
                     if (rms >= 4200.0) {
                         lastSuddenSpikeMs = now
+                    }
+                    if (prefs.cabinCareSoundEnabled && !voiceTurnActive && !lastKnownMusicActive && !lastKnownReversing && prefs.quietUntilMs <= now) {
+                        val evt = cabinCareDetector.processFrame(readBuf, count, rms.toFloat(), 0f, now)
+                        if (evt != null) pendingCareEvent = evt
                     }
                 } else {
                     consecutiveReadErrors++

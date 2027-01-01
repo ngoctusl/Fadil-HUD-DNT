@@ -499,6 +499,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.swCuriousStrangerNaming.isChecked = prefs.curiousStrangerNamingEnabled
         binding.swBargeInListen.isChecked = prefs.bargeInPriorityListenEnabled
         binding.swSpeedAutoVolume.isChecked = prefs.speedAutoVolumeEnabled
+        binding.swContextAutoMusic.isChecked = prefs.contextAutoMusicEnabled
+        binding.swCabinCareSound.isChecked = prefs.cabinCareSoundEnabled
         binding.swAutoNightMood.isChecked = prefs.autoNightMoodEnabled
         binding.swReverseAutoHide.isChecked = prefs.reverseAutoHideEnabled
         binding.swCooldownAssist.isChecked = prefs.cooldownAssistEnabled
@@ -1404,6 +1406,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.curiousStrangerNamingEnabled = binding.swCuriousStrangerNaming.isChecked
         prefs.bargeInPriorityListenEnabled = binding.swBargeInListen.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
+        prefs.contextAutoMusicEnabled = binding.swContextAutoMusic.isChecked
+        prefs.cabinCareSoundEnabled = binding.swCabinCareSound.isChecked
         prefs.autoNightMoodEnabled = binding.swAutoNightMood.isChecked
         prefs.reverseAutoHideEnabled = binding.swReverseAutoHide.isChecked
         prefs.cooldownAssistEnabled = binding.swCooldownAssist.isChecked

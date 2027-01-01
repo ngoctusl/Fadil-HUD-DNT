@@ -1132,8 +1132,10 @@ object LocalVoiceCommandRouter {
             }
         }
 
-        // 6B. Bật/tắt tự động tăng âm lượng theo tốc độ (SDVC)
-        if (lower.contains("tự động âm lượng") || lower.contains("âm lượng theo tốc độ")) {
+        // 6B. Bật/tắt tự động tăng/giảm âm lượng nhạc theo hoàn cảnh xe
+        if (lower.contains("tự động âm lượng") || lower.contains("âm lượng theo tốc độ") ||
+            lower.contains("âm lượng theo hoàn cảnh") || lower.contains("tăng giảm âm lượng")
+        ) {
             val prefs = PrefsManager(context)
             val turnOn = lower.contains("bật") || lower.contains("mở")
             val turnOff = lower.contains("tắt")
@@ -1141,7 +1143,42 @@ object LocalVoiceCommandRouter {
                 prefs.speedAutoVolumeEnabled = turnOn
                 return CommandResult(
                     true,
-                    if (turnOn) "Đã bật tự động tăng âm lượng theo tốc độ xe." else "Đã tắt tự động tăng âm lượng theo tốc độ.",
+                    if (turnOn) "Đã bật tự động tăng giảm âm lượng nhạc theo hoàn cảnh xe." else "Đã tắt tự động tăng giảm âm lượng nhạc theo hoàn cảnh xe.",
+                    shouldAutoMinimize = true
+                )
+            }
+        }
+
+        // 6B2. Bật/tắt tự động mở nhạc nền phù hợp theo hoàn cảnh xe
+        if (lower.contains("tự mở nhạc") || lower.contains("tự động mở nhạc") ||
+            lower.contains("nhạc nền theo hoàn cảnh") || lower.contains("nhạc theo hoàn cảnh")
+        ) {
+            val prefs = PrefsManager(context)
+            val turnOn = lower.contains("bật") || (lower.contains("mở") && !lower.contains("tắt"))
+            val turnOff = lower.contains("tắt")
+            if (turnOn || turnOff) {
+                prefs.contextAutoMusicEnabled = !turnOff
+                return CommandResult(
+                    true,
+                    if (!turnOff) "Đã bật tự động mở nhạc nền phù hợp theo hoàn cảnh xe." else "Đã tắt tự động mở nhạc nền theo hoàn cảnh xe.",
+                    shouldAutoMinimize = true
+                )
+            }
+        }
+
+        // 6B3. Bật/tắt phát hiện tiếng ho, hắt xì, khóc, ngáp để chủ động hỏi thăm
+        if (lower.contains("phát hiện tiếng ho") || lower.contains("nghe tiếng ho") ||
+            lower.contains("phát hiện hắt xì") || lower.contains("phát hiện tiếng khóc") ||
+            lower.contains("hỏi thăm tự động") || lower.contains("quan tâm cabin")
+        ) {
+            val prefs = PrefsManager(context)
+            val turnOn = lower.contains("bật") || (lower.contains("mở") && !lower.contains("tắt"))
+            val turnOff = lower.contains("tắt")
+            if (turnOn || turnOff) {
+                prefs.cabinCareSoundEnabled = !turnOff
+                return CommandResult(
+                    true,
+                    if (!turnOff) "Đã bật phát hiện tiếng ho, hắt xì, tiếng khóc và ngáp để em chủ động hỏi thăm nhé!" else "Đã tắt chế độ tự động phát hiện tiếng ho, hắt xì và tiếng khóc.",
                     shouldAutoMinimize = true
                 )
             }
