@@ -545,9 +545,9 @@ object ObdSensorCatalog {
             title = "Hướng dẫn Quét sâu Canbus / MCU trên đầu OXPRO X360",
             subtitle = "Quét toàn diện 6 module ở Tab 1 Kết nối & tự động đọc Điện áp + Đèn pha",
             body = "• Tín hiệu đã tích hợp sẵn từ OXPRO X360: Điện áp ắc quy thật (CAN[203]) dùng chuẩn ở nấc ACC, Trạng thái bật/tắt đèn pha ILL (MAIN[4]) giúp nhắc đèn buổi tối chính xác tuyệt đối, Cửa xe, Góc vô lăng & Loa MCU.\n" +
-                "• Cách quét toàn diện: Vào Cài đặt → Tab 1 Kết nối → kéo xuống mục Canbus/MCU OXPRO → bấm Quét sâu toàn bộ Canbus / MCU OXPRO (20s).\n" +
-                "• Phạm vi quét không bỏ sót: 6 module gồm MAIN (0..150), SOUND (0..35), CANBUS (0..450 & 1000..1040 kèm CanBox ID), TPMS (M8), STEER (M10), OBD (M12) — tự hủy callback tạm sau khi xong.\n" +
-                "• Trong 20 giây nghe biến đổi trực tiếp: Thử lần lượt dây an toàn, phanh tay, đèn pha, vô lăng, mở cửa, vào số R, nút vô lăng rồi gửi báo cáo đã tự copy!"
+                "• Cách quét từng bước: Vào Cài đặt → Tab 1 Kết nối → mục Canbus/MCU OXPRO → bấm Quét từng bước Canbus / MCU OXPRO.\n" +
+                "• Không đếm giây, không loạn mã: App tự học nền 2 giây để lọc sạch nhiễu tự nhảy (CAN[203], MAIN[41], gói nhịp tim 0x7D) và tách riêng từng khung lệnh 0x2E của hộp GM-RZ-09.\n" +
+                "• App hướng dẫn chi tiết từng thao tác (cắm/tháo dây an toàn, kéo/hạ phanh tay, mở/đóng cửa, vào số R, vô lăng...): bắt được tín hiệu là tự thông báo và chuyển bước; thử không có thì tự bấm Chuyển bước!"
         )
     )
 

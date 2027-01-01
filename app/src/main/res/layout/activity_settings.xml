@@ -251,7 +251,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:lineSpacingExtra="2dp"
-                        android:text="Tự động đọc Điện áp thật OXPRO (CAN[203]), Đèn pha/ILL (MAIN[4]), Cửa xe, Góc vô lăng &amp; Loa MCU qua IPC com.syu.ms. Bấm nút dưới để quét toàn diện 6 module (MAIN 0..150, CANBUS 0..450 &amp; 1000..1040, TPMS, STEER, OBD) kèm 20 giây nghe biến đổi trực tiếp."
+                        android:text="Tự động đọc Điện áp thật OXPRO (CAN[203]), Đèn pha/ILL (MAIN[4]), Cửa xe, Góc vô lăng &amp; Loa MCU. Bấm nút dưới để quét từng thao tác (không đếm giây): tự lọc nhiễu nền, bắt được tín hiệu là tự báo &amp; chuyển bước, nếu không có thì tự bấm chuyển."
                         android:textColor="#CCFBF1"
                         android:textSize="12sp" />
                     <Button
@@ -260,7 +260,7 @@
                         android:layout_height="40dp"
                         android:layout_marginTop="8dp"
                         android:backgroundTint="#0F766E"
-                        android:text="🔌 Quét sâu toàn bộ Canbus / MCU OXPRO (20s)"
+                        android:text="🔌 Quét từng bước Canbus / MCU OXPRO (Tự bắt &amp; chuyển bước)"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="12.5sp"

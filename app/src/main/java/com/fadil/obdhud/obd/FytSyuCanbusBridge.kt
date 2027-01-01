@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.os.Parcel
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Cầu nối Binder IPC thuần phần mềm tới dịch vụ MCU & Canbus gốc của đầu Android FYT / SYU / OXPRO X360
@@ -819,6 +820,276 @@ object FytSyuCanbusBridge {
             }
             appendLine()
             append(baseReport)
+        }
+    }
+
+    // =========================================================================
+    // QUÉT TỪNG BƯỚC THEO THAO TÁC (KHÔNG ĐẾM GIÂY, TỰ LỌC NHIỄU CAN[1019])
+    // =========================================================================
+    private val interactiveLock = Any()
+    private val interactiveStepToken = AtomicInteger(0)
+    private val interactiveValues = ConcurrentHashMap<String, String>()
+    private val interactiveNoisyKeys = ConcurrentHashMap.newKeySet<String>()
+    private val interactiveRawFramesSeen = ConcurrentHashMap<String, String>()
+    private val interactivePendingChanges = mutableListOf<String>()
+    @Volatile private var interactiveActive = false
+    @Volatile private var interactiveCalibrating = false
+    @Volatile private var interactiveArmed = false
+    @Volatile private var interactiveCollectorScheduled = false
+    @Volatile private var interactiveStepCallback: ((List<String>) -> Unit)? = null
+
+    private var interactiveTmpMainCb: Binder? = null
+    private var interactiveTmpSndCb: Binder? = null
+    private var interactiveTmpCanCb: Binder? = null
+    private var interactiveTmpTpmsCb: Binder? = null
+    private var interactiveTmpSteerCb: Binder? = null
+    private var interactiveTmpObdCb: Binder? = null
+    private var interactiveTpmsMod: IBinder? = null
+    private var interactiveSteerMod: IBinder? = null
+    private var interactiveObdMod: IBinder? = null
+
+    private val interactiveMainRange = (0..150).toList()
+    private val interactiveSndRange = (0..35).toList()
+    private val interactiveCanRange = (0..450).toList() + (1000..1040).toList()
+    private val interactiveTpmsRange = (0..40).toList()
+    private val interactiveSteerRange = (0..30).toList()
+    private val interactiveObdRange = (0..40).toList()
+
+    private fun makeInteractiveCallbackStub(moduleCode: Int): Binder = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == INTERFACE_TRANSACTION) {
+                reply?.writeString(DESC_CALLBACK)
+                return true
+            }
+            if (code == TX_CALLBACK_UPDATE) {
+                runCatching {
+                    data.enforceInterface(DESC_CALLBACK)
+                    val updateCode = data.readInt()
+                    val ints = data.createIntArray()
+                    val flts = data.createFloatArray()
+                    val strs = data.createStringArray()
+                    onInteractivePacket(moduleCode, updateCode, ints, flts, strs)
+                    reply?.writeNoException()
+                }
+                return true
+            }
+            return super.onTransact(code, data, reply, flags)
+        }
+    }
+
+    private fun onInteractivePacket(
+        moduleCode: Int,
+        updateCode: Int,
+        ints: IntArray?,
+        flts: FloatArray?,
+        strs: Array<String>?
+    ) {
+        if (!interactiveActive) return
+        val payload = formatPayload(ints, flts, strs)
+        if (payload.isBlank()) return
+
+        // Giải mã riêng luồng gói thô CAN[1019] (0x2E <cmd> <len> ...) theo từng mã lệnh để không bị nhiễu trôi log!
+        val key: String
+        if (moduleCode == MODULE_CANBUS && updateCode == 1019) {
+            if (ints == null || ints.size < 3 || ints[0] != 46) return
+            val cmdHex = String.format(Locale.US, "0x%02X", ints[1] and 0xFF)
+            val subLen = ints[2]
+            key = "RAW_0x2E[$cmdHex/$subLen]"
+            interactiveRawFramesSeen[key] = payload
+            // Gói 0x7D thường là điện áp/nhịp tim hộp Raise, bỏ qua khỏi tự động chuyển bước
+            if ((ints[1] and 0xFF) == 0x7D) return
+        } else {
+            val tag = when (moduleCode) {
+                MODULE_MAIN -> "MAIN"
+                MODULE_CANBUS -> "CAN"
+                MODULE_SOUND -> "SND"
+                MODULE_TPMS -> "TPMS"
+                MODULE_STEER -> "STEER"
+                MODULE_OBD -> "OBD_M12"
+                else -> "M$moduleCode"
+            }
+            key = "$tag[$updateCode]"
+        }
+
+        val prev = interactiveValues.put(key, payload)
+
+        // Trong pha học nền (1.8s), mã nào tự đổi khi chưa ai chạm vào sẽ bị đưa vào danh sách lọc nhiễu
+        if (interactiveCalibrating) {
+            if (prev != null && prev != payload) {
+                interactiveNoisyKeys.add(key)
+            }
+            return
+        }
+
+        if (!interactiveArmed) return
+        if (interactiveNoisyKeys.contains(key)) return
+
+        val changeLine = when {
+            prev != null && prev != payload -> "$key: $prev → $payload"
+            prev == null && key.startsWith("RAW_0x2E[") -> "$key (gói mới): $payload"
+            else -> return
+        }
+
+        val tokenSnapshot: Int
+        var shouldSchedule = false
+        synchronized(interactiveLock) {
+            if (!interactiveArmed) return
+            if (!interactivePendingChanges.contains(changeLine)) {
+                interactivePendingChanges.add(changeLine)
+            }
+            tokenSnapshot = interactiveStepToken.get()
+            if (!interactiveCollectorScheduled) {
+                interactiveCollectorScheduled = true
+                shouldSchedule = true
+            }
+        }
+
+        if (shouldSchedule) {
+            Thread {
+                runCatching { Thread.sleep(450) }
+                val collected: List<String>? = synchronized(interactiveLock) {
+                    if (!interactiveActive || !interactiveArmed || interactiveStepToken.get() != tokenSnapshot) {
+                        null
+                    } else {
+                        interactiveArmed = false
+                        interactiveCollectorScheduled = false
+                        val copy = interactivePendingChanges.toList()
+                        interactivePendingChanges.clear()
+                        copy
+                    }
+                }
+                if (!collected.isNullOrEmpty()) {
+                    interactiveStepCallback?.invoke(collected)
+                }
+            }.start()
+        }
+    }
+
+    /**
+     * Khởi động phiên quét từng bước tương tác (chạy trên background thread).
+     * Tự kết nối IPC, đăng ký 6 module, học nền 1.8 giây để lọc sạch nhiễu tự nhảy (CAN[203], MAIN[41], MAIN[146]...).
+     */
+    fun startInteractiveCanbusSession(
+        context: Context,
+        onStatus: (String) -> Unit,
+        onReady: (Boolean, String) -> Unit,
+        onStepSignal: (List<String>) -> Unit
+    ) {
+        stopInteractiveCanbusSession()
+        val appCtx = context.applicationContext
+        interactiveStepCallback = onStepSignal
+        interactiveValues.clear()
+        interactiveNoisyKeys.clear()
+        interactiveRawFramesSeen.clear()
+        // Lọc sẵn các mã nền hay tự nhảy định kỳ trên OXPRO X360
+        interactiveNoisyKeys.addAll(listOf("CAN[203]", "MAIN[41]", "MAIN[146]", "MAIN[31]"))
+        synchronized(interactiveLock) {
+            interactivePendingChanges.clear()
+            interactiveArmed = false
+            interactiveCollectorScheduled = false
+        }
+
+        onStatus("⏳ Đang kết nối IPC com.syu.ms...")
+        if (!isConnected) {
+            connect(appCtx)
+            var waited = 0
+            while (!isConnected && waited < 2500) {
+                runCatching { Thread.sleep(150) }
+                waited += 150
+            }
+        }
+        if (!isConnected) {
+            onReady(false, "Chưa kết nối được IPC com.syu.ms ($connectionNote).")
+            return
+        }
+
+        val tk = toolkitBinder
+        interactiveTpmsMod = tk?.let { getRemoteModule(it, MODULE_TPMS) }
+        interactiveSteerMod = tk?.let { getRemoteModule(it, MODULE_STEER) }
+        interactiveObdMod = tk?.let { getRemoteModule(it, MODULE_OBD) }
+
+        interactiveTmpMainCb = makeInteractiveCallbackStub(MODULE_MAIN)
+        interactiveTmpSndCb = makeInteractiveCallbackStub(MODULE_SOUND)
+        interactiveTmpCanCb = makeInteractiveCallbackStub(MODULE_CANBUS)
+        interactiveTmpTpmsCb = makeInteractiveCallbackStub(MODULE_TPMS)
+        interactiveTmpSteerCb = makeInteractiveCallbackStub(MODULE_STEER)
+        interactiveTmpObdCb = makeInteractiveCallbackStub(MODULE_OBD)
+
+        interactiveActive = true
+        interactiveCalibrating = true
+
+        onStatus("🔍 Đang đăng ký 6 module & học nền lọc nhiễu (2 giây — anh tạm chưa thao tác vội)...")
+        mainModule?.let { mod -> interactiveTmpMainCb?.let { cb -> for (c in interactiveMainRange) registerModuleCallback(mod, cb, c) } }
+        soundModule?.let { mod -> interactiveTmpSndCb?.let { cb -> for (c in interactiveSndRange) registerModuleCallback(mod, cb, c) } }
+        canbusModule?.let { mod -> interactiveTmpCanCb?.let { cb -> for (c in interactiveCanRange) registerModuleCallback(mod, cb, c) } }
+        interactiveTpmsMod?.let { mod -> interactiveTmpTpmsCb?.let { cb -> for (c in interactiveTpmsRange) registerModuleCallback(mod, cb, c) } }
+        interactiveSteerMod?.let { mod -> interactiveTmpSteerCb?.let { cb -> for (c in interactiveSteerRange) registerModuleCallback(mod, cb, c) } }
+        interactiveObdMod?.let { mod -> interactiveTmpObdCb?.let { cb -> for (c in interactiveObdRange) registerModuleCallback(mod, cb, c) } }
+
+        runCatching { Thread.sleep(1800) }
+        interactiveCalibrating = false
+
+        val boxTxt = liveCanBoxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "--"
+        val verTxt = interactiveValues["CAN[1005]"] ?: "--"
+        onReady(true, "Đã sẵn sàng! Hộp Canbus: $verTxt • CanBox ID: $boxTxt • Đã tự lọc ${interactiveNoisyKeys.size} mã nhiễu nền.")
+    }
+
+    /** Bật lắng nghe cho bước thao tác hiện tại (không đếm ngược). */
+    fun armInteractiveStep() {
+        synchronized(interactiveLock) {
+            interactiveStepToken.incrementAndGet()
+            interactivePendingChanges.clear()
+            interactiveCollectorScheduled = false
+            interactiveArmed = interactiveActive
+        }
+    }
+
+    /** Tắt phiên quét từng bước & hủy sạch toàn bộ callback tạm. */
+    fun stopInteractiveCanbusSession(): String {
+        val wasActive = interactiveActive
+        interactiveActive = false
+        interactiveCalibrating = false
+        synchronized(interactiveLock) {
+            interactiveStepToken.incrementAndGet()
+            interactiveArmed = false
+            interactiveCollectorScheduled = false
+            interactivePendingChanges.clear()
+        }
+        interactiveStepCallback = null
+
+        if (wasActive) {
+            mainModule?.let { mod -> interactiveTmpMainCb?.let { cb -> for (c in interactiveMainRange) unregisterModuleCallback(mod, cb, c) } }
+            soundModule?.let { mod -> interactiveTmpSndCb?.let { cb -> for (c in interactiveSndRange) unregisterModuleCallback(mod, cb, c) } }
+            canbusModule?.let { mod -> interactiveTmpCanCb?.let { cb -> for (c in interactiveCanRange) unregisterModuleCallback(mod, cb, c) } }
+            interactiveTpmsMod?.let { mod -> interactiveTmpTpmsCb?.let { cb -> for (c in interactiveTpmsRange) unregisterModuleCallback(mod, cb, c) } }
+            interactiveSteerMod?.let { mod -> interactiveTmpSteerCb?.let { cb -> for (c in interactiveSteerRange) unregisterModuleCallback(mod, cb, c) } }
+            interactiveObdMod?.let { mod -> interactiveTmpObdCb?.let { cb -> for (c in interactiveObdRange) unregisterModuleCallback(mod, cb, c) } }
+        }
+
+        interactiveTmpMainCb = null
+        interactiveTmpSndCb = null
+        interactiveTmpCanCb = null
+        interactiveTmpTpmsCb = null
+        interactiveTmpSteerCb = null
+        interactiveTmpObdCb = null
+        interactiveTpmsMod = null
+        interactiveSteerMod = null
+        interactiveObdMod = null
+
+        val boxTxt = liveCanBoxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "--"
+        val verTxt = interactiveValues["CAN[1005]"] ?: "--"
+        val vOxproTxt = liveCanbusBatteryVolt?.let { String.format(Locale.US, "%.1fV (CAN[203])", it) } ?: "--"
+        val illTxt = when (liveHeadlightsOn) { true -> "ĐANG BẬT (MAIN[4]=1)"; false -> "Đang tắt (MAIN[4]=0)"; null -> "--" }
+        val rawSummary = if (interactiveRawFramesSeen.isEmpty()) {
+            "Không có"
+        } else {
+            interactiveRawFramesSeen.entries.sortedBy { it.key }.joinToString(" | ") { "${it.key}=${it.value}" }
+        }
+        return buildString {
+            appendLine("Hộp Canbus: $verTxt  •  CanBox ID: $boxTxt")
+            appendLine("Điện áp OXPRO: $vOxproTxt  •  Đèn pha/ILL: $illTxt")
+            appendLine("Khung gói thô CAN[1019] đã thấy (${interactiveRawFramesSeen.size}):")
+            appendLine(rawSummary)
         }
     }
 }

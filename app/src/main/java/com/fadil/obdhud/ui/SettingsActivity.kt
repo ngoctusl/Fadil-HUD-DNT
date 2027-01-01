@@ -2885,53 +2885,158 @@ class SettingsActivity : AppCompatActivity() {
 
 
     private fun launchDeepOxproCanbusScan() {
-        val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("🔍 Quét sâu Canbus / MCU OXPRO")
-            .setMessage("⏳ Đang khởi động trình quét sâu toàn diện 6 module (MAIN 0..150 • CANBUS 0..450 & 1000..1040 • TPMS/STEER/OBD)...")
-            .setCancelable(false)
-            .setNegativeButton("Đóng", null)
-            .create()
-        dlg.show()
-        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.isEnabled = false
+        val steps = listOf(
+            "Cắm dây an toàn ghế lái" to "Cài chốt dây an toàn bên ghế lái vào khóa.",
+            "Tháo dây an toàn ghế lái" to "Bấm nút đỏ rút dây an toàn ghế lái ra.",
+            "Kéo phanh tay" to "Kéo phanh tay lên (nếu đang kéo sẵn thì hạ xuống rồi kéo lại).",
+            "Hạ phanh tay" to "Hạ hết phanh tay xuống.",
+            "Mở cửa lái" to "Mở hé cửa trước bên lái ra.",
+            "Đóng cửa lái" to "Đóng kín cửa trước bên lái lại.",
+            "Vào số lùi (R)" to "Đạp phanh và gạt cần số sang R.",
+            "Về lại số P / N" to "Gạt cần số từ R về lại P hoặc N.",
+            "Đánh nhẹ vô lăng" to "Xoay vô lăng sang trái hoặc phải khoảng 1/4 vòng.",
+            "Bấm 1 nút trên vô lăng" to "Bấm nút tăng/giảm âm lượng hoặc chuyển bài trên vô lăng.",
+            "Bật xi-nhan hoặc đá pha" to "Gạt xi-nhan trái/phải hoặc đá đèn pha chiếu xa 1 nhịp."
+        )
 
-        keyTestExecutor.execute {
-            val report = runCatching {
-                com.fadil.obdhud.obd.FytSyuCanbusBridge.runDeepCanbusScan(
-                    context = this@SettingsActivity,
-                    liveWatchSeconds = 20,
-                    onProgress = { msg ->
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed && dlg.isShowing) {
-                                dlg.setMessage(msg)
-                            }
+        val results = mutableListOf<Pair<String, String>>()
+        var currentIndex = 0
+        var finished = false
+        var ready = false
+
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("🔌 Quét từng bước Canbus OXPRO")
+            .setMessage("⏳ Đang khởi động và học nền lọc nhiễu (2 giây — anh tạm chưa thao tác vội)...")
+            .setCancelable(false)
+            .setPositiveButton("Không có / Chuyển bước ›", null)
+            .setNeutralButton("Xem kết quả ngay", null)
+            .setNegativeButton("Hủy", null)
+            .create()
+
+        fun finishAndShowReport(cancelled: Boolean) {
+            if (finished) return
+            finished = true
+            runCatching { dlg.dismiss() }
+            keyTestExecutor.execute {
+                val footer = runCatching {
+                    com.fadil.obdhud.obd.FytSyuCanbusBridge.stopInteractiveCanbusSession()
+                }.getOrDefault("")
+                if (cancelled) return@execute
+                val report = buildString {
+                    appendLine("=== KẾT QUẢ QUÉT TỪNG BƯỚC CANBUS OXPRO ===")
+                    if (results.isEmpty()) {
+                        appendLine("Chưa thực hiện bước thao tác nào.")
+                    } else {
+                        results.forEachIndexed { idx, (stepName, outcome) ->
+                            appendLine("${idx + 1}. $stepName: $outcome")
                         }
                     }
-                )
-            }.getOrElse { e ->
-                "Lỗi khi quét sâu Canbus OXPRO: ${e.message}"
-            }
+                    appendLine()
+                    append(footer)
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_steps", report))
+                    Toast.makeText(this, "Đã tự sao chép kết quả Quét từng bước Canbus!", Toast.LENGTH_SHORT).show()
 
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                runCatching { dlg.dismiss() }
-                // Tự sao chép sẵn vào bộ nhớ tạm để tiện dán gửi kiểm tra
-                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_deep", report))
-                Toast.makeText(this, "Đã tự sao chép báo cáo Quét sâu Canbus OXPRO!", Toast.LENGTH_SHORT).show()
-
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle("🔌 Kết quả Quét sâu Canbus OXPRO")
-                    .setMessage(report)
-                    .setPositiveButton("Sao chép lại") { _, _ ->
-                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_deep", report))
-                        Toast.makeText(this, "Đã sao chép kết quả quét Canbus/MCU!", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNeutralButton("Quét lại (20s)") { _, _ ->
-                        launchDeepOxproCanbusScan()
-                    }
-                    .setNegativeButton("Đóng", null)
-                    .show()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("🔌 Báo cáo Quét từng bước Canbus")
+                        .setMessage(report)
+                        .setPositiveButton("Sao chép lại") { _, _ ->
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_steps", report))
+                            Toast.makeText(this, "Đã sao chép báo cáo!", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNeutralButton("Quét lại từ đầu") { _, _ ->
+                            launchDeepOxproCanbusScan()
+                        }
+                        .setNegativeButton("Đóng", null)
+                        .show()
+                }
             }
+        }
+
+        fun showStep(index: Int) {
+            if (finished || isFinishing || isDestroyed) return
+            if (index >= steps.size) {
+                finishAndShowReport(cancelled = false)
+                return
+            }
+            currentIndex = index
+            val st = steps[index]
+            dlg.setTitle("🔌 Bước ${index + 1}/${steps.size}: ${st.first}")
+            dlg.setMessage(
+                "👉 THAO TÁC NGAY: ${st.first}\n" +
+                "• Chi tiết: ${st.second}\n\n" +
+                "⏳ Đang chờ tín hiệu Canbus (không giới hạn thời gian)...\n" +
+                "• Nếu app bắt được tín hiệu sẽ tự báo và chuyển bước.\n" +
+                "• Nếu anh làm thử mà xe không có tín hiệu, hãy bấm [Không có / Chuyển bước ›]."
+            )
+            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = true
+            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.isEnabled = true
+            com.fadil.obdhud.obd.FytSyuCanbusBridge.armInteractiveStep()
+        }
+
+        dlg.show()
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.isEnabled = false
+
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            if (!ready || finished) return@setOnClickListener
+            val st = steps[currentIndex]
+            results.add(st.first to "❌ Không bắt được tín hiệu (bỏ qua)")
+            showStep(currentIndex + 1)
+        }
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+            if (finished) return@setOnClickListener
+            finishAndShowReport(cancelled = false)
+        }
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+            finishAndShowReport(cancelled = true)
+        }
+
+        keyTestExecutor.execute {
+            com.fadil.obdhud.obd.FytSyuCanbusBridge.startInteractiveCanbusSession(
+                context = applicationContext,
+                onStatus = { status ->
+                    runOnUiThread {
+                        if (!finished && dlg.isShowing) dlg.setMessage(status)
+                    }
+                },
+                onReady = { ok, note ->
+                    runOnUiThread {
+                        if (finished || isFinishing || isDestroyed) return@runOnUiThread
+                        if (!ok) {
+                            dlg.setMessage("❌ $note")
+                            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.text = "Đóng"
+                            return@runOnUiThread
+                        }
+                        ready = true
+                        Toast.makeText(this, note, Toast.LENGTH_SHORT).show()
+                        showStep(0)
+                    }
+                },
+                onStepSignal = { changes ->
+                    runOnUiThread {
+                        if (finished || isFinishing || isDestroyed || currentIndex >= steps.size) return@runOnUiThread
+                        val st = steps[currentIndex]
+                        val joined = changes.take(4).joinToString(" ; ")
+                        results.add(st.first to "✅ $joined")
+                        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
+                        dlg.setMessage(
+                            "✅ ĐÃ BẮT ĐƯỢC: ${st.first}!\n\n" +
+                            "• Mã bắt được:\n${changes.take(4).joinToString("\n") { "  - $it" }}\n\n" +
+                            "⏭️ Đang tự động chuyển sang bước tiếp theo..."
+                        )
+                        Toast.makeText(this, "✅ Bắt được [${st.first}]!", Toast.LENGTH_SHORT).show()
+                        binding.root.postDelayed({
+                            if (!finished && !isFinishing && !isDestroyed) {
+                                showStep(currentIndex + 1)
+                            }
+                        }, 1300L)
+                    }
+                }
+            )
         }
     }
 }
