@@ -105,6 +105,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.gaugeEct.configure("NƯỚC LÀM MÁT", "°C", 40f, 120f)
         binding.gaugeVolt.configure("ĐIỆN ÁP HỆ THỐNG", "V", 10.5f, 15.5f)
+        binding.gaugeOilCvt.configure("DẦU MÁY / CVT", "°C", 20f, 135f)
+        binding.gaugeFuel.configure("MỨC XĂNG", "%", 0f, 100f)
 
         setupButtons()
         setupSimpleDashboardButtons()
@@ -393,16 +395,70 @@ class MainActivity : AppCompatActivity() {
         binding.gaugeEct.setValue(ect?.toFloat(), ect?.toString() ?: "--", ectColor)
 
         val volt = data.voltageV
+        val effAccMin = minOf(prefs.voltAccMin.toDouble(), 11.2)
+        val effRunMin = minOf(prefs.voltRunningMin.toDouble(), 12.2)
         val voltColor = when {
             volt == null -> 0xFF4ADE80.toInt()
-            volt > prefs.voltRunningMax || volt < prefs.voltAccMin -> 0xFFEF4444.toInt()
-            (data.rpm ?: 0) > 350 && volt < prefs.voltRunningMin -> 0xFFF59E0B.toInt()
+            volt > prefs.voltRunningMax || volt < effAccMin -> 0xFFEF4444.toInt()
+            (data.rpm ?: 0) > 350 && volt < effRunMin -> 0xFFF59E0B.toInt()
             else -> 0xFF4ADE80.toInt()
         }
         binding.gaugeVolt.setValue(
             volt?.toFloat(),
             volt?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
             voltColor
+        )
+
+        // Đồng hồ 3: Dầu hộp số CVT (ưu tiên khi đang nổ máy) hoặc Dầu máy ECU (22005C)
+        val isTempCustomGauge = data.customPidUnit.contains("°C", ignoreCase = true) || data.customPidUnit.equals("C", ignoreCase = true)
+        val cvtGaugeVal = data.customPidValue?.takeUnless { isTempCustomGauge && (it <= -39.5 || ((data.rpm ?: 0) <= 50 && it <= -35.0)) }
+        val oilGaugeVal = data.oilTempC
+        val primaryOilTemp = when {
+            cvtGaugeVal != null && oilGaugeVal != null -> maxOf(cvtGaugeVal, oilGaugeVal)
+            cvtGaugeVal != null -> cvtGaugeVal
+            else -> oilGaugeVal
+        }
+        val oilGaugeColor = when {
+            primaryOilTemp == null -> 0xFF38BDF8.toInt()
+            primaryOilTemp >= 120.0 -> 0xFFEF4444.toInt()
+            primaryOilTemp >= 105.0 -> 0xFFF59E0B.toInt()
+            else -> 0xFF38BDF8.toInt()
+        }
+        val oilGaugeTitle = when {
+            cvtGaugeVal != null && (oilGaugeVal == null || cvtGaugeVal >= oilGaugeVal) -> "DẦU HỘP SỐ CVT"
+            oilGaugeVal != null -> "DẦU MÁY ECU"
+            else -> "DẦU MÁY / CVT"
+        }
+        binding.gaugeOilCvt.setLabels(oilGaugeTitle, "°C")
+        binding.gaugeOilCvt.setValue(
+            primaryOilTemp?.toFloat(),
+            primaryOilTemp?.let { String.format(Locale.US, "%.0f", it) } ?: "--",
+            oilGaugeColor
+        )
+
+        // Đồng hồ 4: Mức xăng (%) kèm luôn dự báo số km còn đi được (~XXX km)
+        val fuelGaugePct = data.fuelLevelPct
+        val liveDistForGauge = ObdForegroundService.activeInstance?.tripStats?.value?.distanceKm ?: 0.0
+        val avgL100ForGauge = if (liveDistForGauge >= 0.3 && data.tripFuelLiters > 0.01) {
+            ((data.tripFuelLiters / liveDistForGauge) * 100.0).coerceIn(4.5, 14.0)
+        } else 6.8
+        val estKmGauge = fuelGaugePct?.let {
+            ((it / 100.0) * 32.0 / avgL100ForGauge * 100.0).toInt().coerceAtLeast(0)
+        }
+        val fuelGaugeColor = when {
+            fuelGaugePct == null -> 0xFF4ADE80.toInt()
+            fuelGaugePct <= 15 -> 0xFFEF4444.toInt()
+            fuelGaugePct <= 25 -> 0xFFF59E0B.toInt()
+            else -> 0xFF4ADE80.toInt()
+        }
+        binding.gaugeFuel.setLabels(
+            title = "MỨC XĂNG",
+            unit = estKmGauge?.let { "~$it km" } ?: "-- km"
+        )
+        binding.gaugeFuel.setValue(
+            fuelGaugePct?.toFloat(),
+            fuelGaugePct?.let { "$it%" } ?: "--",
+            fuelGaugeColor
         )
 
         if (data.isOxproStandalone) {
@@ -1450,8 +1506,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        bindTile(binding.gaugeEct, "Nhiệt độ nước làm mát (ECT)", listOf("0105"))
-        bindTile(binding.gaugeVolt, "Điện áp hệ thống / Ắc quy", listOf("0142"))
+        fun bindDirect(view: View, title: String, pids: List<String>, extraNote: String? = null) {
+            view.isClickable = true
+            view.isFocusable = true
+            view.setOnClickListener {
+                val live = ObdForegroundService.activeInstance?.telemetry?.value
+                val (dlgTitle, dlgMsg) = com.fadil.obdhud.obd.ObdSensorCatalog.formatTileGuideDialog(
+                    title = title,
+                    pids = pids,
+                    telemetry = live,
+                    extraNote = extraNote
+                )
+                AlertDialog.Builder(this)
+                    .setTitle("📖 $dlgTitle")
+                    .setMessage(dlgMsg)
+                    .setPositiveButton("Đã hiểu", null)
+                    .setNeutralButton("Cẩm nang OBD2") { _, _ ->
+                        startActivity(Intent(this, SettingsActivity::class.java))
+                    }
+                    .show()
+            }
+        }
+        bindDirect(binding.gaugeEct, "Nhiệt độ nước làm mát (ECT)", listOf("0105"))
+        bindDirect(binding.gaugeVolt, "Điện áp hệ thống / Ắc quy", listOf("0142"))
+        bindDirect(binding.gaugeOilCvt, "Nhiệt độ Dầu máy ECU & Dầu hộp số CVT", listOf("22005C", "221940"))
+        bindDirect(
+            binding.gaugeFuel,
+            "Mức xăng còn lại & Tầm chạy ước tính",
+            listOf("012F"),
+            extraNote = "• Cách tính tầm chạy: % mức xăng OBD2 × 32 lít chia cho L/100km trung bình chuyến (hoặc mặc định 6.8 L/100km)."
+        )
         bindTile(binding.tvRpmVal, "Vòng tua động cơ (RPM)", listOf("010C"))
         bindTile(binding.tvSpeedVal, "Tốc độ xe OBD2", listOf("010D"))
         bindTile(binding.tvLoadThrottleVal, "Tải động cơ & Bướm ga", listOf("0104", "0111"))

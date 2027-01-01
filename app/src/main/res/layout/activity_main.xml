@@ -546,10 +546,10 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- 2 Đồng hồ cung tròn lớn (Nước làm mát & Điện áp) -->
+                <!-- 4 Đồng hồ cung tròn lớn full-width (Nước làm mát • Điện áp • Dầu máy/CVT • Mức xăng) -->
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="156dp"
+                    android:layout_height="152dp"
                     android:orientation="horizontal">
 
                     <com.fadil.obdhud.ui.view.ArcGaugeView
@@ -562,6 +562,22 @@
 
                     <com.fadil.obdhud.ui.view.ArcGaugeView
                         android:id="@+id/gaugeVolt"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_card_highlight" />
+
+                    <com.fadil.obdhud.ui.view.ArcGaugeView
+                        android:id="@+id/gaugeOilCvt"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_card_highlight" />
+
+                    <com.fadil.obdhud.ui.view.ArcGaugeView
+                        android:id="@+id/gaugeFuel"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"

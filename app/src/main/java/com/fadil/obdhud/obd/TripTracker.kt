@@ -367,14 +367,14 @@ class TripTracker {
 
         // 1. Ắc quy & máy phát
         var battStatus = "Ắc quy tốt"
-        if (crankV != null && crankV < 9.8) {
+        if (crankV != null && crankV in 5.5..8.59) {
             score -= 15
             battStatus = "Đề yếu ${String.format(Locale.US, "%.1fV", crankV)}"
         } else if (volt != null && volt > 5.0) {
             if (rpm >= 450 && (volt < 12.8 || volt > 15.2)) {
                 score -= 20
                 battStatus = "Sạc bất thường"
-            } else if (rpm == 0 && volt < 11.8) {
+            } else if (rpm == 0 && volt in 10.2..11.39) {
                 score -= 15
                 battStatus = "Bình yếu"
             }

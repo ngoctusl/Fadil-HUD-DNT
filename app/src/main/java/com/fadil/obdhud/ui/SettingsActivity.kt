@@ -416,17 +416,7 @@ class SettingsActivity : AppCompatActivity() {
             OxproSystemController.openNotificationPolicySettings(this)
         }
         binding.btnScanOxproCanbus.setOnClickListener {
-            val report = com.fadil.obdhud.obd.FytSyuCanbusBridge.scanHeadUnitCanbusServices(this)
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("🔌 Chẩn đoán Canbus / MCU OXPRO")
-                .setMessage(report)
-                .setPositiveButton("Sao chép") { _, _ ->
-                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus", report))
-                    Toast.makeText(this, "Đã sao chép kết quả quét Canbus/MCU!", Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton("Đóng", null)
-                .show()
+            launchDeepOxproCanbusScan()
         }
         updateOxproPermissionCard()
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
@@ -2893,4 +2883,55 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun launchDeepOxproCanbusScan() {
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("🔍 Quét sâu Canbus / MCU OXPRO")
+            .setMessage("⏳ Đang khởi động trình quét sâu 240 mã Canbus + 60 mã Main MCU...")
+            .setCancelable(false)
+            .setNegativeButton("Đóng", null)
+            .create()
+        dlg.show()
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.isEnabled = false
+
+        keyTestExecutor.execute {
+            val report = runCatching {
+                com.fadil.obdhud.obd.FytSyuCanbusBridge.runDeepCanbusScan(
+                    context = this@SettingsActivity,
+                    liveWatchSeconds = 10,
+                    onProgress = { msg ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && dlg.isShowing) {
+                                dlg.setMessage(msg)
+                            }
+                        }
+                    }
+                )
+            }.getOrElse { e ->
+                "Lỗi khi quét sâu Canbus OXPRO: ${e.message}"
+            }
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                runCatching { dlg.dismiss() }
+                // Tự sao chép sẵn vào bộ nhớ tạm để tiện dán gửi kiểm tra
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_deep", report))
+                Toast.makeText(this, "Đã tự sao chép báo cáo Quét sâu Canbus OXPRO!", Toast.LENGTH_SHORT).show()
+
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("🔌 Kết quả Quét sâu Canbus OXPRO")
+                    .setMessage(report)
+                    .setPositiveButton("Sao chép lại") { _, _ ->
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("oxpro_canbus_deep", report))
+                        Toast.makeText(this, "Đã sao chép kết quả quét Canbus/MCU!", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Quét lại (10s)") { _, _ ->
+                        launchDeepOxproCanbusScan()
+                    }
+                    .setNegativeButton("Đóng", null)
+                    .show()
+            }
+        }
+    }
 }

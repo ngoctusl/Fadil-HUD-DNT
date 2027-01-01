@@ -65,6 +65,14 @@ class ArcGaugeView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setLabels(title: String, unit: String) {
+        if (titleText != title || unitText != unit) {
+            titleText = title
+            unitText = unit
+            invalidate()
+        }
+    }
+
     fun setValue(value: Float?, displayText: String, colorInt: Int) {
         currentValue = value
         valueText = displayText

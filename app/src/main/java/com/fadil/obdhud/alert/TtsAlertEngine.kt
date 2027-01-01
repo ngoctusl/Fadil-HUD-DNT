@@ -739,12 +739,12 @@ class TtsAlertEngine(
         }
 
 
-        // 0D. Cảnh báo sức khỏe ắc quy khi đề nổ (Cranking Voltage < 9.8V)
+        // 0D. Cảnh báo sức khỏe ắc quy khi đề nổ (Cranking Voltage < 8.6V — loại bỏ báo giả do sụt áp đề nổ bình thường 8.8–9.6V trên Fadil)
         val crankV = data.crankingMinVoltV
-        if (prefs.crankingMonitorEnabled && crankV != null && !crankingWarnedThisTrip && isEngineRunning) {
+        if (prefs.crankingMonitorEnabled && crankV != null && !crankingWarnedThisTrip && isEngineRunning && data.tripDurationSec >= 6L) {
             crankingWarnedThisTrip = true
             prefs.lastCrankingVoltV = crankV.toFloat()
-            if (crankV < 9.8) {
+            if (crankV in 5.5..8.59) {
                 val cStr = String.format(Locale.US, "%.1f", crankV).replace(".", " phẩy ")
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
                 activeMessages.add("Ắc quy đề yếu ${String.format(Locale.US, "%.1f", crankV)}V")
@@ -978,7 +978,7 @@ class TtsAlertEngine(
 
             if (isEngineRunning) {
                 voltAccLowActive = false
-                val minRun = prefs.voltRunningMin.toDouble()
+                val minRun = minOf(prefs.voltRunningMin.toDouble(), 12.2)
                 val maxRun = prefs.voltRunningMax.toDouble()
 
                 if (volt > maxRun) {
@@ -998,9 +998,10 @@ class TtsAlertEngine(
                     voltOverActive = false
                 }
 
-                if (volt < minRun) {
+                // Chờ 12 giây sau khi đề nổ để máy phát ổn định điện áp 14V, tránh báo nhầm sạc yếu lúc vừa đề
+                if (data.tripDurationSec >= 12L && volt < minRun) {
                     lowVoltConsecutiveHits++
-                    if (lowVoltConsecutiveHits >= 3) {
+                    if (lowVoltConsecutiveHits >= 4) {
                         val newlyLow = !voltRunningLowActive
                         voltRunningLowActive = true
                         if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
@@ -1026,10 +1027,11 @@ class TtsAlertEngine(
             } else if (rpm != null && rpm == 0) {
                 voltRunningLowActive = false
                 voltOverActive = false
-                val minAcc = prefs.voltAccMin.toDouble()
-                if (volt < minAcc) {
+                val minAcc = minOf(prefs.voltAccMin.toDouble(), 11.2)
+                // Bỏ qua nhịp sụt áp đột ngột < 10.2V lúc đang vặn chìa đề nổ và cần 4 nhịp liên tiếp (~6-8s) mới báo bình yếu
+                if (volt in 10.2..minAcc) {
                     lowVoltConsecutiveHits++
-                    if (lowVoltConsecutiveHits >= 2) {
+                    if (lowVoltConsecutiveHits >= 4) {
                         val newlyLow = !voltAccLowActive
                         voltAccLowActive = true
                         if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING

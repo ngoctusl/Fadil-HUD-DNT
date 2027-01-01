@@ -757,7 +757,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_ECT_HYST, value.coerceIn(1, 10)).apply()
 
     var voltRunningMin: Float
-        get() = prefs.getFloat(KEY_VOLT_RUNNING_MIN, 12.8f)
+        get() = prefs.getFloat(KEY_VOLT_RUNNING_MIN, 12.2f)
         set(value) = prefs.edit().putFloat(KEY_VOLT_RUNNING_MIN, value).apply()
 
     var voltRunningMax: Float
@@ -765,7 +765,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putFloat(KEY_VOLT_RUNNING_MAX, value).apply()
 
     var voltAccMin: Float
-        get() = prefs.getFloat(KEY_VOLT_ACC_MIN, 11.4f)
+        get() = prefs.getFloat(KEY_VOLT_ACC_MIN, 11.2f)
         set(value) = prefs.edit().putFloat(KEY_VOLT_ACC_MIN, value).apply()
 
     var voltOffsetV: Float

@@ -870,8 +870,8 @@ class FloatingOverlayController(
 
     private fun voltageColor(voltV: Double?): Int = when {
         voltV == null -> 0xFF94A3B8.toInt()
-        voltV < 12.2 || voltV > 14.8 -> 0xFFFB7185.toInt()
-        voltV < 12.6 -> 0xFFFBBF24.toInt()
+        voltV < 11.4 || voltV > 15.0 -> 0xFFFB7185.toInt()
+        voltV < 12.2 -> 0xFFFBBF24.toInt()
         else -> 0xFF86EFAC.toInt()
     }
 
