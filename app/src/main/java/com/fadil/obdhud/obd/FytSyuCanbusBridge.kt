@@ -1159,21 +1159,20 @@ object FytSyuCanbusBridge {
             appCtx.packageManager.getApplicationInfo("com.syu.canbus", 0).sourceDir
         }.getOrNull() ?: return "❌ Không tìm thấy gói com.syu.canbus trên thiết bị này."
 
-        // Bước 1: Quét danh sách tên class khớp Callback_0061 / FinalCanbus / FinalMain trong APK (ZIP DEX + DexFile dự phòng)
+        // Bước 1: Quét toàn bộ Callback_0061_* và TẤT CẢ các lớp Final* trong APK (không lọc bớt)
         val matchedClasses = linkedSetOf<String>()
         val targetPatterns = listOf(
             "Callback_${idPad4}_",
             "Callback_${idPad3}_",
             "Callback_${canbusId}_",
-            "FinalCanbus",
-            "FinalMain"
+            "/Final",
+            ".Final"
         )
 
-        // Cách 1: Quét trực tiếp chuỗi descriptor L...; trong các file classes*.dex bên trong APK
         runCatching {
             java.util.zip.ZipFile(apkPath).use { zf ->
                 val entries = zf.entries()
-                val regex = Regex("L([a-zA-Z0-9_/$]+(?:Callback_0*${canbusId}_[a-zA-Z0-9_$]*|FinalCanbus|FinalMain));")
+                val regex = Regex("L([a-zA-Z0-9_/$]+(?:Callback_0*${canbusId}_[a-zA-Z0-9_$]*|Final[A-Za-z0-9_]+));")
                 while (entries.hasMoreElements()) {
                     val e = entries.nextElement()
                     if (!e.name.endsWith(".dex")) continue
@@ -1187,7 +1186,6 @@ object FytSyuCanbusBridge {
             }
         }
 
-        // Cách 2 (dự phòng cho ROM odex): dùng DexFile.entries()
         if (matchedClasses.isEmpty()) {
             runCatching {
                 val df = dalvik.system.DexFile(apkPath)
@@ -1205,7 +1203,7 @@ object FytSyuCanbusBridge {
             }
         }
 
-        // Bước 2: Nạp ClassLoader từ chính com.syu.canbus (ưu tiên createPackageContext, dự phòng PathClassLoader)
+        // Bước 2: Nạp ClassLoader từ com.syu.canbus
         val loaders = mutableListOf<ClassLoader>()
         runCatching {
             val pkgCtx = appCtx.createPackageContext(
@@ -1252,18 +1250,62 @@ object FytSyuCanbusBridge {
         }
 
         val callbackClasses = matchedClasses.filter { it.contains("Callback_") }.sorted()
-        val finalCanbusClass = matchedClasses.firstOrNull { it.endsWith(".FinalCanbus") }
         val finalMainClass = matchedClasses.firstOrNull { it.endsWith(".FinalMain") }
+        val finalCanbusClass = matchedClasses.firstOrNull { it.endsWith(".FinalCanbus") }
+        val otherFinalClasses = matchedClasses.filter {
+            val simple = it.substringAfterLast('.')
+            simple.startsWith("Final") && simple != "FinalMain" && simple != "FinalCanbus"
+        }.sorted()
 
-        return buildString {
-            appendLine("=== BẢNG TÊN MÃ GỐC TỪ com.syu.canbus (CHÍNH CHỦ ROM OXPRO) ===")
+        val rawReport = buildString {
+            appendLine("=== BẢNG TÊN MÃ GỐC ĐẦY ĐỦ TỪ com.syu.canbus (KHÔNG LỌC) ===")
             appendLine("CanBox ID (CAN[1000]): ${boxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "mặc định 61"} → canbusId=$canbusId • carId=$carId")
             appendLine("APK: $apkPath")
-            appendLine("Tìm thấy: ${callbackClasses.size} class Callback_$idPad4 • FinalCanbus=${finalCanbusClass != null} • FinalMain=${finalMainClass != null}")
+            appendLine("Tìm thấy: Callback_$idPad4=${callbackClasses.size} • FinalMain=${finalMainClass != null} • FinalCanbus=${finalCanbusClass != null} • Final khác=${otherFinalClasses.size}")
+            if (otherFinalClasses.isNotEmpty()) {
+                appendLine("Các lớp Final khác: ${otherFinalClasses.joinToString(", ") { it.substringAfterLast('.') }}")
+            }
             appendLine()
 
+            // 1) TRỌN BỘ FinalMain (không lọc từ khóa!)
+            if (finalMainClass != null) {
+                val cls = loadClassAny(finalMainClass)
+                if (cls != null) {
+                    val mConsts = extractIntConstants(cls).filter { (_, n) -> n.startsWith("U_") }
+                    appendLine("📌 TRỌN BỘ FinalMain (${mConsts.size} mã U_*):")
+                    mConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
+                    appendLine()
+                }
+            }
+
+            // 2) TRỌN BỘ FinalCanbus (không lọc khoảng 0..30 nữa — hiện sạch 0..1200!)
+            if (finalCanbusClass != null) {
+                val cls = loadClassAny(finalCanbusClass)
+                if (cls != null) {
+                    val uConsts = extractIntConstants(cls).filter { (_, n) -> n.startsWith("U_") }
+                    appendLine("📌 TRỌN BỘ FinalCanbus (${uConsts.size} mã U_*):")
+                    uConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
+                    appendLine()
+                }
+            }
+
+            // 3) Các lớp Final khác (FinalSound, FinalSteer, FinalTpms, FinalObd, Final360...)
+            for (fName in otherFinalClasses) {
+                val cls = loadClassAny(fName) ?: continue
+                val uConsts = extractIntConstants(cls).filter { (_, n) -> n.startsWith("U_") }
+                if (uConsts.isNotEmpty()) {
+                    appendLine("📌 ${fName.substringAfterLast('.')} (${uConsts.size} mã U_*):")
+                    uConsts.take(200).forEach { (v, n) -> appendLine("  [$v] = $n") }
+                    if (uConsts.size > 200) {
+                        appendLine("  ... (còn ${uConsts.size - 200} mã nữa)")
+                    }
+                    appendLine()
+                }
+            }
+
+            // 4) Callback_0061_* (đầy đủ)
             if (callbackClasses.isEmpty()) {
-                appendLine("⚠️ Không thấy class Callback_$idPad4 trong APK (có thể ROM đã nén odex/vdex ngoài APK).")
+                appendLine("⚠️ Không thấy class Callback_$idPad4 trong APK.")
             } else {
                 for (clsName in callbackClasses.take(3)) {
                     appendLine("📌 CLASS: ${clsName.substringAfterLast('.')}")
@@ -1272,59 +1314,51 @@ object FytSyuCanbusBridge {
                         appendLine("• Không nạp được ClassLoader cho $clsName")
                         continue
                     }
-                    val consts = extractIntConstants(cls).filter { (_, n) ->
-                        n.startsWith("U_") || n.contains("TEMP") || n.contains("DOOR") ||
-                        n.contains("BELT") || n.contains("BRAKE") || n.contains("VOLT") ||
-                        n.contains("BATT") || n.contains("SPEED") || n.contains("FUEL") ||
-                        n.contains("OIL") || n.contains("LIGHT") || n.contains("LAMP") ||
-                        n.contains("STEER") || n.contains("GEAR") || n.contains("RADAR") ||
-                        n.contains("AIR") || n.contains("AC_") || n.contains("CAR_")
-                    }
-                    if (consts.isEmpty()) {
-                        val allConsts = extractIntConstants(cls).take(60)
-                        appendLine("• Tổng hằng số int: ${allConsts.size}")
-                        allConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
-                    } else {
-                        appendLine("• Tổng mã U_* / thông số xe: ${consts.size}")
-                        consts.forEach { (v, n) -> appendLine("  [$v] = $n") }
-                    }
+                    val consts = extractIntConstants(cls).filter { (_, n) -> n.startsWith("U_") }
+                    appendLine("• Tổng mã U_*: ${consts.size}")
+                    consts.forEach { (v, n) -> appendLine("  [$v] = $n") }
                     appendLine()
                 }
             }
-
-            if (finalCanbusClass != null) {
-                val cls = loadClassAny(finalCanbusClass)
-                if (cls != null) {
-                    val uConsts = extractIntConstants(cls).filter { (v, n) ->
-                        n.startsWith("U_") && (v in 0..30 || v in 190..220 || v in 995..1040)
-                    }
-                    if (uConsts.isNotEmpty()) {
-                        appendLine("📌 MÃ CHUNG FinalCanbus (${uConsts.size} mã chính):")
-                        uConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
-                        appendLine()
-                    }
-                }
-            }
-
-            if (finalMainClass != null) {
-                val cls = loadClassAny(finalMainClass)
-                if (cls != null) {
-                    val mConsts = extractIntConstants(cls).filter { (v, n) ->
-                        n.startsWith("U_") && v in 0..160 && (
-                            n.contains("LAMP") || n.contains("ILL") || n.contains("BACK") ||
-                            n.contains("REV") || n.contains("BRAKE") || n.contains("HAND") ||
-                            n.contains("ACC") || n.contains("SLEEP") || n.contains("DOOR") ||
-                            n.contains("TEMP") || n.contains("BRIGHT") || n.contains("APP") ||
-                            n.contains("MCU") || n.contains("CAR") || n.contains("RADAR") ||
-                            n.contains("BELT") || n.contains("VOLT")
-                        )
-                    }
-                    if (mConsts.isNotEmpty()) {
-                        appendLine("📌 MÃ QUAN TRỌNG FinalMain (${mConsts.size} mã):")
-                        mConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
-                    }
-                }
-            }
         }
+
+        // Lưu thêm file .txt vào Download để gửi thẳng 1 file khỏi cần chụp nhiều ảnh
+        val savedNote = saveFullDumpToDownloads(appCtx, rawReport)
+        return if (savedNote != null) {
+            "💾 Đã lưu file trọn bộ: $savedNote\n\n$rawReport"
+        } else {
+            rawReport
+        }
+    }
+
+    private fun saveFullDumpToDownloads(ctx: Context, content: String): String? {
+        val fileName = "Fadil_Canbus_Full_Dump.txt"
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val resolver = ctx.contentResolver
+                val collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                runCatching {
+                    resolver.delete(
+                        collection,
+                        "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                        arrayOf(fileName)
+                    )
+                }
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = resolver.insert(collection, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                    return@runCatching "Download/$fileName"
+                }
+            }
+            val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+            val outFile = java.io.File(dir, fileName)
+            outFile.writeText(content, Charsets.UTF_8)
+            outFile.absolutePath
+        }.getOrNull()
     }
 }

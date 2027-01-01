@@ -2970,6 +2970,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun launchDeepOxproCanbusScan() {
         val steps = listOf(
+            "Gạt xi-nhan trái" to "Gạt cần xi-nhan sang trái cho đèn nháy 2-3 nhịp rồi trả về (đã lọc sạch nhiễu nền).",
+            "Gạt xi-nhan phải" to "Gạt cần xi-nhan sang phải cho đèn nháy 2-3 nhịp rồi trả về.",
             "Cắm dây an toàn ghế lái" to "Cài chốt dây an toàn bên ghế lái vào khóa (đã lọc sạch nhiễu nền, app sẽ đứng im nếu xe không có tín hiệu).",
             "Tháo dây an toàn ghế lái" to "Bấm nút đỏ rút dây an toàn ghế lái ra.",
             "Kéo phanh tay" to "Kéo phanh tay lên (nếu đang kéo sẵn thì hạ xuống rồi kéo lại).",
@@ -3138,7 +3140,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                 cm?.setPrimaryClip(android.content.ClipData.newPlainText("syu_canbus_table", report))
-                Toast.makeText(this, "Đã tự sao chép bảng tên mã gốc com.syu.canbus!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã lưu Download/Fadil_Canbus_Full_Dump.txt và sao chép trọn bảng mã gốc!", Toast.LENGTH_LONG).show()
 
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("📖 Bảng tên mã gốc com.syu.canbus")
