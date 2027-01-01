@@ -433,32 +433,53 @@ class MainActivity : AppCompatActivity() {
         val ltft = data.ltftPct?.let { String.format(Locale.US, "%+.1f", it) } ?: "--"
         binding.tvFuelTrimVal.text = "ST:$stft | LT:$ltft"
 
-        val extraParts = mutableListOf<String>()
-        if (prefs.customPidConfig.enabled || data.customPidValue != null) {
-            val isTempCustom = data.customPidUnit.contains("°C", ignoreCase = true) || data.customPidUnit.equals("C", ignoreCase = true)
-            val safeCustom = data.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((data.rpm ?: 0) <= 50 && it <= -35.0)) }
-            val v = safeCustom?.let { String.format(Locale.US, "%.1f%s", it, data.customPidUnit) } ?: "--"
-            extraParts.add("${data.customPidLabel.ifBlank { prefs.customPidConfig.name }}: $v")
-        }
-        data.oilTempC?.let {
-            extraParts.add("Dầu máy: ${String.format(Locale.US, "%.0f°C", it)}")
-        }
-        data.acPressureKpa?.let {
-            extraParts.add("Gas A/C: ${String.format(Locale.US, "%.0f kPa", it)}")
-        }
-        binding.tvCustomVal.text = if (extraParts.isNotEmpty()) extraParts.joinToString(" • ") else "Chưa bật" 
+        val isTempCustom = data.customPidUnit.contains("°C", ignoreCase = true) || data.customPidUnit.equals("C", ignoreCase = true)
+        val safeCustom = data.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((data.rpm ?: 0) <= 50 && it <= -35.0)) }
+        val cvtTxt = safeCustom?.let { String.format(Locale.US, "CVT %.0f%s", it, data.customPidUnit) } ?: "CVT --"
+        val oilTxt = data.oilTempC?.let { String.format(Locale.US, "Dầu %.0f°C", it) } ?: "Dầu --"
+        binding.tvCustomVal.text = "$cvtTxt • $oilTxt"
+
+        val acTxt = data.acPressureKpa?.let { String.format(Locale.US, "%.0f kPa", it) } ?: "-- kPa"
+        val fanTxt = data.coolingFanPct?.let { String.format(Locale.US, "Quạt %.0f%%", it) } ?: "Quạt --"
+        binding.tvAcFanVal.text = "$acTxt • $fanTxt"
+
+        val catTxt = data.catalystTempC?.let { String.format(Locale.US, "%.0f°C", it) } ?: "--°C"
+        val mafTxt = data.mafGramsPerSec?.let { String.format(Locale.US, "%.1f g/s", it) } ?: "-- g/s"
+        binding.tvCatMafVal.text = "$catTxt • $mafTxt"
+
+        val timTxt = data.timingAdvanceDeg?.let { String.format(Locale.US, "%+.0f°", it) } ?: "--°"
+        val o1Txt = data.o2B1S1Volts?.let { String.format(Locale.US, "%.2f", it) } ?: "--"
+        val o2Txt = data.o2B1S2Volts?.let { String.format(Locale.US, "%.2f", it) } ?: "--"
+        binding.tvTimingO2Val.text = "$timTxt • $o1Txt/$o2Txt V"
+
+        val mfNow = data.misfireCylTotal?.toString() ?: "--"
+        val mfHist = data.misfireHistoryTotal?.toString() ?: "--"
+        binding.tvMisfireVal.text = "Nay: $mfNow • LS: $mfHist"
+
+        val kmClr = data.distSinceClearKm?.let { "$it km" } ?: "-- km"
+        val wuClr = data.warmupsSinceClear?.let { "$it lần" } ?: "-- lần"
+        binding.tvSinceClearVal.text = "$kmClr • $wuClr"
+
+        val evapTxt = data.evapPurgePct?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--%"
+        val knTxt = data.knockVolts?.let { String.format(Locale.US, "%.2fV", it) } ?: "--V"
+        binding.tvEvapKnockVal.text = "$evapTxt • $knTxt"
 
         val alertColor = when (data.alertLevel) {
             AlertLevel.DANGER -> 0xFFB91C1C.toInt()
             AlertLevel.WARNING -> 0xFFB45309.toInt()
             AlertLevel.NORMAL -> 0xFF162033.toInt()
         }
+        val tripAvgL100 = if (data.tripDistanceKm >= 0.3 && data.tripFuelLiters > 0.01) {
+            ((data.tripFuelLiters / data.tripDistanceKm) * 100.0).coerceIn(2.0, 25.0)
+        } else null
         if (prefs.fuelEcoEnabled) {
-            binding.tvFuelInstantVal.text = data.instantFuelLPer100Km?.let {
-                String.format(Locale.US, "%.1f L/100km", it)
+            val instTxt = data.instantFuelLPer100Km?.let {
+                String.format(Locale.US, "%.1f", it)
             } ?: data.instantFuelLPerHour?.let {
-                String.format(Locale.US, "%.1f L/giờ", it)
-            } ?: "-- L/100km"
+                String.format(Locale.US, "%.1fL/h", it)
+            } ?: "--"
+            val avgTxt = tripAvgL100?.let { String.format(Locale.US, "TB %.1f", it) } ?: "TB --"
+            binding.tvFuelInstantVal.text = "$instTxt • $avgTxt L/100"
             val costK = data.tripFuelCostVnd / 1000L
             val costStr = if (costK >= 1L) "${costK}k đ" else "${data.tripFuelCostVnd}đ"
             binding.tvFuelEcoVal.text = String.format(Locale.US, "%.2fL (%s) • Eco %d", data.tripFuelLiters, costStr, data.ecoScore)
@@ -467,10 +488,20 @@ class MainActivity : AppCompatActivity() {
             binding.tvFuelEcoVal.text = "Đã tắt"
         }
 
+        val fuelPctNow = data.fuelLevelPct
+        binding.tvFuelRangeVal.text = if (fuelPctNow != null) {
+            val avgUse = tripAvgL100 ?: 6.8
+            val estKm = ((fuelPctNow / 100.0) * 32.0 / avgUse * 100.0).toInt().coerceAtLeast(0)
+            "$fuelPctNow% • ~$estKm km"
+        } else {
+            "--% • ~-- km"
+        }
+
         if (prefs.altitudeSlopeEnabled) {
             val altStr = data.altitudeM?.let { "${it}m" } ?: "--m"
-            val slpStr = data.slopePct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "--%"
-            binding.tvAltSlopeVal.text = "$altStr / $slpStr"
+            val slpStr = data.slopePct?.let { String.format(Locale.US, "%+.0f%%", it) } ?: "--%"
+            val baroStr = data.baroKpa?.let { " • ${it}kPa" } ?: ""
+            binding.tvAltSlopeVal.text = "$altStr $slpStr$baroStr"
         } else {
             binding.tvAltSlopeVal.text = "Đã tắt"
         }

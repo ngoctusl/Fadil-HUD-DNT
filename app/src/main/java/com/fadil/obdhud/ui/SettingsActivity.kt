@@ -27,6 +27,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import android.view.LayoutInflater
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import com.fadil.obdhud.R
@@ -2752,7 +2753,8 @@ class SettingsActivity : AppCompatActivity() {
             val st = it.statusProvider(live)
             st == com.fadil.obdhud.obd.SensorHealthStatus.WARN || st == com.fadil.obdhud.obd.SensorHealthStatus.DANGER
         }
-        val connTxt = if (live != null && live.connected) "🟢 Vgate đang kết nối" else "⚪ Chưa kết nối Vgate (hiển thị bảng giải thích)"
+        val isConn = ObdForegroundService.activeInstance?.connectionState?.value == com.fadil.obdhud.data.ConnectionState.CONNECTED
+        val connTxt = if (isConn) "🟢 Vgate đang kết nối" else "⚪ Chưa kết nối Vgate (hiển thị bảng giải thích)"
         binding.tvSensorsSummary.text =
             "$connTxt • Có dữ liệu sống: $activeCount/${sensors.size} cảm biến • Cần lưu ý: $warnCount\n" +
             "App tự phân tầng giãn cách (1–3s / 15–30s / 1–5 phút) để theo dõi toàn diện mà không làm chậm HUD. Chạm vào từng cảm biến để xem hướng dẫn chuyên sâu."
