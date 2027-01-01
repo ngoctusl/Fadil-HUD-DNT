@@ -640,7 +640,7 @@ class MainActivity : AppCompatActivity() {
             builder.setNeutralButton("📍 Vị trí đỗ xe") { _, _ ->
                 val lat = prefs.lastParkedLat
                 val lon = prefs.lastParkedLon
-                val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon(Vị trí đỗ xe Fadil)")
+                val uri = Uri.parse("geo:$lat,$lon?z=16&q=$lat,$lon(Vị trí đỗ xe Fadil)")
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             }
         }
@@ -803,7 +803,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Chưa có tọa độ đỗ xe nào được lưu (chuyến nào có GPS lúc tắt máy sẽ tự ghim).", Toast.LENGTH_LONG).show()
             } else {
                 runCatching {
-                    val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon(Vị trí đỗ xe Fadil)")
+                    val uri = Uri.parse("geo:$lat,$lon?z=16&q=$lat,$lon(Vị trí đỗ xe Fadil)")
                     startActivity(Intent(Intent.ACTION_VIEW, uri))
                 }.onFailure {
                     Toast.makeText(this, "Không mở được ứng dụng bản đồ.", Toast.LENGTH_SHORT).show()
@@ -869,7 +869,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun openMapSearch(query: String) {
         runCatching {
-            val uri = Uri.parse("geo:0,0?q=${Uri.encode(query)}")
+            val anchor = OnlineQuickLookupEngine.getBestAvailableCoords(this)
+            val uri = if (anchor != null) {
+                Uri.parse("geo:${String.format(Locale.US, "%.6f,%.6f", anchor.first, anchor.second)}?z=15&q=${Uri.encode(query)}")
+            } else {
+                Uri.parse("geo:0,0?z=15&q=${Uri.encode(query)}")
+            }
             startActivity(Intent(Intent.ACTION_VIEW, uri))
         }.onFailure {
             Toast.makeText(this, "Không mở được ứng dụng bản đồ để tìm $query.", Toast.LENGTH_SHORT).show()

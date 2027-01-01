@@ -369,7 +369,7 @@ object OfflineVietnameseBrain {
         val direct = lastAssistantSpokenReply.trim()
         if (direct.isNotBlank()) return direct
         synchronized(recentTurns) {
-            return recentTurns.lastOrNull()?.assistantReply?.trim()?.takeIf { it.isNotBlank() }
+            return recentTurns.lastOrNull()?.reply?.trim()?.takeIf { it.isNotBlank() }
         }
     }
 

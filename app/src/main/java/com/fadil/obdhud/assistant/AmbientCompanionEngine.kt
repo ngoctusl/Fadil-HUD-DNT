@@ -80,6 +80,16 @@ class AmbientCompanionEngine(
     @Volatile private var pendingCareEvent: CabinCareSoundDetector.DetectionEvent? = null
     @Volatile private var lastKnownMusicActive = false
     @Volatile private var lastKnownReversing = false
+    @Volatile private var lastCabinMoodTag: String = ""
+    @Volatile private var lastCabinMoodAtMs: Long = 0L
+
+    fun getRecentCabinMoodTag(maxAgeMs: Long = 5 * 60_000L): String? {
+        val tag = lastCabinMoodTag
+        val ts = lastCabinMoodAtMs
+        if (tag.isBlank() || ts <= 0L) return null
+        if (System.currentTimeMillis() - ts > maxAgeMs) return null
+        return tag
+    }
 
     fun start() {
         if (running) return
@@ -151,6 +161,16 @@ class AmbientCompanionEngine(
         val evt = cabinCareDetector.processFrame(pcm, len, rms, noiseFloor, now)
         if (evt != null) {
             pendingCareEvent = evt
+            val mood = when (evt.type) {
+                CabinCareSoundDetector.CareSoundType.CRYING -> "BABY_CALM"
+                CabinCareSoundDetector.CareSoundType.SIGH_OR_YAWN -> "WAKE_UP"
+                CabinCareSoundDetector.CareSoundType.SNORE -> "SLEEP_SOFT"
+                else -> ""
+            }
+            if (mood.isNotBlank()) {
+                lastCabinMoodTag = mood
+                lastCabinMoodAtMs = now
+            }
         }
     }
 

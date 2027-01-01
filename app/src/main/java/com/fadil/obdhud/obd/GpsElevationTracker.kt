@@ -22,6 +22,23 @@ import kotlin.math.roundToInt
  */
 class GpsElevationTracker(context: Context) {
 
+    companion object {
+        @Volatile var liveLat: Double? = null
+            private set
+        @Volatile var liveLon: Double? = null
+            private set
+        @Volatile var liveFixTimeMs: Long = 0L
+            private set
+
+        fun getFreshLiveCoords(maxAgeMs: Long = 15L * 60L * 1000L): Pair<Double, Double>? {
+            val la = liveLat ?: return null
+            val lo = liveLon ?: return null
+            if (la == 0.0 && lo == 0.0) return null
+            if (System.currentTimeMillis() - liveFixTimeMs > maxAgeMs) return null
+            return la to lo
+        }
+    }
+
     private data class AltSample(
         val cumDistM: Double,
         val altM: Double,
@@ -83,6 +100,9 @@ class GpsElevationTracker(context: Context) {
             if (acc <= 45f) {
                 lastLat = location.latitude
                 lastLon = location.longitude
+                liveLat = location.latitude
+                liveLon = location.longitude
+                liveFixTimeMs = now
             }
 
             // 1) Tính tốc độ GPS chuẩn, chống kẹt tốc cũ & lọc trôi GPS khi đứng yên

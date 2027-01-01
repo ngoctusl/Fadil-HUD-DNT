@@ -936,10 +936,14 @@ object CarAppLauncher {
     ): Boolean {
         val qTrim = query.trim().ifBlank { "quán ăn ngon gần đây" }
         val encodedQ = Uri.encode(qTrim)
-        val geoUri = if (lat != null && lon != null) {
-            Uri.parse("geo:${String.format(Locale.US, "%.6f,%.6f", lat, lon)}?q=$encodedQ")
-        } else {
-            Uri.parse("geo:0,0?q=$encodedQ")
+        val fallbackAnchor = if (lat == null || lon == null) OnlineQuickLookupEngine.getBestAvailableCoords(context) else null
+        val geoUri = when {
+            lat != null && lon != null ->
+                Uri.parse("geo:${String.format(Locale.US, "%.6f,%.6f", lat, lon)}?z=16&q=$encodedQ")
+            fallbackAnchor != null ->
+                Uri.parse("geo:${String.format(Locale.US, "%.6f,%.6f", fallbackAnchor.first, fallbackAnchor.second)}?z=15&q=$encodedQ")
+            else ->
+                Uri.parse("geo:0,0?z=15&q=$encodedQ")
         }
         val mapsPkg = "com.google.android.apps.maps"
         val intent = Intent(Intent.ACTION_VIEW, geoUri).apply {

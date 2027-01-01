@@ -430,6 +430,13 @@ object FrozenZingHiddenPlayer {
         return mediaPlayer != null && isPrepared && !isPausedByUser
     }
 
+    @Volatile var isAutoContextSession: Boolean = false
+        private set
+
+    fun setAutoContextSessionFlag(isAuto: Boolean) {
+        isAutoContextSession = isAuto
+    }
+
     fun hasActiveSession(): Boolean = mediaPlayer != null && currentTrack != null
 
     fun getCurrentTrackSummary(): String? {
@@ -451,6 +458,7 @@ object FrozenZingHiddenPlayer {
 
     fun pause() {
         isPausedByUser = true
+        isAutoContextSession = false
         runCatching {
             val mp = mediaPlayer
             if (mp != null && isPrepared && mp.isPlaying) {
@@ -477,6 +485,7 @@ object FrozenZingHiddenPlayer {
     fun stop() {
         requestGen.incrementAndGet()
         isPausedByUser = true
+        isAutoContextSession = false
         isPrepared = false
         currentTrack = null
         mainHandler.post {

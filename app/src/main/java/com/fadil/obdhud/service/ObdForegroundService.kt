@@ -900,11 +900,14 @@ class ObdForegroundService : Service() {
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (nowElapsed - contextMusicWakeElapsedMs < 10_000L) return
-        if (lastContextMusicAttemptMs > 0L && nowElapsed - lastContextMusicAttemptMs < 90_000L) return
 
         val speed = data.speedKmh ?: 0
 
-        if (FrozenZingHiddenPlayer.isActiveOrPlaying() || FrozenZingHiddenPlayer.hasActiveSession()) return
+        // Kiểm tra xem hiện tại có phải là phiên nhạc DO CHÍNH HỆ THỐNG TỰ BẬT đang chạy không:
+        // - Nếu chủ xe tự yêu cầu mở nhạc (hoặc chủ xe bấm tạm dừng tay) -> TUYỆT ĐỐI KHÔNG tự tắt hay đổi bài!
+        // - Nếu là nhạc do hệ thống tự bật -> được phép tự dừng bài cũ và đổi sang bài mới khi hoàn cảnh / tâm trạng thay đổi!
+        val isOwnAutoPlaying = FrozenZingHiddenPlayer.isAutoContextSession && FrozenZingHiddenPlayer.isActiveOrPlaying()
+        if (!isOwnAutoPlaying && (FrozenZingHiddenPlayer.isActiveOrPlaying() || FrozenZingHiddenPlayer.hasActiveSession())) return
 
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (am != null) {
@@ -914,11 +917,13 @@ class ObdForegroundService : Service() {
                 mode == AudioManager.MODE_RINGTONE
             ) return
         }
-        // Dùng kiểm tra nhạc THẬT trên đầu OXPRO/FYT (tránh AudioManager.isMusicActive báo true giả do EQ/DSP chạy ngầm)
-        val sessionMusic = OxproNotificationListenerService.isAnyMediaPlayingNow(this)
-        val directDigitalMusic = EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
-        val mcuMediaActive = FytSyuCanbusBridge.isMcuMediaSourceActive()
-        if (sessionMusic || directDigitalMusic || mcuMediaActive) return
+        // Nếu không phải phiên tự động của chính mình -> chặn nếu có ứng dụng nhạc/YouTube/Radio ngoài đang phát
+        if (!isOwnAutoPlaying) {
+            val sessionMusic = OxproNotificationListenerService.isAnyMediaPlayingNow(this)
+            val directDigitalMusic = EdgeLedOverlayController.isDirectDigitalAudioActive(1_200L)
+            val mcuMediaActive = FytSyuCanbusBridge.isMcuMediaSourceActive()
+            if (sessionMusic || directDigitalMusic || mcuMediaActive) return
+        }
 
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)
@@ -926,7 +931,20 @@ class ObdForegroundService : Service() {
         val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
         val slopeAbs = kotlin.math.abs(data.slopePct ?: 0.0)
         val isTrafficJam = speed in 1..18 && data.idlingDurationSec >= 30L
+        val cabinMood = if (::ambientCompanion.isInitialized) ambientCompanion.getRecentCabinMoodTag() else null
         val (contextTag, queryPool) = when {
+            cabinMood == "BABY_CALM" -> "BABY_CALM" to listOf(
+                "nhạc thiếu nhi vui nhộn nhẹ nhàng cho bé",
+                "nhạc ru ngủ êm dịu không lời cho bé"
+            )
+            cabinMood == "WAKE_UP" -> "WAKE_UP" to listOf(
+                "nhạc remix sôi động tỉnh táo lái xe",
+                "nhạc trẻ sôi động năng lượng lái xe đường dài"
+            )
+            cabinMood == "SLEEP_SOFT" -> "SLEEP_SOFT" to listOf(
+                "nhạc piano không lời cực nhẹ nhàng êm ái",
+                "nhạc không lời thư giãn dịu nhẹ ngủ ngon"
+            )
             isPoorVisibilityWeather -> "RAIN" to listOf(
                 "nhạc acoustic mưa chill nhẹ nhàng lái xe",
                 "nhạc lofi trời mưa thư giãn lái xe",
@@ -976,9 +994,18 @@ class ObdForegroundService : Service() {
         val daySeed = cal.get(Calendar.DAY_OF_YEAR)
         val query = queryPool[(daySeed + contextMusicVariantCursor++) % queryPool.size]
 
-        if (contextMusicStartedThisTrip) {
-            val changedContext = contextTag != lastContextMusicTag
-            if (!changedContext || nowElapsed - lastContextMusicAttemptMs < 25 * 60_000L) return
+        if (isOwnAutoPlaying) {
+            // Đang phát nhạc tự động: chỉ đổi sang bài mới khi hoàn cảnh/tâm trạng thực sự thay đổi
+            if (contextTag == lastContextMusicTag) return
+            val isUrgentMoodOrScene = contextTag in setOf("BABY_CALM", "WAKE_UP", "SLEEP_SOFT", "RAIN", "HIGHWAY", "MOUNTAIN")
+            val minSwitchGapMs = if (isUrgentMoodOrScene) 2 * 60_000L else 8 * 60_000L
+            if (nowElapsed - lastContextMusicAttemptMs < minSwitchGapMs) return
+        } else {
+            if (lastContextMusicAttemptMs > 0L && nowElapsed - lastContextMusicAttemptMs < 90_000L) return
+            if (contextMusicStartedThisTrip) {
+                val changedContext = contextTag != lastContextMusicTag
+                if (!changedContext || nowElapsed - lastContextMusicAttemptMs < 15 * 60_000L) return
+            }
         }
 
         if (!OnlineQuickLookupEngine.isOnline(this)) {
@@ -997,7 +1024,8 @@ class ObdForegroundService : Service() {
                     context = applicationContext,
                     query = query,
                     preferZing = true,
-                    strictZingOnly = true
+                    strictZingOnly = true,
+                    isAutoContext = true
                 )
             } catch (_: Throwable) {
             } finally {
