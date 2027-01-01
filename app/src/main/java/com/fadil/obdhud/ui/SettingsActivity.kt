@@ -2747,7 +2747,7 @@ class SettingsActivity : AppCompatActivity() {
         val connTxt = if (isConn) "🟢 Vgate đang kết nối" else "⚪ Chưa kết nối Vgate (hiển thị bảng giải thích)"
         binding.tvSensorsSummary.text =
             "$connTxt • Có dữ liệu sống: $activeCount/${sensors.size} cảm biến • Cần lưu ý: $warnCount\n" +
-            "App tự phân tầng giãn cách (1–3s / 15–30s / 1–5 phút) để theo dõi toàn diện mà không làm chậm HUD. Chạm vào từng cảm biến để xem hướng dẫn chuyên sâu."
+            "App phân 3 tầng giãn cách (1–3s / 15–30s / 1–5 phút), tích hợp 17 cảnh báo giọng nói tự động & nạp đủ 27 thông số cho trợ lý hỏi đáp. Chạm từng cảm biến hoặc 10 mục Cẩm nang bên dưới để xem hướng dẫn chuyên sâu."
 
         val dp = resources.displayMetrics.density
         com.fadil.obdhud.obd.SensorPollTier.values().forEach { tier ->

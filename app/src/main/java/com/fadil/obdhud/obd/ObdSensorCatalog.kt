@@ -485,11 +485,12 @@ object ObdSensorCatalog {
         ObdDiagnosticGuide(
             id = "battery_charging",
             icon = "🔋",
-            title = "Hiểu đúng Điện áp Ắc quy & Máy phát (Khóa ON vs Nổ máy)",
-            subtitle = "Vì sao mở khóa điện chân ECU thấp hơn đồng hồ ổ 12V?",
-            body = "• Lúc chỉ bật khóa ON (0 rpm): Nhiều rơ-le, bơm xăng, màn hình và ECU ăn tải mạnh nên điện áp tại chân ECU (0142) thường sụt hơn ổ châm thuốc 0.3–0.6V. App từ v3.55.162 đã tự ưu tiên nguồn chân 16 OBD (ATRV) khi 0 rpm cho khớp thực tế hơn.\n" +
-                "• Lúc đang nổ máy: Chuẩn máy phát Fadil sạc 13.6 – 14.6V. Nếu đang chạy mà tụt dưới 13.0V là máy phát sạc yếu/trùng dây curoa; nếu vọt trên 15.0V là hỏng tiết chế (dễ phù bình).\n" +
-                "• Mẹo: Nếu điện áp sụt dưới 9.5V khi đề máy hoặc bình đã quá 2.5 năm, nên đo tải kiểm tra bình DIN45 sớm để tránh nằm đường."
+            title = "Hiểu đúng Điện áp Ắc quy, Sạc thông minh RVC & Nấc phụ kiện",
+            subtitle = "Tại sao nổ máy về 12.4V vẫn khỏe & nấc ACC tự bù +1.0V?",
+            body = "• Nấc phụ kiện / Khóa ON (0 rpm): Trên Fadil, cổng OBD2 bị sụt áp ~1.0V so với đồng hồ cọc bình/tẩu sạc. App đã tự động bù +1.0V riêng khi máy tắt (rpm <= 50) để khớp đồng hồ tẩu sạc và chặn cảnh báo giả bình yếu.\n" +
+                "• Lúc đề nổ máy: Bình DIN45 + màn OXPRO + cam 360 sụt thoáng về 8.8–9.6V rồi bật lên 14.5V là hoàn toàn bình thường. App chỉ nhắc kiểm tra bình khi tụt sâu dưới 8.6V.\n" +
+                "• Cơ chế sạc thông minh RVC (GM/Fadil): Mới nổ máy sạc 14.2–14.6V để bù dòng đề; chạy một lúc bình no, ít tải điện thì ECU tự hạ về 12.4–12.9V để tiết kiệm xăng — hoàn toàn bình thường! Mẹo thử 5 giây: bật đèn pha + A/C, nếu áp vọt lên ~14V là máy phát khỏe 100%.\n" +
+                "• Cảnh báo thật: Đang nổ máy mà tụt dưới 12.2V kéo dài (kể cả khi bật đèn/A/C) hoặc vọt trên 15.0V mới cần kiểm tra máy phát/tiết chế."
         ),
         ObdDiagnosticGuide(
             id = "mountain_cooling",
@@ -527,6 +528,26 @@ object ObdSensorCatalog {
             body = "• Quãng đường sau xóa lỗi (0131) & Số lần làm nóng (0130): Cho biết xe đã chạy ổn định bao nhiêu km và bao nhiêu chu kỳ máy nóng kể từ lần xóa lỗi/tháo cọc bình gần nhất. Con số càng lớn chứng tỏ xe càng ổn định.\n" +
                 "• Mẹo đi gara / xem xe cũ: Nếu xe không tháo bình mà 0131 chỉ báo vài chục km, nghĩa là lỗi vừa mới được xóa gần đây.\n" +
                 "• Van hồi hơi xăng EVAP (012E): Lúc mới nổ = 0%, khi chạy đều ấm máy mở 10–60% để hút hơi xăng từ bình vào đốt lại giúp tiết kiệm nhiên liệu và không có mùi xăng sống."
+        ),
+        ObdDiagnosticGuide(
+            id = "auto_alerts_map",
+            icon = "🔔",
+            title = "Tổng hợp 17 Cảnh báo & Chẩn đoán tự động từ OBD2",
+            subtitle = "Những tình huống app tự phát hiện và nhắc bằng giọng nói",
+            body = "• Nhiệt độ sống còn: Nước làm mát (>=100°C / >=108°C), Dầu hộp số CVT (>=105°C / >=115°C), Dầu máy ECU 22005C (>=120°C / >=130°C), Quạt két nước 0% khi nước >=102°C, Van hằng nhiệt kẹt mở (chạy >=10 phút mà nước vẫn <=65°C).\n" +
+                "• Điện & Năng lượng: Sụt áp đề yếu (<8.6V), Sạc yếu RVC (<12.2V sau 12s ổn định), Quá áp (>15.0V), Sắp hết xăng (<=15% và <=8% kèm gợi ý tìm cây xăng).\n" +
+                "• Động cơ & Khí thải: Bỏ máy 4 xi-lanh trực tiếp (>=5 lần) & lịch sử (>=10 lần), Gõ máy Knock (>=3.5V) & Đánh lửa trễ (<=-6°), Hở cổ hút MAP (>=54 kPa không tải), Lỗi MAF (0 g/s), Họng ga bẩn (TPS >=26% không tải), Hòa khí STFT/LTFT lệch chuẩn, Oxy S1 lỗi & Oxy S2 dao động mạnh (bầu xúc tác yếu), Bầu xúc tác quá nóng (>=880°C), Van EVAP kẹt đóng & Gas A/C thiếu/quá áp.\n" +
+                "• Vận hành: Kéo tua cao khi máy còn nguội, Đổ đèo dài nhắc về số L, Cooldown giải nhiệt sau leo dốc, Chống buồn ngủ đường dài."
+        ),
+        ObdDiagnosticGuide(
+            id = "oxpro_canbus_scan",
+            icon = "🔌",
+            title = "Hướng dẫn Quét sâu Canbus / MCU trên đầu OXPRO X360",
+            subtitle = "Cách bắt mã dây an toàn, phanh tay, đèn pha, vô lăng qua hộp Canbus",
+            body = "• Khác biệt: Cục Vgate Bluetooth đọc khối Động cơ & Hộp số CVT qua HS-CAN (7E0/7DF); còn hộp Canbus gắn sau đầu OXPRO nối trực tiếp vào SW-CAN của xe (cửa, vô lăng, lùi, có thể có cả dây an toàn, phanh tay, đèn pha, A/C).\n" +
+                "• Cách quét: Vào Cài đặt → tab 1 Kết nối → bấm Quét Canbus / MCU OXPRO khi xe đang bật khóa ON hoặc nổ máy.\n" +
+                "• Trong 10 giây đếm ngược nghe biến đổi trực tiếp (Live Diff): Hãy thử tháo/cài dây an toàn, kéo/hạ phanh tay, bật/tắt đèn pha, đánh nhẹ vô lăng, mở 1 cánh cửa hoặc chỉnh A/C.\n" +
+                "• Kết quả tự copy vào bộ nhớ tạm — gửi báo cáo đó để map chính xác từng mã thật của hộp Canbus xe bạn!"
         )
     )
 
@@ -599,6 +620,12 @@ object ObdSensorCatalog {
         fun has(vararg keys: String): Boolean = keys.any { norm.contains(it) }
         val wantsExplain = has("la gi", "y nghia", "giai thich", "tac dung", "de lam gi", "the nao", "bao nhieu", "kiem tra", "doc", "binh thuong", "co sao", "on khong", "hien tai", "dang")
         if (!wantsExplain) return null
+
+        // 0. Giải thích sạc thông minh RVC 12.4V–12.9V trên VinFast Fadil
+        if (has("rvc", "sac thong minh", "12 phay 4", "12 4", "ve 12 von", "xuong 12 von", "dien ap ha", "tut ve 12")) {
+            val vNow = telemetry?.voltageV?.let { String.format(Locale.US, "%.1f", it).replace(".", " phẩy ") + " vôn" } ?: "chưa có số liệu"
+            return "Điện áp hiện tại là $vNow. Trên VinFast Fadil có cơ chế sạc thông minh RVC: mới nổ máy sạc 14 phẩy 2 đến 14 phẩy 6 vôn, chạy một lúc bình no thì ECU tự hạ về 12 phẩy 4 đến 12 phẩy 9 vôn để tiết kiệm xăng — hoàn toàn bình thường $driver ạ! Muốn thử chắc chắn chỉ cần bật đèn pha và điều hòa, thấy áp nhảy lên quanh 14 vôn là máy phát khỏe 100 phần trăm nhé."
+        }
 
         // 1. Tầm chạy còn lại / Xăng còn đi được bao nhiêu km / Xăng trung bình
         if (has("con di duoc", "di duoc bao nhieu km", "di duoc may cay", "tam chay", "xang con bao nhieu", "muc xang")) {

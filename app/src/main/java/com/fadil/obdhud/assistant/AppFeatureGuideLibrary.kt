@@ -91,10 +91,10 @@ object AppFeatureGuideLibrary {
             }
         ),
         FeatureEntry(
-            keywords = listOf("guong chieu hau", "obd", "nhiet do nuoc", "ac quy", "bao duong", "dang kiem", "cam bien", "thong so"),
+            keywords = listOf("guong chieu hau", "obd", "nhiet do nuoc", "ac quy", "bao duong", "dang kiem", "cam bien", "thong so", "canbus", "quet canbus"),
             questionHints = listOf("canh bao", "nhac", "chuc nang", "tinh nang", "co the", "duoc khong", "giai thich", "huong dan", "o dau"),
             answerProvider = { _, _, _ ->
-                "App theo dõi 27 cảm biến OBD2 phân 3 tầng (nhiệt nước, điện áp, dầu CVT, dầu máy, gas A/C, bầu xúc tác, quạt két nước, bỏ máy 4 xi-lanh, MAF, MAP, hòa khí STFT/LTFT, cảm biến Oxy, EVAP, Knock, tầm chạy xăng). Ông chủ có thể hỏi trực tiếp em bất kỳ thông số nào, chạm vào từng ô trên màn hình chính hoặc mở tab 2 Cảm biến OBD2 trong Cài đặt để xem cẩm nang giải thích chi tiết!"
+                "App theo dõi 27 cảm biến OBD2 phân 3 tầng với 4 đồng hồ tròn lớn (nước mát, điện áp chuẩn RVC, dầu máy/CVT, mức xăng kèm km còn lại), 16 ô chạm xem giải thích, 17 cảnh báo tự động bằng giọng nói, 10 mục Cẩm nang ở tab 2 Cảm biến OBD2 và bộ Quét sâu 240 mã Canbus OXPRO kèm 10 giây bắt biến đổi trực tiếp trong Cài đặt!"
             }
         )
     )
@@ -186,7 +186,7 @@ object AppFeatureGuideLibrary {
             "Phát nhạc nền ẩn Zing MP3/Audio-Only kiểu Kiki; " +
             "Nút mic vô-lăng ($pttState, bấm lại nghe lại từ đầu không tắt); " +
             "HUD nổi & 6 hiệu ứng LED 4 cạnh ($ledState, chỉnh độ sáng riêng tới 300%, xem trước trực tiếp trong Cài đặt); " +
-            "OBD2 & nhắc bảo dưỡng/đăng kiểm, chế độ yên tĩnh 60 phút, tự cập nhật app. " +
+            "OBD2 27 cảm biến (4 đồng hồ tròn lớn + 16 ô chạm giải thích + 17 cảnh báo tự động + 10 cẩm nang chẩn đoán + sạc thông minh RVC & bù áp nấc phụ kiện + quét sâu 240 mã Canbus OXPRO), nhắc bảo dưỡng/đăng kiểm, chế độ yên tĩnh 60 phút, tự cập nhật app. " +
             "Ngoài điều khiển xe, bạn vẫn thoải mái trò chuyện, kể chuyện ngắn/cười, làm thơ, đố vui và giải đáp mọi kiến thức."
     }
 }
