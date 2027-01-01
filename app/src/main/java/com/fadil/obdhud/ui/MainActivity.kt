@@ -433,12 +433,18 @@ class MainActivity : AppCompatActivity() {
         val ltft = data.ltftPct?.let { String.format(Locale.US, "%+.1f", it) } ?: "--"
         binding.tvFuelTrimVal.text = "ST:$stft | LT:$ltft"
 
-        binding.tvCustomVal.text = if (prefs.customPidConfig.enabled || data.customPidValue != null) {
+        val extraParts = mutableListOf<String>()
+        if (prefs.customPidConfig.enabled || data.customPidValue != null) {
             val v = data.customPidValue?.let { String.format(Locale.US, "%.1f%s", it, data.customPidUnit) } ?: "--"
-            "${data.customPidLabel.ifBlank { prefs.customPidConfig.name }}: $v"
-        } else {
-            "Chưa bật"
+            extraParts.add("${data.customPidLabel.ifBlank { prefs.customPidConfig.name }}: $v")
         }
+        data.oilLifePct?.let {
+            extraParts.add("Dầu ECU: ${String.format(Locale.US, "%.0f%%", it)}")
+        }
+        data.acPressureKpa?.let {
+            extraParts.add("Gas A/C: ${String.format(Locale.US, "%.0f kPa", it)}")
+        }
+        binding.tvCustomVal.text = if (extraParts.isNotEmpty()) extraParts.joinToString(" • ") else "Chưa bật" 
 
         val alertColor = when (data.alertLevel) {
             AlertLevel.DANGER -> 0xFFB91C1C.toInt()
@@ -1212,8 +1218,34 @@ class MainActivity : AppCompatActivity() {
             "Cách đây $d ngày (${String.format(Locale.US, "%.1f", lastFuel.liters)}L • ${FuelLedgerRepository(this).formatVnd(lastFuel.totalVnd)})"
         } else "Chưa ghi lần nào"
 
+        val liveT = obdService?.telemetry?.value
+        val ecuOilLine = liveT?.oilLifePct?.let {
+            val pct = it.toInt().coerceAtLeast(0)
+            val tag = when {
+                it <= 10.0 -> " ⚠️ Rất thấp — cần thay sớm!"
+                it <= 20.0 -> " 🟡 Sắp đến kỳ thay dầu"
+                else -> " ✅ Ổn định"
+            }
+            "🧪 Tuổi thọ dầu máy ECU (22005C): $pct%$tag"
+        }
+        val acLine = liveT?.acPressureKpa?.let {
+            val kpa = it.toInt()
+            val tag = when {
+                it < 180.0 -> " ⚠️ Thấp (nghi thiếu gas)"
+                it >= 2400.0 -> " ⚠️ Quá áp (kiểm tra quạt giàn nóng)"
+                else -> " ✅ Ổn định"
+            }
+            "❄️ Áp suất gas điều hòa (221144): $kpa kPa$tag"
+        }
+        val cvtLiveLine = if (liveT?.customPidValue != null && liveT.customPidLabel.contains("CVT", ignoreCase = true)) {
+            "🌡️ Nhiệt độ dầu CVT thực tế: ${String.format(Locale.US, "%.1f", liveT.customPidValue)}${liveT.customPidUnit}"
+        } else null
+
         val msg = buildString {
             appendLine("🚗 ODO hiện tại: ${if (odo > 0) "$odo km" else "Chưa nhập"}")
+            if (ecuOilLine != null) appendLine(ecuOilLine)
+            if (acLine != null) appendLine(acLine)
+            if (cvtLiveLine != null) appendLine(cvtLiveLine)
             appendLine("🛢️ Dầu máy (mỗi ${prefs.oilIntervalKm} km): thay gần nhất ở ${if (oilLast > 0) "$oilLast km" else "Chưa ghi"}")
             appendLine("⚙️ Dầu hộp số CVT (mỗi ${prefs.cvtIntervalKm} km): thay gần nhất ở ${if (cvtLast > 0) "$cvtLast km" else "Chưa ghi"}")
             appendLine("🛞 Kiểm tra/bơm 4 lốp: $tireAge")

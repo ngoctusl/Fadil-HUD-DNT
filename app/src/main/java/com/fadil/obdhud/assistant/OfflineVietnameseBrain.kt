@@ -2841,6 +2841,30 @@ object OfflineVietnameseBrain {
                 "Hiện chưa đọc được áp suất gas điều hòa từ Vgate. Khi cắm Vgate và bật khóa điện khoảng 20 giây, app sẽ tự đọc mã 221144 để kiểm tra cho $driver nhé."
             }
         }
+        if (containsAny(norm, "kiem tra xe", "suc khoe xe", "tinh trang xe", "bao cao xe", "kham xe", "xe co van de gi khong", "xe co sao khong", "xe on khong")) {
+            if (telemetry == null || telemetry.isOxproStandalone) {
+                return "Hiện chưa có kết nối Vgate OBD2 để đọc cảm biến động cơ. Khi cắm Vgate và bật khóa máy, $driver hỏi lại là em đọc đủ nước làm mát, điện áp, dầu CVT, tuổi thọ dầu máy và áp suất gas điều hòa ngay ạ."
+            }
+            val parts = mutableListOf<String>()
+            telemetry.coolantTempC?.let { parts.add("nước làm mát $it độ") }
+            telemetry.voltageV?.let { parts.add("điện áp ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} vôn") }
+            if (telemetry.customPidValue != null && telemetry.customPidLabel.isNotBlank()) {
+                parts.add("${telemetry.customPidLabel} ${String.format(Locale.US, "%.0f", telemetry.customPidValue)} ${telemetry.customPidUnit}".trim())
+            }
+            telemetry.oilLifePct?.let { parts.add("tuổi thọ dầu máy ECU còn ${it.roundToInt()} phần trăm") }
+            telemetry.acPressureKpa?.let { parts.add("áp suất gas điều hòa ${it.roundToInt()} kPa") }
+            telemetry.fuelLevelPct?.let { parts.add("mức xăng còn $it phần trăm") }
+            val alertTail = if (telemetry.activeAlertText.isNotBlank()) {
+                " Hiện đang có lưu ý: ${telemetry.activeAlertText}."
+            } else {
+                " Tổng thể mọi thông số đều ổn định ạ."
+            }
+            return if (parts.isNotEmpty()) {
+                "Báo cáo nhanh sức khỏe xe cho $driver: ${parts.joinToString(", ")}.$alertTail"
+            } else {
+                "Vgate đã kết nối nhưng ECU chưa gửi đủ số liệu, $driver chờ vài giây rồi hỏi lại nhé."
+            }
+        }
         if (containsAny(norm, "lich bao duong", "moc bao duong", "bao duong dinh ky", "thu vien nhac nho", "nhac bao duong")) {
             val ecuOilTxt = telemetry?.oilLifePct?.let { " Hiện ECU báo tuổi thọ dầu máy còn ${it.roundToInt()} phần trăm." } ?: ""
             return "Lịch bảo dưỡng chuẩn cho VinFast Fadil: mỗi 5 nghìn cây thay nhớt 5W-30 và kiểm tra lọc gió; mỗi 1 vạn cây đảo lốp và thay lọc gió động cơ, lọc gió điều hòa; mỗi 2 vạn cây kiểm tra má phanh, dầu phanh DOT4 và vệ sinh họng ga; mỗi 4 vạn cây thay dầu hộp số CVT chuẩn NS-3, bugi và nước làm mát Dex-Cool.$ecuOilTxt"

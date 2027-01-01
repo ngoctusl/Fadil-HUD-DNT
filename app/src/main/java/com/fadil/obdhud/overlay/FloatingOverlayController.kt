@@ -750,7 +750,7 @@ class FloatingOverlayController(
                 val lowAlert = lastData.activeAlertText.lowercase(Locale("vi", "VN"))
                 val tapHint = when {
                     lowAlert.contains("xăng") -> " • Chạm tìm cây xăng"
-                    lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") -> " • Chạm tìm gara"
+                    lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") || lowAlert.contains("dầu") || lowAlert.contains("gas") || lowAlert.contains("cvt") -> " • Chạm tìm gara"
                     else -> ""
                 }
                 tvAlertBanner?.text = "⚠ ${lastData.activeAlertText}$tapHint"
@@ -826,7 +826,7 @@ class FloatingOverlayController(
                 val lowAlert = lastData.activeAlertText.lowercase(Locale("vi", "VN"))
                 val tapHint = when {
                     lowAlert.contains("xăng") -> " • Chạm tìm cây xăng"
-                    lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") -> " • Chạm tìm gara"
+                    lowAlert.contains("nhiệt") || lowAlert.contains("ắc quy") || lowAlert.contains("bình") || lowAlert.contains("lỗi") || lowAlert.contains("dầu") || lowAlert.contains("gas") || lowAlert.contains("cvt") -> " • Chạm tìm gara"
                     else -> ""
                 }
                 val bannerStr = "⚠ ${lastData.activeAlertText}$tapHint"
@@ -1127,11 +1127,43 @@ class FloatingOverlayController(
         }
         if (prefs.customPidConfig.enabled) {
             addSep()
-            sb.appendStyled("${lastData.customPidLabel.take(8)} ", colMuted, relSize = 0.78f)
-            val cVal = lastData.customPidValue?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
-            sb.appendStyled(cVal, colCyan, bold = true)
+            val isCvt = lastData.customPidLabel.contains("CVT", ignoreCase = true) ||
+                lastData.customPidLabel.contains("hộp số", ignoreCase = true)
+            val labelShort = if (isCvt) "CVT" else lastData.customPidLabel.take(8)
+            sb.appendStyled("$labelShort ", colMuted, relSize = 0.78f)
+            val rawC = lastData.customPidValue
+            val cVal = rawC?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
+            val cCol = when {
+                isCvt && rawC != null && rawC >= 115.0 -> 0xFFFB7185.toInt()
+                isCvt && rawC != null && rawC >= 105.0 -> 0xFFFBBF24.toInt()
+                isCvt && rawC != null && rawC < 50.0 -> 0xFF7DD3FC.toInt()
+                else -> colCyan
+            }
+            sb.appendStyled(cVal, cCol, bold = true)
             if (lastData.customPidUnit.isNotBlank()) {
                 sb.appendStyled(lastData.customPidUnit, colMuted, relSize = 0.74f)
+            }
+        }
+        lastData.oilLifePct?.let { oilPct ->
+            if (!isHorizontal || oilPct <= 25.0) {
+                addSep()
+                val oilCol = when {
+                    oilPct <= 10.0 -> 0xFFFB7185.toInt()
+                    oilPct <= 20.0 -> 0xFFFBBF24.toInt()
+                    else -> 0xFF86EFAC.toInt()
+                }
+                sb.appendStyled(if (isHorizontal) "🛢️ " else "Dầu ECU  ", colMuted, relSize = 0.76f)
+                sb.appendStyled(String.format(Locale.US, "%.0f%%", oilPct), oilCol, bold = true, relSize = 0.90f)
+            }
+        }
+        lastData.acPressureKpa?.let { acKpa ->
+            val acAbnormal = acKpa < 180.0 || acKpa >= 2400.0
+            if (!isHorizontal || acAbnormal) {
+                addSep()
+                val acCol = if (acAbnormal) 0xFFFB7185.toInt() else colCyan
+                sb.appendStyled(if (isHorizontal) "❄️ " else "Gas A/C  ", colMuted, relSize = 0.76f)
+                sb.appendStyled(String.format(Locale.US, "%.0f", acKpa), acCol, bold = true, relSize = 0.88f)
+                sb.appendStyled("kPa", colMuted, relSize = 0.70f)
             }
         }
 

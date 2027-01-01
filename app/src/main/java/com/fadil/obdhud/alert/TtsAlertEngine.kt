@@ -271,8 +271,14 @@ class TtsAlertEngine(
     private var acPressureHighHits = 0
     private var lastAcPressWarnMs = 0L
     private var coldRevWarnedThisTrip = false
-    private var steepDownhillStartMs = 0L
+    private var longDownhillLStartMs = 0L
     private var lastDownhillRemindMs = 0L
+    private var lastCvtHotWarnMs = 0L
+    private var fuelLowWarnedThisTrip = false
+    private var fuelCriticalWarnedThisTrip = false
+    private var startedColdThisTrip = false
+    private var warmupReadySpokenThisTrip = false
+    private var lastHighIatWarnMs = 0L
     private var lastAcWarnMs = 0L
     private var fuelTrimAbnormalHits = 0
     private var lastFuelTrimWarnMs = 0L
@@ -532,7 +538,11 @@ class TtsAlertEngine(
         coldRevWarnedThisTrip = false
         acPressureLowHits = 0
         acPressureHighHits = 0
-        steepDownhillStartMs = 0L
+        longDownhillLStartMs = 0L
+        fuelLowWarnedThisTrip = false
+        fuelCriticalWarnedThisTrip = false
+        startedColdThisTrip = false
+        warmupReadySpokenThisTrip = false
         exitFarewellSpokenThisTrip = false
         wasDrivingEngineOn = false
         engineOffStreak = 0
@@ -1197,13 +1207,82 @@ class TtsAlertEngine(
 
         // 6E. Nhắc về số L ghìm máy khi đổ đèo dốc dài (>= 5.5% xuống dốc liên tục >= 10 giây ở tốc độ >= 35 km/h)
         if (slopeForRpm <= -5.5 && (liveSpd ?: 0) >= 35) {
-            if (steepDownhillStartMs == 0L) steepDownhillStartMs = now
-            else if (now - steepDownhillStartMs >= 10_000L && now - lastDownhillRemindMs >= 15 * 60_000L) {
+            if (longDownhillLStartMs == 0L) longDownhillLStartMs = now
+            else if (now - longDownhillLStartMs >= 10_000L && now - lastDownhillRemindMs >= 15 * 60_000L) {
                 lastDownhillRemindMs = now
                 speak("${activeOwnerName()} ơi đang xuống dốc dài, nhớ gạt cần số về L để ghìm máy bằng động cơ và nhấp phanh dứt khoát cho đỡ nóng phanh nhé!")
             }
         } else {
-            steepDownhillStartMs = 0L
+            longDownhillLStartMs = 0L
+        }
+
+        // 6F. Cảnh báo quá nhiệt dầu hộp số CVT (đặc trị Fadil CVT7 JF015E khi leo đèo dài)
+        val cVal = data.customPidValue
+        val isCvtPid = data.customPidLabel.contains("CVT", ignoreCase = true) ||
+            data.customPidLabel.contains("hộp số", ignoreCase = true) ||
+            data.customPidLabel.contains("dầu số", ignoreCase = true)
+        if (isCvtPid && cVal != null && isEngineRunning) {
+            val cvtC = cVal.toInt()
+            if (cvtC >= 115) {
+                overallLevel = AlertLevel.DANGER
+                activeMessages.add("Dầu CVT quá nóng ${cvtC}°C!")
+                OfflineVietnameseBrain.recordCarHealthSymptom(
+                    title = "Quá nhiệt dầu hộp số CVT ($cvtC°C)",
+                    technicalDetail = "Nhiệt độ dầu hộp số CVT đã lên tới $cvtC độ C (ngưỡng nguy hiểm từ 115 độ). ${activeOwnerName()} nên tấp lề an toàn, về số P hoặc N nổ cầm chừng cho két làm mát hạ nhiệt xuống dưới 95 độ rồi hẵng chạy tiếp để bảo vệ dây đai CVT ạ."
+                )
+                if (now - lastCvtHotWarnMs >= maxOf(cooldownMs, 45_000L)) {
+                    speak("${activeOwnerName()} ơi dầu hộp số CVT đang quá nóng $cvtC độ rồi! Tấp lề an toàn về P nổ cầm chừng cho hạ nhiệt ngay để bảo vệ hộp số nhé!", urgent = true)
+                    lastCvtHotWarnMs = now
+                }
+            } else if (cvtC >= 105) {
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("Dầu CVT nóng ${cvtC}°C")
+                if (now - lastCvtHotWarnMs >= maxOf(cooldownMs * 2, 120_000L)) {
+                    speak("${activeOwnerName()} ơi dầu hộp số CVT đang nóng lên $cvtC độ rồi, mình dịu ga lại hoặc về số L nếu đang leo dốc cho đỡ hại hộp số nhé!")
+                    lastCvtHotWarnMs = now
+                }
+            }
+        }
+
+        // 6G. Cảnh báo sắp hết xăng (PID 012F) + lưu đề xuất để chủ xe nói "Ừ tìm đi" là mở dẫn đường cây xăng ngay
+        val fuelPct = data.fuelLevelPct
+        if (fuelPct != null && fuelPct in 1..100 && isEngineRunning && data.tripDurationSec >= 20L) {
+            val estKm = ((fuelPct / 100.0) * 32.0 / 0.072).toInt().coerceAtLeast(5)
+            if (fuelPct <= 8) {
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("Sắp cạn xăng (${fuelPct}% ~${estKm}km)")
+                if (!fuelCriticalWarnedThisTrip) {
+                    fuelCriticalWarnedThisTrip = true
+                    fuelLowWarnedThisTrip = true
+                    val msg = "${activeOwnerName()} ơi bình xăng chỉ còn $fuelPct phần trăm, đi được tầm $estKm cây nữa thôi! Anh có muốn em tìm cây xăng gần nhất không?"
+                    OfflineVietnameseBrain.recordProactiveAssistantTurn(msg)
+                    speak(msg, urgent = true)
+                }
+            } else if (fuelPct <= 15 && !fuelLowWarnedThisTrip) {
+                fuelLowWarnedThisTrip = true
+                val msg = "${activeOwnerName()} ơi xăng còn khoảng $fuelPct phần trăm, chạy được tầm $estKm cây nữa. Anh có muốn em tìm cây xăng gần đây đổ sớm không?"
+                OfflineVietnameseBrain.recordProactiveAssistantTurn(msg)
+                speak(msg)
+            }
+        }
+
+        // 6H. Báo nhẹ khi máy từ nguội (< 48°C) đã ấm đều lên nhiệt độ vận hành (>= 75°C)
+        if (ect != null && isEngineRunning) {
+            if (ect in 1..48 && data.tripDurationSec <= 180L) {
+                startedColdThisTrip = true
+            } else if (startedColdThisTrip && !warmupReadySpokenThisTrip && ect >= 75 && data.tripDurationSec <= 900L) {
+                warmupReadySpokenThisTrip = true
+                speak("Máy và dầu đã ấm đều $ect độ rồi, ${activeOwnerName()} chạy thoải mái nhé!")
+            }
+        }
+
+        // 6I. Cảnh báo khí nạp quá nóng (Heat-Soak >= 58°C khi tải cao)
+        val iat = data.intakeTempC
+        if (iat != null && iat >= 58 && isEngineRunning && (data.engineLoadPct ?: 0.0) >= 65.0) {
+            if (now - lastHighIatWarnMs >= 10 * 60_000L) {
+                lastHighIatWarnMs = now
+                speak("${activeOwnerName()} ơi khí nạp khoang máy đang khá nóng $iat độ, máy sẽ hơi ì hơn bình thường một chút nhé!")
+            }
         }
 
         // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)
