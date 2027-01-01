@@ -434,6 +434,10 @@ class ObdForegroundService : Service() {
         FytSyuCanbusBridge.connect(this)
         companionMemory = CompanionMemoryStore(this)
         ambientCompanion = AmbientCompanionEngine(this, prefs, companionMemory) { msg ->
+            OfflineVietnameseBrain.recordProactiveAssistantTurn(msg, "", applicationContext)
+            if (::voiceCoordinator.isInitialized) {
+                voiceCoordinator.notifyProactiveAssistantSpoke()
+            }
             ttsEngine.speak(msg)
             mainHandler.post {
                 overlayController.showVoiceCard("💬 Fadil đồng hành", msg, false, 6_500L)

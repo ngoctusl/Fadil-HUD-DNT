@@ -133,14 +133,26 @@ class SpeedAutoVolumeController(
                 // Người dùng đang tắt tiếng (mute = 0) -> không tự bật to lên
                 return
             }
+            // Sàn an toàn tuyệt đối: KHÔNG BAO GIỜ tự hạ loa MCU xuống dưới mức 4 để tránh làm mất tiếng giọng nói trợ lý!
+            val safeSteps = if (delta < 0 && mcuVol != null) {
+                val maxDrop = (mcuVol - 4).coerceAtLeast(0)
+                abs(delta).coerceAtMost(maxDrop)
+            } else {
+                abs(delta)
+            }
+            if (safeSteps == 0) {
+                pendingSinceMs = 0L
+                return
+            }
+            val signedApplied = if (delta > 0) safeSteps else -safeSteps
             val ok = runCatching {
                 FytSyuCanbusBridge.stepMcuVolumeIpc(
                     isRaise = delta > 0,
-                    steps = abs(delta)
+                    steps = safeSteps
                 )
             }.getOrDefault(false)
             if (ok) {
-                appliedBoostSteps = desiredBoost.coerceIn(-3, 2)
+                appliedBoostSteps = (appliedBoostSteps + signedApplied).coerceIn(-3, 2)
                 appliedViaMcu = appliedBoostSteps != 0
                 pendingSinceMs = 0L
                 return
@@ -155,7 +167,7 @@ class SpeedAutoVolumeController(
             return
         }
 
-        val minAllowed = if (desiredBoost < 0) 1.coerceAtMost(currentVol) else 1
+        val minAllowed = if (desiredBoost < 0) 3.coerceAtMost(currentVol) else 1
         val targetVol = (currentVol + delta).coerceIn(minAllowed, maxVol)
         val actualDelta = targetVol - currentVol
         runCatching {

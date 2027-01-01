@@ -54,6 +54,11 @@ class VoiceConversationCoordinator(
     private var lastStrangerAskMs = 0L
     private var lastNonOwnerReminderMs = 0L
     @Volatile private var lastAssistantReplyMs = 0L
+
+    /** Mở cửa sổ lắng nghe nối tiếp ngay khi trợ lý vừa chủ động hỏi thăm để người lái đáp ngắn không cần gọi wake-word. */
+    fun notifyProactiveAssistantSpoke() {
+        lastAssistantReplyMs = System.currentTimeMillis()
+    }
     @Volatile private var lastDispatchedUtteranceNorm: String = ""
     @Volatile private var lastDispatchedUtteranceMs: Long = 0L
     @Volatile private var lastBargeInMs = 0L

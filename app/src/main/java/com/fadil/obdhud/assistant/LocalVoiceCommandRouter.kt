@@ -1249,6 +1249,137 @@ object LocalVoiceCommandRouter {
             }
         }
 
+        // 6B3-B. Nhắc lại câu trợ lý vừa hỏi / vừa nói & xử lý câu đáp ngắn nối tiếp cho câu trợ lý vừa chủ động hỏi
+        if (listOf(
+                "em vừa hỏi gì", "vừa nãy em hỏi gì", "nãy em hỏi gì", "em mới hỏi gì",
+                "em vừa nói gì", "vừa nãy em nói gì", "nãy em nói gì", "nhắc lại câu em vừa hỏi", "nhắc lại câu vừa rồi"
+            ).any { lower.contains(it) }
+        ) {
+            val lastMsg = OfflineVietnameseBrain.getLastAssistantMessage(context)
+            val reply = if (!lastMsg.isNullOrBlank()) {
+                "Dạ vừa nãy em nói là: $lastMsg"
+            } else {
+                "Dạ từ lúc khởi động đến giờ em chưa hỏi câu nào trước đó ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+
+        val pendingProactive = OfflineVietnameseBrain.peekPendingProactiveActions(90_000L)
+        if (pendingProactive != null && lower.length <= 55) {
+            val (actions, _) = pendingProactive
+            val isNoShort = listOf(
+                "không cần", "thôi không", "thôi khỏi", "anh ổn", "tôi ổn", "mình ổn",
+                "không sao đâu", "không sao", "bình thường", "đừng mở", "đừng bật", "thôi nhé", "không đâu"
+            ).any { lower.contains(it) } || lower == "không" || lower == "thôi"
+
+            if (isNoShort) {
+                OfflineVietnameseBrain.clearPendingProactiveAction()
+                val driver = PrefsManager(context).resolveActiveOwnerName(context)
+                return CommandResult(
+                    true,
+                    "Dạ vâng, nghe $driver ổn là em yên tâm rồi! Khi nào cần gì cứ gọi em nhé!",
+                    shouldAutoMinimize = true
+                )
+            }
+
+            // 1) Chọn trực tiếp theo thứ tự ("cái đầu", "cái thứ hai", "số 2", "cái sau"...)
+            val pickedByOrder: String? = when {
+                listOf("cái thứ ba", "cái ba", "số 3", "số ba", "cách ba").any { lower.contains(it) } -> actions.getOrNull(2)
+                listOf("cái thứ hai", "cái hai", "số 2", "số hai", "cái sau", "cái kia", "cách hai", "phương án hai", "lựa chọn hai").any { lower.contains(it) } -> actions.getOrNull(1)
+                listOf("cái đầu", "cái đầu tiên", "thứ nhất", "số 1", "số một", "cái trước", "cách đầu", "phương án một").any { lower.contains(it) } -> actions.getOrNull(0)
+                else -> null
+            }
+
+            // 2) Chọn trực tiếp theo từ khóa ngắn trong danh sách vừa gợi ý ("cà phê đi", "nhạc đi", "giảm nhỏ đi", "yên tĩnh đi"...)
+            val pickedByKeyword: String? = pickedByOrder ?: actions.firstOrNull { tag ->
+                when (tag) {
+                    "FIND_PHARMACY" -> lower.contains("thuốc")
+                    "FIND_CAFE" -> lower.contains("cà phê") || lower.contains("cafe")
+                    "FIND_RESTAURANT" -> lower.contains("quán ăn") || lower.contains("đi ăn")
+                    "FIND_GAS" -> lower.contains("xăng")
+                    "FIND_REST_STOP" -> lower.contains("dừng nghỉ") || lower.contains("nghỉ")
+                    "PLAY_ENERGETIC_MUSIC" -> lower.contains("sôi động") || lower.contains("remix") || lower.contains("tỉnh táo") || lower.contains("nhạc")
+                    "PLAY_KIDS_MUSIC" -> lower.contains("thiếu nhi") || lower.contains("cho bé") || lower.contains("nhạc")
+                    "PLAY_LULLABY_MUSIC" -> lower.contains("ru") || lower.contains("nhạc")
+                    "PLAY_CHILL_MUSIC", "PLAY_AUTO_MUSIC" -> lower.contains("nhạc") || lower.contains("chill")
+                    "QUIET_MODE" -> lower.contains("yên tĩnh")
+                    "VOLUME_DOWN" -> lower.contains("giảm") || lower.contains("nhỏ")
+                    "VOLUME_UP" -> lower.contains("tăng") || lower.contains("to")
+                    "TELL_JOKE" -> lower.contains("chuyện") || lower.contains("kể")
+                    else -> false
+                }
+            }
+
+            // 3) Đáp đồng ý ngắn chung chung -> chọn hành động đầu tiên
+            val isYesShort = listOf(
+                "ừ", "có", "được", "ok", "ô kê", "mở đi", "bật đi", "tìm đi", "dẫn đi", "làm đi",
+                "giúp anh đi", "giúp tôi đi", "đồng ý", "chơi luôn", "tìm giúp", "mở giúp", "bật giúp"
+            ).any { lower == it || lower.startsWith("$it ") || lower.endsWith(" $it") || lower.contains(" $it ") }
+
+            val chosenAction = pickedByKeyword ?: if (isYesShort) actions.firstOrNull() else null
+            if (chosenAction != null) {
+                OfflineVietnameseBrain.clearPendingProactiveAction()
+                when (chosenAction) {
+                    "FIND_PHARMACY" -> return tryHandleLocalCommand(context, "dẫn đường tới hiệu thuốc gần nhất")
+                    "FIND_CAFE" -> return tryHandleLocalCommand(context, "dẫn đường tới quán cà phê gần nhất")
+                    "FIND_RESTAURANT" -> return tryHandleLocalCommand(context, "dẫn đường tới quán ăn gần nhất")
+                    "FIND_GAS" -> return tryHandleLocalCommand(context, "dẫn đường tới cây xăng gần nhất")
+                    "FIND_REST_STOP" -> return tryHandleLocalCommand(context, "dẫn đường tới trạm dừng nghỉ gần nhất")
+                    "PLAY_ENERGETIC_MUSIC" -> {
+                        val appUsed = playMusicLikeKiki(context, "nhạc remix sôi động tỉnh táo lái xe", preferZing = true)
+                        return CommandResult(
+                            true,
+                            if (appUsed != null) "Dạ em mở ngay nhạc sôi động giúp mình tỉnh táo đây ạ!" else "Chưa tìm thấy ứng dụng nghe nhạc trên màn hình xe ạ.",
+                            shouldAutoMinimize = appUsed != null
+                        )
+                    }
+                    "PLAY_KIDS_MUSIC" -> {
+                        val appUsed = playMusicLikeKiki(context, "nhạc thiếu nhi vui nhộn cho bé", preferZing = true)
+                        return CommandResult(
+                            true,
+                            if (appUsed != null) "Dạ em mở ngay nhạc thiếu nhi vui nhộn dỗ bé đây ạ!" else "Chưa tìm thấy ứng dụng nghe nhạc trên màn hình xe ạ.",
+                            shouldAutoMinimize = appUsed != null
+                        )
+                    }
+                    "PLAY_LULLABY_MUSIC" -> {
+                        val appUsed = playMusicLikeKiki(context, "nhạc ru ngủ êm dịu không lời", preferZing = true)
+                        return CommandResult(
+                            true,
+                            if (appUsed != null) "Dạ em mở bài ru dịu nhẹ êm ái ngay đây ạ!" else "Chưa tìm thấy ứng dụng nghe nhạc trên màn hình xe ạ.",
+                            shouldAutoMinimize = appUsed != null
+                        )
+                    }
+                    "PLAY_CHILL_MUSIC", "PLAY_AUTO_MUSIC" -> {
+                        val appUsed = playMusicLikeKiki(context, "nhạc acoustic chill nhẹ nhàng lái xe", preferZing = true)
+                        return CommandResult(
+                            true,
+                            if (appUsed != null) "Dạ em mở nhạc dịu nhẹ thư giãn ngay đây ạ!" else "Chưa tìm thấy ứng dụng nghe nhạc trên màn hình xe ạ.",
+                            shouldAutoMinimize = appUsed != null
+                        )
+                    }
+                    "QUIET_MODE" -> {
+                        PrefsManager(context).quietUntilMs = System.currentTimeMillis() + 60 * 60_000L
+                        return CommandResult(
+                            true,
+                            "Dạ em đã bật chế độ Yên tĩnh trong 60 phút để mọi người trên xe nghỉ ngơi rồi ạ!",
+                            shouldAutoMinimize = true
+                        )
+                    }
+                    "VOLUME_DOWN" -> return tryHandleLocalCommand(context, "giảm âm lượng")
+                    "VOLUME_UP" -> return tryHandleLocalCommand(context, "tăng âm lượng")
+                    "TELL_JOKE" -> {
+                        val joke = OfflineVietnameseBrain.tryReply(
+                            context = context,
+                            rawText = "kể chuyện cười đi",
+                            telemetry = telemetry,
+                            requireHighConfidence = false
+                        ) ?: "Hôm nay đường đẹp quá, chúc mình lái xe thật vui vẻ nhé!"
+                        return CommandResult(true, joke, shouldAutoMinimize = false)
+                    }
+                }
+            }
+        }
+
         // 6B4. Hỏi đáp nhanh tình huống thực tế trên xe & trạng thái các tính năng tự động
         if (listOf("khi nào tự bật nhạc", "sao chưa phát nhạc", "sao chưa thấy phát nhạc", "tại sao chưa phát nhạc", "nhạc nền tự động").any { lower.contains(it) } &&
             !lower.contains("bật ") && !lower.contains("tắt ")
@@ -1266,11 +1397,9 @@ object LocalVoiceCommandRouter {
             !lower.contains("mở nhạc") && !lower.contains("bật nhạc")
         ) {
             val driver = PrefsManager(context).resolveActiveOwnerName(context)
-            return CommandResult(
-                true,
-                "$driver đừng cố lái khi mệt nhé! Mình bảo em 'mở nhạc sôi động cho tỉnh táo' hoặc 'dẫn đường tới quán cà phê gần nhất' để tấp vào nghỉ 5 phút cho khỏe ạ!",
-                shouldAutoMinimize = false
-            )
+            val msg = "$driver đừng cố lái khi mệt nhé! Mình bảo em 'mở nhạc sôi động cho tỉnh táo' hoặc 'dẫn đường tới quán cà phê gần nhất' để tấp vào nghỉ 5 phút cho khỏe ạ!"
+            OfflineVietnameseBrain.recordProactiveAssistantTurn(msg, "PLAY_ENERGETIC_MUSIC", context)
+            return CommandResult(true, msg, shouldAutoMinimize = false)
         }
         if (listOf("nóng quá", "trong xe nóng", "lạnh quá", "trong xe lạnh", "bí quá", "mờ kính", "kính bị mờ").any { lower.contains(it) } &&
             !lower.contains("nước làm mát") && !lower.contains("động cơ") && !lower.contains("máy nóng")
@@ -1296,6 +1425,12 @@ object LocalVoiceCommandRouter {
                 lower.contains("vệ sinh") -> "Mình bảo em 'dẫn đường tới cây xăng gần nhất' hoặc 'trạm dừng nghỉ gần nhất' để tiện ghé vào ngay nhé!"
                 else -> "Đói bụng rồi thì bảo em 'dẫn đường tới quán ăn gần nhất', em tìm quán ngay quanh đây rồi dẫn đường luôn cho ạ!"
             }
+            val tag = when {
+                lower.contains("xăng") || lower.contains("vệ sinh") -> "FIND_GAS"
+                lower.contains("cà phê") || lower.contains("khát") -> "FIND_CAFE"
+                else -> "FIND_RESTAURANT"
+            }
+            OfflineVietnameseBrain.recordProactiveAssistantTurn(reply, tag, context)
             return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 

@@ -281,6 +281,115 @@ object OfflineVietnameseBrain {
         rememberTurn(userRaw, norm, "gemini_headless", assistantReply, speakerName?.trim().orEmpty(), context)
         detectAndTrackEntity(norm)
         recordTurn("casual_chat")
+        // Tự bắt các gợi ý hành động từ câu trả lời của AI online (Gemini/Groq/Live) để người lái đáp ngắn "ừ làm đi / chọn cái thứ hai"
+        val lowerRep = assistantReply.lowercase(Locale("vi", "VN"))
+        val looksLikeOffer = lowerRep.contains("?") ||
+            listOf("cần em", "muốn em", "bảo em", "để em", "em mở", "em tìm", "nhé", "không?").any { lowerRep.contains(it) }
+        if (looksLikeOffer) {
+            val extracted = extractSuggestedActionsInOrder(assistantReply)
+            if (extracted.isNotEmpty()) {
+                lastProactiveQuestion = assistantReply.trim()
+                lastProactiveActions = extracted
+                lastProactiveAtMs = System.currentTimeMillis()
+            }
+        }
+    }
+
+    @Volatile private var lastProactiveQuestion: String = ""
+    @Volatile private var lastProactiveActions: List<String> = emptyList()
+    @Volatile private var lastProactiveAtMs: Long = 0L
+
+    /**
+     * Tự phân tích câu trợ lý vừa nói (nội bộ hoặc AI online) thành danh sách tối đa 3 hành động
+     * theo ĐÚNG THỨ TỰ xuất hiện trong câu (VD: "mở nhạc sôi động hay tìm quán cà phê" -> [PLAY_ENERGETIC_MUSIC, FIND_CAFE]).
+     */
+    fun extractSuggestedActionsInOrder(text: String): List<String> {
+        val lower = text.lowercase(Locale("vi", "VN"))
+        val patterns: List<Pair<String, List<String>>> = listOf(
+            "FIND_PHARMACY" to listOf("hiệu thuốc", "nhà thuốc"),
+            "FIND_CAFE" to listOf("quán cà phê", "uống cà phê", "cà phê gần"),
+            "FIND_RESTAURANT" to listOf("quán ăn", "nhà hàng", "đi ăn"),
+            "FIND_GAS" to listOf("cây xăng", "trạm xăng", "đổ xăng"),
+            "FIND_REST_STOP" to listOf("trạm dừng nghỉ", "chỗ dừng nghỉ", "chỗ thoáng dừng nghỉ", "dừng nghỉ"),
+            "PLAY_ENERGETIC_MUSIC" to listOf("nhạc sôi động", "nhạc remix"),
+            "PLAY_KIDS_MUSIC" to listOf("nhạc thiếu nhi"),
+            "PLAY_LULLABY_MUSIC" to listOf("bài ru", "nhạc ru"),
+            "PLAY_CHILL_MUSIC" to listOf("nhạc dịu nhẹ", "nhạc chill", "nhạc nhẹ"),
+            "PLAY_AUTO_MUSIC" to listOf("mở zing mp3", "bật nhạc", "mở nhạc"),
+            "QUIET_MODE" to listOf("chế độ yên tĩnh"),
+            "VOLUME_DOWN" to listOf("giảm nhỏ nhạc", "giảm nhỏ âm lượng", "giảm âm lượng"),
+            "VOLUME_UP" to listOf("tăng âm lượng", "mở to nhạc"),
+            "TELL_JOKE" to listOf("kể chuyện vui", "chuyện cười")
+        )
+        val matched = mutableListOf<Pair<Int, String>>()
+        for ((tag, keys) in patterns) {
+            var bestIdx = Int.MAX_VALUE
+            for (k in keys) {
+                val idx = lower.indexOf(k)
+                if (idx in 0 until bestIdx) bestIdx = idx
+            }
+            if (bestIdx != Int.MAX_VALUE) {
+                matched.add(bestIdx to tag)
+            }
+        }
+        val ordered = matched.sortedBy { it.first }.map { it.second }.distinct()
+        // Nếu đã có loại nhạc cụ thể (sôi động/thiếu nhi/ru/chill) thì bỏ PLAY_AUTO_MUSIC trùng lặp
+        val hasSpecificMusic = ordered.any {
+            it == "PLAY_ENERGETIC_MUSIC" || it == "PLAY_KIDS_MUSIC" || it == "PLAY_LULLABY_MUSIC" || it == "PLAY_CHILL_MUSIC"
+        }
+        val filtered = if (hasSpecificMusic) ordered.filterNot { it == "PLAY_AUTO_MUSIC" } else ordered
+        return filtered.take(3)
+    }
+
+    /**
+     * Lưu câu trợ lý vừa chủ động hỏi/gợi ý (từ AmbientCompanionEngine hoặc LocalVoiceCommandRouter)
+     * vào lịch sử hội thoại + danh sách hành động nối tiếp theo đúng thứ tự (hiệu lực 90 giây).
+     */
+    fun recordProactiveAssistantTurn(
+        assistantQuestion: String,
+        suggestedActionTag: String = "",
+        context: Context? = null
+    ) {
+        val clean = assistantQuestion.trim()
+        if (clean.isBlank()) return
+        if (context != null) ensureHistoryLoaded(context)
+        val extracted = extractSuggestedActionsInOrder(clean).toMutableList()
+        if (suggestedActionTag.isNotBlank() && suggestedActionTag != "GENERAL_CARE" && !extracted.contains(suggestedActionTag)) {
+            extracted.add(0, suggestedActionTag)
+        }
+        lastProactiveQuestion = clean
+        lastProactiveActions = extracted.take(3)
+        lastProactiveAtMs = System.currentTimeMillis()
+        rememberTurn("(Fadil chủ động hỏi)", "", "proactive_care", clean, "", context)
+        recordTurn("proactive_care")
+    }
+
+    fun getLastAssistantMessage(context: Context? = null): String? {
+        if (context != null) ensureHistoryLoaded(context)
+        val direct = lastAssistantSpokenReply.trim()
+        if (direct.isNotBlank()) return direct
+        synchronized(recentTurns) {
+            return recentTurns.lastOrNull()?.assistantReply?.trim()?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    fun peekPendingProactiveActions(maxAgeMs: Long = 90_000L): Pair<List<String>, String>? {
+        val actions = lastProactiveActions
+        val q = lastProactiveQuestion
+        val ts = lastProactiveAtMs
+        if (actions.isEmpty() || ts <= 0L) return null
+        if (System.currentTimeMillis() - ts > maxAgeMs) return null
+        return actions to q
+    }
+
+    fun peekPendingProactiveAction(maxAgeMs: Long = 90_000L): Pair<String, String>? {
+        val pair = peekPendingProactiveActions(maxAgeMs) ?: return null
+        return pair.first.first() to pair.second
+    }
+
+    fun clearPendingProactiveAction() {
+        lastProactiveActions = emptyList()
+        lastProactiveAtMs = 0L
     }
 
     fun isDeterministicLocalQuery(rawText: String): Boolean {
