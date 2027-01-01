@@ -2845,8 +2845,7 @@ class SettingsActivity : AppCompatActivity() {
 
         // ==================== CẨM NANG GIẢI THÍCH & CHẨN ĐOÁN NHANH ====================
         val guideHeader = TextView(this).apply {
-            text = "📚 CẨM NANG GIẢI THÍCH & CHẨN ĐOÁN NHANH (${com.fadil.obdhud.obd.ObdSensorCatalog.diagnosticGuides.size} mục)
-" +
+            text = "📚 CẨM NANG GIẢI THÍCH & CHẨN ĐOÁN NHANH (${com.fadil.obdhud.obd.ObdSensorCatalog.diagnosticGuides.size} mục)\n" +
                 "Chạm vào từng mục để đọc hướng dẫn chi tiết cách đọc số liệu & bắt bệnh sớm trên VinFast Fadil"
             setTextColor(0xFF38BDF8.toInt())
             textSize = 13f

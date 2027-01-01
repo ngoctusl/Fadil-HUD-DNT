@@ -285,6 +285,22 @@ class TtsAlertEngine(
     private var lastTimingKnockWarnMs = 0L
     private var o2SensorWarnedThisTrip = false
     private var misfireHistoryWarnedThisTrip = false
+    private var knockHighHits = 0
+    private var lastKnockSensorWarnMs = 0L
+    private var mapIdleHighHits = 0
+    private var mapLeakWarnedThisTrip = false
+    private var mafZeroHits = 0
+    private var mafWarnedThisTrip = false
+    private var o2S2MinCruise = Double.MAX_VALUE
+    private var o2S2MaxCruise = Double.MIN_VALUE
+    private var o2S2CruiseSamples = 0
+    private var catEfficiencyWarnedThisTrip = false
+    private var clearResetNotifiedThisTrip = false
+    private var evapStuckZeroSamples = 0
+    private var evapWarnedThisTrip = false
+    private var tpsIdleHighHits = 0
+    private var tpsDirtyWarnedThisTrip = false
+    private var slowWarmupWarnedThisTrip = false
     private var lastAcWarnMs = 0L
     private var fuelTrimAbnormalHits = 0
     private var lastFuelTrimWarnMs = 0L
@@ -543,6 +559,21 @@ class TtsAlertEngine(
         misfireWarnedThisTrip = false
         o2SensorWarnedThisTrip = false
         misfireHistoryWarnedThisTrip = false
+        knockHighHits = 0
+        mapIdleHighHits = 0
+        mapLeakWarnedThisTrip = false
+        mafZeroHits = 0
+        mafWarnedThisTrip = false
+        o2S2MinCruise = Double.MAX_VALUE
+        o2S2MaxCruise = Double.MIN_VALUE
+        o2S2CruiseSamples = 0
+        catEfficiencyWarnedThisTrip = false
+        clearResetNotifiedThisTrip = false
+        evapStuckZeroSamples = 0
+        evapWarnedThisTrip = false
+        tpsIdleHighHits = 0
+        tpsDirtyWarnedThisTrip = false
+        slowWarmupWarnedThisTrip = false
         exitFarewellSpokenThisTrip = false
         wasDrivingEngineOn = false
         engineOffStreak = 0
@@ -1343,6 +1374,126 @@ class TtsAlertEngine(
         if (isEngineRunning && data.tripDurationSec >= 30L && misfireHist != null && misfireHist >= 10 && !misfireHistoryWarnedThisTrip) {
             misfireHistoryWarnedThisTrip = true
             speak("${activeOwnerName()} ơi trong lịch sử ECU có lưu $misfireHist lần bỏ máy trước đây, kỳ bảo dưỡng tới mình nhớ kiểm tra bugi và bô bin nhé!")
+        }
+
+        // 6P. Cảnh báo cảm biến gõ máy Knock (PID 2211A6 >= 3.5V khi tải cao) — bắt sớm xăng kém / kích nổ
+        val knockV = data.knockVolts
+        if (isEngineRunning && (data.engineLoadPct ?: 0.0) >= 45.0 && knockV != null) {
+            if (knockV >= 3.5) {
+                knockHighHits++
+                if (knockHighHits >= 2 && now - lastKnockSensorWarnMs >= 5 * 60_000L) {
+                    lastKnockSensorWarnMs = now
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("Gõ máy Knock ${String.format(Locale.US, "%.1fV", knockV)}")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Cảm biến gõ máy Knock cao (${String.format(Locale.US, "%.2fV", knockV)})",
+                        technicalDetail = "Cảm biến gõ máy (2211A6) tăng vọt khi tải cao, dấu hiệu kích nổ do xăng kém hoặc muội buồng đốt. Nên ưu tiên đổ xăng RON 95-III uy tín."
+                    )
+                    speak("${activeOwnerName()} ơi cảm biến gõ máy vừa báo cao khi đạp ga, có dấu hiệu kích nổ nhẹ — lần đổ xăng tới mình ưu tiên xăng RON 95 cây uy tín nhé!")
+                }
+            } else {
+                knockHighHits = 0
+            }
+        }
+
+        // 6Q. Giám sát hở cổ hút MAP (010B) & lỗi cảm biến gió MAF (0110)
+        val mapVal = data.mapKpa
+        val isHotIdleNoAc = isEngineRunning && (rpm ?: 0) in 600..1050 && speed == 0 && (ect ?: 0) >= 75 &&
+            data.tripDurationSec >= 180L && ((data.acPressureKpa ?: 0.0) < 900.0)
+        if (isHotIdleNoAc && mapVal != null && !mapLeakWarnedThisTrip) {
+            if (mapVal >= 54) {
+                mapIdleHighHits++
+                if (mapIdleHighHits >= 4) {
+                    mapLeakWarnedThisTrip = true
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("MAP không tải cao (${mapVal} kPa)")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Áp suất cổ hút MAP không tải cao ($mapVal kPa)",
+                        technicalDetail = "Khi nổ không tải ấm máy, MAP chuẩn Fadil khoảng 28 đến 42 kPa. Lên $mapVal kPa có thể bị hở ống chân không cổ hút hoặc bẩn họng ga."
+                    )
+                    speak("${activeOwnerName()} ơi áp suất cổ hút lúc nổ không tải đang hơi cao $mapVal kPa, hôm nào tiện mình kiểm tra ống gió cổ hút hoặc vệ sinh họng ga nhé!")
+                }
+            } else {
+                mapIdleHighHits = 0
+            }
+        }
+        val mafVal = data.mafGramsPerSec
+        if (isEngineRunning && (rpm ?: 0) >= 650 && data.tripDurationSec >= 60L && mafVal != null && !mafWarnedThisTrip) {
+            if (mafVal <= 0.15) {
+                mafZeroHits++
+                if (mafZeroHits >= 4) {
+                    mafWarnedThisTrip = true
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    activeMessages.add("Cảm biến MAF bất thường (0 g/s)")
+                    speak("${activeOwnerName()} chú ý nhé, máy đang nổ nhưng cảm biến lưu lượng gió MAF lại báo bằng không, nên kiểm tra lại giắc cắm cảm biến gió sớm ạ!")
+                }
+            } else {
+                mafZeroHits = 0
+            }
+        }
+
+        // 6R. So sánh cặp cảm biến Oxy S2 (0115) phát hiện bầu xúc tác yếu sớm (trước lỗi P0420)
+        val o2Rear = data.o2B1S2Volts
+        if (isEngineRunning && (ect ?: 0) >= 80 && speed >= 25 && data.tripDurationSec >= 300L && o2Rear != null && !catEfficiencyWarnedThisTrip) {
+            if (o2Rear < o2S2MinCruise) o2S2MinCruise = o2Rear
+            if (o2Rear > o2S2MaxCruise) o2S2MaxCruise = o2Rear
+            o2S2CruiseSamples++
+            if (o2S2CruiseSamples >= 10 && (o2S2MaxCruise - o2S2MinCruise) >= 0.55) {
+                catEfficiencyWarnedThisTrip = true
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("Oxy S2 dao động mạnh (bầu xúc tác)")
+                OfflineVietnameseBrain.recordCarHealthSymptom(
+                    title = "Cảm biến Oxy S2 sau bầu lọc dao động mạnh",
+                    technicalDetail = "Tín hiệu Oxy B1S2 (0115) dao động biên độ lớn khi chạy đều ấm máy, dấu hiệu bầu xúc tác khí thải đang giảm hiệu quả lọc (dễ sinh lỗi P0420)."
+                )
+                speak("${activeOwnerName()} ơi cảm biến Oxy sau bầu lọc đang dao động hơi mạnh, dấu hiệu bầu xúc tác bắt đầu giảm hiệu quả — kỳ bảo dưỡng tới mình nhớ kiểm tra nhé!")
+            }
+        }
+
+        // 6S. Nhắc nhẹ nếu ECU vừa bị xóa lỗi / tháo cọc bình (0131 & 0130) + kiểm tra van EVAP (012E)
+        val distClr = data.distSinceClearKm
+        val wuClr = data.warmupsSinceClear
+        if (isEngineRunning && data.tripDurationSec >= 30L && !clearResetNotifiedThisTrip && distClr != null && distClr in 0..5 && (wuClr == null || wuClr <= 1)) {
+            clearResetNotifiedThisTrip = true
+            speak("Em ghi nhận ECU vừa mới được xóa lỗi hoặc tháo cọc bình gần đây, quãng đường theo dõi sau xóa lỗi hiện là $distClr cây nhé ${activeOwnerName()}!")
+        }
+        val evapPct = data.evapPurgePct
+        if (isEngineRunning && (ect ?: 0) >= 80 && speed >= 40 && data.tripDurationSec >= 600L && evapPct != null && !evapWarnedThisTrip) {
+            if (evapPct <= 0.5) {
+                evapStuckZeroSamples++
+                if (evapStuckZeroSamples >= 20) {
+                    evapWarnedThisTrip = true
+                    speak("${activeOwnerName()} ơi xe chạy đều máy đã ấm lâu nhưng van hồi hơi xăng EVAP vẫn đứng ở mức không phần trăm, nếu thấy có mùi xăng sống thì mình kiểm tra van EVAP nhé!")
+                }
+            } else {
+                evapStuckZeroSamples = 0
+            }
+        }
+
+        // 6T. Phát hiện họng ga bẩn (TPS 0111 không tải ấm máy cao bất thường >= 26%)
+        val tpsVal = data.throttlePct
+        if (isHotIdleNoAc && (ect ?: 0) >= 80 && data.tripDurationSec >= 240L && tpsVal != null && !tpsDirtyWarnedThisTrip) {
+            if (tpsVal >= 26.0) {
+                tpsIdleHighHits++
+                if (tpsIdleHighHits >= 5) {
+                    tpsDirtyWarnedThisTrip = true
+                    speak("${activeOwnerName()} ơi độ mở bướm ga lúc nổ không tải đang hơi cao ${tpsVal.toInt()} phần trăm, kỳ bảo dưỡng tới mình vệ sinh họng ga cho máy êm và đỡ hao xăng nhé!")
+                }
+            } else {
+                tpsIdleHighHits = 0
+            }
+        }
+
+        // 6U. Phát hiện máy làm nóng quá chậm (nghi van hằng nhiệt kẹt mở sau >= 10 phút chạy)
+        if (isEngineRunning && data.tripDurationSec >= 600L && speed >= 25 && ect != null && ect in 1..65 && !slowWarmupWarnedThisTrip) {
+            slowWarmupWarnedThisTrip = true
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Máy làm nóng chậm (${ect}°C)")
+            OfflineVietnameseBrain.recordCarHealthSymptom(
+                title = "Động cơ làm nóng quá chậm ($ect°C sau 10 phút)",
+                technicalDetail = "Sau hơn 10 phút chạy mà nước làm mát vẫn chỉ $ect độ C (chuẩn 85–98°C), nghi van hằng nhiệt bị kẹt mở khiến máy tốn xăng hơn bình thường."
+            )
+            speak("${activeOwnerName()} ơi xe chạy hơn 10 phút rồi mà nước làm mát vẫn chỉ $ect độ, có thể van hằng nhiệt bị kẹt mở làm hơi hao xăng đấy — hôm nào tiện mình kiểm tra nhé!")
         }
 
         // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)

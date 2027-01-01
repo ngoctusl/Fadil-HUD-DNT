@@ -1461,10 +1461,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvFuelInstantVal,
             "Tiêu hao xăng tức thời & Trung bình chuyến",
             emptyList(),
-            extraNote = "• Công thức: App tính theo Speed-Density (động cơ 1.4L Fadil, dựa trên MAP, IAT, RPM và hệ số hiệu suất nạp VE).
-" +
-                "• Khi đứng nổ máy hiện L/giờ (chuẩn 0.6–1.3 L/h tùy bật hay tắt A/C); khi chạy hiện L/100km tức thời kèm trung bình chuyến (TB).
-" +
+            extraNote = "• Công thức: App tính theo Speed-Density (động cơ 1.4L Fadil, dựa trên MAP, IAT, RPM và hệ số hiệu suất nạp VE).\n" +
+                "• Khi đứng nổ máy hiện L/giờ (chuẩn 0.6–1.3 L/h tùy bật hay tắt A/C); khi chạy hiện L/100km tức thời kèm trung bình chuyến (TB).\n" +
                 "• Mẹo chuẩn hóa: Ghi ít nhất 2 lần đổ xăng trong Sổ xăng & VE để app tự hiệu chỉnh hệ số VE khớp sát thực tế xe bạn."
         )
         bindTile(
@@ -1477,8 +1475,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvFuelEcoVal,
             "Chi phí xăng chuyến & Điểm lái êm Eco",
             emptyList(),
-            extraNote = "• Tiền xăng chuyến tính bằng Số lít tiêu thụ × Đơn giá xăng hiện tại (mặc định 21.500 đ/lít, tự cập nhật mỗi lần bạn ghi đổ xăng).
-" +
+            extraNote = "• Tiền xăng chuyến tính bằng Số lít tiêu thụ × Đơn giá xăng hiện tại (mặc định 21.500 đ/lít, tự cập nhật mỗi lần bạn ghi đổ xăng).\n" +
                 "• Điểm Eco (0–100): Chấm độ mượt chân ga, vòng tua và phanh gấp. Chạy đều ga trên 85 điểm sẽ tiết kiệm xăng rõ rệt."
         )
         bindTile(binding.tvCustomVal, "Nhiệt dầu hộp số CVT & Dầu máy ECU", listOf("221940", "22005C"))
