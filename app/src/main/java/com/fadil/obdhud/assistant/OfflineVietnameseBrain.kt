@@ -817,7 +817,7 @@ object OfflineVietnameseBrain {
             rememberTurn(rawText, norm, "poetry", it)
             return it
         }
-        tryRiddleGame(norm, driver, isRecentContext)?.let {
+        tryRiddleGame(raw.lowercase(Locale("vi", "VN")), norm, driver, isRecentContext)?.let {
             rememberTurn(raw, norm, "riddle", it)
             return it
         }
@@ -1308,10 +1308,15 @@ object OfflineVietnameseBrain {
         return pool.random()
     }
 
-    private fun tryRiddleGame(norm: String, driver: String, isRecentContext: Boolean): String? {
-        val wantRiddle = containsAny(
+    private fun tryRiddleGame(rawLower: String, norm: String, driver: String, isRecentContext: Boolean): String? {
+        // Chỉ kích hoạt câu đố khi có dấu "đố ..." rõ ràng hoặc cụm không thể trùng nghĩa ("do vui", "cau do", "do meo", "choi do")
+        // Tránh tuyệt đối việc "do em" (= bởi em, VD: "một bài nhạc do em tự chọn") bị hiểu nhầm thành "đố em"!
+        val hasAccentedRiddle = listOf(
+            "đố vui", "chơi đố", "đố em", "đố anh", "đố chị", "đố tôi", "đố mình", "đố đi", "câu đố", "đố mẹo"
+        ).any { rawLower.contains(it) }
+        val wantRiddle = hasAccentedRiddle || containsAny(
             norm,
-            "do vui", "choi do", "do em", "do di", "cau do", "do meo", "do anh", "do toi"
+            "do vui", "choi do", "cau do", "do meo"
         )
         if (wantRiddle) {
             val fresh = RIDDLES.filter { it != activeRiddle }.ifEmpty { RIDDLES }

@@ -38,6 +38,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import org.json.JSONObject
 
@@ -624,6 +625,70 @@ object LocalVoiceCommandRouter {
             "trên jing", "bằng jing", "mở jing", "trên ring", "bằng ring", "mở ring",
             "chạy ẩn", "chạy nền", "dưới nền", "chế độ nền", "nhạc nền", "phát nền", "mở nền", "bật nền", "nghe nền", "ở nền"
         ).any { lower.contains(it) }
+        val hasMusicNoun = listOf("bài hát", "bài nhạc", "bản nhạc", "ca khúc", "nhạc", "một bài").any { lower.contains(it) }
+        val hasAutoPickCue = listOf(
+            "tự chọn", "do em chọn", "do em tự chọn", "em chọn", "chọn giúp", "chọn cho", "chọn đại",
+            "phát đại", "mở đại", "bật đại", "bài gì hay", "nhạc gì hay", "bài nào hay", "nhạc nào hay",
+            "bài gì cũng được", "nhạc gì cũng được", "tùy em", "tuỳ em", "ngẫu nhiên",
+            "phù hợp bây giờ", "hợp bây giờ", "hợp lúc này", "theo hoàn cảnh", "cho đỡ buồn ngủ",
+            "cho vui", "cho thư giãn", "cho dễ chịu", "chút nhạc nền", "rồi phát", "phát vào đi", "phát đi", "nghe thử"
+        ).any { lower.contains(it) }
+        val isAutoPickMusicIntent = !isClosingMusicApp && !isVideoRequest && hasMusicNoun && hasAutoPickCue &&
+            !lower.contains("tắt ") && !lower.contains("khi nào") && !lower.contains("tại sao") && !lower.contains("sao chưa")
+
+        if (isAutoPickMusicIntent) {
+            val driver = PrefsManager(context).resolveActiveOwnerName(context)
+            val cal = Calendar.getInstance()
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            val isPoorWeather = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel() != null
+            val (pickedLabel, pickedQuery) = when {
+                listOf("buồn ngủ", "tỉnh táo", "sôi động", "remix", "mạnh", "bốc", "quẩy").any { lower.contains(it) } ->
+                    "nhạc remix sôi động tỉnh táo" to "nhạc remix sôi động tỉnh táo lái xe"
+                listOf("thiếu nhi", "cho bé", "trẻ con", "em bé").any { lower.contains(it) } ->
+                    "nhạc thiếu nhi vui nhộn" to "nhạc thiếu nhi vui nhộn cho bé"
+                listOf("ru ngủ", "dễ ngủ", "ngủ ngon").any { lower.contains(it) } ->
+                    "nhạc ru ngủ êm dịu" to "nhạc ru ngủ êm dịu không lời"
+                listOf("bolero", "trữ tình", "nhạc vàng", "nhạc xưa").any { lower.contains(it) } ->
+                    "nhạc bolero trữ tình chọn lọc" to "nhạc bolero trữ tình chọn lọc"
+                listOf("không lời", "piano", "guitar").any { lower.contains(it) } ->
+                    "nhạc không lời nhẹ nhàng" to "nhạc không lời piano guitar nhẹ nhàng"
+                listOf("buồn", "tâm trạng", "nhẹ nhàng", "êm dịu", "thư giãn", "chill", "acoustic").any { lower.contains(it) } ->
+                    "nhạc acoustic chill nhẹ nhàng" to "nhạc acoustic ballad chill nhẹ nhàng"
+                listOf("vui", "yêu đời", "năng lượng", "phấn chấn").any { lower.contains(it) } ->
+                    "nhạc trẻ vui tươi năng lượng" to "nhạc trẻ vui tươi năng lượng"
+                isPoorWeather ->
+                    "nhạc acoustic mưa chill nhẹ nhàng" to "nhạc acoustic mưa chill nhẹ nhàng lái xe"
+                hour >= 21 || hour < 5 ->
+                    "nhạc piano chill lái xe ban đêm" to "nhạc không lời piano chill lái xe ban đêm"
+                hour in 5..10 ->
+                    "nhạc trẻ vui tươi buổi sáng" to "nhạc trẻ vui tươi năng lượng buổi sáng"
+                hour in 17..18 ->
+                    "nhạc ballad chiều hoàng hôn" to "nhạc ballad chiều hoàng hôn tan tầm"
+                else -> {
+                    val pool = listOf(
+                        "nhạc Việt chill nhẹ nhàng" to "nhạc Việt chill nhẹ nhàng lái xe",
+                        "nhạc acoustic thư giãn" to "nhạc acoustic Việt thư giãn trên xe",
+                        "nhạc trẻ ballad dễ nghe" to "nhạc trẻ ballad dễ nghe đi phố"
+                    )
+                    pool[(cal.get(Calendar.MINUTE) + cal.get(Calendar.DAY_OF_YEAR)) % pool.size]
+                }
+            }
+            val appUsed = playMusicLikeKiki(
+                context = context,
+                query = pickedQuery,
+                preferYouTube = isYouTubeIntent,
+                preferZing = !isYouTubeIntent && !isSpotifyIntent,
+                preferSpotify = isSpotifyIntent,
+                strictZingOnly = false
+            )
+            val reply = if (appUsed != null) {
+                "Dạ em tự chọn cho $driver $pickedLabel, đang phát ẩn ngay đây ạ!"
+            } else {
+                "Chưa tìm thấy ứng dụng nghe nhạc trên màn hình xe ạ."
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = appUsed != null)
+        }
+
         val isGenericMusicPhrase = !isClosingMusicApp && listOf(
             "mở bài hát", "bật bài hát", "phát bài hát", "nghe bài hát", "hát bài",
             "mở bài ", "bật bài ", "phát bài ", "nghe bài ", "cho nghe bài",
@@ -1182,6 +1247,56 @@ object LocalVoiceCommandRouter {
                     shouldAutoMinimize = true
                 )
             }
+        }
+
+        // 6B4. Hỏi đáp nhanh tình huống thực tế trên xe & trạng thái các tính năng tự động
+        if (listOf("khi nào tự bật nhạc", "sao chưa phát nhạc", "sao chưa thấy phát nhạc", "tại sao chưa phát nhạc", "nhạc nền tự động").any { lower.contains(it) } &&
+            !lower.contains("bật ") && !lower.contains("tắt ")
+        ) {
+            val p = PrefsManager(context)
+            val statusTxt = if (p.contextAutoMusicEnabled) "đang BẬT" else "đang TẮT"
+            val extra = if (p.contextAutoMusicEnabled) {
+                "Chỉ cần có mạng và không có nhạc khác đang chạy, sau 10 giây mở khóa là em tự phát ẩn theo hoàn cảnh nhé!"
+            } else {
+                "Mình chỉ cần nói 'bật tự mở nhạc nền' hoặc gạt bật trong Cài đặt là em sẽ tự phát ẩn sau 10 giây mở khóa ngay ạ!"
+            }
+            return CommandResult(true, "Chế độ tự mở nhạc nền theo hoàn cảnh hiện $statusTxt. $extra", shouldAutoMinimize = false)
+        }
+        if (listOf("buồn ngủ quá", "hơi buồn ngủ", "mỏi mắt quá", "mệt quá", "lái mệt quá", "căng thẳng quá").any { lower.contains(it) } &&
+            !lower.contains("mở nhạc") && !lower.contains("bật nhạc")
+        ) {
+            val driver = PrefsManager(context).resolveActiveOwnerName(context)
+            return CommandResult(
+                true,
+                "$driver đừng cố lái khi mệt nhé! Mình bảo em 'mở nhạc sôi động cho tỉnh táo' hoặc 'dẫn đường tới quán cà phê gần nhất' để tấp vào nghỉ 5 phút cho khỏe ạ!",
+                shouldAutoMinimize = false
+            )
+        }
+        if (listOf("nóng quá", "trong xe nóng", "lạnh quá", "trong xe lạnh", "bí quá", "mờ kính", "kính bị mờ").any { lower.contains(it) } &&
+            !lower.contains("nước làm mát") && !lower.contains("động cơ") && !lower.contains("máy nóng")
+        ) {
+            val reply = when {
+                lower.contains("mờ kính") || lower.contains("kính bị mờ") ->
+                    "Kính bị mờ thì mình chỉnh hướng gió điều hòa thổi lên kính lái, bật A/C và sấy kính sau khoảng 1 phút là trong veo ngay ạ!"
+                lower.contains("lạnh") ->
+                    "Trong xe hơi lạnh rồi, mình tăng nhiệt độ điều hòa lên 1 đến 2 độ hoặc chỉnh hướng gió hướng lên kính để đỡ thổi trực tiếp vào người nhé!"
+                lower.contains("bí") ->
+                    "Cabin hơi bí thì mình chuyển sang lấy gió ngoài khoảng 2 phút hoặc hé nhẹ kính cho thoáng khí, đỡ đau đầu buồn ngủ ạ!"
+                else ->
+                    "Trong xe hơi nóng, mình giảm nhiệt độ điều hòa, tăng quạt gió và bật lấy gió trong để làm mát nhanh hơn nhé!"
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
+        }
+        if (listOf("đói quá", "đói bụng quá", "thèm cà phê", "muốn uống cà phê", "khát nước quá", "sắp hết xăng", "buồn đi vệ sinh", "muốn đi vệ sinh").any { lower.contains(it) } &&
+            !lower.contains("dẫn đường") && !lower.contains("tìm ")
+        ) {
+            val reply = when {
+                lower.contains("xăng") -> "Mình bảo em 'dẫn đường tới cây xăng gần nhất' là em tìm cây xăng gần nhất và mở Vietmap Live dẫn đường ngay nhé!"
+                lower.contains("cà phê") || lower.contains("khát") -> "Mình bảo em 'dẫn đường tới quán cà phê gần nhất' để tấp vào giải khát nghỉ tay một chút nhé!"
+                lower.contains("vệ sinh") -> "Mình bảo em 'dẫn đường tới cây xăng gần nhất' hoặc 'trạm dừng nghỉ gần nhất' để tiện ghé vào ngay nhé!"
+                else -> "Đói bụng rồi thì bảo em 'dẫn đường tới quán ăn gần nhất', em tìm quán ngay quanh đây rồi dẫn đường luôn cho ạ!"
+            }
+            return CommandResult(true, reply, shouldAutoMinimize = false)
         }
 
         // 6C. Hỏi giờ / ngày hoàn toàn OFFLINE
