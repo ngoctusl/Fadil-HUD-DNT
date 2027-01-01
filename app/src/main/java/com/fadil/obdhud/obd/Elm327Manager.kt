@@ -728,7 +728,7 @@ class Elm327Manager(
                     stftPct = stft,
                     ltftPct = ltft,
                     fuelLevelPct = fuelLevelPct,
-                    ambientTempC = ambientTempC,
+                    ambientTempC = ambientTempC ?: FytSyuCanbusBridge.getFreshAmbientTempC(),
                     oilTempC = oilTempC,
                     acPressureKpa = acPressureKpa,
                     catalystTempC = catalystTempC,

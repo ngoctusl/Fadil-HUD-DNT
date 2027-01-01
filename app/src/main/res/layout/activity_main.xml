@@ -617,18 +617,19 @@
                     <com.fadil.obdhud.ui.view.SparklineView
                         android:id="@+id/sparklineEct"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="34dp"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
 
-                <!-- Lưới thông số động cơ full-width 4 cột (16 ô trực quan) -->
+                <!-- Lưới thông số động cơ full-width 4 cột (16 ô sắp xếp theo độ quan trọng từ trên xuống) -->
                 <GridLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="5dp"
                     android:columnCount="4"
                     android:useDefaultMargins="true">
 
+                    <!-- HÀNG 1: QUAN TRỌNG NHẤT (Nhìn thấy ngay không cần cuộn) -->
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Vòng tua (RPM)" android:textColor="@color/text_secondary" android:textSize="11sp" />
                         <TextView android:id="@+id/tvRpmVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" />
@@ -640,18 +641,19 @@
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Dầu CVT / Dầu máy" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvCustomVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="CVT -- • Dầu --" android:textColor="#FBBF24" android:textSize="14sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Gas A/C / Quạt két" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvAcFanVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-- kPa • --%" android:textColor="#7DD3FC" android:textSize="14sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- HÀNG 2: NHIÊN LIỆU & TẢI MÁY HẰNG NGÀY -->
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tải / Bướm ga" android:textColor="@color/text_secondary" android:textSize="11sp" />
                         <TextView android:id="@+id/tvLoadThrottleVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-- / --" android:textColor="@color/text_primary" android:textSize="16sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Khí nạp / MAP" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvIatMapVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°C / --kPa" android:textColor="@color/text_primary" android:textSize="15sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hòa khí (Fuel Trim)" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvFuelTrimVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ST:-- | LT:--" android:textColor="@color/text_primary" android:textSize="14sp" android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
@@ -669,24 +671,10 @@
                         <TextView android:id="@+id/tvFuelEcoVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0đ • Eco 100" android:textColor="#4ADE80" android:textSize="14sp" android:textStyle="bold" />
                     </LinearLayout>
 
+                    <!-- HÀNG 3: SỨC KHỎE ĐỘNG CƠ & CHẨN ĐOÁN SỚM -->
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Dầu CVT / Dầu máy" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvCustomVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="CVT -- • Dầu --" android:textColor="#FBBF24" android:textSize="14sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Gas A/C / Quạt két" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvAcFanVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-- kPa • --%" android:textColor="#7DD3FC" android:textSize="14sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bầu xúc tác / MAF" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvCatMafVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°C • -- g/s" android:textColor="#FDBA74" android:textSize="14sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Đánh lửa / Oxy S1-S2" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvTimingO2Val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--° • --/--V" android:textColor="#C4B5FD" android:textSize="13sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hòa khí (Fuel Trim)" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvFuelTrimVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ST:-- | LT:--" android:textColor="@color/text_primary" android:textSize="14sp" android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
@@ -695,18 +683,34 @@
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Khí nạp / MAP" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvIatMapVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°C / --kPa" android:textColor="@color/text_primary" android:textSize="15sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bầu xúc tác / MAF" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvCatMafVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°C • -- g/s" android:textColor="#FDBA74" android:textSize="14sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- HÀNG 4: KỸ THUẬT & ĐỊA HÌNH -->
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Đánh lửa / Oxy S1-S2" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvTimingO2Val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--° • --/--V" android:textColor="#C4B5FD" android:textSize="13sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Độ cao / Dốc / Baro" android:textColor="@color/text_secondary" android:textSize="11sp" />
                         <TextView android:id="@+id/tvAltSlopeVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--m / --%" android:textColor="#FBBF24" android:textSize="13sp" android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sau xóa lỗi (0131)" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvSinceClearVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-- km • -- lần" android:textColor="#CBD5E1" android:textSize="13sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Van EVAP / Knock" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvEvapKnockVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--% • --V" android:textColor="#CBD5E1" android:textSize="13sp" android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_columnWeight="1" android:background="@drawable/bg_card_cockpit" android:orientation="vertical" android:padding="9dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Van EVAP / Knock" android:textColor="@color/text_secondary" android:textSize="11sp" />
-                        <TextView android:id="@+id/tvEvapKnockVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--% • --V" android:textColor="#CBD5E1" android:textSize="13sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sau xóa lỗi (0131)" android:textColor="@color/text_secondary" android:textSize="11sp" />
+                        <TextView android:id="@+id/tvSinceClearVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-- km • -- lần" android:textColor="#CBD5E1" android:textSize="13sp" android:textStyle="bold" />
                     </LinearLayout>
                 </GridLayout>
 

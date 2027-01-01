@@ -237,6 +237,8 @@ class TtsAlertEngine(
     // Trạng thái chào khởi động & nhắc an toàn đầu chuyến
     private var greetingSpokenThisTrip = false
     private var lastGreetingSpokenMs = 0L
+    private var startupVitalsAnnouncedThisTrip = false
+    private var engineRunningStartMs = 0L
     private var accSleepTimeMs = 0L
     private var pendingStandaloneGreeting = false
     private var pendingStandaloneData: TelemetryData? = null
@@ -421,15 +423,28 @@ class TtsAlertEngine(
         }
         val name = activeOwnerName()
         val healthPart = buildString {
-            val v = data?.voltageV
+            val v = data?.voltageV ?: com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
             val ect = data?.coolantTempC
+            val fuelPct = data?.fuelLevelPct
+            val rangeKm = data?.estRangeKm
             if (v != null && v > 5.0) {
                 val vStr = String.format(Locale.US, "%.1f", v).replace(".", " phẩy ")
                 append(" Điện áp $vStr vôn.")
             }
             if (ect != null) {
-                append(" Nước làm mát $ect độ C.")
+                append(" Nước làm mát $ect độ.")
             }
+            if (fuelPct != null) {
+                val fInt = fuelPct.toInt()
+                if (rangeKm != null && rangeKm > 0) {
+                    append(" Xăng còn $fInt phần trăm, đi được khoảng $rangeKm cây.")
+                } else {
+                    append(" Xăng còn $fInt phần trăm.")
+                }
+            }
+        }
+        if (data?.coolantTempC != null && data.voltageV != null && data.fuelLevelPct != null) {
+            startupVitalsAnnouncedThisTrip = true
         }
         val weatherWish = OnlineQuickLookupEngine.getCachedWeatherWish()
         val weatherSuffix = if (weatherWish.isNotBlank()) " $weatherWish" else ""
@@ -543,6 +558,8 @@ class TtsAlertEngine(
         if (lastGreetingSpokenMs > 0L && now - lastGreetingSpokenMs < 30_000L && !forceAfterSuspend) return false
         accSleepTimeMs = 0L
         greetingSpokenThisTrip = false
+        startupVitalsAnnouncedThisTrip = false
+        engineRunningStartMs = 0L
         maintenanceWarnedThisTrip = false
         headlightRemindedThisTrip = false
         lastOilTempWarnMs = 0L
@@ -687,10 +704,51 @@ class TtsAlertEngine(
         }
 
         // 0A. Lời chào + Lời chúc + Nhắc an toàn ngay khi đề nổ máy (tránh lặp lại nếu vừa chào lúc mở màn)
+        if (isEngineRunning) {
+            if (engineRunningStartMs == 0L) engineRunningStartMs = now
+        } else {
+            engineRunningStartMs = 0L
+        }
         if (prefs.startupGreetingEnabled && isEngineRunning && !greetingSpokenThisTrip && (now - lastGreetingSpokenMs >= 120_000L)) {
             greetingSpokenThisTrip = true
             lastGreetingSpokenMs = now
             speak(buildGreetingMessage(data))
+        }
+
+        // 0A2. Báo cáo nhanh các thông số sống còn sau khi nổ máy ~5 giây (nếu lời chào lúc mở màn chưa kịp có đủ số OBD2)
+        if (prefs.startupGreetingEnabled && isEngineRunning && !startupVitalsAnnouncedThisTrip &&
+            !data.isOxproStandalone && engineRunningStartMs > 0L && (now - engineRunningStartMs >= 5_000L) &&
+            (now - lastGreetingSpokenMs >= 6_000L) && data.coolantTempC != null && data.voltageV != null
+        ) {
+            startupVitalsAnnouncedThisTrip = true
+            val ect0 = data.coolantTempC!!
+            val v0 = data.voltageV!!
+            val vStr0 = String.format(Locale.US, "%.1f", v0).replace(".", " phẩy ")
+            val parts = mutableListOf<String>()
+            parts.add("nước làm mát $ect0 độ")
+            parts.add("điện áp $vStr0 vôn")
+            data.oilTempC?.let { oil ->
+                parts.add("dầu máy ${oil.toInt()} độ")
+            }
+            data.fuelLevelPct?.let { fPct ->
+                val fInt = fPct.toInt()
+                val km = data.estRangeKm
+                if (km != null && km > 0) {
+                    parts.add("xăng còn $fInt phần trăm đi được khoảng $km cây số")
+                } else {
+                    parts.add("xăng còn $fInt phần trăm")
+                }
+            }
+            val issues = mutableListOf<String>()
+            if (ect0 >= 98) issues.add("nước làm mát đang hơi cao")
+            if (v0 < 12.2 || v0 > 15.0) issues.add("điện áp cần chú ý")
+            if ((data.fuelLevelPct ?: 100.0) <= 18.0) issues.add("xăng sắp cạn nhớ ghé cây xăng")
+            val tail = if (issues.isEmpty()) {
+                "Mọi thông số đều ổn định, ${activeOwnerName()} yên tâm lên đường nhé!"
+            } else {
+                "Lưu ý ${issues.joinToString(" và ")} nha ${activeOwnerName()}!"
+            }
+            speak("Thông số khởi động: ${parts.joinToString(", ")}. $tail", queueAdd = true)
         }
 
         // 0B. Cảnh báo Cửa đóng chưa chặt (nếu đọc được từ cảm biến BCM/IPC khi xe đang chạy)

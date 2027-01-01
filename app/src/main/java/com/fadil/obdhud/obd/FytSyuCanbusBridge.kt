@@ -49,6 +49,8 @@ object FytSyuCanbusBridge {
     private const val U_DOOR_RR = 4
     private const val U_DOOR_BACK = 5
     private const val U_STEERING_CANDIDATES = 100
+    private const val U_CAN_COOLANT_TEMP = 200   // Nhiệt độ nước làm mát từ hộp Canbus (giá trị - 40 = °C)
+    private const val U_CAN_AMBIENT_TEMP = 201   // Nhiệt độ ngoài trời từ hộp Canbus (°C)
     private const val U_CAN_BATTERY_VOLT = 203   // Điện áp thật ắc quy từ hộp Canbus/OXPRO (đơn vị 0.1V, VD 124 = 12.4V)
     private const val U_CAN_BOX_ID = 1000        // Mã nhận diện loại hộp CanBox đang cấu hình trên đầu OXPRO
 
@@ -108,6 +110,26 @@ object FytSyuCanbusBridge {
         private set
     @Volatile var liveCanBoxId: Int? = null
         private set
+    @Volatile var liveCanbusCoolantC: Int? = null
+        private set
+    @Volatile var liveCanbusCoolantMs: Long = 0L
+        private set
+    @Volatile var liveCanbusAmbientTempC: Int? = null
+        private set
+    @Volatile var liveCanbusAmbientTempMs: Long = 0L
+        private set
+
+    fun getFreshAmbientTempC(maxAgeMs: Long = 300_000L): Int? {
+        val t = liveCanbusAmbientTempC ?: return null
+        if (System.currentTimeMillis() - liveCanbusAmbientTempMs > maxAgeMs) return null
+        return t
+    }
+
+    fun getFreshCanbusCoolantC(maxAgeMs: Long = 120_000L): Int? {
+        val t = liveCanbusCoolantC ?: return null
+        if (System.currentTimeMillis() - liveCanbusCoolantMs > maxAgeMs) return null
+        return t
+    }
 
     fun getFreshBatteryVolt(maxAgeMs: Long = 120_000L): Double? {
         val v = liveCanbusBatteryVolt ?: return null
@@ -259,6 +281,18 @@ object FytSyuCanbusBridge {
                     U_DOOR_RL -> { doorRlOpen = (v0 != 0); hasDoorUpdate = true }
                     U_DOOR_RR -> { doorRrOpen = (v0 != 0); hasDoorUpdate = true }
                     U_DOOR_BACK -> { doorTrunkOpen = (v0 != 0); hasDoorUpdate = true }
+                    U_CAN_COOLANT_TEMP -> {
+                        if (v0 in 10..210) {
+                            liveCanbusCoolantC = v0 - 40
+                            liveCanbusCoolantMs = System.currentTimeMillis()
+                        }
+                    }
+                    U_CAN_AMBIENT_TEMP -> {
+                        if (v0 in -20..70) {
+                            liveCanbusAmbientTempC = v0
+                            liveCanbusAmbientTempMs = System.currentTimeMillis()
+                        }
+                    }
                     U_CAN_BATTERY_VOLT -> {
                         if (v0 in 80..175) {
                             liveCanbusBatteryVolt = v0 / 10.0
@@ -343,7 +377,7 @@ object FytSyuCanbusBridge {
             canbusModule?.let { mod ->
                 for (code in listOf(
                     U_DOOR_ENGINE, U_DOOR_FL, U_DOOR_FR, U_DOOR_RL, U_DOOR_RR, U_DOOR_BACK,
-                    U_STEERING_CANDIDATES, U_CAN_BATTERY_VOLT, U_CAN_BOX_ID
+                    U_STEERING_CANDIDATES, U_CAN_COOLANT_TEMP, U_CAN_AMBIENT_TEMP, U_CAN_BATTERY_VOLT, U_CAN_BOX_ID
                 )) {
                     registerModuleCallback(mod, canbusCallback, code)
                 }
@@ -613,8 +647,9 @@ object FytSyuCanbusBridge {
             appendLine("Cửa xe: ${if (!hasDoorUpdate) "Chưa nhận gói" else if (anyDoorOpen == true) "MỞ (${buildOpenDoorsSummary()})" else "Đóng kín"}")
             val vOxproTxt = liveCanbusBatteryVolt?.let { String.format(Locale.US, "%.1fV (CAN[203])", it) } ?: "--"
             val illTxt = when (liveHeadlightsOn) { true -> "ĐANG BẬT (MAIN[4]=1)"; false -> "Đang tắt (MAIN[4]=0)"; null -> "--" }
+        val ambTxt = liveCanbusAmbientTempC?.let { "${it}°C (CAN[201])" } ?: "--"
             val boxTxt = liveCanBoxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "--"
-            appendLine("Điện áp OXPRO: $vOxproTxt  •  Đèn pha/ILL: $illTxt")
+            appendLine("Điện áp OXPRO: $vOxproTxt  •  Đèn pha/ILL: $illTxt  •  Ngoài trời: $ambTxt")
             appendLine("CanBox ID (CAN[1000]): $boxTxt")
             appendLine("Vô lăng Canbus: ${getFreshSteeringAngleDeg()?.let { "$it°" } ?: "Chưa nhận gói"}  •  Loa MCU: ${liveMcuVolume?.let { "$it/36" } ?: "--"}")
             if (evSnapshot.isNotBlank()) {
@@ -892,12 +927,14 @@ object FytSyuCanbusBridge {
         val key: String
         if (moduleCode == MODULE_CANBUS && updateCode == 1019) {
             if (ints == null || ints.size < 3 || ints[0] != 46) return
-            val cmdHex = String.format(Locale.US, "0x%02X", ints[1] and 0xFF)
+            val cmdByte = ints[1] and 0xFF
+            val cmdHex = String.format(Locale.US, "0x%02X", cmdByte)
             val subLen = ints[2]
-            key = "RAW_0x2E[$cmdHex/$subLen]"
-            interactiveRawFramesSeen[key] = payload
-            // Gói 0x7D thường là điện áp/nhịp tim hộp Raise, bỏ qua khỏi tự động chuyển bước
-            if ((ints[1] and 0xFF) == 0x7D) return
+            val subId = ints.getOrNull(3) ?: 0
+            key = "RAW_0x2E[$cmdHex/$subLen/$subId]"
+            interactiveRawFramesSeen["RAW_0x2E[$cmdHex/$subLen]"] = payload
+            // Bỏ qua 0x7D (điện áp/nhịp tim) và 0x4A (gói ghép nhiệt nước + nhiệt ngoài trời tự đổi định kỳ)
+            if (cmdByte == 0x7D || cmdByte == 0x4A) return
         } else {
             val tag = when (moduleCode) {
                 MODULE_MAIN -> "MAIN"
@@ -981,8 +1018,11 @@ object FytSyuCanbusBridge {
         interactiveValues.clear()
         interactiveNoisyKeys.clear()
         interactiveRawFramesSeen.clear()
-        // Lọc sẵn các mã nền hay tự nhảy định kỳ trên OXPRO X360
-        interactiveNoisyKeys.addAll(listOf("CAN[203]", "MAIN[41]", "MAIN[146]", "MAIN[31]"))
+        // Lọc sẵn toàn bộ các mã nền tự nhảy định kỳ trên OXPRO X360 + GM-RZ-09
+        interactiveNoisyKeys.addAll(listOf(
+            "CAN[200]", "CAN[201]", "CAN[203]",
+            "MAIN[31]", "MAIN[41]", "MAIN[114]", "MAIN[115]", "MAIN[145]", "MAIN[146]"
+        ))
         synchronized(interactiveLock) {
             interactivePendingChanges.clear()
             interactiveArmed = false
@@ -1018,7 +1058,7 @@ object FytSyuCanbusBridge {
         interactiveActive = true
         interactiveCalibrating = true
 
-        onStatus("🔍 Đang đăng ký 6 module & học nền lọc nhiễu (2 giây — anh tạm chưa thao tác vội)...")
+        onStatus("🔍 Đang đăng ký 6 module & học nền lọc nhiễu (3 giây — anh tạm giữ nguyên tay chưa thao tác vội)...")
         mainModule?.let { mod -> interactiveTmpMainCb?.let { cb -> for (c in interactiveMainRange) registerModuleCallback(mod, cb, c) } }
         soundModule?.let { mod -> interactiveTmpSndCb?.let { cb -> for (c in interactiveSndRange) registerModuleCallback(mod, cb, c) } }
         canbusModule?.let { mod -> interactiveTmpCanCb?.let { cb -> for (c in interactiveCanRange) registerModuleCallback(mod, cb, c) } }
@@ -1026,7 +1066,7 @@ object FytSyuCanbusBridge {
         interactiveSteerMod?.let { mod -> interactiveTmpSteerCb?.let { cb -> for (c in interactiveSteerRange) registerModuleCallback(mod, cb, c) } }
         interactiveObdMod?.let { mod -> interactiveTmpObdCb?.let { cb -> for (c in interactiveObdRange) registerModuleCallback(mod, cb, c) } }
 
-        runCatching { Thread.sleep(1800) }
+        runCatching { Thread.sleep(3000) }
         interactiveCalibrating = false
 
         val boxTxt = liveCanBoxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "--"

@@ -625,9 +625,9 @@ class SettingsActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             while (true) {
-                kotlinx.coroutines.delay(2500L)
+                kotlinx.coroutines.delay(1000L)
                 if (binding.sectionSensors.visibility == View.VISIBLE) {
-                    renderSensorsEncyclopediaTab()
+                    updateSensorsTabLiveValues()
                 }
             }
         }
@@ -2733,36 +2733,62 @@ class SettingsActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private val sensorLiveValueViews = mutableMapOf<String, TextView>()
+    private var sensorsTabBuilt = false
+    private var tvSensorsOxproLive: TextView? = null
+
     private fun renderSensorsEncyclopediaTab() {
         val container = binding.llSensorsContainer
+        if (sensorsTabBuilt && container.childCount > 0) {
+            updateSensorsTabLiveValues()
+            return
+        }
         container.removeAllViews()
+        sensorLiveValueViews.clear()
         val live = ObdForegroundService.activeInstance?.telemetry?.value
         val sensors = com.fadil.obdhud.obd.ObdSensorCatalog.allSensors
-        val activeCount = sensors.count { it.valueProvider(live) != "--" }
-        val warnCount = sensors.count {
-            val st = it.statusProvider(live)
-            st == com.fadil.obdhud.obd.SensorHealthStatus.WARN || st == com.fadil.obdhud.obd.SensorHealthStatus.DANGER
-        }
-        val isConn = ObdForegroundService.activeInstance?.connectionState?.value == com.fadil.obdhud.data.ConnectionState.CONNECTED
-        val connTxt = if (isConn) "🟢 Vgate đang kết nối" else "⚪ Chưa kết nối Vgate (hiển thị bảng giải thích)"
-        binding.tvSensorsSummary.text =
-            "$connTxt • Có dữ liệu sống: $activeCount/${sensors.size} cảm biến • Cần lưu ý: $warnCount\n" +
-            "App phân 3 tầng giãn cách (1–3s / 15–30s / 1–5 phút), tích hợp 17 cảnh báo giọng nói tự động & nạp đủ 27 thông số cho trợ lý hỏi đáp. Chạm từng cảm biến hoặc 10 mục Cẩm nang bên dưới để xem hướng dẫn chuyên sâu."
-
         val dp = resources.displayMetrics.density
+
+        // Thẻ số liệu sống Canbus / MCU OXPRO ngay đầu Tab 2
+        val oxproCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0F292E.toInt())
+            setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = (8 * dp).toInt()
+            layoutParams = lp
+        }
+        val tvOxTitle = TextView(this).apply {
+            text = "🔌 TÍN HIỆU THẬT TỪ CANBUS / MCU OXPRO (Đọc liên tục)"
+            setTextColor(0xFF2DD4BF.toInt())
+            textSize = 12.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        val tvOxBody = TextView(this).apply {
+            setTextColor(0xFFCCFBF1.toInt())
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, (4 * dp).toInt(), 0, 0)
+        }
+        tvSensorsOxproLive = tvOxBody
+        oxproCard.addView(tvOxTitle)
+        oxproCard.addView(tvOxBody)
+        container.addView(oxproCard)
+
         com.fadil.obdhud.obd.SensorPollTier.values().forEach { tier ->
             val header = TextView(this).apply {
                 text = "${tier.title}\n${tier.subtitle}"
                 setTextColor(0xFFFBBF24.toInt())
                 textSize = 13f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setPadding(0, (12 * dp).toInt(), 0, (6 * dp).toInt())
+                setPadding(0, (10 * dp).toInt(), 0, (6 * dp).toInt())
             }
             container.addView(header)
 
             sensors.filter { it.tier == tier }.forEach { s ->
-                val valStr = s.valueProvider(live)
-                val st = s.statusProvider(live)
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setBackgroundColor(0xFF1E293B.toInt())
@@ -2776,10 +2802,13 @@ class SettingsActivity : AppCompatActivity() {
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
+                        val curLive = ObdForegroundService.activeInstance?.telemetry?.value
+                        val curVal = s.valueProvider(curLive)
+                        val curSt = s.statusProvider(curLive)
                         AlertDialog.Builder(this@SettingsActivity)
                             .setTitle("${s.name} [${s.pid}]")
                             .setMessage(
-                                "Giá trị hiện tại: $valStr (${st.badge})\n" +
+                                "Giá trị thực tế hiện tại: $curVal (${curSt.badge})\n" +
                                 "Chu kỳ đọc: ${s.tier.title}\n" +
                                 "${s.normalRange}\n\n" +
                                 s.deepGuide
@@ -2791,6 +2820,7 @@ class SettingsActivity : AppCompatActivity() {
 
                 val topRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2804,11 +2834,12 @@ class SettingsActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 val tvVal = TextView(this).apply {
-                    text = "$valStr • ${st.badge}"
-                    setTextColor(st.colorInt)
-                    textSize = 13f
+                    setBackgroundColor(0xFF0F172A.toInt())
+                    setPadding((8 * dp).toInt(), (3 * dp).toInt(), (8 * dp).toInt(), (3 * dp).toInt())
+                    textSize = 14f
                     setTypeface(null, android.graphics.Typeface.BOLD)
                 }
+                sensorLiveValueViews[s.pid] = tvVal
                 topRow.addView(tvTitle)
                 topRow.addView(tvVal)
                 card.addView(topRow)
@@ -2817,7 +2848,7 @@ class SettingsActivity : AppCompatActivity() {
                     text = s.normalRange
                     setTextColor(0xFF7DD3FC.toInt())
                     textSize = 11.5f
-                    setPadding(0, (2 * dp).toInt(), 0, 0)
+                    setPadding(0, (3 * dp).toInt(), 0, 0)
                 }
                 card.addView(tvRange)
 
@@ -2848,7 +2879,7 @@ class SettingsActivity : AppCompatActivity() {
             val gCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(0xFF0F2942.toInt())
-                setPadding((11 * dp).toInt(), (9 * dp).toInt(), (11 * dp).toInt(), (9 * dp).toInt())
+                setPadding((10 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2881,22 +2912,67 @@ class SettingsActivity : AppCompatActivity() {
             gCard.addView(tvGSub)
             container.addView(gCard)
         }
+
+        sensorsTabBuilt = true
+        updateSensorsTabLiveValues()
     }
 
+    private fun updateSensorsTabLiveValues() {
+        if (!sensorsTabBuilt) {
+            renderSensorsEncyclopediaTab()
+            return
+        }
+        val live = ObdForegroundService.activeInstance?.telemetry?.value
+        val sensors = com.fadil.obdhud.obd.ObdSensorCatalog.allSensors
+        var activeCount = 0
+        var warnCount = 0
+        sensors.forEach { s ->
+            val valStr = s.valueProvider(live)
+            val st = s.statusProvider(live)
+            if (valStr != "--") activeCount++
+            if (st == com.fadil.obdhud.obd.SensorHealthStatus.WARN || st == com.fadil.obdhud.obd.SensorHealthStatus.DANGER) {
+                warnCount++
+            }
+            sensorLiveValueViews[s.pid]?.let { tv ->
+                tv.text = if (valStr == "--") "-- • Chờ Vgate" else "$valStr • ${st.badge}"
+                tv.setTextColor(st.colorInt)
+            }
+        }
+        val connState = ObdForegroundService.activeInstance?.connectionState?.value
+        val connTxt = when (connState) {
+            com.fadil.obdhud.data.ConnectionState.CONNECTED -> "🟢 Vgate đang kết nối (cập nhật từng giây)"
+            com.fadil.obdhud.data.ConnectionState.DEMO -> "🔵 Chế độ Demo (cập nhật từng giây)"
+            else -> "⚪ Chưa kết nối Vgate (số liệu thực tế sẽ tự hiện ngay khi Vgate kết nối)"
+        }
+        binding.tvSensorsSummary.text =
+            "$connTxt\n" +
+            "📊 Đang có số thực tế: $activeCount/${sensors.size} cảm biến • Cần lưu ý: $warnCount • Chạm từng thẻ xem chi tiết."
+
+        val vOxpro = com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
+            ?.let { String.format(java.util.Locale.US, "%.1fV", it) } ?: "--"
+        val illTxt = when (com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshHeadlightsOn()) {
+            true -> "Đang BẬT"
+            false -> "Đang tắt"
+            null -> "--"
+        }
+        val doorTxt = when {
+            !com.fadil.obdhud.obd.FytSyuCanbusBridge.hasDoorUpdate -> "Đóng kín"
+            com.fadil.obdhud.obd.FytSyuCanbusBridge.anyDoorOpen == true -> "Mở: ${com.fadil.obdhud.obd.FytSyuCanbusBridge.buildOpenDoorsSummary()}"
+            else -> "Đóng kín"
+        }
+        val ambTxt = com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshAmbientTempC()?.let { "${it}°C" } ?: "--"
+        val volTxt = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume?.let { "$it/36" } ?: "--"
+        tvSensorsOxproLive?.text = "⚡ Điện áp: $vOxpro  •  🌡️ Ngoài trời: $ambTxt  •  💡 Đèn pha: $illTxt  •  🚪 Cửa: $doorTxt  •  🔊 Loa: $volTxt"
+    }
 
     private fun launchDeepOxproCanbusScan() {
         val steps = listOf(
-            "Cắm dây an toàn ghế lái" to "Cài chốt dây an toàn bên ghế lái vào khóa.",
+            "Cắm dây an toàn ghế lái" to "Cài chốt dây an toàn bên ghế lái vào khóa (đã lọc sạch nhiễu nền, app sẽ đứng im nếu xe không có tín hiệu).",
             "Tháo dây an toàn ghế lái" to "Bấm nút đỏ rút dây an toàn ghế lái ra.",
             "Kéo phanh tay" to "Kéo phanh tay lên (nếu đang kéo sẵn thì hạ xuống rồi kéo lại).",
             "Hạ phanh tay" to "Hạ hết phanh tay xuống.",
-            "Mở cửa lái" to "Mở hé cửa trước bên lái ra.",
-            "Đóng cửa lái" to "Đóng kín cửa trước bên lái lại.",
-            "Vào số lùi (R)" to "Đạp phanh và gạt cần số sang R.",
-            "Về lại số P / N" to "Gạt cần số từ R về lại P hoặc N.",
-            "Đánh nhẹ vô lăng" to "Xoay vô lăng sang trái hoặc phải khoảng 1/4 vòng.",
-            "Bấm 1 nút trên vô lăng" to "Bấm nút tăng/giảm âm lượng hoặc chuyển bài trên vô lăng.",
-            "Bật xi-nhan hoặc đá pha" to "Gạt xi-nhan trái/phải hoặc đá đèn pha chiếu xa 1 nhịp."
+            "Vào số lùi (R)" to "Đạp phanh và gạt cần số sang R (rồi về lại P sau khi app báo).",
+            "Đánh nhẹ vô lăng" to "Xoay vô lăng sang trái hoặc phải khoảng 1/4 vòng."
         )
 
         val results = mutableListOf<Pair<String, String>>()

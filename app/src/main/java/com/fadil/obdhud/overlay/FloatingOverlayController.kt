@@ -1053,10 +1053,70 @@ class FloatingOverlayController(
         if (prefs.showVoltage) {
             addSep()
             if (!isHorizontal) sb.appendStyled("Ắc quy  ", colMuted, relSize = 0.80f)
-            val v = lastData.voltageV
+            val v = lastData.voltageV ?: com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
             val vStr = v?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
             sb.appendStyled(vStr, voltageColor(v), bold = true)
             sb.appendStyled("V", colMuted, relSize = 0.76f)
+        }
+        // Đưa Dầu hộp số CVT / Dầu máy lên ngay hàng đầu (sau Nước & Điện áp)
+        if (prefs.customPidConfig.enabled || lastData.oilTempC != null) {
+            val isCvt = lastData.customPidLabel.contains("CVT", ignoreCase = true) ||
+                lastData.customPidLabel.contains("hộp số", ignoreCase = true)
+            val isTempCustom = lastData.customPidUnit.contains("°C", ignoreCase = true) || lastData.customPidUnit.equals("C", ignoreCase = true)
+            val rawC = if (prefs.customPidConfig.enabled) {
+                lastData.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((lastData.rpm ?: 0) <= 50 && it <= -35.0)) }
+            } else null
+            val oilC = lastData.oilTempC
+            if (rawC != null) {
+                addSep()
+                val labelShort = if (isCvt) "CVT" else lastData.customPidLabel.take(8)
+                sb.appendStyled(if (isHorizontal) "$labelShort " else "$labelShort  ", colMuted, relSize = 0.78f)
+                val cCol = when {
+                    isCvt && rawC >= 115.0 -> 0xFFFB7185.toInt()
+                    isCvt && rawC >= 105.0 -> 0xFFFBBF24.toInt()
+                    isCvt && rawC < 50.0 -> 0xFF7DD3FC.toInt()
+                    else -> colCyan
+                }
+                sb.appendStyled(String.format(Locale.US, "%.0f", rawC), cCol, bold = true)
+                if (lastData.customPidUnit.isNotBlank()) {
+                    sb.appendStyled(lastData.customPidUnit, colMuted, relSize = 0.74f)
+                }
+            }
+            if (oilC != null && (rawC == null || !isHorizontal || oilC >= 105.0)) {
+                addSep()
+                val oilCol = when {
+                    oilC >= 125.0 -> 0xFFFB7185.toInt()
+                    oilC >= 115.0 -> 0xFFFBBF24.toInt()
+                    oilC < 50.0 -> 0xFF7DD3FC.toInt()
+                    else -> 0xFF86EFAC.toInt()
+                }
+                sb.appendStyled(if (isHorizontal) "Dầu " else "Dầu máy  ", colMuted, relSize = 0.78f)
+                sb.appendStyled(String.format(Locale.US, "%.0f", oilC), oilCol, bold = true)
+                sb.appendStyled("°C", colMuted, relSize = 0.74f)
+            }
+        }
+        // Đưa Mức xăng % + Tầm chạy (~km) lên HUD nổi
+        lastData.fuelLevelPct?.let { fPct ->
+            addSep()
+            val fCol = when {
+                fPct <= 12.0 -> 0xFFFB7185.toInt()
+                fPct <= 20.0 -> 0xFFFBBF24.toInt()
+                else -> 0xFF38BDF8.toInt()
+            }
+            sb.appendStyled(if (isHorizontal) "⛽" else "Xăng  ", colMuted, relSize = 0.78f)
+            sb.appendStyled(String.format(Locale.US, "%.0f%%", fPct), fCol, bold = true)
+            lastData.estRangeKm?.let { km ->
+                sb.appendStyled(" ~${km}km", colMuted, relSize = 0.74f)
+            }
+        }
+        // Hiện Quạt két nước khi quạt đang chạy hoặc máy nóng >= 95°C
+        lastData.coolingFanPct?.let { fan ->
+            if (fan >= 1.0 || (lastData.coolantTempC ?: 0) >= 95) {
+                addSep()
+                val fanCol = if ((lastData.coolantTempC ?: 0) >= 100 && fan < 5.0) 0xFFFB7185.toInt() else colCyan
+                sb.appendStyled(if (isHorizontal) "Quạt " else "Quạt két  ", colMuted, relSize = 0.76f)
+                sb.appendStyled(String.format(Locale.US, "%.0f%%", fan), fanCol, bold = true)
+            }
         }
         if (prefs.showRpm) {
             addSep()
@@ -1123,39 +1183,6 @@ class FloatingOverlayController(
             lastData.slopePct?.let {
                 val slpColor = if (abs(it) >= 7.0) 0xFFFBBF24.toInt() else colMuted
                 sb.appendStyled(String.format(Locale.US, " %+.0f%%", it), slpColor, bold = abs(it) >= 7.0, relSize = 0.78f)
-            }
-        }
-        if (prefs.customPidConfig.enabled) {
-            addSep()
-            val isCvt = lastData.customPidLabel.contains("CVT", ignoreCase = true) ||
-                lastData.customPidLabel.contains("hộp số", ignoreCase = true)
-            val labelShort = if (isCvt) "CVT" else lastData.customPidLabel.take(8)
-            sb.appendStyled("$labelShort ", colMuted, relSize = 0.78f)
-            val isTempCustom = lastData.customPidUnit.contains("°C", ignoreCase = true) || lastData.customPidUnit.equals("C", ignoreCase = true)
-            val rawC = lastData.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((lastData.rpm ?: 0) <= 50 && it <= -35.0)) }
-            val cVal = rawC?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
-            val cCol = when {
-                isCvt && rawC != null && rawC >= 115.0 -> 0xFFFB7185.toInt()
-                isCvt && rawC != null && rawC >= 105.0 -> 0xFFFBBF24.toInt()
-                isCvt && rawC != null && rawC < 50.0 -> 0xFF7DD3FC.toInt()
-                else -> colCyan
-            }
-            sb.appendStyled(cVal, cCol, bold = true)
-            if (lastData.customPidUnit.isNotBlank()) {
-                sb.appendStyled(lastData.customPidUnit, colMuted, relSize = 0.74f)
-            }
-        }
-        lastData.oilTempC?.let { oilC ->
-            if (!isHorizontal || oilC >= 115.0) {
-                addSep()
-                val oilCol = when {
-                    oilC >= 125.0 -> 0xFFFB7185.toInt()
-                    oilC >= 115.0 -> 0xFFFBBF24.toInt()
-                    oilC < 50.0 -> 0xFF7DD3FC.toInt()
-                    else -> 0xFF86EFAC.toInt()
-                }
-                sb.appendStyled(if (isHorizontal) "🛢️ " else "Dầu máy  ", colMuted, relSize = 0.76f)
-                sb.appendStyled(String.format(Locale.US, "%.0f°C", oilC), oilCol, bold = true, relSize = 0.90f)
             }
         }
         lastData.acPressureKpa?.let { acKpa ->
