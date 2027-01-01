@@ -440,8 +440,8 @@ class MainActivity : AppCompatActivity() {
             val v = safeCustom?.let { String.format(Locale.US, "%.1f%s", it, data.customPidUnit) } ?: "--"
             extraParts.add("${data.customPidLabel.ifBlank { prefs.customPidConfig.name }}: $v")
         }
-        data.oilLifePct?.let {
-            extraParts.add("Dầu ECU: ${String.format(Locale.US, "%.0f%%", it)}")
+        data.oilTempC?.let {
+            extraParts.add("Dầu máy: ${String.format(Locale.US, "%.0f°C", it)}")
         }
         data.acPressureKpa?.let {
             extraParts.add("Gas A/C: ${String.format(Locale.US, "%.0f kPa", it)}")
@@ -1221,14 +1221,14 @@ class MainActivity : AppCompatActivity() {
         } else "Chưa ghi lần nào"
 
         val liveT = obdService?.telemetry?.value
-        val ecuOilLine = liveT?.oilLifePct?.let {
-            val pct = it.toInt().coerceAtLeast(0)
+        val ecuOilLine = liveT?.oilTempC?.let {
+            val tInt = it.toInt()
             val tag = when {
-                it <= 10.0 -> " ⚠️ Rất thấp — cần thay sớm!"
-                it <= 20.0 -> " 🟡 Sắp đến kỳ thay dầu"
+                it >= 130.0 -> " 🔴 Quá nhiệt!"
+                it >= 120.0 -> " 🟡 Hơi nóng"
                 else -> " ✅ Ổn định"
             }
-            "🧪 Tuổi thọ dầu máy ECU (22005C): $pct%$tag"
+            "🛢️ Nhiệt độ dầu máy ECU (22005C): ${tInt}°C$tag"
         }
         val acLine = liveT?.acPressureKpa?.let {
             val kpa = it.toInt()

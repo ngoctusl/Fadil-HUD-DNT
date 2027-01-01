@@ -2811,20 +2811,18 @@ object OfflineVietnameseBrain {
     }
 
     private fun tryMaintenanceLookup(norm: String, prefs: PrefsManager, driver: String, telemetry: TelemetryData? = null): String? {
-        if (containsAny(norm, "tuoi tho dau", "phan tram dau", "bao gio thay dau", "khi nao thay dau", "dau may di duoc", "con bao nhieu km thay dau", "lich thay dau", "thay nhot", "kiem tra dau may")) {
+        if (containsAny(norm, "nhiet do dau", "dau may nong", "tuoi tho dau", "phan tram dau", "bao gio thay dau", "khi nao thay dau", "dau may di duoc", "con bao nhieu km thay dau", "lich thay dau", "thay nhot", "kiem tra dau may")) {
             val used = (prefs.totalOdoKm - prefs.lastOilChangeKm).coerceAtLeast(0f).roundToInt()
             val remain = (prefs.oilIntervalKm - used).coerceAtLeast(0)
-            val ecuOil = telemetry?.oilLifePct
-            val ecuPart = if (ecuOil != null) {
-                " Theo ECU trực tiếp, tuổi thọ dầu máy hiện còn ${ecuOil.roundToInt()} phần trăm."
+            val oilTemp = telemetry?.oilTempC
+            val tempPart = if (oilTemp != null) {
+                " Nhiệt độ dầu máy hiện tại là ${oilTemp.roundToInt()} độ."
             } else ""
             return when {
-                ecuOil != null && ecuOil <= 20.0 ->
-                    "ECU đang báo tuổi thọ dầu máy còn khoảng ${ecuOil.roundToInt()} phần trăm (đồng hồ đã ghi $used trên ${prefs.oilIntervalKm} ki-lô-mét). $driver nên đặt lịch thay nhớt 5W-30 Dexos 1 và lọc dầu sớm nhé."
                 remain <= 300 ->
-                    "Dầu máy đã chạy $used trên ${prefs.oilIntervalKm} ki-lô-mét, sắp đến hạn rồi.$ecuPart $driver nên đặt lịch thay nhớt 5W-30 và lọc dầu sớm nhé."
+                    "Dầu máy đã chạy $used trên ${prefs.oilIntervalKm} ki-lô-mét, sắp đến hạn rồi.$tempPart $driver nên đặt lịch thay nhớt 5W-30 và lọc dầu sớm nhé."
                 else ->
-                    "Dầu máy hiện đã chạy $used ki-lô-mét, còn khoảng $remain ki-lô-mét nữa mới tới kỳ thay tiếp theo ở mốc ${prefs.oilIntervalKm} ki-lô-mét.$ecuPart"
+                    "Dầu máy hiện đã chạy $used ki-lô-mét, còn khoảng $remain ki-lô-mét nữa mới tới kỳ thay tiếp theo ở mốc ${prefs.oilIntervalKm} ki-lô-mét.$tempPart"
             }
         }
         if (containsAny(norm, "ap suat gas", "gas dieu hoa", "ga dieu hoa", "thieu gas", "kiem tra dieu hoa")) {
@@ -2853,7 +2851,7 @@ object OfflineVietnameseBrain {
             if (safeCustomVal != null && telemetry.customPidLabel.isNotBlank()) {
                 parts.add("${telemetry.customPidLabel} ${String.format(Locale.US, "%.0f", safeCustomVal)} ${telemetry.customPidUnit}".trim())
             }
-            telemetry.oilLifePct?.let { parts.add("tuổi thọ dầu máy ECU còn ${it.roundToInt()} phần trăm") }
+            telemetry.oilTempC?.let { parts.add("nhiệt độ dầu máy ${it.roundToInt()} độ") }
             telemetry.acPressureKpa?.let { parts.add("áp suất gas điều hòa ${it.roundToInt()} kPa") }
             telemetry.catalystTempC?.let { parts.add("bầu xúc tác ${it.roundToInt()} độ") }
             telemetry.coolingFanPct?.let { parts.add("quạt két nước ${it.roundToInt()} phần trăm") }
@@ -2871,7 +2869,7 @@ object OfflineVietnameseBrain {
             }
         }
         if (containsAny(norm, "lich bao duong", "moc bao duong", "bao duong dinh ky", "thu vien nhac nho", "nhac bao duong")) {
-            val ecuOilTxt = telemetry?.oilLifePct?.let { " Hiện ECU báo tuổi thọ dầu máy còn ${it.roundToInt()} phần trăm." } ?: ""
+            val ecuOilTxt = telemetry?.oilTempC?.let { " Nhiệt độ dầu máy hiện tại là ${it.roundToInt()} độ." } ?: ""
             return "Lịch bảo dưỡng chuẩn cho VinFast Fadil: mỗi 5 nghìn cây thay nhớt 5W-30 và kiểm tra lọc gió; mỗi 1 vạn cây đảo lốp và thay lọc gió động cơ, lọc gió điều hòa; mỗi 2 vạn cây kiểm tra má phanh, dầu phanh DOT4 và vệ sinh họng ga; mỗi 4 vạn cây thay dầu hộp số CVT chuẩn NS-3, bugi và nước làm mát Dex-Cool.$ecuOilTxt"
         }
         if (containsAny(norm, "dau hop so", "dau cvt", "thay dau so")) {

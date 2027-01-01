@@ -612,6 +612,7 @@ class SettingsActivity : AppCompatActivity() {
 
         val tabs = listOf(
             binding.btnTabConn to binding.sectionConn,
+            binding.btnTabSensors to binding.sectionSensors,
             binding.btnTabHud to binding.sectionHud,
             binding.btnTabAlerts to binding.sectionAlerts,
             binding.btnTabSystem to binding.sectionSystem
@@ -621,9 +622,24 @@ class SettingsActivity : AppCompatActivity() {
                 sec.visibility = if (idx == activeIdx) View.VISIBLE else View.GONE
                 btn.setBackgroundColor(if (idx == activeIdx) 0xFF0284C7.toInt() else 0xFF334155.toInt())
             }
+            if (activeIdx == 1) renderSensorsEncyclopediaTab()
         }
         tabs.forEachIndexed { idx, (btn, _) -> btn.setOnClickListener { selectTab(idx) } }
         selectTab(0)
+
+        binding.btnSensorsScanHidden.setOnClickListener { showCustomPidDialog() }
+        binding.btnSensorsRefresh.setOnClickListener {
+            renderSensorsEncyclopediaTab()
+            Toast.makeText(this, "Đã cập nhật bảng 27 cảm biến OBD2", Toast.LENGTH_SHORT).show()
+        }
+        lifecycleScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(2500L)
+                if (binding.sectionSensors.visibility == View.VISIBLE) {
+                    renderSensorsEncyclopediaTab()
+                }
+            }
+        }
 
         binding.btnResetOilChange.setOnClickListener {
             val curOdo = binding.etTotalOdo.text.toString().toFloatOrNull() ?: prefs.totalOdoKm
@@ -833,7 +849,7 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Đã tắt toàn bộ thông báo — bấm «Lưu & Áp dụng» để lưu", Toast.LENGTH_SHORT).show()
         }
         binding.btnQuickNotifAdvanced.setOnClickListener {
-            selectTab(2)
+            selectTab(3)
         }
 
         fun updateHudToggleBtnLabel() {
@@ -2724,6 +2740,106 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+    }
+
+    private fun renderSensorsEncyclopediaTab() {
+        val container = binding.llSensorsContainer
+        container.removeAllViews()
+        val live = ObdForegroundService.activeInstance?.telemetry?.value
+        val sensors = com.fadil.obdhud.obd.ObdSensorCatalog.allSensors
+        val activeCount = sensors.count { it.valueProvider(live) != "--" }
+        val warnCount = sensors.count {
+            val st = it.statusProvider(live)
+            st == com.fadil.obdhud.obd.SensorHealthStatus.WARN || st == com.fadil.obdhud.obd.SensorHealthStatus.DANGER
+        }
+        val connTxt = if (live != null && live.connected) "🟢 Vgate đang kết nối" else "⚪ Chưa kết nối Vgate (hiển thị bảng giải thích)"
+        binding.tvSensorsSummary.text =
+            "$connTxt • Có dữ liệu sống: $activeCount/${sensors.size} cảm biến • Cần lưu ý: $warnCount\n" +
+            "App tự phân tầng giãn cách (1–3s / 15–30s / 1–5 phút) để theo dõi toàn diện mà không làm chậm HUD. Chạm vào từng cảm biến để xem hướng dẫn chuyên sâu."
+
+        val dp = resources.displayMetrics.density
+        com.fadil.obdhud.obd.SensorPollTier.values().forEach { tier ->
+            val header = TextView(this).apply {
+                text = "${tier.title}\n${tier.subtitle}"
+                setTextColor(0xFFFBBF24.toInt())
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, (12 * dp).toInt(), 0, (6 * dp).toInt())
+            }
+            container.addView(header)
+
+            sensors.filter { it.tier == tier }.forEach { s ->
+                val valStr = s.valueProvider(live)
+                val st = s.statusProvider(live)
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(0xFF1E293B.toInt())
+                    setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+                    val lp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    lp.bottomMargin = (6 * dp).toInt()
+                    layoutParams = lp
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle("${s.name} [${s.pid}]")
+                            .setMessage(
+                                "Giá trị hiện tại: $valStr (${st.badge})\n" +
+                                "Chu kỳ đọc: ${s.tier.title}\n" +
+                                "${s.normalRange}\n\n" +
+                                s.deepGuide
+                            )
+                            .setPositiveButton("Đã hiểu", null)
+                            .show()
+                    }
+                }
+
+                val topRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                val tvTitle = TextView(this).apply {
+                    text = "${s.name}  [${s.pid}]"
+                    setTextColor(0xFFF8FAFC.toInt())
+                    textSize = 13f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val tvVal = TextView(this).apply {
+                    text = "$valStr • ${st.badge}"
+                    setTextColor(st.colorInt)
+                    textSize = 13f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                }
+                topRow.addView(tvTitle)
+                topRow.addView(tvVal)
+                card.addView(topRow)
+
+                val tvRange = TextView(this).apply {
+                    text = s.normalRange
+                    setTextColor(0xFF7DD3FC.toInt())
+                    textSize = 11.5f
+                    setPadding(0, (2 * dp).toInt(), 0, 0)
+                }
+                card.addView(tvRange)
+
+                val tvDesc = TextView(this).apply {
+                    text = "${s.shortExplain}  (Chạm xem chi tiết ›)"
+                    setTextColor(0xFFCBD5E1.toInt())
+                    textSize = 11.5f
+                    setPadding(0, (2 * dp).toInt(), 0, 0)
+                }
+                card.addView(tvDesc)
+
+                container.addView(card)
+            }
+        }
     }
 
 }

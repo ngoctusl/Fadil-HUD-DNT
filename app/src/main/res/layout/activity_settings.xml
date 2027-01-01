@@ -48,10 +48,11 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:orientation="horizontal">
-        <Button android:id="@+id/btnTabConn" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:text="1. Kết nối &amp; Quyền" android:textSize="12sp" />
-        <Button android:id="@+id/btnTabHud" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="2. Cửa sổ nổi HUD" android:textSize="12sp" />
-        <Button android:id="@+id/btnTabAlerts" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="3. Cảnh báo &amp; TTS" android:textSize="12sp" />
-        <Button android:id="@+id/btnTabSystem" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="4. Bảo dưỡng &amp; Hệ thống" android:textSize="12sp" />
+        <Button android:id="@+id/btnTabConn" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:paddingHorizontal="4dp" android:text="1. Kết nối" android:textSize="11sp" />
+        <Button android:id="@+id/btnTabSensors" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="4dp" android:layout_weight="1.15" android:backgroundTint="#334155" android:paddingHorizontal="4dp" android:text="2. Cảm biến OBD2" android:textSize="11sp" />
+        <Button android:id="@+id/btnTabHud" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:backgroundTint="#334155" android:paddingHorizontal="4dp" android:text="3. Cửa sổ HUD" android:textSize="11sp" />
+        <Button android:id="@+id/btnTabAlerts" android:layout_width="0dp" android:layout_height="40dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:backgroundTint="#334155" android:paddingHorizontal="4dp" android:text="4. Cảnh báo" android:textSize="11sp" />
+        <Button android:id="@+id/btnTabSystem" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:backgroundTint="#334155" android:paddingHorizontal="4dp" android:text="5. Hệ thống" android:textSize="11sp" />
     </LinearLayout>
 
     <ScrollView
@@ -232,7 +233,67 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- TAB 2: CỬA SỔ NỔI HUD -->
+            <!-- TAB 2: CẢM BIẾN OBD2 & GIẢI THÍCH THÔNG SỐ (PHÂN TẦNG GIÃN CÁCH) -->
+            <LinearLayout
+                android:id="@+id/sectionSensors"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔬 Trung tâm Giám sát &amp; Giải thích 27 Cảm biến OBD2"
+                    android:textColor="#38BDF8"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSensorsSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="App tự động chia 3 tầng giãn cách (1–3s / 15–30s / 1–5 phút) để theo dõi toàn diện mà không làm chậm HUD. Chạm vào bất kỳ cảm biến nào để xem hướng dẫn chi tiết &amp; cách xử lý."
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+                    <Button
+                        android:id="@+id/btnSensorsScanHidden"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0284C7"
+                        android:text="🔍 Quét sâu PID ẩn"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                    <Button
+                        android:id="@+id/btnSensorsRefresh"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0F766E"
+                        android:text="🔄 Cập nhật ngay"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/llSensorsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- TAB 3: CỬA SỔ NỔI HUD -->
             <LinearLayout
                 android:id="@+id/sectionHud"
                 android:layout_width="match_parent"

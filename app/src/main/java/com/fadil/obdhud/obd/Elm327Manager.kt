@@ -54,8 +54,8 @@ class Elm327Manager(
     private var fuelLevelUnsupported = false
     private var fuelLevelFailCount = 0
     private var ambientTempUnsupported = false
-    private var oilLifeUnsupported = false
-    private var oilLifeFailCount = 0
+    private var oilTempUnsupported = false
+    private var oilTempFailCount = 0
     private var acPressureUnsupported = false
     private var acPressureFailCount = 0
     private var catalystUnsupported = false
@@ -64,6 +64,26 @@ class Elm327Manager(
     private var coolingFanFailCount = 0
     private var misfireUnsupported = false
     private var misfireFailCount = 0
+    private var mafUnsupported = false
+    private var mafFailCount = 0
+    private var timingUnsupported = false
+    private var timingFailCount = 0
+    private var o2B1S1Unsupported = false
+    private var o2B1S1FailCount = 0
+    private var o2B1S2Unsupported = false
+    private var o2B1S2FailCount = 0
+    private var baroUnsupported = false
+    private var baroFailCount = 0
+    private var distClearUnsupported = false
+    private var distClearFailCount = 0
+    private var warmupClearUnsupported = false
+    private var warmupClearFailCount = 0
+    private var evapUnsupported = false
+    private var evapFailCount = 0
+    private var knockUnsupported = false
+    private var knockFailCount = 0
+    private var misfireHistUnsupported = false
+    private var misfireHistFailCount = 0
 
     @Volatile
     private var scanPaused = false
@@ -195,11 +215,31 @@ class Elm327Manager(
         coolingFanFailCount = 0
         misfireUnsupported = false
         misfireFailCount = 0
+        mafUnsupported = false
+        mafFailCount = 0
+        timingUnsupported = false
+        timingFailCount = 0
+        o2B1S1Unsupported = false
+        o2B1S1FailCount = 0
+        o2B1S2Unsupported = false
+        o2B1S2FailCount = 0
+        baroUnsupported = false
+        baroFailCount = 0
+        distClearUnsupported = false
+        distClearFailCount = 0
+        warmupClearUnsupported = false
+        warmupClearFailCount = 0
+        evapUnsupported = false
+        evapFailCount = 0
+        knockUnsupported = false
+        knockFailCount = 0
+        misfireHistUnsupported = false
+        misfireHistFailCount = 0
         fuelLevelUnsupported = false
         fuelLevelFailCount = 0
         ambientTempUnsupported = false
-        oilLifeUnsupported = false
-        oilLifeFailCount = 0
+        oilTempUnsupported = false
+        oilTempFailCount = 0
         acPressureUnsupported = false
         acPressureFailCount = 0
         ambientTempFailCount = 0
@@ -236,11 +276,21 @@ class Elm327Manager(
             var ltft = latestTelemetry.ltftPct
             var fuelLevelPct = latestTelemetry.fuelLevelPct
             var ambientTempC = latestTelemetry.ambientTempC
-            var oilLifePct = latestTelemetry.oilLifePct
+            var oilTempC = latestTelemetry.oilTempC
             var acPressureKpa = latestTelemetry.acPressureKpa
             var catalystTempC = latestTelemetry.catalystTempC
             var coolingFanPct = latestTelemetry.coolingFanPct
             var misfireCylTotal = latestTelemetry.misfireCylTotal
+            var mafGramsPerSec = latestTelemetry.mafGramsPerSec
+            var timingAdvanceDeg = latestTelemetry.timingAdvanceDeg
+            var o2B1S1Volts = latestTelemetry.o2B1S1Volts
+            var o2B1S2Volts = latestTelemetry.o2B1S2Volts
+            var baroKpa = latestTelemetry.baroKpa
+            var distSinceClearKm = latestTelemetry.distSinceClearKm
+            var warmupsSinceClear = latestTelemetry.warmupsSinceClear
+            var evapPurgePct = latestTelemetry.evapPurgePct
+            var knockVolts = latestTelemetry.knockVolts
+            var misfireHistoryTotal = latestTelemetry.misfireHistoryTotal
             var customVal = latestTelemetry.customPidValue
             var seatbeltUnbuckled = latestTelemetry.seatbeltUnbuckled
             var doorAjar = latestTelemetry.doorAjar
@@ -275,12 +325,18 @@ class Elm327Manager(
                     if (controlModuleVoltFailCount >= 5) controlModuleVoltUnsupported = true
                 }
             }
-            if (!voltOk) {
+            val engineOffNow = (rpm ?: 0) <= 50
+            if (!voltOk || (engineOffNow && (pollCycleCount == 2 || pollCycleCount % 3 == 0))) {
                 val voltOffset = prefs.voltOffsetV.toDouble()
                 safeQuery("ATRV")?.let { raw ->
-                    PidParser.parseAtrvVoltage(raw)?.let {
-                        volt = (it + voltOffset).coerceIn(5.0, 18.5)
-                        voltSrc = "ATRV"
+                    PidParser.parseAtrvVoltage(raw)?.let { atrvRaw ->
+                        val atrvAdj = (atrvRaw + voltOffset).coerceIn(5.0, 18.5)
+                        // Khi chỉ bật khóa ON chưa nổ máy (0 rpm), 0142 tại chân ECU hay bị sụt ~0.7–1.0V qua rơ-le chính;
+                        // nếu ATRV (chân 16 nguồn thẳng từ ắc quy) cao hơn >= 0.3V thì ưu tiên ATRV để khớp cọc bình/tẩu sạc!
+                        if (!voltOk || (engineOffNow && atrvAdj in 10.5..14.8 && (volt == null || atrvAdj >= volt!! + 0.3))) {
+                            volt = atrvAdj
+                            voltSrc = "ATRV"
+                        }
                         // KHÔNG set gotAnyValidData = true cho ATRV vì ATRV chỉ đọc mạch nội bộ cục Vgate,
                         // nếu ECU mất đồng bộ CAN bus sau khi đề nổ (sụt áp 9V) thì phải phát hiện để tự hồi phục ngay!
                     }
@@ -362,17 +418,17 @@ class Elm327Manager(
                 delay(stepDelay)
             }
 
-            // 5D. Tuổi thọ dầu máy ECU GM/Fadil (22 00 5C, A*100/255) - đọc mỗi 45 vòng (~45s), tự tắt sau 3 lần NO DATA
-            if (!oilLifeUnsupported && (pollCycleCount == 6 || pollCycleCount % 45 == 0)) {
+            // 5D. Nhiệt độ dầu máy ECU GM/Fadil (22 00 5C, A-40 °C) - đọc mỗi 15 vòng (~15s), tự tắt sau 3 lần NO DATA
+            if (!oilTempUnsupported && (pollCycleCount == 6 || pollCycleCount % 15 == 0)) {
                 val rawOil = safeQuery("22005C", 1800L)
-                val parsedOil = rawOil?.let { PidParser.parseCustomPid(it, "22005C", "A*100/255") }
-                if (parsedOil != null && parsedOil in 0.0..100.0) {
-                    oilLifePct = parsedOil
-                    oilLifeFailCount = 0
+                val parsedOil = rawOil?.let { PidParser.parseCustomPid(it, "22005C", "A-40") }
+                if (parsedOil != null && parsedOil in -20.0..180.0) {
+                    oilTempC = parsedOil
+                    oilTempFailCount = 0
                     gotAnyValidData = true
                 } else if (rawOil != null && (rawOil.uppercase().contains("NO DATA") || rawOil.uppercase().contains("7F 22"))) {
-                    oilLifeFailCount++
-                    if (oilLifeFailCount >= 3) oilLifeUnsupported = true
+                    oilTempFailCount++
+                    if (oilTempFailCount >= 3) oilTempUnsupported = true
                 }
                 delay(stepDelay)
             }
@@ -436,6 +492,147 @@ class Elm327Manager(
                 } else if (rawM1 != null && (rawM1.uppercase().contains("NO DATA") || rawM1.uppercase().contains("7F 22"))) {
                     misfireFailCount++
                     if (misfireFailCount >= 3) misfireUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5I. TẦNG 1 (3s): Lưu lượng khí nạp MAF (01 10, ((A*256)+B)/100 g/s)
+            if (!mafUnsupported && (pollCycleCount == 4 || pollCycleCount % 3 == 0)) {
+                val rawMaf = safeQuery("0110", 1500L)
+                val parsedMaf = rawMaf?.let { PidParser.parseCustomPid(it, "0110", "((A*256)+B)/100") }
+                if (parsedMaf != null && parsedMaf in 0.0..500.0) {
+                    mafGramsPerSec = parsedMaf
+                    mafFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawMaf != null && rawMaf.uppercase().contains("NO DATA")) {
+                    mafFailCount++
+                    if (mafFailCount >= 3) mafUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5J. TẦNG 2 (20s): Góc đánh lửa sớm (01 0E, A/2 - 64 °)
+            if (!timingUnsupported && (pollCycleCount == 5 || pollCycleCount % 20 == 0)) {
+                val rawTim = safeQuery("010E", 1500L)
+                val parsedTim = rawTim?.let { PidParser.parseCustomPid(it, "010E", "A/2-64") }
+                if (parsedTim != null && parsedTim in -64.0..64.0) {
+                    timingAdvanceDeg = parsedTim
+                    timingFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawTim != null && rawTim.uppercase().contains("NO DATA")) {
+                    timingFailCount++
+                    if (timingFailCount >= 3) timingUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5K. TẦNG 2 (25s): Cảm biến Oxy trước & sau bầu xúc tác (01 14 & 01 15, A/200 V)
+            if (!o2B1S1Unsupported && (pollCycleCount == 11 || pollCycleCount % 25 == 0)) {
+                val rawO1 = safeQuery("0114", 1500L)
+                val parsedO1 = rawO1?.let { PidParser.parseCustomPid(it, "0114", "A/200") }
+                if (parsedO1 != null && parsedO1 in 0.0..1.5) {
+                    o2B1S1Volts = parsedO1
+                    o2B1S1FailCount = 0
+                    gotAnyValidData = true
+                } else if (rawO1 != null && rawO1.uppercase().contains("NO DATA")) {
+                    o2B1S1FailCount++
+                    if (o2B1S1FailCount >= 3) o2B1S1Unsupported = true
+                }
+                delay(stepDelay)
+            }
+            if (!o2B1S2Unsupported && (pollCycleCount == 12 || pollCycleCount % 25 == 1)) {
+                val rawO2 = safeQuery("0115", 1500L)
+                val parsedO2 = rawO2?.let { PidParser.parseCustomPid(it, "0115", "A/200") }
+                if (parsedO2 != null && parsedO2 in 0.0..1.5) {
+                    o2B1S2Volts = parsedO2
+                    o2B1S2FailCount = 0
+                    gotAnyValidData = true
+                } else if (rawO2 != null && rawO2.uppercase().contains("NO DATA")) {
+                    o2B1S2FailCount++
+                    if (o2B1S2FailCount >= 3) o2B1S2Unsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5L. TẦNG 3 GIÃN CÁCH CHẬM (lúc khởi động & mỗi 2–5 phút — không làm chậm CAN bus)
+            if (!baroUnsupported && (pollCycleCount == 13 || pollCycleCount % 180 == 0)) {
+                val rawBaro = safeQuery("0133", 1500L)
+                val parsedBaro = rawBaro?.let { PidParser.parseCustomPid(it, "0133", "A") }
+                if (parsedBaro != null && parsedBaro in 50.0..115.0) {
+                    baroKpa = parsedBaro.toInt()
+                    baroFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawBaro != null && rawBaro.uppercase().contains("NO DATA")) {
+                    baroFailCount++
+                    if (baroFailCount >= 3) baroUnsupported = true
+                }
+                delay(stepDelay)
+            }
+            if (!distClearUnsupported && (pollCycleCount == 14 || pollCycleCount % 240 == 0)) {
+                val rawDist = safeQuery("0131", 1500L)
+                val parsedDist = rawDist?.let { PidParser.parseCustomPid(it, "0131", "A*256+B") }
+                if (parsedDist != null && parsedDist in 0.0..65535.0) {
+                    distSinceClearKm = parsedDist.toInt()
+                    distClearFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawDist != null && rawDist.uppercase().contains("NO DATA")) {
+                    distClearFailCount++
+                    if (distClearFailCount >= 3) distClearUnsupported = true
+                }
+                delay(stepDelay)
+            }
+            if (!warmupClearUnsupported && (pollCycleCount == 15 || pollCycleCount % 240 == 1)) {
+                val rawW = safeQuery("0130", 1500L)
+                val parsedW = rawW?.let { PidParser.parseCustomPid(it, "0130", "A") }
+                if (parsedW != null && parsedW in 0.0..255.0) {
+                    warmupsSinceClear = parsedW.toInt()
+                    warmupClearFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawW != null && rawW.uppercase().contains("NO DATA")) {
+                    warmupClearFailCount++
+                    if (warmupClearFailCount >= 3) warmupClearUnsupported = true
+                }
+                delay(stepDelay)
+            }
+            if (!evapUnsupported && (pollCycleCount == 16 || pollCycleCount % 120 == 0)) {
+                val rawEvap = safeQuery("012E", 1500L)
+                val parsedEvap = rawEvap?.let { PidParser.parseCustomPid(it, "012E", "A*100/255") }
+                if (parsedEvap != null && parsedEvap in 0.0..100.0) {
+                    evapPurgePct = parsedEvap
+                    evapFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawEvap != null && rawEvap.uppercase().contains("NO DATA")) {
+                    evapFailCount++
+                    if (evapFailCount >= 3) evapUnsupported = true
+                }
+                delay(stepDelay)
+            }
+            if (!knockUnsupported && (rpm ?: 0) > 300 && (pollCycleCount == 17 || pollCycleCount % 60 == 0)) {
+                val rawKn = safeQuery("2211A6", 1500L)
+                val parsedKn = rawKn?.let { PidParser.parseCustomPid(it, "2211A6", "A*5/255") }
+                if (parsedKn != null && parsedKn in 0.0..5.5) {
+                    knockVolts = parsedKn
+                    knockFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawKn != null && (rawKn.uppercase().contains("NO DATA") || rawKn.uppercase().contains("7F 22"))) {
+                    knockFailCount++
+                    if (knockFailCount >= 3) knockUnsupported = true
+                }
+                delay(stepDelay)
+            }
+            if (!misfireHistUnsupported && (pollCycleCount == 18 || pollCycleCount % 300 == 0)) {
+                val rawH1 = safeQuery("221201", 1500L)
+                val h1 = rawH1?.let { PidParser.parseCustomPid(it, "221201", "A") }
+                if (h1 != null && h1 in 0.0..255.0) {
+                    val h2 = safeQuery("221202", 1200L)?.let { PidParser.parseCustomPid(it, "221202", "A") } ?: 0.0
+                    val h3 = safeQuery("221203", 1200L)?.let { PidParser.parseCustomPid(it, "221203", "A") } ?: 0.0
+                    val h4 = safeQuery("221204", 1200L)?.let { PidParser.parseCustomPid(it, "221204", "A") } ?: 0.0
+                    misfireHistoryTotal = (h1 + h2 + h3 + h4).toInt().coerceAtLeast(0)
+                    misfireHistFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawH1 != null && (rawH1.uppercase().contains("NO DATA") || rawH1.uppercase().contains("7F 22"))) {
+                    misfireHistFailCount++
+                    if (misfireHistFailCount >= 3) misfireHistUnsupported = true
                 }
                 delay(stepDelay)
             }
@@ -514,11 +711,21 @@ class Elm327Manager(
                     ltftPct = ltft,
                     fuelLevelPct = fuelLevelPct,
                     ambientTempC = ambientTempC,
-                    oilLifePct = oilLifePct,
+                    oilTempC = oilTempC,
                     acPressureKpa = acPressureKpa,
                     catalystTempC = catalystTempC,
                     coolingFanPct = coolingFanPct,
                     misfireCylTotal = misfireCylTotal,
+                    mafGramsPerSec = mafGramsPerSec,
+                    timingAdvanceDeg = timingAdvanceDeg,
+                    o2B1S1Volts = o2B1S1Volts,
+                    o2B1S2Volts = o2B1S2Volts,
+                    baroKpa = baroKpa,
+                    distSinceClearKm = distSinceClearKm,
+                    warmupsSinceClear = warmupsSinceClear,
+                    evapPurgePct = evapPurgePct,
+                    knockVolts = knockVolts,
+                    misfireHistoryTotal = misfireHistoryTotal,
                     customPidLabel = if (customCfg.enabled) customCfg.name else "",
                     customPidValue = if (customCfg.enabled) customVal else null,
                     customPidUnit = if (customCfg.enabled) customCfg.unit else "",
@@ -574,9 +781,9 @@ class Elm327Manager(
         if (!ambientTempUnsupported && t.ambientTempC != null) {
             autoLines.add("• Nhiệt độ môi trường ngoài xe (PID 0146) — ~20 giây/lần")
         }
-        if (!oilLifeUnsupported && t.oilLifePct != null) {
-            val pctStr = String.format(java.util.Locale.US, "%.0f%%", t.oilLifePct)
-            autoLines.add("• Tuổi thọ dầu máy ECU (PID 22005C: $pctStr) & nhắc thay dầu sớm — ~45 giây/lần")
+        if (!oilTempUnsupported && t.oilTempC != null) {
+            val tStr = String.format(java.util.Locale.US, "%.0f°C", t.oilTempC)
+            autoLines.add("• Nhiệt độ dầu máy ECU (PID 22005C: $tStr) & cảnh báo quá nhiệt dầu — ~15 giây/lần")
         }
         if (!acPressureUnsupported && t.acPressureKpa != null) {
             val kpaStr = String.format(java.util.Locale.US, "%.0f kPa", t.acPressureKpa)

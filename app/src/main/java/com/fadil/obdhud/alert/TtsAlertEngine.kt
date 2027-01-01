@@ -266,7 +266,7 @@ class TtsAlertEngine(
     private var lastFanTempC = 0
     private var lastFanWarnMs = 0L
     private var thermostatWarnedThisTrip = false
-    private var oilLifeWarnedThisTrip = false
+    private var lastOilTempWarnMs = 0L
     private var acPressureLowHits = 0
     private var acPressureHighHits = 0
     private var lastAcPressWarnMs = 0L
@@ -282,6 +282,9 @@ class TtsAlertEngine(
     private var coolingFanWarnedThisTrip = false
     private var catalystHotWarnedThisTrip = false
     private var misfireWarnedThisTrip = false
+    private var lastTimingKnockWarnMs = 0L
+    private var o2SensorWarnedThisTrip = false
+    private var misfireHistoryWarnedThisTrip = false
     private var lastAcWarnMs = 0L
     private var fuelTrimAbnormalHits = 0
     private var lastFuelTrimWarnMs = 0L
@@ -462,17 +465,6 @@ class TtsAlertEngine(
                 }
             }
 
-            // Nhắc theo tuổi thọ dầu máy đọc trực tiếp từ ECU (PID 22005C)
-            val ecuOil = data?.oilLifePct
-            if (ecuOil != null && ecuOil <= 20.0 && reminders.none { it.contains("dầu máy") }) {
-                val pctInt = ecuOil.toInt().coerceAtLeast(0)
-                if (ecuOil <= 10.0) {
-                    reminders.add("ECU báo tuổi thọ dầu máy chỉ còn $pctInt phần trăm, nên đặt lịch thay dầu sớm nhé.")
-                } else {
-                    reminders.add("ECU báo tuổi thọ dầu máy còn khoảng $pctInt phần trăm, sắp tới kỳ thay dầu rồi.")
-                }
-            }
-
             // Thư viện mốc bảo dưỡng định kỳ VinFast Fadil (1 vạn: đảo lốp & lọc gió, 2 vạn: má phanh & dầu phanh, 4 vạn: bugi & nước làm mát)
             if (odo >= 5000f && reminders.size < 2) {
                 val mod10k = (odo % 10_000f).toInt()
@@ -537,7 +529,7 @@ class TtsAlertEngine(
         greetingSpokenThisTrip = false
         maintenanceWarnedThisTrip = false
         headlightRemindedThisTrip = false
-        oilLifeWarnedThisTrip = false
+        lastOilTempWarnMs = 0L
         coldRevWarnedThisTrip = false
         acPressureLowHits = 0
         acPressureHighHits = 0
@@ -549,6 +541,8 @@ class TtsAlertEngine(
         coolingFanWarnedThisTrip = false
         catalystHotWarnedThisTrip = false
         misfireWarnedThisTrip = false
+        o2SensorWarnedThisTrip = false
+        misfireHistoryWarnedThisTrip = false
         exitFarewellSpokenThisTrip = false
         wasDrivingEngineOn = false
         engineOffStreak = 0
@@ -1145,22 +1139,28 @@ class TtsAlertEngine(
             }
         }
 
-        // 6B. Giám sát tuổi thọ dầu máy trực tiếp từ ECU GM/Fadil (PID 22005C) — nhắc tối đa 1 lần/chuyến
-        val liveOilLife = data.oilLifePct
-        if (prefs.maintenanceReminderEnabled && liveOilLife != null && !oilLifeWarnedThisTrip && data.tripDurationSec >= 15L) {
-            val pctInt = liveOilLife.toInt().coerceAtLeast(0)
-            if (liveOilLife <= 10.0) {
-                oilLifeWarnedThisTrip = true
+        // 6B. Giám sát nhiệt độ dầu máy trực tiếp từ ECU GM/Fadil (PID 22005C, A-40 °C) — cảnh báo 2 tầng quá nhiệt
+        val liveOilTemp = data.oilTempC
+        if (isEngineRunning && liveOilTemp != null) {
+            val oilInt = liveOilTemp.toInt()
+            if (liveOilTemp >= 130.0) {
+                overallLevel = AlertLevel.DANGER
+                activeMessages.add("Dầu máy quá nhiệt ${oilInt}°C")
+                if (now - lastOilTempWarnMs >= 90_000L) {
+                    lastOilTempWarnMs = now
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Dầu máy quá nhiệt (${oilInt}°C)",
+                        technicalDetail = "Nhiệt độ dầu động cơ đọc từ ECU (PID 22005C) đã lên ${oilInt} độ. ${activeOwnerName()} nên giảm tốc, tấp lề an toàn để máy chạy không tải hạ nhiệt và kiểm tra mức nhớt, nước làm mát ngay ạ."
+                    )
+                    speak("Cảnh báo khẩn! Nhiệt độ dầu máy đã vọt lên $oilInt độ rồi, ${activeOwnerName()} giảm ga tấp lề an toàn cho máy nghỉ và kiểm tra nhớt ngay nhé!")
+                }
+            } else if (liveOilTemp >= 120.0) {
                 if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
-                activeMessages.add("Dầu máy ECU còn $pctInt%")
-                OfflineVietnameseBrain.recordCarHealthSymptom(
-                    title = "Tuổi thọ dầu máy ECU thấp ($pctInt%)",
-                    technicalDetail = "Hộp ECU báo tuổi thọ dầu máy chỉ còn $pctInt phần trăm. ${activeOwnerName()} nên thay nhớt 5W-30 chuẩn Dexos 1 và lọc dầu sớm, sau khi thay nhớ reset lại đồng hồ dầu máy nhé."
-                )
-                speak("${activeOwnerName()} ơi ECU báo tuổi thọ dầu máy chỉ còn $pctInt phần trăm thôi, sắp cạn hạn rồi — mình nhớ sắp xếp thay nhớt 5W-30 sớm nhé!")
-            } else if (liveOilLife <= 20.0) {
-                oilLifeWarnedThisTrip = true
-                speak("${activeOwnerName()} ơi nhắc nhẹ là ECU báo tuổi thọ dầu máy còn khoảng $pctInt phần trăm, sắp đến kỳ thay dầu định kỳ rồi nhé!")
+                activeMessages.add("Dầu máy nóng ${oilInt}°C")
+                if (now - lastOilTempWarnMs >= 3 * 60_000L) {
+                    lastOilTempWarnMs = now
+                    speak("${activeOwnerName()} ơi nhiệt độ dầu máy đang hơi cao ở mức $oilInt độ, mình giảm nhẹ chân ga hoặc tắt bớt điều hòa lúc leo dốc cho máy mát nhé!")
+                }
             }
         }
 
@@ -1316,6 +1316,33 @@ class TtsAlertEngine(
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Bỏ máy $misfireCnt lần")
             speak("${activeOwnerName()} ơi ECU vừa ghi nhận hiện tượng bỏ máy $misfireCnt lần, hôm nào tiện mình kiểm tra bugi hoặc bô bin đánh lửa nhé!")
+        }
+
+        // 6M. Cảnh báo góc đánh lửa tụt sâu (nghi xăng kém / kích nổ — PID 010E)
+        val timingDeg = data.timingAdvanceDeg
+        if (isEngineRunning && (rpm ?: 0) >= 1500 && (data.engineLoadPct ?: 0.0) >= 50.0 && timingDeg != null && timingDeg <= -6.0) {
+            if (now - lastTimingKnockWarnMs >= 5 * 60_000L) {
+                lastTimingKnockWarnMs = now
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("Đánh lửa trễ ${String.format(Locale.US, "%.0f°", timingDeg)}")
+                speak("${activeOwnerName()} ơi góc đánh lửa đang bị tụt sâu khi đạp ga, có thể xăng vừa đổ chưa chuẩn hoặc máy hơi kích nổ nhé!")
+            }
+        }
+
+        // 6N. Cảnh báo cảm biến Oxy trước bầu lọc (PID 0114) bất thường khi máy đã nóng ổn định
+        val o2Front = data.o2B1S1Volts
+        if (isEngineRunning && (ect ?: 0) >= 75 && data.tripDurationSec >= 180L && o2Front != null && (o2Front < 0.03 || o2Front > 1.15) && !o2SensorWarnedThisTrip) {
+            o2SensorWarnedThisTrip = true
+            if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+            activeMessages.add("Cảm biến Oxy B1S1 bất thường")
+            speak("${activeOwnerName()} ơi tín hiệu cảm biến Oxy trước bầu lọc đang báo lệch chuẩn, nếu thấy xe hơi hao xăng thì hôm nào tiện kiểm tra nhé!")
+        }
+
+        // 6O. Nhắc lịch sử bỏ máy 4 xi-lanh lúc khởi động (PID 221201..04)
+        val misfireHist = data.misfireHistoryTotal
+        if (isEngineRunning && data.tripDurationSec >= 30L && misfireHist != null && misfireHist >= 10 && !misfireHistoryWarnedThisTrip) {
+            misfireHistoryWarnedThisTrip = true
+            speak("${activeOwnerName()} ơi trong lịch sử ECU có lưu $misfireHist lần bỏ máy trước đây, kỳ bảo dưỡng tới mình nhớ kiểm tra bugi và bô bin nhé!")
         }
 
         // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)

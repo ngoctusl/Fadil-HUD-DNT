@@ -120,7 +120,7 @@ object HiddenPidScanner {
     val CANDIDATES = listOf(
         // === 1. VINFAST FADIL / GM GLOBAL A / OPEL KARL / SPARK M400 — ECM (7E0 / mặc định) ===
         PidScanCandidate(CustomPidConfig(true, "Dầu hộp số CVT (GM/Fadil)", "", "221940", "A-40", "°C"), "Nhiệt độ dầu hộp số CVT chuẩn GM/Fadil", "FADIL_GM"),
-        PidScanCandidate(CustomPidConfig(true, "Tuổi thọ dầu máy (GM)", "", "22005C", "A*100/255", "%"), "Tuổi thọ dầu động cơ GM/Fadil", "FADIL_GM"),
+        PidScanCandidate(CustomPidConfig(true, "Nhiệt độ dầu máy (GM/Fadil)", "", "22005C", "A-40", "°C"), "Nhiệt độ dầu động cơ thực tế từ ECU (A-40°C)", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Áp suất gas điều hòa A/C", "", "221144", "A*10", "kPa"), "Áp suất cảm biến gas lạnh điều hòa", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Quạt két nước PWM (GM)", "7E0", "221192", "A*100/255", "%"), "Tỷ lệ % tốc độ quạt làm mát két nước", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Lệnh quạt két nước (GM)", "7E0", "2211A1", "A*100/255", "%"), "Lệnh điều khiển quạt két nước", "FADIL_GM"),
@@ -136,8 +136,7 @@ object HiddenPidScanner {
         PidScanCandidate(CustomPidConfig(true, "Tỷ lệ xăng gió AFR (GM)", "7E0", "221153", "A/10", ":1"), "Tỷ lệ hòa khí AFR thực tế", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Mức xăng % (GM)", "7E0", "22125A", "A*100/255", "%"), "Mức nhiên liệu đọc qua Mode 22 GM", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Điện áp phao xăng (GM)", "7E0", "22129D", "A*5/255", "V"), "Điện áp cảm biến phao báo xăng", "FADIL_GM"),
-        PidScanCandidate(CustomPidConfig(true, "Đếm bỏ máy hiện tại", "7E0", "221154", "A", "lần"), "Tổng số lần bỏ máy (Misfire hiện tại)", "FADIL_GM"),
-        PidScanCandidate(CustomPidConfig(true, "Đếm bỏ máy lịch sử", "7E0", "221155", "A", "lần"), "Tổng số lần bỏ máy (Misfire lịch sử)", "FADIL_GM"),
+        PidScanCandidate(CustomPidConfig(true, "Nhiệt độ cảm biến phụ ECU (GM)", "7E0", "221154", "A-40", "°C"), "Cảm biến nhiệt phụ trợ khối động cơ GM (A-40°C)", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Bỏ máy Xy-lanh 1", "7E0", "2211EA", "A", "lần"), "Đếm bỏ máy xy-lanh 1", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Bỏ máy Xy-lanh 2", "7E0", "2211EB", "A", "lần"), "Đếm bỏ máy xy-lanh 2", "FADIL_GM"),
         PidScanCandidate(CustomPidConfig(true, "Bỏ máy Xy-lanh 3", "7E0", "2211EC", "A", "lần"), "Đếm bỏ máy xy-lanh 3", "FADIL_GM"),

@@ -1145,16 +1145,17 @@ class FloatingOverlayController(
                 sb.appendStyled(lastData.customPidUnit, colMuted, relSize = 0.74f)
             }
         }
-        lastData.oilLifePct?.let { oilPct ->
-            if (!isHorizontal || oilPct <= 25.0) {
+        lastData.oilTempC?.let { oilC ->
+            if (!isHorizontal || oilC >= 115.0) {
                 addSep()
                 val oilCol = when {
-                    oilPct <= 10.0 -> 0xFFFB7185.toInt()
-                    oilPct <= 20.0 -> 0xFFFBBF24.toInt()
+                    oilC >= 125.0 -> 0xFFFB7185.toInt()
+                    oilC >= 115.0 -> 0xFFFBBF24.toInt()
+                    oilC < 50.0 -> 0xFF7DD3FC.toInt()
                     else -> 0xFF86EFAC.toInt()
                 }
-                sb.appendStyled(if (isHorizontal) "🛢️ " else "Dầu ECU  ", colMuted, relSize = 0.76f)
-                sb.appendStyled(String.format(Locale.US, "%.0f%%", oilPct), oilCol, bold = true, relSize = 0.90f)
+                sb.appendStyled(if (isHorizontal) "🛢️ " else "Dầu máy  ", colMuted, relSize = 0.76f)
+                sb.appendStyled(String.format(Locale.US, "%.0f°C", oilC), oilCol, bold = true, relSize = 0.90f)
             }
         }
         lastData.acPressureKpa?.let { acKpa ->
