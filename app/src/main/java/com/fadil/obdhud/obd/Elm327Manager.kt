@@ -50,6 +50,7 @@ class Elm327Manager(
 
     private var latestTelemetry = TelemetryData()
     private var controlModuleVoltUnsupported = false
+    private var controlModuleVoltFailCount = 0
     private var fuelLevelUnsupported = false
     private var fuelLevelFailCount = 0
     private var ambientTempUnsupported = false
@@ -187,6 +188,13 @@ class Elm327Manager(
         }
 
         controlModuleVoltUnsupported = false
+        controlModuleVoltFailCount = 0
+        catalystUnsupported = false
+        catalystFailCount = 0
+        coolingFanUnsupported = false
+        coolingFanFailCount = 0
+        misfireUnsupported = false
+        misfireFailCount = 0
         fuelLevelUnsupported = false
         fuelLevelFailCount = 0
         ambientTempUnsupported = false
@@ -259,9 +267,12 @@ class Elm327Manager(
                     volt = (parsed42 + voltOffset).coerceIn(5.0, 18.5)
                     voltSrc = "ECU"
                     voltOk = true
+                    controlModuleVoltFailCount = 0
                     gotAnyValidData = true
-                } else if (raw42 != null && raw42.uppercase().contains("NO DATA") && pollCycleCount >= 3) {
-                    controlModuleVoltUnsupported = true
+                } else if (gotAnyValidData && raw42 != null && raw42.uppercase().contains("NO DATA")) {
+                    // Chỉ đánh dấu xe không hỗ trợ 0142 nếu ECU vẫn đang trả lời 0105/010C mà 0142 xịt 5 lần liên tiếp
+                    controlModuleVoltFailCount++
+                    if (controlModuleVoltFailCount >= 5) controlModuleVoltUnsupported = true
                 }
             }
             if (!voltOk) {
@@ -270,7 +281,8 @@ class Elm327Manager(
                     PidParser.parseAtrvVoltage(raw)?.let {
                         volt = (it + voltOffset).coerceIn(5.0, 18.5)
                         voltSrc = "ATRV"
-                        gotAnyValidData = true
+                        // KHÔNG set gotAnyValidData = true cho ATRV vì ATRV chỉ đọc mạch nội bộ cục Vgate,
+                        // nếu ECU mất đồng bộ CAN bus sau khi đề nổ (sụt áp 9V) thì phải phát hiện để tự hồi phục ngay!
                     }
                 }
             }
@@ -520,8 +532,15 @@ class Elm327Manager(
                 }
             } else {
                 consecutiveNoData++
-                if (consecutiveNoData >= 6) {
-                    throw IOException("ECU không phản hồi (có thể đã tắt khóa máy)")
+                if (consecutiveNoData == 2) {
+                    // Thử khôi phục nhanh CAN bus (hay gặp ngay sau cú đề nổ sụt áp ~9V hoặc đổi header ATSH)
+                    runCatching {
+                        safeQuery("ATSH7DF", 1200L)
+                        safeQuery("0100", 2000L)
+                    }
+                }
+                if (consecutiveNoData >= 4) {
+                    throw IOException("ECU mất đồng bộ CAN bus (tự khởi động lại kết nối Vgate)")
                 }
             }
         }
