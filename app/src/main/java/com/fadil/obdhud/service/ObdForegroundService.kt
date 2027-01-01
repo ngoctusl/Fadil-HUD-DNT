@@ -126,6 +126,7 @@ class ObdForegroundService : Service() {
     private var lastContextMusicAttemptMs = 0L
     private var lastContextMusicTag = ""
     private var contextMusicStartedThisTrip = false
+    private var contextMusicVariantCursor = 0
     @Volatile private var contextMusicLaunching = false
     private var powerReceiverRegistered = false
     private var pendingGreetingJob: Job? = null
@@ -837,13 +838,18 @@ class ObdForegroundService : Service() {
         }
         val isPoorVisibilityWeather = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel() != null
         if (!ttsEngine.isSpeakingNow && !ttsEngine.isMusicDuckedNow) {
+            val nowMsTick = System.currentTimeMillis()
+            val roughRoadRecent = enriched.roughRoadEventMs > 0L && (nowMsTick - enriched.roughRoadEventMs) <= 10_000L
+            val activeWarn = enriched.alertLevel != AlertLevel.NORMAL || enriched.isLongDownhillD
             speedAutoVol.onContextSample(
                 speedKmh = enriched.speedKmh,
                 isReversing = ::reverseDetector.isInitialized && reverseDetector.isInReverse,
                 doorAjar = enriched.doorAjar == true,
                 isHeavyClimb = enriched.isHeavyClimb,
                 isRainingOrFog = isPoorVisibilityWeather,
-                idlingSec = enriched.idlingDurationSec
+                idlingSec = enriched.idlingDurationSec,
+                isRoughRoad = roughRoadRecent,
+                hasActiveWarning = activeWarn
             )
         }
         maybeAutoPlayContextMusic(enriched, isPoorVisibilityWeather)
@@ -899,16 +905,61 @@ class ObdForegroundService : Service() {
             if (runCatching { am.isMusicActive }.getOrDefault(false)) return
         }
 
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val slopeAbs = kotlin.math.abs(data.slopePct ?: 0f)
-        val (contextTag, query) = when {
-            isPoorVisibilityWeather -> "RAIN" to "nhạc acoustic mưa chill nhẹ nhàng lái xe"
-            hour >= 21 || hour < 5 -> "NIGHT" to "nhạc không lời piano chill lái xe ban đêm"
-            data.isHeavyClimb || slopeAbs >= 5.0f -> "MOUNTAIN" to "nhạc không lời tập trung lái xe đường đèo"
-            speed >= 65 -> "HIGHWAY" to "nhạc remix sôi động lái xe đường dài"
-            hour in 5..10 -> "MORNING" to "nhạc trẻ vui tươi năng lượng buổi sáng"
-            else -> "CITY" to "nhạc Việt chill nhẹ nhàng lái xe"
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
+        val slopeAbs = kotlin.math.abs(data.slopePct ?: 0.0)
+        val isTrafficJam = speed in 1..18 && data.idlingDurationSec >= 30L
+        val (contextTag, queryPool) = when {
+            isPoorVisibilityWeather -> "RAIN" to listOf(
+                "nhạc acoustic mưa chill nhẹ nhàng lái xe",
+                "nhạc lofi trời mưa thư giãn lái xe",
+                "nhạc ballad ngày mưa nhẹ nhàng dễ chịu"
+            )
+            hour >= 21 || hour < 5 -> "NIGHT" to listOf(
+                "nhạc không lời piano chill lái xe ban đêm",
+                "nhạc trữ tình sâu lắng lái xe đêm",
+                "nhạc jazz lofi êm dịu lái xe khuya"
+            )
+            data.isHeavyClimb || slopeAbs >= 5.0 -> "MOUNTAIN" to listOf(
+                "nhạc không lời tập trung lái xe đường đèo",
+                "nhạc guitar acoustic nhẹ nhàng đi đường đèo",
+                "nhạc không lời du dương lái xe miền núi"
+            )
+            speed >= 65 -> "HIGHWAY" to listOf(
+                "nhạc remix sôi động lái xe đường dài",
+                "nhạc trẻ sôi động tỉnh táo lái xe cao tốc",
+                "nhạc Việt chill remix lái xe đường trường"
+            )
+            isTrafficJam -> "TRAFFIC" to listOf(
+                "nhạc acoustic nhẹ nhàng thư giãn lúc kẹt xe",
+                "nhạc lofi chill giảm căng thẳng lái xe phố",
+                "nhạc piano nhẹ nhàng bình tĩnh lái xe"
+            )
+            hour in 17..18 -> "SUNSET" to listOf(
+                "nhạc ballad chiều hoàng hôn tan tầm",
+                "nhạc acoustic chiều muộn nhẹ nhàng lái xe",
+                "nhạc indie Việt chill buổi chiều"
+            )
+            hour in 5..10 -> "MORNING" to listOf(
+                "nhạc trẻ vui tươi năng lượng buổi sáng",
+                "nhạc acoustic cà phê sáng dễ chịu",
+                "nhạc V-Pop nhẹ nhàng khởi đầu ngày mới"
+            )
+            isWeekend -> "WEEKEND" to listOf(
+                "nhạc du lịch chill cuối tuần vui tươi",
+                "nhạc indie Việt phóng khoáng đi chơi xa",
+                "nhạc trẻ nhẹ nhàng dạo phố cuối tuần"
+            )
+            else -> "CITY" to listOf(
+                "nhạc Việt chill nhẹ nhàng lái xe",
+                "nhạc trẻ ballad dễ nghe đi phố",
+                "nhạc acoustic Việt thư giãn trên xe"
+            )
         }
+        val daySeed = cal.get(Calendar.DAY_OF_YEAR)
+        val query = queryPool[(daySeed + contextMusicVariantCursor++) % queryPool.size]
 
         if (contextMusicStartedThisTrip) {
             val changedContext = contextTag != lastContextMusicTag

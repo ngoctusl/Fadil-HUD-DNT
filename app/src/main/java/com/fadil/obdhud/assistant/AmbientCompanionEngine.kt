@@ -228,6 +228,7 @@ class AmbientCompanionEngine(
         val mcuHardwareMusic = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive() && currentCabinRms >= 220.0
         val musicActive = (!mcuMutedOrZero && (amMusicVerified || sessionMusic || directDigitalMusic)) || mcuHardwareMusic
         lastKnownMusicActive = musicActive
+        val who = prefs.resolveActiveOwnerName(appContext)
 
         // Ưu tiên phản hồi quan tâm khi phát hiện tiếng ho, hắt xì, tiếng khóc, ngáp/thở dài hoặc tiếng cười trong cabin
         val careEvt = pendingCareEvent
@@ -241,7 +242,6 @@ class AmbientCompanionEngine(
                 return
             }
         }
-        val who = prefs.resolveActiveOwnerName(appContext)
         val hasLiveMicFeed = running || (lastExternalRmsMs > 0L && (now - lastExternalRmsMs) <= 10_000L)
         val cabinBusyChatting = hasLiveMicFeed && (now - lastLoudVoiceMs < 45_000L) && currentCabinRms >= 750.0
         val cabinQuiet = !hasLiveMicFeed || (now - lastLoudVoiceMs >= 3 * 60_000L && currentCabinRms < 650.0)
@@ -673,14 +673,32 @@ class AmbientCompanionEngine(
         now: Long,
         stats: TripStats
     ) {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val isNight = hour >= 20 || hour < 6
+        val isPoorWeather = OnlineQuickLookupEngine.getPoorVisibilityWeatherLabel() != null
         val (cat, catCooldownMs, variants) = when (event.type) {
             CabinCareSoundDetector.CareSoundType.COUGH -> Triple(
                 "care_cough",
                 4 * 60_000L,
+                if (isPoorWeather || isNight) {
+                    listOf(
+                        "Ơ $who vừa ho đấy à? Ngoài trời đang lạnh ẩm dễ rát cổ lắm, $who tăng nhẹ điều hòa cho ấm và nhấp ngụm nước ấm nhé!",
+                        "Nghe tiếng $who ho hơi khan rồi đấy. $who nhớ giữ ấm cổ, cần em tìm hiệu thuốc gần đây cứ bảo em ngay nhé!"
+                    )
+                } else {
+                    listOf(
+                        "Ơ $who vừa ho đấy à? Ngồi điều hòa lâu dễ khô cổ lắm, $who nhấp ngụm nước ấm hoặc giảm gió điều hòa một chút cho đỡ rát họng nhé!",
+                        "Nghe tiếng $who ho hơi rát cổ rồi đấy. Nếu cần em tìm hiệu thuốc gần đây hoặc tăng nhẹ nhiệt độ cho ấm xe thì cứ bảo em nhé!",
+                        "$who có bị lạnh hay khát nước không mà ho thế? Đợi chỗ tiện dừng mình uống chút nước ấm cho êm họng nhé!"
+                    )
+                }
+            )
+            CabinCareSoundDetector.CareSoundType.COUGH_BOUT -> Triple(
+                "care_cough_bout",
+                5 * 60_000L,
                 listOf(
-                    "Ơ $who vừa ho đấy à? Ngồi điều hòa lâu dễ khô cổ lắm, $who nhấp ngụm nước ấm hoặc giảm gió điều hòa một chút cho đỡ rát họng nhé!",
-                    "Nghe tiếng $who ho hơi rát cổ rồi đấy. Nếu cần em tìm hiệu thuốc gần đây hoặc tăng nhẹ nhiệt độ cho ấm xe thì cứ bảo em nhé!",
-                    "$who có bị lạnh hay khát nước không mà ho thế? Đợi chỗ tiện dừng mình uống chút nước ấm cho êm họng nhé!"
+                    "$who ho mấy tiếng liền nghe xót quá! $who có bị lạnh cổ hay viêm họng không? Nếu cần tìm hiệu thuốc gần nhất dẫn đường tới ngay thì bảo em nhé!",
+                    "Nghe $who ho cả cơn rồi đấy, đừng cố quá nhé! $who chỉnh điều hòa ấm hơn một chút, lấy gió trong tránh bụi và dừng nghỉ uống nước ấm nếu thấy khó chịu nhé!"
                 )
             )
             CabinCareSoundDetector.CareSoundType.SNEEZE -> Triple(
@@ -696,14 +714,13 @@ class AmbientCompanionEngine(
                 "care_crying",
                 4 * 60_000L,
                 listOf(
-                    "Em nghe như trên xe có tiếng em bé khóc hay ai đang buồn thế $who? Nếu bé quấy, $who bảo em mở nhạc thiếu nhi vui nhộn hoặc giảm nhỏ âm lượng cho dễ dỗ nhé!",
-                    "Hình như có tiếng khóc trên xe phải không $who? Nếu bé khó chịu thì mình tìm chỗ thoáng dừng nghỉ một chút, hoặc bảo em bật bài ru nhẹ nhàng cho bé nhé!",
+                    "Em nghe như trên xe có tiếng em bé khóc hay ai đang buồn thế $who? $who cứ bình tĩnh giữ vững tay lái nhé, cần em mở nhạc thiếu nhi vui nhộn hoặc giảm nhỏ âm lượng cho dễ dỗ cứ bảo em!",
+                    "Hình như có tiếng khóc trên xe phải không $who? Nếu bé khó chịu thì mình tìm chỗ an toàn tấp vào nghỉ một chút, hoặc bảo em bật bài ru nhẹ nhàng cho bé nhé!",
                     "Có chuyện gì làm mọi người trên xe buồn hay bé đang quấy thế $who? Em luôn ở đây, cần em mở nhạc dịu nhẹ hay tìm chỗ dừng nghỉ cứ nói em nhé!"
                 )
             )
             CabinCareSoundDetector.CareSoundType.SIGH_OR_YAWN -> {
-                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-                val tiredContext = hour >= 20 || hour < 6 || stats.durationSec >= 20 * 60L
+                val tiredContext = isNight || stats.durationSec >= 20 * 60L
                 if (!tiredContext) return
                 Triple(
                     "care_sigh_yawn",
@@ -714,6 +731,22 @@ class AmbientCompanionEngine(
                     )
                 )
             }
+            CabinCareSoundDetector.CareSoundType.SNORE -> Triple(
+                "care_snore",
+                20 * 60_000L,
+                listOf(
+                    "Hình như có người trên xe ngủ say rồi thì phải $who ơi! Nếu muốn giữ yên tĩnh cho mọi người ngủ ngon, $who bảo em bật chế độ Yên tĩnh hoặc giảm nhỏ nhạc nhé!",
+                    "Nghe êm ái quá, chắc hành khách trên xe đang chợp mắt rồi $who nhỉ! $who chạy êm đều ga thôi nhé, cần em tắt bớt lời nhắc thì cứ nói chế độ yên tĩnh!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.HICCUP -> Triple(
+                "care_hiccup",
+                8 * 60_000L,
+                listOf(
+                    "Hình như trên xe có ai đang bị nấc cụt đúng không $who? Uống từng ngụm nước nhỏ hoặc nín thở nhẹ vài giây là hết ngay đấy nhé!",
+                    "Ơ nghe như có tiếng nấc cụt đều đều thì phải $who nhỉ! Đợi lúc dừng đèn đỏ nhấp một ngụm nước chậm là dịu ngay nhé!"
+                )
+            )
             CabinCareSoundDetector.CareSoundType.LAUGHTER -> Triple(
                 "care_laughter",
                 20 * 60_000L,

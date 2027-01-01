@@ -40,14 +40,16 @@ class SpeedAutoVolumeController(
         doorAjar: Boolean = false,
         isHeavyClimb: Boolean = false,
         isRainingOrFog: Boolean = false,
-        idlingSec: Long = 0L
+        idlingSec: Long = 0L,
+        isRoughRoad: Boolean = false,
+        hasActiveWarning: Boolean = false
     ) {
         if (!prefs.speedAutoVolumeEnabled) {
             if (appliedBoostSteps != 0) restoreBaseline()
             return
         }
         val am = audioManager ?: return
-        if (speedKmh == null && !isReversing && !doorAjar) return
+        if (speedKmh == null && !isReversing && !doorAjar && !hasActiveWarning) return
         val speed = speedKmh ?: 0
         val now = SystemClock.elapsedRealtime()
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -60,7 +62,7 @@ class SpeedAutoVolumeController(
                 desiredBoost = -3
                 requiredHoldMs = 800L
             }
-            doorAjar -> {
+            doorAjar || hasActiveWarning -> {
                 desiredBoost = -2
                 requiredHoldMs = 1000L
             }
@@ -68,9 +70,9 @@ class SpeedAutoVolumeController(
                 desiredBoost = 2
                 requiredHoldMs = 4500L
             }
-            speed >= 60 || (isRainingOrFog && speed >= 45) -> {
+            speed >= 60 || (isRainingOrFog && speed >= 45) || (isRoughRoad && speed >= 25) -> {
                 desiredBoost = 1
-                requiredHoldMs = 4500L
+                requiredHoldMs = if (isRoughRoad) 2500L else 4500L
             }
             (isLateNight && speed <= 35) || (speed == 0 && idlingSec >= 60L) -> {
                 desiredBoost = -1

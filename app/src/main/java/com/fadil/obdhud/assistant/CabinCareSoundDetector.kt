@@ -3,18 +3,20 @@ package com.fadil.obdhud.assistant
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.sqrt
 
 /**
  * Bộ phân tích âm thanh sinh lý & cảm xúc trong cabin xe 100% OFFLINE (DSP nhẹ, 0 phân bổ bộ nhớ trong vòng lặp):
  * - Nhận khung PCM 16kHz trực tiếp từ AlwaysOnVoiceWatcher (hoặc mic dự phòng của AmbientCompanionEngine),
  *   không mở thêm AudioRecord nên không tranh chấp micro trên đầu Android OXPRO/FYT.
- * - Phát hiện 5 nhóm tín hiệu để trợ lý chủ động thể hiện sự quan tâm, hỏi thăm đúng lúc:
- *   1. COUGH        : Tiếng ho (xung nổ ngắn 90-420ms, sườn lên gắt, dải 350-1800Hz, ưu tiên 2 tiếng liên tiếp hoặc 1 tiếng rõ nét).
- *   2. SNEEZE       : Tiếng hắt xì hơi (xung nổ gắt 120-520ms, bùng nổ tần số cao >2500Hz + ZCR cao).
- *   3. CRYING       : Tiếng khóc / em bé quấy (dải trung-cao 600-2200Hz kéo dài theo nhịp >=1.6s trong cửa sổ 4.5s).
- *   4. SIGH_OR_YAWN : Tiếng ngáp dài / thở dài mệt mỏi (âm hơi êm kéo dài 650-2600ms, sườn lên chậm, dải 250-1200Hz).
- *   5. LAUGHTER     : Tiếng cười giòn vui vẻ (chuỗi >=3 nhịp ngắn liên tiếp cách nhau 110-280ms ở dải trung).
+ * - Phát hiện 8 nhóm tín hiệu để trợ lý chủ động thể hiện sự quan tâm, hỏi thăm tinh tế đúng lúc:
+ *   1. COUGH        : Tiếng ho lẻ (1-2 tiếng rõ nét).
+ *   2. COUGH_BOUT   : Ho kéo dài thành cơn (>=3 tiếng trong 6 giây) -> hỏi thăm kỹ hơn, gợi ý hiệu thuốc.
+ *   3. SNEEZE       : Tiếng hắt xì hơi (xung nổ gắt 110-560ms, bùng nổ tần số cao >2500Hz + ZCR cao).
+ *   4. CRYING       : Tiếng khóc / em bé quấy (dải trung-cao 600-2200Hz kéo dài theo nhịp >=1.5s trong 5s).
+ *   5. SIGH_OR_YAWN : Tiếng ngáp dài / thở dài mệt mỏi (âm hơi êm kéo dài 700-2600ms, crest thấp).
+ *   6. SNORE        : Tiếng ngáy đều nhịp của người ngủ trên xe (2+ nhịp trầm-trung êm 800-2400ms cách nhau 2.5-6.5s).
+ *   7. HICCUP       : Tiếng nấc cụt đều nhịp (3+ xung cực ngắn 45-150ms cách nhau 1.2-4.8s).
+ *   8. LAUGHTER     : Tiếng cười giòn vui vẻ (chuỗi >=4 nhịp ngắn liên tiếp cách nhau 100-420ms ở dải trung).
  * - Lọc triệt để tiếng đóng cửa, ổ gà, ù lốp (lowRatio > 0.58 ở 180Hz) và tạm dừng khi nhạc/TTS/cuộc gọi đang phát.
  */
 class CabinCareSoundDetector(
@@ -22,9 +24,12 @@ class CabinCareSoundDetector(
 ) {
     enum class CareSoundType {
         COUGH,
+        COUGH_BOUT,
         SNEEZE,
         CRYING,
         SIGH_OR_YAWN,
+        SNORE,
+        HICCUP,
         LAUGHTER
     }
 
@@ -35,7 +40,7 @@ class CabinCareSoundDetector(
     )
 
     // Hệ số Goertzel tính sẵn cho 4 băng tần đại diện (0 allocation khi chạy):
-    // 180Hz (ù lốp/đóng cửa), 650Hz (trung trầm/ho/ngáp), 1400Hz (trung cao/khóc/cười), 3400Hz (xì hơi/hắt xì)
+    // 180Hz (ù lốp/đóng cửa/ngáy trầm), 650Hz (trung trầm/ho/ngáp/ngáy), 1400Hz (trung cao/khóc/cười), 3400Hz (hắt xì)
     private val coeffLow = 2.0 * cos(2.0 * PI * 180.0 / sampleRate)
     private val coeffMidLow = 2.0 * cos(2.0 * PI * 650.0 / sampleRate)
     private val coeffMidHigh = 2.0 * cos(2.0 * PI * 1400.0 / sampleRate)
@@ -56,8 +61,9 @@ class CabinCareSoundDetector(
     private var sumMidHighRatio = 0f
     private var sumHighRatio = 0f
 
-    // Theo dõi các chuỗi nhiều nhịp (ho từng cơn, tiếng khóc theo nhịp, tiếng cười ha-ha-ha)
+    // Theo dõi các chuỗi nhiều nhịp
     private var lastCoughPulseMs = 0L
+    private var coughWindowStartMs = 0L
     private var coughPulseCount = 0
 
     private var cryWindowStartMs = 0L
@@ -68,6 +74,12 @@ class CabinCareSoundDetector(
     private var lastLaughPulseMs = 0L
     private var laughPulseCount = 0
 
+    private var lastSnoreEndMs = 0L
+    private var snoreCycleCount = 0
+
+    private var lastHiccupMs = 0L
+    private var hiccupCount = 0
+
     // Nền ồn nội bộ nếu caller không truyền noiseFloor hợp lệ
     private var internalNoiseFloor = 140f
 
@@ -77,6 +89,7 @@ class CabinCareSoundDetector(
     fun reset() {
         clearCurrentSegment()
         lastCoughPulseMs = 0L
+        coughWindowStartMs = 0L
         coughPulseCount = 0
         cryWindowStartMs = 0L
         cryVoicedMs = 0L
@@ -84,6 +97,10 @@ class CabinCareSoundDetector(
         laughWindowStartMs = 0L
         lastLaughPulseMs = 0L
         laughPulseCount = 0
+        lastSnoreEndMs = 0L
+        snoreCycleCount = 0
+        lastHiccupMs = 0L
+        hiccupCount = 0
     }
 
     private fun clearCurrentSegment() {
@@ -134,7 +151,7 @@ class CabinCareSoundDetector(
                 clearCurrentSegment()
                 return result
             }
-            // Dọn cửa sổ khóc/cười quá hạn
+            // Dọn các cửa sổ quá hạn
             if (cryWindowStartMs > 0L && nowMs - cryWindowStartMs > 5_200L) {
                 cryWindowStartMs = 0L
                 cryVoicedMs = 0L
@@ -143,6 +160,18 @@ class CabinCareSoundDetector(
             if (laughWindowStartMs > 0L && nowMs - laughWindowStartMs > 2_800L) {
                 laughWindowStartMs = 0L
                 laughPulseCount = 0
+            }
+            if (coughWindowStartMs > 0L && nowMs - coughWindowStartMs > 6_500L) {
+                coughWindowStartMs = 0L
+                coughPulseCount = 0
+            }
+            if (lastSnoreEndMs > 0L && nowMs - lastSnoreEndMs > 7_000L) {
+                lastSnoreEndMs = 0L
+                snoreCycleCount = 0
+            }
+            if (lastHiccupMs > 0L && nowMs - lastHiccupMs > 5_500L) {
+                lastHiccupMs = 0L
+                hiccupCount = 0
             }
             return null
         }
@@ -187,7 +216,7 @@ class CabinCareSoundDetector(
         val zcr = zeroCrossings.toFloat() / n.toFloat()
 
         // Lọc bỏ ngay khung tiếng trầm thuần (đóng cửa, qua gờ giảm tốc, bass)
-        if (!inEvent && lowRatio > 0.65f && highRatio < 0.08f) {
+        if (!inEvent && lowRatio > 0.68f && highRatio < 0.08f) {
             return null
         }
 
@@ -226,7 +255,7 @@ class CabinCareSoundDetector(
             }
         }
 
-        // Nếu sự kiện kéo dài quá 3.2 giây (thường là nói chuyện liên tục hoặc tiếng ồn liên hoàn) -> cắt để không phân loại nhầm
+        // Nếu sự kiện kéo dài quá 3.2 giây (thường là nói chuyện liên tục) -> cắt để không phân loại nhầm
         if (nowMs - eventStartMs > 3_200L) {
             clearCurrentSegment()
         }
@@ -246,8 +275,8 @@ class CabinCareSoundDetector(
         val crest = eventPeakSample / avgRms.coerceAtLeast(1f)
         val attackRatio = eventPeakRms / eventInitialRms.coerceAtLeast(floor)
 
-        // Loại bỏ va đập cơ khí / đóng cửa / xóc ổ gà (dải trầm chiếm ưu thế tuyệt đối)
-        if (avgLow > 0.58f && avgHigh < 0.12f) return null
+        // Loại bỏ va đập cơ khí / đóng cửa / xóc ổ gà (dải trầm chiếm ưu thế tuyệt đối & ngắn)
+        if (avgLow > 0.58f && avgHigh < 0.12f && durationMs < 650L) return null
 
         // 1) TIẾNG HẮT XÌ (SNEEZE): xung bùng nổ cực gắt, dải cao >2500Hz + ZCR cao
         if (durationMs in 110L..560L &&
@@ -259,7 +288,29 @@ class CabinCareSoundDetector(
             return emitIfNotCooling(CareSoundType.SNEEZE, nowMs, 0.88f, 150_000L)
         }
 
-        // 2) TIẾNG HO (COUGH): xung ngắn gắt 90-440ms, năng lượng tập trung dải trung-trầm + trung, crest cao
+        // 2) TIẾNG NẤC CỤT (HICCUP): 3+ xung siêu gọn 45-155ms, crest cao, cách đều 1.2s..4.8s
+        if (durationMs in 45L..155L &&
+            snr >= 3.2f &&
+            crest >= 3.3f &&
+            (avgMidLow + avgMidHigh) >= 0.55f &&
+            avgLow <= 0.35f &&
+            avgZcr in 0.06f..0.24f
+        ) {
+            val gap = nowMs - lastHiccupMs
+            if (lastHiccupMs == 0L || gap > 5_000L) {
+                hiccupCount = 1
+            } else if (gap in 1_100L..4_800L) {
+                hiccupCount++
+            }
+            lastHiccupMs = nowMs
+            if (hiccupCount >= 3) {
+                hiccupCount = 0
+                lastHiccupMs = 0L
+                return emitIfNotCooling(CareSoundType.HICCUP, nowMs, 0.82f, 360_000L)
+            }
+        }
+
+        // 3) TIẾNG HO (COUGH / COUGH_BOUT): xung ngắn gắt 85-440ms, dải trung-trầm + trung, crest cao
         val looksLikeCough = durationMs in 85L..440L &&
             snr >= 3.6f &&
             crest >= 3.1f &&
@@ -268,20 +319,24 @@ class CabinCareSoundDetector(
             avgLow <= 0.42f
         if (looksLikeCough) {
             val gap = nowMs - lastCoughPulseMs
-            if (gap in 180L..2_400L) {
-                coughPulseCount++
-            } else {
+            if (coughWindowStartMs == 0L || nowMs - coughWindowStartMs > 6_200L || gap > 2_600L) {
+                coughWindowStartMs = nowMs
                 coughPulseCount = 1
+            } else if (gap >= 160L) {
+                coughPulseCount++
             }
             lastCoughPulseMs = nowMs
-            // 2 tiếng ho liên tiếp (rất chắc chắn) hoặc 1 tiếng ho cực rõ (SNR >= 5.5 & crest >= 3.8)
-            if (coughPulseCount >= 2 || (snr >= 5.5f && crest >= 3.8f && attackRatio >= 1.6f)) {
+            if (coughPulseCount >= 3) {
                 coughPulseCount = 0
+                coughWindowStartMs = 0L
+                return emitIfNotCooling(CareSoundType.COUGH_BOUT, nowMs, 0.90f, 300_000L)
+            }
+            if (coughPulseCount == 2 || (snr >= 5.5f && crest >= 3.8f && attackRatio >= 1.6f)) {
                 return emitIfNotCooling(CareSoundType.COUGH, nowMs, 0.86f, 180_000L)
             }
         }
 
-        // 3) CẬP NHẬT NHỊP TIẾNG KHÓC (CRYING): nhiều nhịp âm trung-cao kéo dài trong 5 giây
+        // 4) CẬP NHẬT NHỊP TIẾNG KHÓC (CRYING): nhiều nhịp âm trung-cao kéo dài trong 5 giây
         if (durationMs in 260L..1_800L &&
             avgMidHigh >= 0.46f &&
             avgLow <= 0.26f &&
@@ -304,7 +359,7 @@ class CabinCareSoundDetector(
             }
         }
 
-        // 4) TIẾNG CƯỜI GIÒN (LAUGHTER): chuỗi >=3 nhịp ngắn liên tiếp cách nhau 110-320ms ở dải trung
+        // 5) TIẾNG CƯỜI GIÒN (LAUGHTER): chuỗi >=4 nhịp ngắn liên tiếp cách nhau 100-420ms ở dải trung
         if (durationMs in 90L..320L &&
             (avgMidLow + avgMidHigh) >= 0.58f &&
             avgLow <= 0.34f &&
@@ -326,7 +381,29 @@ class CabinCareSoundDetector(
             }
         }
 
-        // 5) TIẾNG NGÁP DÀI / THỞ DÀI MỆT MỎI (SIGH_OR_YAWN): âm hơi êm kéo dài 700-2600ms, crest thấp
+        // 6) TIẾNG NGÁY ĐỀU NHỊP (SNORE): 2+ nhịp trầm-trung rè êm 800-2400ms cách nhau 2.2-6.5s
+        if (durationMs in 800L..2_400L &&
+            snr in 2.2f..5.0f &&
+            crest <= 2.9f &&
+            (avgLow + avgMidLow) >= 0.72f &&
+            avgHigh <= 0.14f &&
+            avgZcr in 0.03f..0.14f
+        ) {
+            val gap = eventStartMs - lastSnoreEndMs
+            if (lastSnoreEndMs == 0L || gap > 6_800L) {
+                snoreCycleCount = 1
+            } else if (gap in 1_800L..6_500L) {
+                snoreCycleCount++
+            }
+            lastSnoreEndMs = nowMs
+            if (snoreCycleCount >= 2) {
+                snoreCycleCount = 0
+                lastSnoreEndMs = 0L
+                return emitIfNotCooling(CareSoundType.SNORE, nowMs, 0.80f, 1_200_000L)
+            }
+        }
+
+        // 7) TIẾNG NGÁP DÀI / THỞ DÀI MỆT MỎI (SIGH_OR_YAWN): âm hơi êm kéo dài 700-2600ms, crest thấp
         if (durationMs in 700L..2_600L &&
             snr in 2.3f..5.2f &&
             crest <= 3.0f &&
