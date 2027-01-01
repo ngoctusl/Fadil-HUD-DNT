@@ -94,7 +94,7 @@ object AppFeatureGuideLibrary {
             keywords = listOf("guong chieu hau", "obd", "nhiet do nuoc", "ac quy", "bao duong", "dang kiem", "cam bien", "thong so", "canbus", "quet canbus"),
             questionHints = listOf("canh bao", "nhac", "chuc nang", "tinh nang", "co the", "duoc khong", "giai thich", "huong dan", "o dau"),
             answerProvider = { _, _, _ ->
-                "App theo dõi 27 cảm biến OBD2 phân 3 tầng với 4 đồng hồ tròn lớn (nước mát, điện áp chuẩn RVC, dầu máy/CVT, mức xăng kèm km còn lại), 16 ô chạm xem giải thích, 17 cảnh báo tự động bằng giọng nói, 10 mục Cẩm nang ở tab 2 Cảm biến OBD2 và bộ Quét sâu 240 mã Canbus OXPRO kèm 10 giây bắt biến đổi trực tiếp trong Cài đặt!"
+                "App theo dõi 27 cảm biến OBD2 cập nhật số sống từng giây với 4 đồng hồ tròn lớn (nước mát, điện áp chuẩn RVC, dầu máy/CVT, mức xăng kèm km còn lại), 16 ô ưu tiên thông số quan trọng lên trên, tự đọc báo cáo thông số lúc khởi động, tích hợp Canbus OXPRO GM-RZ-09 đọc điện áp thật CAN 203, đèn pha thật MAIN 4 (nhắc bật đèn buổi tối & nhắc quên tắt đèn khi tắt máy chính xác), cửa xe, kèm trình Quét từng bước và Đọc bảng mã gốc com.syu.canbus ngay ở Tab 1 Kết nối!"
             }
         )
     )
@@ -186,7 +186,7 @@ object AppFeatureGuideLibrary {
             "Phát nhạc nền ẩn Zing MP3/Audio-Only kiểu Kiki; " +
             "Nút mic vô-lăng ($pttState, bấm lại nghe lại từ đầu không tắt); " +
             "HUD nổi & 6 hiệu ứng LED 4 cạnh ($ledState, chỉnh độ sáng riêng tới 300%, xem trước trực tiếp trong Cài đặt); " +
-            "OBD2 27 cảm biến (4 đồng hồ tròn lớn + 16 ô chạm giải thích + 17 cảnh báo tự động + 10 cẩm nang chẩn đoán + sạc thông minh RVC & bù áp nấc phụ kiện + quét sâu 240 mã Canbus OXPRO), nhắc bảo dưỡng/đăng kiểm, chế độ yên tĩnh 60 phút, tự cập nhật app. " +
+            "OBD2 27 cảm biến cập nhật từng giây (4 đồng hồ tròn lớn + 16 ô ưu tiên thông số quan trọng + tự đọc thông số khởi động + 17 cảnh báo tự động + 10 cẩm nang chẩn đoán + Canbus OXPRO GM-RZ-09 đọc điện áp thật CAN 203, đèn pha thật MAIN 4 & cửa xe + quét từng bước & đọc bảng mã gốc ở Tab 1), nhắc bảo dưỡng/đăng kiểm, chế độ yên tĩnh 60 phút, tự cập nhật app. " +
             "Ngoài điều khiển xe, bạn vẫn thoải mái trò chuyện, kể chuyện ngắn/cười, làm thơ, đố vui và giải đáp mọi kiến thức."
     }
 }

@@ -418,6 +418,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnScanOxproCanbus.setOnClickListener {
             launchDeepOxproCanbusScan()
         }
+        binding.btnDumpSyuCanbusTable.setOnClickListener {
+            launchOfficialSyuCanbusTableDump()
+        }
         updateOxproPermissionCard()
         binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
         binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
@@ -3113,6 +3116,40 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
             )
+        }
+    }
+
+    private fun launchOfficialSyuCanbusTableDump() {
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("📖 Đọc bảng mã gốc com.syu.canbus")
+            .setMessage("⏳ Đang đọc trực tiếp danh sách hằng số U_* từ gói hệ thống com.syu.canbus trên đầu OXPRO...")
+            .setCancelable(false)
+            .create()
+        dlg.show()
+
+        keyTestExecutor.execute {
+            val report = runCatching {
+                com.fadil.obdhud.obd.FytSyuCanbusBridge.dumpOfficialSyuCanbusCodeTable(applicationContext)
+            }.getOrElse { e ->
+                "Lỗi đọc bảng mã com.syu.canbus: ${e.message}"
+            }
+            runOnUiThread {
+                runCatching { dlg.dismiss() }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("syu_canbus_table", report))
+                Toast.makeText(this, "Đã tự sao chép bảng tên mã gốc com.syu.canbus!", Toast.LENGTH_SHORT).show()
+
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("📖 Bảng tên mã gốc com.syu.canbus")
+                    .setMessage(report)
+                    .setPositiveButton("Sao chép lại") { _, _ ->
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("syu_canbus_table", report))
+                        Toast.makeText(this, "Đã sao chép bảng mã gốc!", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Đóng", null)
+                    .show()
+            }
         }
     }
 }

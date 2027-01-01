@@ -1099,14 +1099,15 @@ class FloatingOverlayController(
         lastData.fuelLevelPct?.let { fPct ->
             addSep()
             val fCol = when {
-                fPct <= 12.0 -> 0xFFFB7185.toInt()
-                fPct <= 20.0 -> 0xFFFBBF24.toInt()
+                fPct <= 12 -> 0xFFFB7185.toInt()
+                fPct <= 20 -> 0xFFFBBF24.toInt()
                 else -> 0xFF38BDF8.toInt()
             }
+            val estKm = ((fPct / 100.0) * 32.0 / 6.8 * 100.0).toInt().coerceAtLeast(0)
             sb.appendStyled(if (isHorizontal) "⛽" else "Xăng  ", colMuted, relSize = 0.78f)
-            sb.appendStyled(String.format(Locale.US, "%.0f%%", fPct), fCol, bold = true)
-            lastData.estRangeKm?.let { km ->
-                sb.appendStyled(" ~${km}km", colMuted, relSize = 0.74f)
+            sb.appendStyled("${fPct}%", fCol, bold = true)
+            if (estKm > 0) {
+                sb.appendStyled(" ~${estKm}km", colMuted, relSize = 0.74f)
             }
         }
         // Hiện Quạt két nước khi quạt đang chạy hoặc máy nóng >= 95°C

@@ -547,7 +547,8 @@ object ObdSensorCatalog {
             body = "• Tín hiệu đã tích hợp sẵn từ OXPRO X360: Điện áp ắc quy thật (CAN[203]) dùng chuẩn ở nấc ACC, Trạng thái bật/tắt đèn pha ILL (MAIN[4]) giúp nhắc đèn buổi tối chính xác tuyệt đối, Cửa xe, Góc vô lăng & Loa MCU.\n" +
                 "• Cách quét từng bước: Vào Cài đặt → Tab 1 Kết nối → mục Canbus/MCU OXPRO → bấm Quét từng bước Canbus / MCU OXPRO.\n" +
                 "• Không đếm giây, không loạn mã: App tự học nền 2 giây để lọc sạch nhiễu tự nhảy (CAN[203], MAIN[41], gói nhịp tim 0x7D) và tách riêng từng khung lệnh 0x2E của hộp GM-RZ-09.\n" +
-                "• App hướng dẫn chi tiết từng thao tác (cắm/tháo dây an toàn, kéo/hạ phanh tay, mở/đóng cửa, vào số R, vô lăng...): bắt được tín hiệu là tự thông báo và chuyển bước; thử không có thì tự bấm Chuyển bước!"
+                "• App hướng dẫn chi tiết từng thao tác (dây an toàn, phanh tay, số R, vô lăng...): bắt được tín hiệu là tự thông báo và chuyển bước; thử không có thì tự bấm Chuyển bước!\n" +
+                "• Ngoài ra có nút Đọc bảng tên mã gốc từ com.syu.canbus ngay dưới đó để trích xuất thẳng tên tiếng Anh chuẩn của hộp GM-RZ-09 trên ROM đầu OXPRO mà không cần đoán."
         )
     )
 
@@ -605,6 +606,12 @@ object ObdSensorCatalog {
         telemetry.warmupsSinceClear?.let { parts.add("Làm nóng(0130):${it} lần") }
         telemetry.evapPurgePct?.let { parts.add(String.format(Locale.US, "EVAP(012E):%.0f%%", it)) }
         telemetry.knockVolts?.let { parts.add(String.format(Locale.US, "Knock(2211A6):%.2fV", it)) }
+        FytSyuCanbusBridge.getFreshBatteryVolt()?.let { parts.add(String.format(Locale.US, "Áp_OXPRO(CAN203):%.1fV", it)) }
+        FytSyuCanbusBridge.getFreshHeadlightsOn()?.let { parts.add("Đèn_xe(MAIN4):${if (it) "ĐANG BẬT" else "Đang tắt"}") }
+        if (FytSyuCanbusBridge.hasDoorUpdate) {
+            val dStr = if (FytSyuCanbusBridge.anyDoorOpen == true) "MỞ(${FytSyuCanbusBridge.buildOpenDoorsSummary()})" else "Đóng kín"
+            parts.add("Cửa_xe(CAN):$dStr")
+        }
         return parts.joinToString(" | ")
     }
 
@@ -620,6 +627,31 @@ object ObdSensorCatalog {
         fun has(vararg keys: String): Boolean = keys.any { norm.contains(it) }
         val wantsExplain = has("la gi", "y nghia", "giai thich", "tac dung", "de lam gi", "the nao", "bao nhieu", "kiem tra", "doc", "binh thuong", "co sao", "on khong", "hien tai", "dang")
         if (!wantsExplain) return null
+
+        // 0A. Hỏi trạng thái đèn xe thật từ OXPRO Canbus MAIN[4]
+        if (has("den pha", "den xe", "den cos", "den cot", "quen tat den", "bat den chua", "den dang bat", "den tat chua")) {
+            return when (FytSyuCanbusBridge.getFreshHeadlightsOn()) {
+                true -> "Đèn xe hiện đang bật $driver nhé! Khi trời tối hoặc mưa app đã biết đèn bật nên sẽ không nhắc lại nữa, còn lúc tắt máy quên tắt đèn em sẽ nhắc ngay ạ."
+                false -> "Đèn xe hiện đang tắt $driver ạ."
+                null -> "Hiện tại đầu OXPRO chưa gửi tín hiệu đèn MAIN 4 nên $driver nhìn giúp em biểu tượng đèn trên bảng đồng hồ taplo nhé."
+            }
+        }
+
+        // 0B. Hỏi trạng thái cửa xe từ OXPRO Canbus
+        if (has("cua xe", "dong cua", "cua dong", "cua mo", "cua chua dong")) {
+            return when {
+                !FytSyuCanbusBridge.isConnected -> "Hiện chưa kết nối được Canbus OXPRO để kiểm tra cửa, $driver nhìn giúp em đèn báo cửa trên đồng hồ taplo nhé."
+                !FytSyuCanbusBridge.hasDoorUpdate || FytSyuCanbusBridge.anyDoorOpen != true -> "Tất cả các cửa xe đang đóng kín rồi $driver nhé!"
+                else -> "Cảnh báo! ${FytSyuCanbusBridge.buildOpenDoorsSummary()} đang mở kìa $driver, mình kiểm tra đóng chặt lại nhé!"
+            }
+        }
+
+        // 0C. Hỏi về hộp Canbus trên xe
+        if (has("hop canbus", "canbus xe", "gm rz", "canbox")) {
+            val vOx = FytSyuCanbusBridge.getFreshBatteryVolt()?.let { String.format(Locale.US, "%.1f", it).replace(".", " phẩy ") + " vôn" } ?: "chưa đọc được"
+            val ill = when (FytSyuCanbusBridge.getFreshHeadlightsOn()) { true -> "đang bật"; false -> "đang tắt"; null -> "chưa rõ" }
+            return "Xe mình đang kết nối hộp Canbus OXPRO (dòng GM R Z 09): hiện đọc trực tiếp điện áp $vOx, đèn xe $ill và trạng thái đóng mở cửa. Nếu muốn xem toàn bộ bảng tên mã gốc hoặc quét từng bước, $driver vào Cài đặt, Tab 1 Kết nối nhé!"
+        }
 
         // 0. Giải thích sạc thông minh RVC 12.4V–12.9V trên VinFast Fadil
         if (has("rvc", "sac thong minh", "12 phay 4", "12 4", "ve 12 von", "xuong 12 von", "dien ap ha", "tut ve 12")) {

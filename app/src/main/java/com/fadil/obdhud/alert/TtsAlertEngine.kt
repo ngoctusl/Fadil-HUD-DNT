@@ -426,7 +426,6 @@ class TtsAlertEngine(
             val v = data?.voltageV ?: com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
             val ect = data?.coolantTempC
             val fuelPct = data?.fuelLevelPct
-            val rangeKm = data?.estRangeKm
             if (v != null && v > 5.0) {
                 val vStr = String.format(Locale.US, "%.1f", v).replace(".", " phẩy ")
                 append(" Điện áp $vStr vôn.")
@@ -435,11 +434,11 @@ class TtsAlertEngine(
                 append(" Nước làm mát $ect độ.")
             }
             if (fuelPct != null) {
-                val fInt = fuelPct.toInt()
-                if (rangeKm != null && rangeKm > 0) {
-                    append(" Xăng còn $fInt phần trăm, đi được khoảng $rangeKm cây.")
+                val rangeKm = ((fuelPct / 100.0) * 32.0 / 6.8 * 100.0).toInt().coerceAtLeast(0)
+                if (rangeKm > 0) {
+                    append(" Xăng còn $fuelPct phần trăm, đi được khoảng $rangeKm cây.")
                 } else {
-                    append(" Xăng còn $fInt phần trăm.")
+                    append(" Xăng còn $fuelPct phần trăm.")
                 }
             }
         }
@@ -668,6 +667,8 @@ class TtsAlertEngine(
             if (engineStoppedSinceMs == 0L) engineStoppedSinceMs = now
             if (now - engineStoppedSinceMs > 120_000L) {
                 greetingSpokenThisTrip = false
+                startupVitalsAnnouncedThisTrip = false
+                engineRunningStartMs = 0L
                 rolloffReminderSpokenThisTrip = false
                 handbrakeDragStartMs = 0L
                 handbrakeWarnedThisTrip = false
@@ -687,15 +688,30 @@ class TtsAlertEngine(
                 coldFogRemindedThisTrip = false
                 lastFreshAirWarnMs = 0L
             }
-            val vStop = data.voltageV
-            if (!isEngineRunning && !data.isOxproStandalone && engineWasRunningThisTrip && !lightsLeftOnWarned && vStop != null && vStop in 5.0..12.1) {
-                lightsLeftOnWarned = true
-                val vStr = String.format(Locale.US, "%.1f", vStop).replace(".", " phẩy ")
-                OfflineVietnameseBrain.recordCarHealthSymptom(
-                    title = "Tụt điện ắc quy khi tắt máy ($vStr vôn)",
-                    technicalDetail = "Điện áp ắc quy sau khi tắt máy tụt xuống $vStr vôn (mức khỏe chuẩn từ 12 phẩy 4 đến 12 phẩy 7 vôn). Có thể còn quên tắt đèn pha, đèn trần, cam hành trình rút điện hoặc bình DIN45 đã yếu rồi ạ."
-                )
-                speak("${activeOwnerName()} ơi, tắt máy rồi mà điện em tụt xuống $vStr vôn nè, xem giúp em có quên tắt đèn xe hay thiết bị nào không nhé!")
+            val vStop = data.voltageV ?: com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
+            val canLightsOn = com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshHeadlightsOn()
+            if (!isEngineRunning && engineWasRunningThisTrip && !lightsLeftOnWarned) {
+                if (canLightsOn == true && engineStoppedSinceMs > 0L && (now - engineStoppedSinceMs >= 4_000L)) {
+                    lightsLeftOnWarned = true
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Quên tắt đèn xe khi đã tắt máy (MAIN[4]=1)",
+                        technicalDetail = "Cảm biến đèn pha/ILL từ đầu OXPRO báo đèn xe vẫn đang bật sau khi tắt động cơ. Nhớ xoay công tắc tắt đèn trước khi rời xe để tránh cạn bình ắc quy."
+                    )
+                    speak("${activeOwnerName()} ơi mình tắt máy rồi nhưng đèn xe vẫn đang bật kìa, nhớ tắt đèn kẻo hết bình ắc quy nhé!")
+                } else if (!data.isOxproStandalone && vStop != null && vStop in 5.0..11.8) {
+                    lightsLeftOnWarned = true
+                    val vStr = String.format(Locale.US, "%.1f", vStop).replace(".", " phẩy ")
+                    val lightNote = if (canLightsOn == false) {
+                        "đèn pha đã tắt nhưng điện áp tụt xuống $vStr vôn, xem giúp em có thiết bị nào rút điện hoặc bình DIN45 đã yếu không nhé!"
+                    } else {
+                        "điện em tụt xuống $vStr vôn nè, xem giúp em có quên tắt đèn xe hay thiết bị nào không nhé!"
+                    }
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Tụt điện ắc quy khi tắt máy ($vStr vôn)",
+                        technicalDetail = "Điện áp ắc quy sau khi tắt máy tụt xuống $vStr vôn (mức khỏe chuẩn từ 12 phẩy 2 đến 12 phẩy 7 vôn khi bật khóa phụ kiện)."
+                    )
+                    speak("${activeOwnerName()} ơi, tắt máy rồi mà $lightNote")
+                }
             }
         } else {
             engineStoppedSinceMs = 0L
@@ -731,18 +747,17 @@ class TtsAlertEngine(
                 parts.add("dầu máy ${oil.toInt()} độ")
             }
             data.fuelLevelPct?.let { fPct ->
-                val fInt = fPct.toInt()
-                val km = data.estRangeKm
-                if (km != null && km > 0) {
-                    parts.add("xăng còn $fInt phần trăm đi được khoảng $km cây số")
+                val km = ((fPct / 100.0) * 32.0 / 6.8 * 100.0).toInt().coerceAtLeast(0)
+                if (km > 0) {
+                    parts.add("xăng còn $fPct phần trăm đi được khoảng $km cây số")
                 } else {
-                    parts.add("xăng còn $fInt phần trăm")
+                    parts.add("xăng còn $fPct phần trăm")
                 }
             }
             val issues = mutableListOf<String>()
             if (ect0 >= 98) issues.add("nước làm mát đang hơi cao")
             if (v0 < 12.2 || v0 > 15.0) issues.add("điện áp cần chú ý")
-            if ((data.fuelLevelPct ?: 100.0) <= 18.0) issues.add("xăng sắp cạn nhớ ghé cây xăng")
+            if ((data.fuelLevelPct ?: 100) <= 18) issues.add("xăng sắp cạn nhớ ghé cây xăng")
             val tail = if (issues.isEmpty()) {
                 "Mọi thông số đều ổn định, ${activeOwnerName()} yên tâm lên đường nhé!"
             } else {
@@ -2586,6 +2601,8 @@ class TtsAlertEngine(
         lowVoltConsecutiveHits = 0
         highRpmHits = 0
         greetingSpokenThisTrip = false
+        startupVitalsAnnouncedThisTrip = false
+        engineRunningStartMs = 0L
         rolloffReminderSpokenThisTrip = false
         handbrakeDragStartMs = 0L
         handbrakeWarnedThisTrip = false

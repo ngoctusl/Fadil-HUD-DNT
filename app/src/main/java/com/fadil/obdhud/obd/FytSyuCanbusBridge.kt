@@ -1132,4 +1132,199 @@ object FytSyuCanbusBridge {
             appendLine(rawSummary)
         }
     }
+
+    /**
+     * Đọc trực tiếp bảng tên hằng số (U_* = mã số) từ gói hệ thống com.syu.canbus ngay trên đầu OXPRO X360
+     * (không cần root, không đoán mò): tìm đúng class Callback_0061_* theo CanBox ID hiện tại (CAN[1000])
+     * cùng FinalCanbus / FinalMain để xuất tên tiếng Anh chính chủ của từng mã.
+     */
+    @Suppress("DEPRECATION")
+    fun dumpOfficialSyuCanbusCodeTable(context: Context): String {
+        val appCtx = context.applicationContext
+        if (!isConnected) {
+            connect(appCtx)
+            var waited = 0
+            while (!isConnected && waited < 1500) {
+                runCatching { Thread.sleep(150) }
+                waited += 150
+            }
+        }
+        val boxId = liveCanBoxId
+        val canbusId = if (boxId != null) (boxId and 0xFFFF) else 61
+        val carId = if (boxId != null) ((boxId ushr 16) and 0xFFFF) else 77
+        val idPad4 = String.format(Locale.US, "%04d", canbusId)
+        val idPad3 = String.format(Locale.US, "%03d", canbusId)
+
+        val apkPath = runCatching {
+            appCtx.packageManager.getApplicationInfo("com.syu.canbus", 0).sourceDir
+        }.getOrNull() ?: return "❌ Không tìm thấy gói com.syu.canbus trên thiết bị này."
+
+        // Bước 1: Quét danh sách tên class khớp Callback_0061 / FinalCanbus / FinalMain trong APK (ZIP DEX + DexFile dự phòng)
+        val matchedClasses = linkedSetOf<String>()
+        val targetPatterns = listOf(
+            "Callback_${idPad4}_",
+            "Callback_${idPad3}_",
+            "Callback_${canbusId}_",
+            "FinalCanbus",
+            "FinalMain"
+        )
+
+        // Cách 1: Quét trực tiếp chuỗi descriptor L...; trong các file classes*.dex bên trong APK
+        runCatching {
+            java.util.zip.ZipFile(apkPath).use { zf ->
+                val entries = zf.entries()
+                val regex = Regex("L([a-zA-Z0-9_/$]+(?:Callback_0*${canbusId}_[a-zA-Z0-9_$]*|FinalCanbus|FinalMain));")
+                while (entries.hasMoreElements()) {
+                    val e = entries.nextElement()
+                    if (!e.name.endsWith(".dex")) continue
+                    val bytes = zf.getInputStream(e).use { it.readBytes() }
+                    val latin = String(bytes, Charsets.ISO_8859_1)
+                    regex.findAll(latin).forEach { m ->
+                        val cls = m.groupValues[1].replace('/', '.')
+                        if (!cls.contains('$')) matchedClasses.add(cls)
+                    }
+                }
+            }
+        }
+
+        // Cách 2 (dự phòng cho ROM odex): dùng DexFile.entries()
+        if (matchedClasses.isEmpty()) {
+            runCatching {
+                val df = dalvik.system.DexFile(apkPath)
+                try {
+                    val en = df.entries()
+                    while (en.hasMoreElements()) {
+                        val name = en.nextElement()
+                        if (!name.contains('$') && targetPatterns.any { name.contains(it) }) {
+                            matchedClasses.add(name)
+                        }
+                    }
+                } finally {
+                    runCatching { df.close() }
+                }
+            }
+        }
+
+        // Bước 2: Nạp ClassLoader từ chính com.syu.canbus (ưu tiên createPackageContext, dự phòng PathClassLoader)
+        val loaders = mutableListOf<ClassLoader>()
+        runCatching {
+            val pkgCtx = appCtx.createPackageContext(
+                "com.syu.canbus",
+                Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY
+            )
+            loaders.add(pkgCtx.classLoader)
+        }
+        runCatching {
+            loaders.add(dalvik.system.PathClassLoader(apkPath, appCtx.classLoader))
+        }
+
+        fun loadClassAny(name: String): Class<*>? {
+            for (cl in loaders) {
+                val c = runCatching { cl.loadClass(name) }.getOrNull()
+                if (c != null) return c
+            }
+            return null
+        }
+
+        fun extractIntConstants(cls: Class<*>): List<Pair<Int, String>> {
+            val out = mutableListOf<Pair<Int, String>>()
+            val seen = mutableSetOf<String>()
+            var cur: Class<*>? = cls
+            var depth = 0
+            while (cur != null && cur != Any::class.java && depth < 3) {
+                runCatching {
+                    for (f in cur!!.declaredFields) {
+                        if (!java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
+                        if (f.type != Int::class.javaPrimitiveType) continue
+                        val fname = f.name
+                        if (!seen.add(fname)) continue
+                        runCatching {
+                            f.isAccessible = true
+                            val v = f.getInt(null)
+                            out.add(v to fname)
+                        }
+                    }
+                }
+                cur = cur.superclass
+                depth++
+            }
+            return out.sortedWith(compareBy<Pair<Int, String>> { it.first }.thenBy { it.second })
+        }
+
+        val callbackClasses = matchedClasses.filter { it.contains("Callback_") }.sorted()
+        val finalCanbusClass = matchedClasses.firstOrNull { it.endsWith(".FinalCanbus") }
+        val finalMainClass = matchedClasses.firstOrNull { it.endsWith(".FinalMain") }
+
+        return buildString {
+            appendLine("=== BẢNG TÊN MÃ GỐC TỪ com.syu.canbus (CHÍNH CHỦ ROM OXPRO) ===")
+            appendLine("CanBox ID (CAN[1000]): ${boxId?.let { "$it (0x${Integer.toHexString(it)})" } ?: "mặc định 61"} → canbusId=$canbusId • carId=$carId")
+            appendLine("APK: $apkPath")
+            appendLine("Tìm thấy: ${callbackClasses.size} class Callback_$idPad4 • FinalCanbus=${finalCanbusClass != null} • FinalMain=${finalMainClass != null}")
+            appendLine()
+
+            if (callbackClasses.isEmpty()) {
+                appendLine("⚠️ Không thấy class Callback_$idPad4 trong APK (có thể ROM đã nén odex/vdex ngoài APK).")
+            } else {
+                for (clsName in callbackClasses.take(3)) {
+                    appendLine("📌 CLASS: ${clsName.substringAfterLast('.')}")
+                    val cls = loadClassAny(clsName)
+                    if (cls == null) {
+                        appendLine("• Không nạp được ClassLoader cho $clsName")
+                        continue
+                    }
+                    val consts = extractIntConstants(cls).filter { (_, n) ->
+                        n.startsWith("U_") || n.contains("TEMP") || n.contains("DOOR") ||
+                        n.contains("BELT") || n.contains("BRAKE") || n.contains("VOLT") ||
+                        n.contains("BATT") || n.contains("SPEED") || n.contains("FUEL") ||
+                        n.contains("OIL") || n.contains("LIGHT") || n.contains("LAMP") ||
+                        n.contains("STEER") || n.contains("GEAR") || n.contains("RADAR") ||
+                        n.contains("AIR") || n.contains("AC_") || n.contains("CAR_")
+                    }
+                    if (consts.isEmpty()) {
+                        val allConsts = extractIntConstants(cls).take(60)
+                        appendLine("• Tổng hằng số int: ${allConsts.size}")
+                        allConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
+                    } else {
+                        appendLine("• Tổng mã U_* / thông số xe: ${consts.size}")
+                        consts.forEach { (v, n) -> appendLine("  [$v] = $n") }
+                    }
+                    appendLine()
+                }
+            }
+
+            if (finalCanbusClass != null) {
+                val cls = loadClassAny(finalCanbusClass)
+                if (cls != null) {
+                    val uConsts = extractIntConstants(cls).filter { (v, n) ->
+                        n.startsWith("U_") && (v in 0..30 || v in 190..220 || v in 995..1040)
+                    }
+                    if (uConsts.isNotEmpty()) {
+                        appendLine("📌 MÃ CHUNG FinalCanbus (${uConsts.size} mã chính):")
+                        uConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
+                        appendLine()
+                    }
+                }
+            }
+
+            if (finalMainClass != null) {
+                val cls = loadClassAny(finalMainClass)
+                if (cls != null) {
+                    val mConsts = extractIntConstants(cls).filter { (v, n) ->
+                        n.startsWith("U_") && v in 0..160 && (
+                            n.contains("LAMP") || n.contains("ILL") || n.contains("BACK") ||
+                            n.contains("REV") || n.contains("BRAKE") || n.contains("HAND") ||
+                            n.contains("ACC") || n.contains("SLEEP") || n.contains("DOOR") ||
+                            n.contains("TEMP") || n.contains("BRIGHT") || n.contains("APP") ||
+                            n.contains("MCU") || n.contains("CAR") || n.contains("RADAR") ||
+                            n.contains("BELT") || n.contains("VOLT")
+                        )
+                    }
+                    if (mConsts.isNotEmpty()) {
+                        appendLine("📌 MÃ QUAN TRỌNG FinalMain (${mConsts.size} mã):")
+                        mConsts.forEach { (v, n) -> appendLine("  [$v] = $n") }
+                    }
+                }
+            }
+        }
+    }
 }
