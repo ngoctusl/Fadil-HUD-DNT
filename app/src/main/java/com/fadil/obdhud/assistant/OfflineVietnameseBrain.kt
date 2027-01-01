@@ -2897,6 +2897,10 @@ object OfflineVietnameseBrain {
                 else "Hạn bảo hiểm đã lưu là $due ạ."
             }
         }
+        val liveTrip = com.fadil.obdhud.service.ObdForegroundService.activeInstance?.tripStats?.value
+        com.fadil.obdhud.obd.ObdSensorCatalog.tryAnswerSensorQuestion(norm, telemetry, driver, liveTrip)?.let {
+            return it
+        }
         return null
     }
 

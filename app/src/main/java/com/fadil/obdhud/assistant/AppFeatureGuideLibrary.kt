@@ -91,10 +91,10 @@ object AppFeatureGuideLibrary {
             }
         ),
         FeatureEntry(
-            keywords = listOf("guong chieu hau", "obd", "nhiet do nuoc", "ac quy", "bao duong", "dang kiem"),
-            questionHints = listOf("canh bao", "nhac", "chuc nang", "tinh nang", "co the", "duoc khong"),
+            keywords = listOf("guong chieu hau", "obd", "nhiet do nuoc", "ac quy", "bao duong", "dang kiem", "cam bien", "thong so"),
+            questionHints = listOf("canh bao", "nhac", "chuc nang", "tinh nang", "co the", "duoc khong", "giai thich", "huong dan", "o dau"),
             answerProvider = { _, _, _ ->
-                "App đọc OBD2 trực tiếp hiển thị nổi trên bản đồ và cảnh báo giọng nói khi quá nhiệt, tụt áp ắc quy, vượt tốc độ, vòng tua cao, nhắc bật đèn, đếm ngược đăng kiểm, bảo hiểm và lịch thay dầu máy/dầu CVT."
+                "App theo dõi 27 cảm biến OBD2 phân 3 tầng (nhiệt nước, điện áp, dầu CVT, dầu máy, gas A/C, bầu xúc tác, quạt két nước, bỏ máy 4 xi-lanh, MAF, MAP, hòa khí STFT/LTFT, cảm biến Oxy, EVAP, Knock, tầm chạy xăng). Ông chủ có thể hỏi trực tiếp em bất kỳ thông số nào, chạm vào từng ô trên màn hình chính hoặc mở tab 2 Cảm biến OBD2 trong Cài đặt để xem cẩm nang giải thích chi tiết!"
             }
         )
     )

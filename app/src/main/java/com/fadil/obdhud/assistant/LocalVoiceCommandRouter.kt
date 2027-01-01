@@ -3713,6 +3713,12 @@ object LocalVoiceCommandRouter {
         data.voltageV?.let { if (it > 5.0) parts.add(String.format(Locale.US, "Ắc quy %.1fV", it)) }
         data.speedKmh?.let { parts.add("Tốc độ ${it}km/h") }
         data.rpm?.let { parts.add("RPM $it") }
+        data.oilTempC?.let { parts.add("Dầu máy ${it.toInt()}°C") }
+        data.acPressureKpa?.let { parts.add("Gas A/C ${it.toInt()}kPa") }
+        data.catalystTempC?.let { parts.add("Xúc tác ${it.toInt()}°C") }
+        data.coolingFanPct?.let { parts.add("Quạt két ${it.toInt()}%") }
+        data.misfireCylTotal?.let { parts.add("Bỏ máy $it") }
+        data.fuelLevelPct?.let { parts.add("Xăng $it%") }
         data.altitudeM?.let { parts.add("Độ cao ${it}m") }
         if (data.headingVi.isNotBlank()) parts.add("Hướng ${data.headingVi}")
         data.headUnitTempC?.let { parts.add("CPU OXPRO ${it}°C") }

@@ -324,6 +324,10 @@ object GroqApiEngine {
             (telemetry.coolantTempC ?: 0) >= 103 ||
             (telemetry.voltageV?.let { it in 4.0..11.8 || it >= 15.0 } == true) ||
             (telemetry.fuelLevelPct?.let { it in 1..15 } == true) ||
+            ((telemetry.oilTempC ?: 0.0) >= 120.0) ||
+            ((telemetry.catalystTempC ?: 0.0) >= 850.0) ||
+            ((telemetry.misfireCylTotal ?: 0) >= 1) ||
+            ((telemetry.knockVolts ?: 0.0) >= 3.5) ||
             telemetry.activeAlertText.isNotBlank()
         )
         if (telemetry != null) {

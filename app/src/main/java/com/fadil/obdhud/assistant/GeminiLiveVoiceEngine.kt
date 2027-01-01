@@ -1016,6 +1016,8 @@ class GeminiLiveVoiceEngine(
             if (telemetry.needsCooldownAssist) parts.add("Cần để máy nổ giải nhiệt trước khi tắt")
             if (telemetry.seatbeltUnbuckled == true) parts.add("Chưa thắt dây an toàn")
             if (telemetry.doorAjar == true) parts.add("Có cửa xe chưa đóng kín")
+            val fullObd = com.fadil.obdhud.obd.ObdSensorCatalog.buildFullAiTelemetrySummary(telemetry, tripStats)
+            if (fullObd.isNotBlank()) parts.add("Toàn bộ cảm biến OBD2: $fullObd")
             telemetry.headUnitTempC?.let { parts.add("Nhiệt đầu OXPRO: $it°C") }
             telemetry.freeRamPct?.let { parts.add("RAM trống OXPRO: $it%") }
         }

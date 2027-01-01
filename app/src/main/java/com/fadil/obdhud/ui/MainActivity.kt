@@ -303,6 +303,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnFeatureLab.setOnClickListener { startActivity(Intent(this, FeatureLabActivity::class.java)) }
         binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        setupExpertTileHelpClicks()
     }
 
     private fun requestRuntimePermissionsIfNeeded() {
@@ -469,8 +470,9 @@ class MainActivity : AppCompatActivity() {
             AlertLevel.WARNING -> 0xFFB45309.toInt()
             AlertLevel.NORMAL -> 0xFF162033.toInt()
         }
-        val tripAvgL100 = if (data.tripDistanceKm >= 0.3 && data.tripFuelLiters > 0.01) {
-            ((data.tripFuelLiters / data.tripDistanceKm) * 100.0).coerceIn(2.0, 25.0)
+        val liveDistKm = ObdForegroundService.activeInstance?.tripStats?.value?.distanceKm ?: 0.0
+        val tripAvgL100 = if (liveDistKm >= 0.3 && data.tripFuelLiters > 0.01) {
+            ((data.tripFuelLiters / liveDistKm) * 100.0).coerceIn(2.0, 25.0)
         } else null
         if (prefs.fuelEcoEnabled) {
             val instTxt = data.instantFuelLPer100Km?.let {
@@ -1423,4 +1425,75 @@ class MainActivity : AppCompatActivity() {
         private var handledSilentServiceStartThisProcess = false
         private var lastHandledAccWakeMs = 0L
     }
+
+    private fun setupExpertTileHelpClicks() {
+        fun bindTile(view: View, title: String, pids: List<String>, extraNote: String? = null) {
+            val target = (view.parent as? View) ?: view
+            target.isClickable = true
+            target.isFocusable = true
+            target.setOnClickListener {
+                val live = ObdForegroundService.activeInstance?.telemetry?.value
+                val (dlgTitle, dlgMsg) = com.fadil.obdhud.obd.ObdSensorCatalog.formatTileGuideDialog(
+                    title = title,
+                    pids = pids,
+                    telemetry = live,
+                    extraNote = extraNote
+                )
+                AlertDialog.Builder(this)
+                    .setTitle("📖 $dlgTitle")
+                    .setMessage(dlgMsg)
+                    .setPositiveButton("Đã hiểu", null)
+                    .setNeutralButton("Cẩm nang OBD2") { _, _ ->
+                        startActivity(Intent(this, SettingsActivity::class.java))
+                    }
+                    .show()
+            }
+        }
+
+        bindTile(binding.gaugeEct, "Nhiệt độ nước làm mát (ECT)", listOf("0105"))
+        bindTile(binding.gaugeVolt, "Điện áp hệ thống / Ắc quy", listOf("0142"))
+        bindTile(binding.tvRpmVal, "Vòng tua động cơ (RPM)", listOf("010C"))
+        bindTile(binding.tvSpeedVal, "Tốc độ xe OBD2", listOf("010D"))
+        bindTile(binding.tvLoadThrottleVal, "Tải động cơ & Bướm ga", listOf("0104", "0111"))
+        bindTile(binding.tvIatMapVal, "Khí nạp (IAT) & Áp suất cổ hút (MAP)", listOf("010F", "010B"))
+        bindTile(binding.tvFuelTrimVal, "Hòa khí xăng-gió (STFT & LTFT)", listOf("0106", "0107"))
+        bindTile(
+            binding.tvFuelInstantVal,
+            "Tiêu hao xăng tức thời & Trung bình chuyến",
+            emptyList(),
+            extraNote = "• Công thức: App tính theo Speed-Density (động cơ 1.4L Fadil, dựa trên MAP, IAT, RPM và hệ số hiệu suất nạp VE).
+" +
+                "• Khi đứng nổ máy hiện L/giờ (chuẩn 0.6–1.3 L/h tùy bật hay tắt A/C); khi chạy hiện L/100km tức thời kèm trung bình chuyến (TB).
+" +
+                "• Mẹo chuẩn hóa: Ghi ít nhất 2 lần đổ xăng trong Sổ xăng & VE để app tự hiệu chỉnh hệ số VE khớp sát thực tế xe bạn."
+        )
+        bindTile(
+            binding.tvFuelRangeVal,
+            "Mức xăng còn lại & Tầm chạy ước tính",
+            listOf("012F"),
+            extraNote = "• Cách tính số km còn đi được: Lấy % mức xăng OBD2 × 32 lít (dung tích bình chuẩn Fadil) chia cho mức L/100km trung bình chuyến (hoặc mặc định 6.8 L/100km khi mới khởi hành)."
+        )
+        bindTile(
+            binding.tvFuelEcoVal,
+            "Chi phí xăng chuyến & Điểm lái êm Eco",
+            emptyList(),
+            extraNote = "• Tiền xăng chuyến tính bằng Số lít tiêu thụ × Đơn giá xăng hiện tại (mặc định 21.500 đ/lít, tự cập nhật mỗi lần bạn ghi đổ xăng).
+" +
+                "• Điểm Eco (0–100): Chấm độ mượt chân ga, vòng tua và phanh gấp. Chạy đều ga trên 85 điểm sẽ tiết kiệm xăng rõ rệt."
+        )
+        bindTile(binding.tvCustomVal, "Nhiệt dầu hộp số CVT & Dầu máy ECU", listOf("221940", "22005C"))
+        bindTile(binding.tvAcFanVal, "Áp suất gas A/C & Quạt két nước", listOf("221144", "2211A1"))
+        bindTile(binding.tvCatMafVal, "Bầu xúc tác khí thải & Lưu lượng khí nạp MAF", listOf("013C", "0110"))
+        bindTile(binding.tvTimingO2Val, "Góc đánh lửa sớm & Cặp cảm biến Oxy S1/S2", listOf("010E", "0114", "0115"))
+        bindTile(binding.tvMisfireVal, "Theo dõi bỏ máy 4 xi-lanh (Hiện tại & Lịch sử)", listOf("2211EA..ED", "221201..04"))
+        bindTile(
+            binding.tvAltSlopeVal,
+            "Độ cao GPS, Độ dốc & Áp suất khí quyển Baro",
+            listOf("0133"),
+            extraNote = "• Độ cao & Độ dốc tính trực tiếp từ cảm biến GPS/áp kế, hỗ trợ cảnh báo leo đèo nặng và đổ đèo dài ở số D."
+        )
+        bindTile(binding.tvSinceClearVal, "Quãng đường & Số lần làm nóng sau xóa lỗi", listOf("0131", "0130"))
+        bindTile(binding.tvEvapKnockVal, "Van hồi hơi xăng EVAP & Cảm biến gõ máy Knock", listOf("012E", "2211A6"))
+    }
+
 }

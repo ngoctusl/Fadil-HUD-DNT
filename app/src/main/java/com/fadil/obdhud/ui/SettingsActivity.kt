@@ -2842,6 +2842,56 @@ class SettingsActivity : AppCompatActivity() {
                 container.addView(card)
             }
         }
+
+        // ==================== CẨM NANG GIẢI THÍCH & CHẨN ĐOÁN NHANH ====================
+        val guideHeader = TextView(this).apply {
+            text = "📚 CẨM NANG GIẢI THÍCH & CHẨN ĐOÁN NHANH (${com.fadil.obdhud.obd.ObdSensorCatalog.diagnosticGuides.size} mục)
+" +
+                "Chạm vào từng mục để đọc hướng dẫn chi tiết cách đọc số liệu & bắt bệnh sớm trên VinFast Fadil"
+            setTextColor(0xFF38BDF8.toInt())
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, (16 * dp).toInt(), 0, (8 * dp).toInt())
+        }
+        container.addView(guideHeader)
+
+        com.fadil.obdhud.obd.ObdSensorCatalog.diagnosticGuides.forEach { g ->
+            val gCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF0F2942.toInt())
+                setPadding((11 * dp).toInt(), (9 * dp).toInt(), (11 * dp).toInt(), (9 * dp).toInt())
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.bottomMargin = (6 * dp).toInt()
+                layoutParams = lp
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("${g.icon} ${g.title}")
+                        .setMessage(g.body)
+                        .setPositiveButton("Đã hiểu", null)
+                        .show()
+                }
+            }
+            val tvGTitle = TextView(this).apply {
+                text = "${g.icon} ${g.title}"
+                setTextColor(0xFFF8FAFC.toInt())
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val tvGSub = TextView(this).apply {
+                text = "${g.subtitle}  (Chạm đọc chi tiết ›)"
+                setTextColor(0xFF93C5FD.toInt())
+                textSize = 11.5f
+                setPadding(0, (2 * dp).toInt(), 0, 0)
+            }
+            gCard.addView(tvGTitle)
+            gCard.addView(tvGSub)
+            container.addView(gCard)
+        }
     }
 
 }

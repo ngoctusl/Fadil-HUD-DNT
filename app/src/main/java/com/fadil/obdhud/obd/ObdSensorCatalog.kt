@@ -1,6 +1,9 @@
 package com.fadil.obdhud.obd
 
 import com.fadil.obdhud.data.TelemetryData
+import com.fadil.obdhud.data.TripStats
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import java.util.Locale
 
 enum class SensorHealthStatus(val badge: String, val colorInt: Int) {
@@ -25,6 +28,15 @@ data class ObdSensorInfo(
     val deepGuide: String,
     val valueProvider: (TelemetryData?) -> String,
     val statusProvider: (TelemetryData?) -> SensorHealthStatus
+)
+
+
+data class ObdDiagnosticGuide(
+    val id: String,
+    val icon: String,
+    val title: String,
+    val subtitle: String,
+    val body: String
 )
 
 object ObdSensorCatalog {
@@ -438,4 +450,350 @@ object ObdSensorCatalog {
             }
         )
     )
+
+    val diagnosticGuides: List<ObdDiagnosticGuide> = listOf(
+        ObdDiagnosticGuide(
+            id = "fuel_trim",
+            icon = "⚗️",
+            title = "Cách đọc Hòa khí STFT & LTFT (đoán sớm bệnh xăng-gió)",
+            subtitle = "Phân biệt dư xăng, thiếu xăng, hở cổ hút và lọc gió bẩn",
+            body = "• STFT (ngắn hạn, 0106) là mức ECU chỉnh xăng tức thời từng giây; LTFT (dài hạn, 0107) là mức ECU nhớ lâu dài.\n" +
+                "• Ngưỡng đẹp: Cả hai dao động trong khoảng -8% đến +8% (tổng STFT + LTFT trong ±10%) là máy đốt chuẩn, tiết kiệm xăng.\n" +
+                "• Nếu LTFT dương cao (> +12%): Máy đang bị thiếu xăng / dư gió → kiểm tra hở ống chân không cổ hút, lọc xăng nghẹt, bơm xăng yếu hoặc kim phun bẩn.\n" +
+                "• Nếu LTFT âm sâu (< -12%): Máy đang bị dư xăng / thiếu gió → kiểm tra lọc gió động cơ bị bí bẩn, cảm biến MAF bẩn hoặc kim phun bị đái.\n" +
+                "• Mẹo hỏi trợ lý: Nói \"hòa khí xe thế nào\" hoặc \"STFT LTFT là gì\"."
+        ),
+        ObdDiagnosticGuide(
+            id = "maf_throttle",
+            icon = "🌬️",
+            title = "Nhận biết sớm Lọc gió, Họng ga & Cảm biến MAF bẩn",
+            subtitle = "Đối chiếu MAF (0110), MAP (010B) và Bướm ga TPS (0111)",
+            body = "• Khi nổ không tải ấm máy (700–900 rpm, tắt A/C): MAF chuẩn của Fadil 1.4L khoảng 1.8 – 3.8 g/s; MAP khoảng 28 – 42 kPa; Bướm ga TPS khoảng 12 – 22%.\n" +
+                "• Dấu hiệu bẩn họng ga: Không tải vòng tua chập chờn, thả ga vòng tua tụt chậm, xe hơi giật nhẹ lúc rà phanh tốc độ thấp.\n" +
+                "• Dấu hiệu bẩn lọc gió / MAF: Xe lì hơn khi vượt, tiêu hao L/100km tăng, LTFT lệch âm sâu.\n" +
+                "• Khuyến nghị: Xịt/thay lọc gió động cơ mỗi 10.000 km; vệ sinh họng ga và cảm biến MAF (bằng chai xịt chuyên dụng) mỗi 20.000 km."
+        ),
+        ObdDiagnosticGuide(
+            id = "o2_catalyst",
+            icon = "🔥",
+            title = "Đọc cặp Cảm biến Oxy (S1/S2) & Bầu xúc tác (013C)",
+            subtitle = "Kiểm tra hệ thống khí thải và phát hiện bầu xúc tác yếu",
+            body = "• Oxy B1S1 (0114, trước bầu xúc tác): Khi máy nóng phải dao động liên tục lên xuống 0.1V – 0.9V (báo ECU chỉnh xăng liên tục).\n" +
+                "• Oxy B1S2 (0115, sau bầu xúc tác): Khi bầu xúc tác còn tốt, S2 đứng tương đối êm quanh 0.5V – 0.8V. Nếu S2 dao động mạnh y hệt S1 thì bầu xúc tác đã giảm hiệu quả (dễ báo lỗi P0420).\n" +
+                "• Nhiệt độ bầu xúc tác (013C): Nổ máy ấm thường 350 – 750°C. Nếu vọt >= 850°C kèm bỏ máy là dấu hiệu xăng sống lọt ra ống xả, cần giảm ga kiểm tra bugi/bô-bin ngay."
+        ),
+        ObdDiagnosticGuide(
+            id = "battery_charging",
+            icon = "🔋",
+            title = "Hiểu đúng Điện áp Ắc quy & Máy phát (Khóa ON vs Nổ máy)",
+            subtitle = "Vì sao mở khóa điện chân ECU thấp hơn đồng hồ ổ 12V?",
+            body = "• Lúc chỉ bật khóa ON (0 rpm): Nhiều rơ-le, bơm xăng, màn hình và ECU ăn tải mạnh nên điện áp tại chân ECU (0142) thường sụt hơn ổ châm thuốc 0.3–0.6V. App từ v3.55.162 đã tự ưu tiên nguồn chân 16 OBD (ATRV) khi 0 rpm cho khớp thực tế hơn.\n" +
+                "• Lúc đang nổ máy: Chuẩn máy phát Fadil sạc 13.6 – 14.6V. Nếu đang chạy mà tụt dưới 13.0V là máy phát sạc yếu/trùng dây curoa; nếu vọt trên 15.0V là hỏng tiết chế (dễ phù bình).\n" +
+                "• Mẹo: Nếu điện áp sụt dưới 9.5V khi đề máy hoặc bình đã quá 2.5 năm, nên đo tải kiểm tra bình DIN45 sớm để tránh nằm đường."
+        ),
+        ObdDiagnosticGuide(
+            id = "mountain_cooling",
+            icon = "⛰️",
+            title = "Theo dõi Nhiệt nước, Dầu máy, Dầu CVT & Quạt két khi leo đèo",
+            subtitle = "Bộ 4 chỉ số sống còn cho đường đèo dốc Sơn La",
+            body = "• Nước làm mát (0105): Chuẩn 85–98°C. Quạt két nước (2211A1) sẽ tự tăng tốc khi nước lên ~96–100°C hoặc khi bật A/C. Nếu nước >= 102°C mà quạt vẫn 0% là bất thường rơ-le/quạt!\n" +
+                "• Dầu máy ECU (22005C): Ấm chậm hơn nước nhưng giữ nhiệt lâu hơn (chuẩn 80–110°C, cảnh báo >= 120°C).\n" +
+                "• Dầu hộp số CVT (221940): Chuẩn 60–95°C. Khi leo đèo dốc dài thấy tải > 85% và dầu CVT >= 105°C, hãy chuyển cần số về L (hoặc chạy dịu ga, tắt tạm A/C) để hạ nhiệt.\n" +
+                "• Đổ đèo dài: Gạt sang số L hãm máy, không rà phanh liên tục và tuyệt đối không về số N thả trôi."
+        ),
+        ObdDiagnosticGuide(
+            id = "misfire_knock",
+            icon = "⚡",
+            title = "Phân biệt Bỏ máy (Misfire) & Gõ máy (Knock)",
+            subtitle = "Đoán nhanh bệnh bugi, bô-bin hay đổ phải xăng kém chất lượng",
+            body = "• Bỏ máy 4 xi-lanh (2211EA..ED hiện tại & 221201..04 lịch sử): Chuẩn luôn bằng 0. Nếu 1 xi-lanh nhảy số liên tục kèm xe rung giật là dấu hiệu bugi mòn, hỏng bô-bin hoặc nghẹt kim phun ở đúng máy đó.\n" +
+                "• Cảm biến gõ máy Knock (2211A6) & Góc đánh lửa (010E): Khi đổ phải xăng kém/RON 92 đi leo dốc, động cơ dễ kích nổ nhẹ → Knock tăng và ECU tự lùi góc đánh lửa để bảo vệ pít-tông.\n" +
+                "• Khuyến nghị: Fadil tỷ số nén cao, luôn ưu tiên xăng RON 95-III chuẩn và kiểm tra/thay bugi định kỳ mỗi 40.000 km."
+        ),
+        ObdDiagnosticGuide(
+            id = "fuel_ve_range",
+            icon = "⛽",
+            title = "Cách App tính Xăng L/100km, Số km còn đi được & Hiệu chỉnh VE",
+            subtitle = "Vì sao càng ghi sổ đổ xăng app tính càng chính xác",
+            body = "• Tiêu hao tức thời & trung bình chuyến: Tính theo thuật toán Speed-Density (dung tích 1.4L Fadil, áp suất MAP, nhiệt khí nạp IAT, vòng tua RPM).\n" +
+                "• Số km còn đi được (Tầm chạy): Lấy Mức xăng OBD2 (012F) × 32 lít (bình chuẩn Fadil) chia cho L/100km trung bình (hoặc mức chuẩn 6.8 L/100km khi mới xuất phát).\n" +
+                "• Giá xăng & tự hiệu chỉnh VE: Mặc định giá offline 21.500 đ/lít. Mỗi lần bạn vào Sổ xăng & VE bấm \"Ghi đổ xăng\" (nhập tiền + số lít thực đổ), app tự cập nhật đơn giá mới nhất và sau >= 2 lần đổ sẽ tự hiệu chỉnh hệ số VE để L/100km khớp sát thực tế xe bạn."
+        ),
+        ObdDiagnosticGuide(
+            id = "since_clear_evap",
+            icon = "🔍",
+            title = "Dùng mã 0131, 0130 & Van EVAP (012E) kiểm tra xe sau sửa",
+            subtitle = "Kiểm tra độ ổn định dài hạn và hệ thống hồi hơi xăng",
+            body = "• Quãng đường sau xóa lỗi (0131) & Số lần làm nóng (0130): Cho biết xe đã chạy ổn định bao nhiêu km và bao nhiêu chu kỳ máy nóng kể từ lần xóa lỗi/tháo cọc bình gần nhất. Con số càng lớn chứng tỏ xe càng ổn định.\n" +
+                "• Mẹo đi gara / xem xe cũ: Nếu xe không tháo bình mà 0131 chỉ báo vài chục km, nghĩa là lỗi vừa mới được xóa gần đây.\n" +
+                "• Van hồi hơi xăng EVAP (012E): Lúc mới nổ = 0%, khi chạy đều ấm máy mở 10–60% để hút hơi xăng từ bình vào đốt lại giúp tiết kiệm nhiên liệu và không có mùi xăng sống."
+        )
+    )
+
+    /**
+     * Tóm tắt ĐẦY ĐỦ tất cả 27 thông số OBD2 sống (chỉ gồm các mã đang có dữ liệu hợp lệ)
+     * để bơm trực tiếp vào Gemini API, Groq API và Gemini Live Voice khi chủ xe hỏi đáp.
+     */
+    fun buildFullAiTelemetrySummary(telemetry: TelemetryData?, tripStats: TripStats? = null): String {
+        if (telemetry == null) return ""
+        val parts = mutableListOf<String>()
+        telemetry.coolantTempC?.let { parts.add("Nước mát(0105):${it}°C") }
+        telemetry.voltageV?.takeIf { it > 4.0 }?.let { parts.add(String.format(Locale.US, "Điện áp:%.1fV", it)) }
+        telemetry.rpm?.let { parts.add("RPM(010C):$it") }
+        telemetry.speedKmh?.let { parts.add("Tốc độ(010D):${it}km/h") }
+        telemetry.engineLoadPct?.let { parts.add(String.format(Locale.US, "Tải(0104):%.0f%%", it)) }
+        telemetry.throttlePct?.let { parts.add(String.format(Locale.US, "Bướm ga(0111):%.0f%%", it)) }
+        telemetry.intakeTempC?.let { parts.add("Khí nạp IAT(010F):${it}°C") }
+        telemetry.mapKpa?.let { parts.add("MAP(010B):${it}kPa") }
+        telemetry.mafGramsPerSec?.let { parts.add(String.format(Locale.US, "MAF(0110):%.2fg/s", it)) }
+        telemetry.stftPct?.let { parts.add(String.format(Locale.US, "STFT(0106):%+.1f%%", it)) }
+        telemetry.ltftPct?.let { parts.add(String.format(Locale.US, "LTFT(0107):%+.1f%%", it)) }
+
+        val isTempCustom = telemetry.customPidUnit.contains("°C", ignoreCase = true) || telemetry.customPidUnit.equals("C", ignoreCase = true)
+        val safeCvt = telemetry.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((telemetry.rpm ?: 0) <= 50 && it <= -35.0)) }
+        if (safeCvt != null && telemetry.customPidLabel.isNotBlank()) {
+            parts.add(String.format(Locale.US, "%s:%.0f%s", telemetry.customPidLabel, safeCvt, telemetry.customPidUnit))
+        }
+        telemetry.oilTempC?.let { parts.add(String.format(Locale.US, "Dầu máy(22005C):%.0f°C", it)) }
+        telemetry.acPressureKpa?.let { parts.add(String.format(Locale.US, "Gas A/C(221144):%.0fkPa", it)) }
+        telemetry.coolingFanPct?.let { parts.add(String.format(Locale.US, "Quạt két(2211A1):%.0f%%", it)) }
+        telemetry.catalystTempC?.let { parts.add(String.format(Locale.US, "Bầu xúc tác(013C):%.0f°C", it)) }
+        telemetry.misfireCylTotal?.let { parts.add("Bỏ máy hiện tại(2211EA-ED):${it} lần") }
+        telemetry.misfireHistoryTotal?.let { parts.add("Lịch sử bỏ máy(221201-04):${it} lần") }
+        telemetry.timingAdvanceDeg?.let { parts.add(String.format(Locale.US, "Đánh lửa(010E):%.1f°", it)) }
+        telemetry.o2B1S1Volts?.let { parts.add(String.format(Locale.US, "Oxy S1(0114):%.2fV", it)) }
+        telemetry.o2B1S2Volts?.let { parts.add(String.format(Locale.US, "Oxy S2(0115):%.2fV", it)) }
+
+        val tripAvgL100 = if (tripStats != null && tripStats.distanceKm >= 0.3 && tripStats.tripFuelLiters > 0.01) {
+            (tripStats.tripFuelLiters / tripStats.distanceKm) * 100.0
+        } else null
+        telemetry.instantFuelLPer100Km?.takeIf { it > 0.3 && it < 50.0 }?.let {
+            parts.add(String.format(Locale.US, "Xăng tức thời:%.1fL/100km", it))
+        } ?: telemetry.instantFuelLPerHour?.takeIf { it > 0.05 }?.let {
+            parts.add(String.format(Locale.US, "Xăng không tải:%.1fL/h", it))
+        }
+        tripAvgL100?.let { parts.add(String.format(Locale.US, "Xăng TB chuyến:%.1fL/100km", it)) }
+        telemetry.fuelLevelPct?.let { pct ->
+            val avgForRange = tripAvgL100?.coerceIn(4.5, 14.0) ?: 6.8
+            val estKm = ((pct / 100.0) * 32.0 / avgForRange * 100.0).roundToInt().coerceAtLeast(0)
+            parts.add("Xăng còn(012F):$pct% (~${estKm}km)")
+        }
+        telemetry.ambientTempC?.let { parts.add("Nhiệt ngoài(0146):${it}°C") }
+        telemetry.baroKpa?.let { parts.add("Baro(0133):${it}kPa") }
+        telemetry.distSinceClearKm?.let { parts.add("Sau xóa lỗi(0131):${it}km") }
+        telemetry.warmupsSinceClear?.let { parts.add("Làm nóng(0130):${it} lần") }
+        telemetry.evapPurgePct?.let { parts.add(String.format(Locale.US, "EVAP(012E):%.0f%%", it)) }
+        telemetry.knockVolts?.let { parts.add(String.format(Locale.US, "Knock(2211A6):%.2fV", it)) }
+        return parts.joinToString(" | ")
+    }
+
+    /**
+     * Hỏi đáp giọng nói OFFLINE (0ms) cho TOÀN BỘ 27 cảm biến + tầm chạy + xăng trung bình + giải thích.
+     */
+    fun tryAnswerSensorQuestion(
+        norm: String,
+        telemetry: TelemetryData?,
+        driver: String,
+        tripStats: TripStats? = null
+    ): String? {
+        fun has(vararg keys: String): Boolean = keys.any { norm.contains(it) }
+        val wantsExplain = has("la gi", "y nghia", "giai thich", "tac dung", "de lam gi", "the nao", "bao nhieu", "kiem tra", "doc", "binh thuong", "co sao", "on khong", "hien tai", "dang")
+        if (!wantsExplain) return null
+
+        // 1. Tầm chạy còn lại / Xăng còn đi được bao nhiêu km / Xăng trung bình
+        if (has("con di duoc", "di duoc bao nhieu km", "di duoc may cay", "tam chay", "xang con bao nhieu", "muc xang")) {
+            val pct = telemetry?.fuelLevelPct
+            val tripAvg = if (tripStats != null && tripStats.distanceKm >= 0.3 && tripStats.tripFuelLiters > 0.01) {
+                (tripStats.tripFuelLiters / tripStats.distanceKm) * 100.0
+            } else null
+            return if (pct != null) {
+                val avgUse = tripAvg?.coerceIn(4.5, 14.0) ?: 6.8
+                val estKm = ((pct / 100.0) * 32.0 / avgUse * 100.0).roundToInt().coerceAtLeast(0)
+                val lit = String.format(Locale.US, "%.1f", (pct / 100.0) * 32.0).replace(".", " phẩy ")
+                val avgTxt = if (tripAvg != null) {
+                    " (tính theo mức trung bình chuyến ${String.format(Locale.US, "%.1f", tripAvg).replace(".", " phẩy ")} lít trên 100 cây)"
+                } else " (ước tính theo mức chuẩn 6 phẩy 8 lít trên 100 cây)"
+                "Bình xăng hiện còn $pct phần trăm, khoảng $lit lít, ước tính đi được tầm $estKm ki-lô-mét nữa $driver ạ$avgTxt."
+            } else {
+                "Hiện chưa đọc được mức xăng từ cổng OBD2 mã 012F. Khi cắm Vgate và bật khóa điện, em sẽ tự tính số ki-lô-mét còn đi được theo bình 32 lít cho $driver nhé."
+            }
+        }
+        if (has("xang trung binh", "tieu hao trung binh", "an bao nhieu xang", "tieu thu xang", "may lit mot tram")) {
+            val inst = telemetry?.instantFuelLPer100Km
+            val lph = telemetry?.instantFuelLPerHour
+            val tripAvg = if (tripStats != null && tripStats.distanceKm >= 0.3 && tripStats.tripFuelLiters > 0.01) {
+                (tripStats.tripFuelLiters / tripStats.distanceKm) * 100.0
+            } else null
+            val parts = mutableListOf<String>()
+            tripAvg?.let { parts.add("trung bình chuyến này khoảng ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} lít trên 100 cây") }
+            inst?.takeIf { it > 0.3 && it < 50.0 }?.let {
+                parts.add("tức thời đang ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} lít trên 100 cây")
+            } ?: lph?.takeIf { it > 0.05 }?.let {
+                parts.add("nổ không tải đang ăn ${String.format(Locale.US, "%.1f", it).replace(".", " phẩy ")} lít một giờ")
+            }
+            return if (parts.isNotEmpty()) {
+                "Mức tiêu thụ xăng hiện tại: ${parts.joinToString(", ")}. $driver cứ ghi sổ đổ xăng 2 lần là app tự hiệu chỉnh hệ số VE cho khớp sát thực tế luôn ạ."
+            } else {
+                "Xe mới xuất phát hoặc chưa có dữ liệu OBD2 đủ 300 mét nên chưa tính được mức trung bình chuyến $driver ạ."
+            }
+        }
+
+        // 2. Bầu xúc tác (013C)
+        if (has("bau xuc tac", "xuc tac", "catalyst", "013c")) {
+            val s = allSensors.firstOrNull { it.pid == "013C" }
+            val v = telemetry?.catalystTempC
+            val liveTxt = if (v != null) "hiện đang ${v.roundToInt()} độ C (${s?.statusProvider?.invoke(telemetry)?.badge ?: ""})" else "hiện chưa có số liệu sống"
+            return "Bầu xúc tác khí thải mã 013C $liveTxt. Chuẩn khi máy ấm từ 350 đến 750 độ, tác dụng đốt sạch khí độc trước khi ra ống xả. Nếu lên trên 850 độ cần kiểm tra bỏ máy hoặc dư xăng sớm $driver nhé."
+        }
+
+        // 3. Quạt két nước (2211A1)
+        if (has("quat ket nuoc", "quat lam mat", "quat giai nhiet", "2211a1")) {
+            val v = telemetry?.coolingFanPct
+            val liveTxt = if (v != null) "đang chạy ở mức ${v.roundToInt()} phần trăm" else "hiện chưa đọc được dữ liệu"
+            return "Lệnh quạt két nước mã 2211A1 $liveTxt. Khi máy nguội và tắt điều hòa quạt sẽ bằng 0 phần trăm; khi bật A/C hoặc nước mát lên quanh 96 đến 100 độ quạt sẽ tự tăng tốc để giải nhiệt cho máy ạ."
+        }
+
+        // 4. Bỏ máy 4 xi-lanh (2211EA..ED & 221201..04)
+        if (has("bo may", "misfire", "bo lua", "4 xi lanh", "xi lanh", "2211ea", "221201")) {
+            val now = telemetry?.misfireCylTotal
+            val hist = telemetry?.misfireHistoryTotal
+            val livePart = when {
+                now != null && hist != null -> "hiện tại ghi nhận $now lần, lịch sử lưu $hist lần"
+                now != null -> "hiện tại ghi nhận $now lần"
+                hist != null -> "lịch sử lưu $hist lần"
+                else -> "hiện chưa có số liệu sống từ Vgate"
+            }
+            val advice = if ((now ?: 0) > 0 || (hist ?: 0) >= 10) {
+                " Có dấu hiệu bỏ lửa, $driver nên kiểm tra bugi và bô-bin sớm nhé."
+            } else {
+                " Chuẩn bằng 0 là cả 4 xi-lanh đánh lửa đều và máy rất êm ạ."
+            }
+            return "Theo dõi bỏ máy 4 xi-lanh $livePart.$advice"
+        }
+
+        // 5. Lưu lượng khí nạp MAF (0110)
+        if (has("maf", "luu luong khi nap", "cam bien gio", "0110")) {
+            val v = telemetry?.mafGramsPerSec
+            val liveTxt = if (v != null) "đang đo được ${String.format(Locale.US, "%.2f", v).replace(".", " phẩy ")} gam trên giây" else "chưa có số liệu sống"
+            return "Cảm biến lưu lượng khí nạp MAF mã 0110 $liveTxt. Nó đo lượng gió đi qua lọc gió vào máy; nổ không tải ấm máy của Fadil chuẩn từ 1 phẩy 8 đến 3 phẩy 8 gam trên giây. MAF lệch hoặc lọc gió bẩn sẽ làm xe ì và hao xăng ạ."
+        }
+
+        // 6. Áp suất cổ hút MAP (010B)
+        if (has("map", "ap suat co hut", "co hut", "010b") && !has("vietmap", "google map", "mo map")) {
+            val v = telemetry?.mapKpa
+            val liveTxt = if (v != null) "hiện đang $v kPa" else "chưa có số liệu sống"
+            return "Áp suất cổ hút MAP mã 010B $liveTxt. Khi nổ không tải chuẩn từ 28 đến 42 kPa, còn lúc tắt máy sẽ bằng áp suất khí quyển quanh 93 kPa ở Sơn La. Nếu đang nổ êm mà MAP vượt 52 kPa có thể bị hở ống chân không hoặc bẩn họng ga ạ."
+        }
+
+        // 7. Hòa khí STFT / LTFT (0106 / 0107)
+        if (has("stft", "ltft", "hoa khi", "fuel trim", "0106", "0107")) {
+            val st = telemetry?.stftPct
+            val lt = telemetry?.ltftPct
+            val liveTxt = if (st != null || lt != null) {
+                val stS = st?.let { String.format(Locale.US, "%+.1f%%", it).replace(".", " phẩy ") } ?: "chưa có"
+                val ltS = lt?.let { String.format(Locale.US, "%+.1f%%", it).replace(".", " phẩy ") } ?: "chưa có"
+                "hiện ngắn hạn STFT là $stS, dài hạn LTFT là $ltS"
+            } else "hiện chưa có số liệu sống"
+            return "Hòa khí xăng gió $liveTxt. Chuẩn đẹp nằm trong khoảng âm 8 đến dương 8 phần trăm. Dương cao là máy thiếu xăng hoặc hở gió, âm sâu là dư xăng hoặc lọc gió bẩn $driver nhé."
+        }
+
+        // 8. Cảm biến Oxy B1S1 / B1S2 (0114 / 0115)
+        if (has("cam bien oxy", "oxy", "o2", "b1s1", "b1s2", "0114", "0115")) {
+            val s1 = telemetry?.o2B1S1Volts
+            val s2 = telemetry?.o2B1S2Volts
+            val liveTxt = if (s1 != null || s2 != null) {
+                val s1t = s1?.let { String.format(Locale.US, "%.2f", it).replace(".", " phẩy ") + " vôn" } ?: "chưa có"
+                val s2t = s2?.let { String.format(Locale.US, "%.2f", it).replace(".", " phẩy ") + " vôn" } ?: "chưa có"
+                "hiện S1 trước bầu xúc tác là $s1t, S2 sau bầu xúc tác là $s2t"
+            } else "hiện chưa có số liệu sống"
+            return "Cặp cảm biến Oxy $liveTxt. S1 phải dao động liên tục từ 0 phẩy 1 đến 0 phẩy 9 vôn để ECU cân xăng, còn S2 đứng êm quanh 0 phẩy 5 đến 0 phẩy 8 vôn chứng tỏ bầu xúc tác lọc khí thải còn rất tốt ạ."
+        }
+
+        // 9. Góc đánh lửa sớm (010E)
+        if (has("danh lua", "goc danh lua", "timing", "010e")) {
+            val v = telemetry?.timingAdvanceDeg
+            val liveTxt = if (v != null) "hiện đang ${String.format(Locale.US, "%.1f", v).replace(".", " phẩy ")} độ" else "chưa có số liệu sống"
+            return "Góc đánh lửa sớm mã 010E $liveTxt. Nổ không tải thường quanh 5 đến 15 độ, chạy đều lên 15 đến 35 độ. Nếu tụt âm sâu khi đạp ga là ECU đang tự lùi lửa để chống kích nổ do xăng kém ạ."
+        }
+
+        // 10. Van hồi hơi xăng EVAP (012E)
+        if (has("evap", "hoi xang", "van hoi", "012e")) {
+            val v = telemetry?.evapPurgePct
+            val liveTxt = if (v != null) "đang mở ${v.roundToInt()} phần trăm" else "chưa có số liệu sống"
+            return "Van hồi hơi xăng EVAP mã 012E $liveTxt. Van này hút hơi xăng từ bình vào đốt lại cho tiết kiệm và tránh mùi xăng sống; tắt máy hoặc mới nổ là 0 phần trăm, chạy đều ấm máy mở 10 đến 60 phần trăm ạ."
+        }
+
+        // 11. Cảm biến gõ máy Knock (2211A6)
+        if (has("knock", "go may", "kich no", "2211a6")) {
+            val v = telemetry?.knockVolts
+            val liveTxt = if (v != null) "đang ở mức ${String.format(Locale.US, "%.2f", v).replace(".", " phẩy ")} vôn" else "chưa có số liệu sống"
+            return "Cảm biến gõ máy Knock mã 2211A6 $liveTxt. Chuẩn chạy êm từ 0 đến 1 phẩy 5 vôn. Nếu tăng vọt trên 3 phẩy 5 vôn kèm máy gõ lách tách khi leo dốc thì nên đổi sang xăng RON 95 sạch hơn $driver nhé."
+        }
+
+        // 12. Áp suất khí quyển Baro (0133)
+        if (has("baro", "khi quyen", "0133")) {
+            val v = telemetry?.baroKpa
+            val liveTxt = if (v != null) "đang đo là $v kPa" else "chưa có số liệu sống"
+            return "Áp suất khí quyển Baro mã 0133 $liveTxt. Ở đồng bằng khoảng 101 kPa, còn lên vùng núi cao như Sơn La không khí loãng hơn nên khoảng 90 đến 95 kPa, ECU dùng số này để tự bù xăng khi leo đèo ạ."
+        }
+
+        // 13. Quãng đường & số lần làm nóng sau xóa lỗi (0131 / 0130)
+        if (has("sau xoa loi", "quang duong xoa loi", "lam nong", "0131", "0130")) {
+            val km = telemetry?.distSinceClearKm
+            val wu = telemetry?.warmupsSinceClear
+            val liveTxt = if (km != null || wu != null) {
+                "xe đã đi ${km ?: 0} ki-lô-mét và qua ${wu ?: 0} chu kỳ làm nóng máy kể từ lần xóa lỗi gần nhất"
+            } else "chưa có số liệu sống từ Vgate"
+            return "Chỉ số theo dõi sau xóa lỗi mã 0131 và 0130: $liveTxt. Con số càng lớn chứng tỏ động cơ hoạt động ổn định lâu dài không phát sinh lỗi ạ."
+        }
+
+        // 14. Bướm ga TPS / Tải động cơ / Khí nạp IAT
+        if (has("buom ga", "hong ga", "tps", "0111")) {
+            val v = telemetry?.throttlePct
+            val liveTxt = if (v != null) "đang mở ${v.roundToInt()} phần trăm" else "chưa có số liệu sống"
+            return "Vị trí bướm ga TPS mã 0111 $liveTxt. Khi nổ không tải chuẩn 12 đến 22 phần trăm (tắt máy khoảng 30 đến 35 phần trăm). Nên vệ sinh họng ga mỗi 2 vạn cây để chân ga mượt ạ."
+        }
+        if (has("nhiet do khi nap", "khi nap", "iat", "010f")) {
+            val v = telemetry?.intakeTempC
+            val liveTxt = if (v != null) "hiện là $v độ C" else "chưa có số liệu sống"
+            return "Nhiệt độ khí nạp IAT mã 010F $liveTxt. Chuẩn cao hơn ngoài trời 5 đến 20 độ và dưới 55 độ; nếu kẹt xe nắng gắt lên trên 58 độ máy sẽ hơi ì hơn một chút rồi tự mát lại khi chạy thoáng ạ."
+        }
+        if (has("tai dong co", "engine load", "0104")) {
+            val v = telemetry?.engineLoadPct
+            val liveTxt = if (v != null) "đang ở mức ${v.roundToInt()} phần trăm" else "chưa có số liệu sống"
+            return "Tải động cơ mã 0104 $liveTxt. Nổ không tải chuẩn 18 đến 38 phần trăm, chạy đều 30 đến 65 phần trăm. Khi leo dốc dài thấy tải trên 85 phần trăm nên về số L hoặc tắt tạm A/C cho nhẹ máy ạ."
+        }
+
+        return null
+    }
+
+    /**
+     * Tạo nội dung hộp thoại giải thích chi tiết khi người dùng chạm vào 1 ô trên màn hình chính.
+     */
+    fun formatTileGuideDialog(
+        title: String,
+        pids: List<String>,
+        telemetry: TelemetryData?,
+        extraNote: String? = null
+    ): Pair<String, String> {
+        val sb = StringBuilder()
+        pids.forEachIndexed { idx, pid ->
+            val s = allSensors.firstOrNull { it.pid.equals(pid, ignoreCase = true) }
+            if (s != null) {
+                if (idx > 0) sb.append("\n\n")
+                val valStr = s.valueProvider(telemetry)
+                val st = s.statusProvider(telemetry)
+                sb.append("▪ ${s.name} [${s.pid}]\n")
+                sb.append("Hiện tại: $valStr (${st.badge})\n")
+                sb.append("${s.normalRange}\n")
+                sb.append(s.deepGuide)
+            }
+        }
+        if (!extraNote.isNullOrBlank()) {
+            if (sb.isNotEmpty()) sb.append("\n\n")
+            sb.append(extraNote)
+        }
+        sb.append("\n\n💡 Mẹo: Bạn có thể bấm nút Mic hỏi trực tiếp trợ lý về thông số này bất cứ lúc nào!")
+        return title to sb.toString()
+    }
 }

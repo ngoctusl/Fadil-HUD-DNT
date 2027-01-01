@@ -952,7 +952,12 @@ object OxproSystemController {
         "xe", "xăng", "dầu", "nhớt", "lốp", "bánh", "nước", "nhiệt", "ắc quy", "bình",
         "đèn báo", "lỗi", "rung", "giật", "máy", "hộp số", "cvt", "vòng tua", "rpm",
         "tốc độ", "cửa", "cốp", "dây an toàn", "chuyến", "km", "eco", "tiêu thụ",
-        "đèo", "dốc", "phanh", "sửa", "gara", "bảo dưỡng", "obd"
+        "đèo", "dốc", "phanh", "sửa", "gara", "bảo dưỡng", "obd",
+        "cảm biến", "thông số", "giải thích", "điện áp", "bướm ga", "khí nạp", "họng ga",
+        "maf", "map", "stft", "ltft", "hòa khí", "oxy", "o2", "xúc tác", "catalyst",
+        "quạt", "két nước", "bỏ máy", "misfire", "đánh lửa", "baro", "khí quyển",
+        "evap", "hơi xăng", "knock", "gõ máy", "xóa lỗi", "tầm chạy", "còn đi được",
+        "trung bình", "điều hòa", "gas", "tải", "0131", "0130", "013c", "22005c"
     )
     private val LOC_WEATHER_CUES = listOf(
         "ở đâu", "đường", "gần", "quanh", "tìm", "chỉ đường", "dẫn đường", "đi ", "tới ", "đến ", "về ",
@@ -1029,6 +1034,11 @@ object OxproSystemController {
                 telemetry.freeRamPct?.let { parts.add("RAM trống ${it}%") }
                 if (telemetry.isOxproStandalone) {
                     parts.add("đang chạy chế độ OXPRO GPS độc lập (chưa cắm OBD2)")
+                } else {
+                    val fullObd = com.fadil.obdhud.obd.ObdSensorCatalog.buildFullAiTelemetrySummary(telemetry)
+                    if (fullObd.isNotBlank()) {
+                        parts.add("27 cảm biến OBD2 sống: [$fullObd]")
+                    }
                 }
             }
         }
