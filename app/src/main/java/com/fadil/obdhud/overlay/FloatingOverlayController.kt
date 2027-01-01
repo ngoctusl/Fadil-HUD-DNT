@@ -609,6 +609,9 @@ class FloatingOverlayController(
     private var lastAppliedAlpha: Float = -1f
     private var lastAppliedFontSp: Float = -1f
     private var lastAppliedWidgetScale: Float = -1f
+    private var lastAppliedMiniFontSp: Float = -1f
+    private var lastAppliedMiniScale: Float = -1f
+    private var lastAppliedMiniMultiMode: Boolean? = null
     private var lastBubbleTextStr: String? = null
     private var lastAlertBannerStr: String? = null
 
@@ -622,12 +625,29 @@ class FloatingOverlayController(
         return cachedNightHour
     }
 
+    private fun countSelectedMiniMetrics(): Int {
+        if (prefs.simpleBeginnerModeEnabled) return 1
+        var c = 0
+        if (prefs.miniShowSpeed) c++
+        if (prefs.miniShowEct) c++
+        if (prefs.miniShowVoltage) c++
+        if (prefs.miniShowCvtOil) c++
+        if (prefs.miniShowFuelLevel) c++
+        if (prefs.miniShowRpm) c++
+        if (prefs.miniShowCoolingFan) c++
+        if (prefs.miniShowLoad) c++
+        if (prefs.miniShowAltitudeSlope) c++
+        return c
+    }
+
     private fun applyStyleAndRender() {
-        var alphaFloat = prefs.overlayAlphaPercent / 100f
+        val targetAlphaPct = if (isCollapsed) prefs.miniOverlayAlphaPercent else prefs.overlayAlphaPercent
+        var alphaFloat = targetAlphaPct / 100f
         if (prefs.nightDimmingEnabled && isNightHour() && lastData.alertLevel == AlertLevel.NORMAL) {
             alphaFloat = (alphaFloat * 0.78f).coerceAtLeast(0.35f)
         }
         val fontSp = prefs.overlayFontSp.toFloat()
+        val miniFontSp = prefs.miniOverlayFontSp.toFloat()
 
         if (lastAppliedAlpha != alphaFloat) {
             lastAppliedAlpha = alphaFloat
@@ -635,16 +655,19 @@ class FloatingOverlayController(
         }
         renderMicIndicator()
         val widgetScale = prefs.widgetScalePercent.coerceIn(60, 160) / 100f
+        val miniScale = prefs.miniWidgetScalePercent.coerceIn(60, 160) / 100f
+        val miniMultiMode = countSelectedMiniMetrics() >= 2
+        var needWindowLayoutUpdate = false
+
         if (lastAppliedFontSp != fontSp || lastAppliedWidgetScale != widgetScale) {
             lastAppliedFontSp = fontSp
             lastAppliedWidgetScale = widgetScale
-            // Cỡ chữ tách ĐỘC LẬP hoàn toàn khỏi kích cỡ khung widget (chỉnh chữ không ảnh hưởng khung, chỉnh khung không bóp/phóng chữ!)
+            needWindowLayoutUpdate = true
+            // 1. HUD Đầy đủ: cỡ chữ & khung riêng biệt hoàn toàn
             tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.coerceIn(9f, 28f))
-            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp - 1f).coerceIn(9f, 24f))
             tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.72f).coerceIn(8f, 18f))
             tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.85f).coerceIn(9f, 22f))
 
-            // 1. Thanh mở rộng: giữ padding gọn chuẩn Dynamic Island, co giãn đúng kích thước icon mic & sóng âm (không ép vuông btnMicContainer gây phồng chiều cao/cắt sóng!)
             val padH = dpToPx((12f * widgetScale).toInt().coerceAtLeast(6))
             val padV = dpToPx((7f * widgetScale).toInt().coerceAtLeast(4))
             expandedContainer?.setPadding(padH, padV, padH, padV)
@@ -675,37 +698,78 @@ class FloatingOverlayController(
                     wave.layoutParams = lp
                 }
             }
+        }
 
-            // 2. Bong bóng thu gọn: KHÔNG chèn padding đè khung 58dp (gây cắt méo vòng tròn!), mà co giãn đồng bộ cả khung + vòng tròn + huy hiệu mic
+        if (lastAppliedMiniFontSp != miniFontSp || lastAppliedMiniScale != miniScale || lastAppliedMiniMultiMode != miniMultiMode) {
+            lastAppliedMiniFontSp = miniFontSp
+            lastAppliedMiniScale = miniScale
+            lastAppliedMiniMultiMode = miniMultiMode
+            needWindowLayoutUpdate = true
+            // 2. HUD Thu nhỏ: cỡ chữ, khung & dáng tròn/thanh mini hoàn toàn riêng biệt
+            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, miniFontSp.coerceIn(9f, 24f))
             collapsedContainer?.setPadding(0, 0, 0, 0)
-            collapsedContainer?.let { cc ->
-                val lp = cc.layoutParams
-                val boxSz = dpToPx((58f * widgetScale).toInt().coerceIn(38, 96))
-                if (lp != null && (lp.width != boxSz || lp.height != boxSz)) {
-                    lp.width = boxSz
-                    lp.height = boxSz
-                    cc.layoutParams = lp
+
+            if (miniMultiMode) {
+                bubbleBgDrawable?.setCornerRadiusDp((20f * miniScale).coerceIn(12f, 30f))
+                collapsedContainer?.let { cc ->
+                    val lp = cc.layoutParams
+                    if (lp != null) {
+                        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        cc.layoutParams = lp
+                    }
                 }
-            }
-            collapsedBubble?.let { cb ->
-                val lp = cb.layoutParams
-                val bSz = dpToPx((54f * widgetScale).toInt().coerceIn(34, 90))
-                if (lp != null && (lp.width != bSz || lp.height != bSz)) {
-                    lp.width = bSz
-                    lp.height = bSz
-                    cb.layoutParams = lp
+                collapsedBubble?.let { cb ->
+                    val lp = cb.layoutParams
+                    if (lp != null) {
+                        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        cb.layoutParams = lp
+                    }
+                    cb.minWidth = dpToPx((68f * miniScale).toInt().coerceIn(48, 120))
+                    cb.minHeight = dpToPx((38f * miniScale).toInt().coerceIn(28, 72))
+                    val pH = dpToPx((11f * miniScale).toInt().coerceIn(7, 20))
+                    val pV = dpToPx((6f * miniScale).toInt().coerceIn(4, 14))
+                    cb.setPadding(pH, pV, pH, pV)
+                    cb.maxLines = 2
+                }
+            } else {
+                bubbleBgDrawable?.setCornerRadiusDp((29f * miniScale).coerceIn(18f, 48f))
+                collapsedContainer?.let { cc ->
+                    val lp = cc.layoutParams
+                    val boxSz = dpToPx((58f * miniScale).toInt().coerceIn(38, 96))
+                    if (lp != null && (lp.width != boxSz || lp.height != boxSz)) {
+                        lp.width = boxSz
+                        lp.height = boxSz
+                        cc.layoutParams = lp
+                    }
+                }
+                collapsedBubble?.let { cb ->
+                    val lp = cb.layoutParams
+                    val bSz = dpToPx((54f * miniScale).toInt().coerceIn(34, 90))
+                    if (lp != null && (lp.width != bSz || lp.height != bSz)) {
+                        lp.width = bSz
+                        lp.height = bSz
+                        cb.layoutParams = lp
+                    }
+                    cb.minWidth = 0
+                    cb.minHeight = 0
+                    cb.setPadding(0, 0, 0, 0)
+                    cb.maxLines = 2
                 }
             }
             bubbleMicBadge?.let { badge ->
                 val lp = badge.layoutParams
-                val mSz = dpToPx((18f * widgetScale).toInt().coerceIn(12, 30))
+                val mSz = dpToPx((18f * miniScale).toInt().coerceIn(12, 30))
                 if (lp != null && (lp.width != mSz || lp.height != mSz)) {
                     lp.width = mSz
                     lp.height = mSz
                     badge.layoutParams = lp
                 }
             }
+        }
 
+        if (needWindowLayoutUpdate) {
             rootView?.let { v ->
                 layoutParams?.let { lp ->
                     runCatching { activeWindowManager.updateViewLayout(v, lp) }
@@ -884,6 +948,9 @@ class FloatingOverlayController(
     private fun buildCollapsedBubbleText(): CharSequence {
         val sb = SpannableStringBuilder()
         val subColor = 0xFF94A3B8.toInt()
+        val colSep = 0xFF475569.toInt()
+        val colCyan = 0xFF7DD3FC.toInt()
+
         if (prefs.simpleBeginnerModeEnabled) {
             val (badge, label, col) = when (lastData.alertLevel) {
                 AlertLevel.DANGER -> Triple("🔴", "DỪNG", 0xFFFB7185.toInt())
@@ -900,31 +967,139 @@ class FloatingOverlayController(
             }
             return sb
         }
-        val ect = lastData.coolantTempC
-        if (ect != null) {
-            sb.appendStyled("${ect}°", ectColor(ect), bold = true, relSize = 1.08f)
-            sb.appendStyled("\nNƯỚC", subColor, bold = false, relSize = 0.56f)
+
+        // Thu thập danh sách thông số người dùng tự chọn cho HUD thu nhỏ (không ép về nhiệt độ nước)
+        val items = mutableListOf<Triple<String, String, Int>>() // (giá trị gọn, nhãn ngắn, màu)
+
+        if (prefs.miniShowSpeed) {
+            val spd = lastData.speedKmh
+            items.add(Triple(spd?.toString() ?: "--", "KM/H", 0xFFE0F2FE.toInt()))
+        }
+        if (prefs.miniShowEct) {
+            val ect = lastData.coolantTempC
+            items.add(Triple(if (ect != null) "${ect}°" else "--°", "NƯỚC", ectColor(ect)))
+        }
+        if (prefs.miniShowVoltage) {
+            val v = lastData.voltageV ?: com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
+            val vStr = v?.let { String.format(Locale.US, "%.1fV", it) } ?: "--V"
+            items.add(Triple(vStr, "BÌNH", voltageColor(v)))
+        }
+        if (prefs.miniShowCvtOil) {
+            val isCvt = lastData.customPidLabel.contains("CVT", ignoreCase = true) ||
+                lastData.customPidLabel.contains("hộp số", ignoreCase = true)
+            val isTempCustom = lastData.customPidUnit.contains("°C", ignoreCase = true) ||
+                lastData.customPidUnit.equals("C", ignoreCase = true)
+            val rawC = if (prefs.customPidConfig.enabled) {
+                lastData.customPidValue?.takeUnless { isTempCustom && (it <= -39.5 || ((lastData.rpm ?: 0) <= 50 && it <= -35.0)) }
+            } else null
+            val oilC = lastData.oilTempC
+            if (rawC != null) {
+                val cCol = when {
+                    isCvt && rawC >= 115.0 -> 0xFFFB7185.toInt()
+                    isCvt && rawC >= 105.0 -> 0xFFFBBF24.toInt()
+                    isCvt && rawC < 50.0 -> colCyan
+                    else -> colCyan
+                }
+                items.add(Triple("${String.format(Locale.US, "%.0f", rawC)}°", if (isCvt) "CVT" else "DẦU", cCol))
+            } else if (oilC != null) {
+                val oilCol = when {
+                    oilC >= 125.0 -> 0xFFFB7185.toInt()
+                    oilC >= 115.0 -> 0xFFFBBF24.toInt()
+                    oilC < 50.0 -> colCyan
+                    else -> 0xFF86EFAC.toInt()
+                }
+                items.add(Triple("${String.format(Locale.US, "%.0f", oilC)}°", "DẦU", oilCol))
+            } else {
+                items.add(Triple("--°", "CVT", subColor))
+            }
+        }
+        if (prefs.miniShowFuelLevel) {
+            val fPct = lastData.fuelLevelPct
+            val fCol = when {
+                fPct == null -> subColor
+                fPct <= 12 -> 0xFFFB7185.toInt()
+                fPct <= 20 -> 0xFFFBBF24.toInt()
+                else -> 0xFF38BDF8.toInt()
+            }
+            items.add(Triple(if (fPct != null) "${fPct}%" else "--%", "XĂNG", fCol))
+        }
+        if (prefs.miniShowRpm) {
+            val rpm = lastData.rpm
+            val rpmCol = if (rpm != null && rpm >= 3600) 0xFFFBBF24.toInt() else 0xFFF8FAFC.toInt()
+            items.add(Triple(rpm?.toString() ?: "--", "RPM", rpmCol))
+        }
+        if (prefs.miniShowCoolingFan) {
+            val fan = lastData.coolingFanPct
+            val fanCol = if ((lastData.coolantTempC ?: 0) >= 100 && (fan ?: 0.0) < 5.0) 0xFFFB7185.toInt() else colCyan
+            items.add(Triple(if (fan != null) "${String.format(Locale.US, "%.0f", fan)}%" else "--%", "QUẠT", fanCol))
+        }
+        if (prefs.miniShowLoad) {
+            val load = lastData.engineLoadPct
+            items.add(Triple(if (load != null) "${String.format(Locale.US, "%.0f", load)}%" else "--%", "TẢI", 0xFFF8FAFC.toInt()))
+        }
+        if (prefs.miniShowAltitudeSlope) {
+            val alt = lastData.altitudeM
+            val slope = lastData.slopePct
+            val altStr = when {
+                alt != null && slope != null -> "${alt}m ${String.format(Locale.US, "%+.0f%%", slope)}"
+                alt != null -> "${alt}m"
+                else -> "--m"
+            }
+            items.add(Triple(altStr, "ĐỘ CAO", colCyan))
+        }
+
+        if (items.isEmpty()) {
+            sb.appendStyled("HUD", 0xFF38BDF8.toInt(), bold = true, relSize = 0.96f)
+            sb.appendStyled("\nMỞ", subColor, bold = false, relSize = 0.56f)
             return sb
         }
-        if (lastData.isOxproStandalone) {
-            val spd = lastData.speedKmh
-            when {
-                spd != null && spd > 0 -> {
-                    sb.appendStyled("$spd", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.12f)
-                    sb.appendStyled("\nKM/H", subColor, bold = false, relSize = 0.54f)
+
+        if (items.size == 1) {
+            val (valStr, lbl, col) = items[0]
+            sb.appendStyled(valStr, col, bold = true, relSize = 1.06f)
+            sb.appendStyled("\n$lbl", subColor, bold = false, relSize = 0.54f)
+            return sb
+        }
+
+        // Từ 2 thông số trở lên: hiển thị dạng thanh mini gọn nằm ngang
+        items.forEachIndexed { idx, (valStr, lbl, col) ->
+            if (idx > 0) sb.appendStyled(" · ", colSep, bold = true, relSize = 0.90f)
+            when (lbl) {
+                "KM/H" -> {
+                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled(" km/h", subColor, relSize = 0.72f)
                 }
-                lastData.headUnitTempC != null -> {
-                    sb.appendStyled("${lastData.headUnitTempC}°", 0xFFF8FAFC.toInt(), bold = true, relSize = 1.05f)
-                    sb.appendStyled("\nCPU", subColor, bold = false, relSize = 0.56f)
+                "NƯỚC" -> {
+                    sb.appendStyled(valStr, col, bold = true)
+                }
+                "BÌNH" -> {
+                    sb.appendStyled(valStr, col, bold = true)
+                }
+                "CVT", "DẦU" -> {
+                    sb.appendStyled("$lbl ", subColor, relSize = 0.74f)
+                    sb.appendStyled(valStr, col, bold = true)
+                }
+                "XĂNG" -> {
+                    sb.appendStyled("⛽", subColor, relSize = 0.76f)
+                    sb.appendStyled(valStr, col, bold = true)
+                }
+                "RPM" -> {
+                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled("r", subColor, relSize = 0.72f)
+                }
+                "QUẠT" -> {
+                    sb.appendStyled("Q ", subColor, relSize = 0.74f)
+                    sb.appendStyled(valStr, col, bold = true)
+                }
+                "TẢI" -> {
+                    sb.appendStyled("Tải ", subColor, relSize = 0.74f)
+                    sb.appendStyled(valStr, col, bold = true)
                 }
                 else -> {
-                    sb.appendStyled("GPS", 0xFF38BDF8.toInt(), bold = true, relSize = 0.92f)
+                    sb.appendStyled("▲$valStr", col, bold = true, relSize = 0.92f)
                 }
             }
-            return sb
         }
-        sb.appendStyled("--°", 0xFF94A3B8.toInt(), bold = true, relSize = 1.02f)
-        sb.appendStyled("\nOBD", subColor, bold = false, relSize = 0.56f)
         return sb
     }
 
@@ -1059,7 +1234,7 @@ class FloatingOverlayController(
             sb.appendStyled("V", colMuted, relSize = 0.76f)
         }
         // Đưa Dầu hộp số CVT / Dầu máy lên ngay hàng đầu (sau Nước & Điện áp)
-        if (prefs.customPidConfig.enabled || lastData.oilTempC != null) {
+        if (prefs.showCvtOil && (prefs.customPidConfig.enabled || lastData.oilTempC != null)) {
             val isCvt = lastData.customPidLabel.contains("CVT", ignoreCase = true) ||
                 lastData.customPidLabel.contains("hộp số", ignoreCase = true)
             val isTempCustom = lastData.customPidUnit.contains("°C", ignoreCase = true) || lastData.customPidUnit.equals("C", ignoreCase = true)
@@ -1096,7 +1271,7 @@ class FloatingOverlayController(
             }
         }
         // Đưa Mức xăng % + Tầm chạy (~km) lên HUD nổi
-        lastData.fuelLevelPct?.let { fPct ->
+        if (prefs.showFuelLevel) lastData.fuelLevelPct?.let { fPct ->
             addSep()
             val fCol = when {
                 fPct <= 12 -> 0xFFFB7185.toInt()
@@ -1111,7 +1286,7 @@ class FloatingOverlayController(
             }
         }
         // Hiện Quạt két nước khi quạt đang chạy hoặc máy nóng >= 95°C
-        lastData.coolingFanPct?.let { fan ->
+        if (prefs.showCoolingFan) lastData.coolingFanPct?.let { fan ->
             if (fan >= 1.0 || (lastData.coolantTempC ?: 0) >= 95) {
                 addSep()
                 val fanCol = if ((lastData.coolantTempC ?: 0) >= 100 && fan < 5.0) 0xFFFB7185.toInt() else colCyan

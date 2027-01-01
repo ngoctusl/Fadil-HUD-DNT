@@ -287,6 +287,67 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_ALT_SLOPE, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_ALT_SLOPE, value).apply()
 
+    var showCvtOil: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_CVT_OIL, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_CVT_OIL, value).apply()
+
+    var showFuelLevel: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_FUEL_LEVEL, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_FUEL_LEVEL, value).apply()
+
+    var showCoolingFan: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_COOLING_FAN, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_COOLING_FAN, value).apply()
+
+    // --- Cấu hình riêng cho Màn hình HUD Thu Nhỏ (tách biệt hoàn toàn HUD đầy đủ) ---
+    var miniOverlayAlphaPercent: Int
+        get() = prefs.getInt(KEY_MINI_OVERLAY_ALPHA, overlayAlphaPercent).coerceIn(30, 100)
+        set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_ALPHA, value.coerceIn(30, 100)).apply()
+
+    var miniWidgetScalePercent: Int
+        get() = prefs.getInt(KEY_MINI_WIDGET_SCALE, widgetScalePercent).coerceIn(60, 160)
+        set(value) = prefs.edit().putInt(KEY_MINI_WIDGET_SCALE, value.coerceIn(60, 160)).apply()
+
+    var miniOverlayFontSp: Int
+        get() = prefs.getInt(KEY_MINI_OVERLAY_FONT_SP, (overlayFontSp - 1).coerceIn(9, 24)).coerceIn(9, 24)
+        set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_FONT_SP, value.coerceIn(9, 24)).apply()
+
+    var miniShowEct: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_ECT, true)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_ECT, value).apply()
+
+    var miniShowVoltage: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_VOLT, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_VOLT, value).apply()
+
+    var miniShowSpeed: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_SPEED, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_SPEED, value).apply()
+
+    var miniShowRpm: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_RPM, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_RPM, value).apply()
+
+    var miniShowCvtOil: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_CVT_OIL, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_CVT_OIL, value).apply()
+
+    var miniShowFuelLevel: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_FUEL_LEVEL, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_FUEL_LEVEL, value).apply()
+
+    var miniShowCoolingFan: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_COOLING_FAN, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_COOLING_FAN, value).apply()
+
+    var miniShowLoad: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_LOAD, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_LOAD, value).apply()
+
+    var miniShowAltitudeSlope: Boolean
+        get() = prefs.getBoolean(KEY_MINI_SHOW_ALT_SLOPE, false)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_SHOW_ALT_SLOPE, value).apply()
+
 
     // --- Lời chào, lời chúc & nhắc dây an toàn / cửa xe ---
     var startupGreetingEnabled: Boolean
@@ -1077,6 +1138,21 @@ class PrefsManager(context: Context) {
         private const val KEY_SHOW_FUEL_TRIM = "show_fuel_trim"
         private const val KEY_SHOW_FUEL_ECO = "show_fuel_eco"
         private const val KEY_SHOW_ALT_SLOPE = "show_alt_slope"
+        private const val KEY_SHOW_CVT_OIL = "show_cvt_oil"
+        private const val KEY_SHOW_FUEL_LEVEL = "show_fuel_level"
+        private const val KEY_SHOW_COOLING_FAN = "show_cooling_fan"
+        private const val KEY_MINI_OVERLAY_ALPHA = "mini_overlay_alpha"
+        private const val KEY_MINI_WIDGET_SCALE = "mini_widget_scale"
+        private const val KEY_MINI_OVERLAY_FONT_SP = "mini_overlay_font_sp"
+        private const val KEY_MINI_SHOW_ECT = "mini_show_ect"
+        private const val KEY_MINI_SHOW_VOLT = "mini_show_volt"
+        private const val KEY_MINI_SHOW_SPEED = "mini_show_speed"
+        private const val KEY_MINI_SHOW_RPM = "mini_show_rpm"
+        private const val KEY_MINI_SHOW_CVT_OIL = "mini_show_cvt_oil"
+        private const val KEY_MINI_SHOW_FUEL_LEVEL = "mini_show_fuel_level"
+        private const val KEY_MINI_SHOW_COOLING_FAN = "mini_show_cooling_fan"
+        private const val KEY_MINI_SHOW_LOAD = "mini_show_load"
+        private const val KEY_MINI_SHOW_ALT_SLOPE = "mini_show_alt_slope"
 
 
         private const val KEY_STARTUP_GREETING = "startup_greeting"

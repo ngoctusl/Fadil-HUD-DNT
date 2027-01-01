@@ -89,6 +89,21 @@ class SettingsActivity : AppCompatActivity() {
         val showFuelTrim: Boolean,
         val showFuelEco: Boolean,
         val showAltitudeSlope: Boolean,
+        val showCvtOil: Boolean,
+        val showFuelLevel: Boolean,
+        val showCoolingFan: Boolean,
+        val miniOverlayAlphaPercent: Int,
+        val miniWidgetScalePercent: Int,
+        val miniOverlayFontSp: Int,
+        val miniShowSpeed: Boolean,
+        val miniShowEct: Boolean,
+        val miniShowVoltage: Boolean,
+        val miniShowCvtOil: Boolean,
+        val miniShowFuelLevel: Boolean,
+        val miniShowRpm: Boolean,
+        val miniShowCoolingFan: Boolean,
+        val miniShowLoad: Boolean,
+        val miniShowAltitudeSlope: Boolean,
         val edgeLedEnabled: Boolean,
         val edgeLedMode: EdgeLedMode,
         val edgeLedThicknessDp: Int,
@@ -275,15 +290,18 @@ class SettingsActivity : AppCompatActivity() {
         binding.swNightDim.isChecked = prefs.nightDimmingEnabled
         binding.swOverlayOnTopVietmap.isChecked = prefs.overlayOnTopOfVietmapEnabled
         binding.sbAlpha.progress = prefs.overlayAlphaPercent - 30
-        binding.tvAlphaLabel.text = "Độ rõ cửa sổ nổi: ${prefs.overlayAlphaPercent}%"
+        binding.tvAlphaLabel.text = "Độ rõ HUD đầy đủ: ${prefs.overlayAlphaPercent}%"
         val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
         binding.sbWidgetScale.progress = wScale - 60
-        binding.tvWidgetScaleLabel.text = "Kích cỡ khung Widget: $wScale%"
+        binding.tvWidgetScaleLabel.text = "Kích cỡ khung HUD đầy đủ: $wScale%"
         binding.sbFontSize.progress = (prefs.overlayFontSp - 11).coerceIn(0, 13)
-        binding.tvFontLabel.text = "Cỡ chữ Widget (HUD): ${prefs.overlayFontSp} sp"
+        binding.tvFontLabel.text = "Cỡ chữ HUD đầy đủ: ${prefs.overlayFontSp} sp"
 
         binding.cbEct.isChecked = prefs.showEct
         binding.cbVolt.isChecked = prefs.showVoltage
+        binding.cbCvtOil.isChecked = prefs.showCvtOil
+        binding.cbFuelLevel.isChecked = prefs.showFuelLevel
+        binding.cbCoolingFan.isChecked = prefs.showCoolingFan
         binding.cbRpm.isChecked = prefs.showRpm
         binding.cbSpeed.isChecked = prefs.showSpeed
         binding.cbLoad.isChecked = prefs.showLoad
@@ -291,6 +309,24 @@ class SettingsActivity : AppCompatActivity() {
         binding.cbFuelTrim.isChecked = prefs.showFuelTrim
         binding.cbFuelEco.isChecked = prefs.showFuelEco
         binding.cbAltitudeSlope.isChecked = prefs.showAltitudeSlope
+
+        // HUD Thu nhỏ (riêng biệt)
+        binding.sbMiniAlpha.progress = prefs.miniOverlayAlphaPercent - 30
+        binding.tvMiniAlphaLabel.text = "Độ rõ HUD thu nhỏ: ${prefs.miniOverlayAlphaPercent}%"
+        val mScale = prefs.miniWidgetScalePercent.coerceIn(60, 160)
+        binding.sbMiniScale.progress = mScale - 60
+        binding.tvMiniScaleLabel.text = "Kích cỡ khung HUD thu nhỏ: $mScale%"
+        binding.sbMiniFontSize.progress = (prefs.miniOverlayFontSp - 9).coerceIn(0, 15)
+        binding.tvMiniFontLabel.text = "Cỡ chữ HUD thu nhỏ: ${prefs.miniOverlayFontSp} sp"
+        binding.cbMiniSpeed.isChecked = prefs.miniShowSpeed
+        binding.cbMiniEct.isChecked = prefs.miniShowEct
+        binding.cbMiniVolt.isChecked = prefs.miniShowVoltage
+        binding.cbMiniCvtOil.isChecked = prefs.miniShowCvtOil
+        binding.cbMiniFuelLevel.isChecked = prefs.miniShowFuelLevel
+        binding.cbMiniRpm.isChecked = prefs.miniShowRpm
+        binding.cbMiniCoolingFan.isChecked = prefs.miniShowCoolingFan
+        binding.cbMiniLoad.isChecked = prefs.miniShowLoad
+        binding.cbMiniAltitudeSlope.isChecked = prefs.miniShowAltitudeSlope
         binding.swEdgeLedEnabled.isChecked = prefs.edgeLedEnabled
         binding.spEdgeLedMode.setSelection(EdgeLedMode.entries.indexOf(prefs.edgeLedMode).coerceAtLeast(0))
         binding.sbLedThickness.progress = prefs.edgeLedThicknessDp - 3
@@ -1136,7 +1172,19 @@ class SettingsActivity : AppCompatActivity() {
             binding.cbThrottle,
             binding.cbFuelTrim,
             binding.cbFuelEco,
-            binding.cbAltitudeSlope
+            binding.cbAltitudeSlope,
+            binding.cbCvtOil,
+            binding.cbFuelLevel,
+            binding.cbCoolingFan,
+            binding.cbMiniSpeed,
+            binding.cbMiniEct,
+            binding.cbMiniVolt,
+            binding.cbMiniCvtOil,
+            binding.cbMiniFuelLevel,
+            binding.cbMiniRpm,
+            binding.cbMiniCoolingFan,
+            binding.cbMiniLoad,
+            binding.cbMiniAltitudeSlope
         ).forEach { it.setOnCheckedChangeListener(hudVisualCheckListener) }
 
         binding.btnGrantBt.setOnClickListener {
@@ -1184,7 +1232,31 @@ class SettingsActivity : AppCompatActivity() {
         })
         binding.sbFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.tvFontLabel.text = "Cỡ chữ Widget (HUD): ${p + 11} sp"
+                binding.tvFontLabel.text = "Cỡ chữ HUD đầy đủ: ${p + 11} sp"
+                if (fromUser) scheduleLivePreview()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        binding.sbMiniAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvMiniAlphaLabel.text = "Độ rõ HUD thu nhỏ: ${p + 30}%"
+                if (fromUser) scheduleLivePreview()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        binding.sbMiniScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvMiniScaleLabel.text = "Kích cỡ khung HUD thu nhỏ: ${p + 60}%"
+                if (fromUser) scheduleLivePreview()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        binding.sbMiniFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                binding.tvMiniFontLabel.text = "Cỡ chữ HUD thu nhỏ: ${p + 9} sp"
                 if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -1374,6 +1446,21 @@ class SettingsActivity : AppCompatActivity() {
         prefs.showFuelTrim = binding.cbFuelTrim.isChecked
         prefs.showFuelEco = binding.cbFuelEco.isChecked
         prefs.showAltitudeSlope = binding.cbAltitudeSlope.isChecked
+        prefs.showCvtOil = binding.cbCvtOil.isChecked
+        prefs.showFuelLevel = binding.cbFuelLevel.isChecked
+        prefs.showCoolingFan = binding.cbCoolingFan.isChecked
+        prefs.miniOverlayAlphaPercent = binding.sbMiniAlpha.progress + 30
+        prefs.miniWidgetScalePercent = (binding.sbMiniScale.progress + 60).coerceIn(60, 160)
+        prefs.miniOverlayFontSp = (binding.sbMiniFontSize.progress + 9).coerceIn(9, 24)
+        prefs.miniShowSpeed = binding.cbMiniSpeed.isChecked
+        prefs.miniShowEct = binding.cbMiniEct.isChecked
+        prefs.miniShowVoltage = binding.cbMiniVolt.isChecked
+        prefs.miniShowCvtOil = binding.cbMiniCvtOil.isChecked
+        prefs.miniShowFuelLevel = binding.cbMiniFuelLevel.isChecked
+        prefs.miniShowRpm = binding.cbMiniRpm.isChecked
+        prefs.miniShowCoolingFan = binding.cbMiniCoolingFan.isChecked
+        prefs.miniShowLoad = binding.cbMiniLoad.isChecked
+        prefs.miniShowAltitudeSlope = binding.cbMiniAltitudeSlope.isChecked
         prefs.edgeLedEnabled = binding.swEdgeLedEnabled.isChecked
         prefs.edgeLedMode = EdgeLedMode.entries[binding.spEdgeLedMode.selectedItemPosition]
         prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
@@ -2458,6 +2545,21 @@ class SettingsActivity : AppCompatActivity() {
         showFuelTrim = prefs.showFuelTrim,
         showFuelEco = prefs.showFuelEco,
         showAltitudeSlope = prefs.showAltitudeSlope,
+        showCvtOil = prefs.showCvtOil,
+        showFuelLevel = prefs.showFuelLevel,
+        showCoolingFan = prefs.showCoolingFan,
+        miniOverlayAlphaPercent = prefs.miniOverlayAlphaPercent,
+        miniWidgetScalePercent = prefs.miniWidgetScalePercent,
+        miniOverlayFontSp = prefs.miniOverlayFontSp,
+        miniShowSpeed = prefs.miniShowSpeed,
+        miniShowEct = prefs.miniShowEct,
+        miniShowVoltage = prefs.miniShowVoltage,
+        miniShowCvtOil = prefs.miniShowCvtOil,
+        miniShowFuelLevel = prefs.miniShowFuelLevel,
+        miniShowRpm = prefs.miniShowRpm,
+        miniShowCoolingFan = prefs.miniShowCoolingFan,
+        miniShowLoad = prefs.miniShowLoad,
+        miniShowAltitudeSlope = prefs.miniShowAltitudeSlope,
         edgeLedEnabled = prefs.edgeLedEnabled,
         edgeLedMode = prefs.edgeLedMode,
         edgeLedThicknessDp = prefs.edgeLedThicknessDp,
@@ -2511,6 +2613,21 @@ class SettingsActivity : AppCompatActivity() {
         prefs.showFuelTrim = binding.cbFuelTrim.isChecked
         prefs.showFuelEco = binding.cbFuelEco.isChecked
         prefs.showAltitudeSlope = binding.cbAltitudeSlope.isChecked
+        prefs.showCvtOil = binding.cbCvtOil.isChecked
+        prefs.showFuelLevel = binding.cbFuelLevel.isChecked
+        prefs.showCoolingFan = binding.cbCoolingFan.isChecked
+        prefs.miniOverlayAlphaPercent = binding.sbMiniAlpha.progress + 30
+        prefs.miniWidgetScalePercent = (binding.sbMiniScale.progress + 60).coerceIn(60, 160)
+        prefs.miniOverlayFontSp = (binding.sbMiniFontSize.progress + 9).coerceIn(9, 24)
+        prefs.miniShowSpeed = binding.cbMiniSpeed.isChecked
+        prefs.miniShowEct = binding.cbMiniEct.isChecked
+        prefs.miniShowVoltage = binding.cbMiniVolt.isChecked
+        prefs.miniShowCvtOil = binding.cbMiniCvtOil.isChecked
+        prefs.miniShowFuelLevel = binding.cbMiniFuelLevel.isChecked
+        prefs.miniShowRpm = binding.cbMiniRpm.isChecked
+        prefs.miniShowCoolingFan = binding.cbMiniCoolingFan.isChecked
+        prefs.miniShowLoad = binding.cbMiniLoad.isChecked
+        prefs.miniShowAltitudeSlope = binding.cbMiniAltitudeSlope.isChecked
         prefs.edgeLedEnabled = binding.swEdgeLedEnabled.isChecked
         prefs.edgeLedMode = EdgeLedMode.entries.getOrElse(binding.spEdgeLedMode.selectedItemPosition) { prefs.edgeLedMode }
         prefs.edgeLedThicknessDp = binding.sbLedThickness.progress + 3
@@ -2565,6 +2682,21 @@ class SettingsActivity : AppCompatActivity() {
         prefs.showFuelTrim = snap.showFuelTrim
         prefs.showFuelEco = snap.showFuelEco
         prefs.showAltitudeSlope = snap.showAltitudeSlope
+        prefs.showCvtOil = snap.showCvtOil
+        prefs.showFuelLevel = snap.showFuelLevel
+        prefs.showCoolingFan = snap.showCoolingFan
+        prefs.miniOverlayAlphaPercent = snap.miniOverlayAlphaPercent
+        prefs.miniWidgetScalePercent = snap.miniWidgetScalePercent
+        prefs.miniOverlayFontSp = snap.miniOverlayFontSp
+        prefs.miniShowSpeed = snap.miniShowSpeed
+        prefs.miniShowEct = snap.miniShowEct
+        prefs.miniShowVoltage = snap.miniShowVoltage
+        prefs.miniShowCvtOil = snap.miniShowCvtOil
+        prefs.miniShowFuelLevel = snap.miniShowFuelLevel
+        prefs.miniShowRpm = snap.miniShowRpm
+        prefs.miniShowCoolingFan = snap.miniShowCoolingFan
+        prefs.miniShowLoad = snap.miniShowLoad
+        prefs.miniShowAltitudeSlope = snap.miniShowAltitudeSlope
         prefs.edgeLedEnabled = snap.edgeLedEnabled
         prefs.edgeLedMode = snap.edgeLedMode
         prefs.edgeLedThicknessDp = snap.edgeLedThicknessDp

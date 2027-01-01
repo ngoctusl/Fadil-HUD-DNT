@@ -359,26 +359,74 @@
                 <Switch android:id="@+id/swNightDim" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự giảm độ chói HUD vào ban đêm (18:00 - 06:00)" android:textColor="@color/text_primary" />
                 <Switch android:id="@+id/swOverlayOnTopVietmap" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="📌 Luôn đè lên trên VietMap Live (cả bong bóng/widget nổi — cần Trợ năng OXPRO)" android:textColor="#38BDF8" />
 
-                <TextView android:id="@+id/tvAlphaLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/text_primary" />
-                <SeekBar android:id="@+id/sbAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="70" />
-                <TextView android:id="@+id/tvWidgetScaleLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_primary" />
-                <SeekBar android:id="@+id/sbWidgetScale" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
-                <TextView android:id="@+id/tvFontLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_primary" />
-                <SeekBar android:id="@+id/sbFontSize" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="13" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="#1A38BDF8"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📦 Màn hình HUD Đầy Đủ (khi bung rộng)" android:textColor="#38BDF8" android:textSize="14sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tvAlphaLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
+                    <SeekBar android:id="@+id/sbAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="70" />
+                    <TextView android:id="@+id/tvWidgetScaleLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
+                    <SeekBar android:id="@+id/sbWidgetScale" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+                    <TextView android:id="@+id/tvFontLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
+                    <SeekBar android:id="@+id/sbFontSize" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="13" />
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Chọn thông số hiển thị trên HUD:" android:textColor="@color/text_secondary" android:textSize="13sp" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                    <CheckBox android:id="@+id/cbEct" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nước (ECT)" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbVolt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Điện áp" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbRpm" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RPM" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbSpeed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tốc độ" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbLoad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tải" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbThrottle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bướm ga" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbFuelTrim" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Fuel Trim" android:textColor="@color/text_primary" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Thông số hiển thị trên HUD đầy đủ:" android:textColor="@color/text_secondary" android:textSize="12sp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <CheckBox android:id="@+id/cbEct" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Nước (ECT)" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbVolt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Điện áp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbCvtOil" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Dầu CVT/Máy" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbFuelLevel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Mức xăng %" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <CheckBox android:id="@+id/cbCoolingFan" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Quạt két" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbRpm" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="RPM" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbSpeed" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tốc độ" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbLoad" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tải máy" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <CheckBox android:id="@+id/cbThrottle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bướm ga" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbFuelTrim" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fuel Trim" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbFuelEco" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Xăng / Eco" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbAltitudeSlope" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Độ cao/Dốc" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    </LinearLayout>
                 </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                    <CheckBox android:id="@+id/cbFuelEco" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Xăng / Eco" android:textColor="@color/text_primary" />
-                    <CheckBox android:id="@+id/cbAltitudeSlope" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Độ cao / Độ dốc GPS" android:textColor="@color/text_primary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="#1A4ADE80"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🫧 Màn hình HUD Thu Nhỏ (chỉnh riêng biệt)" android:textColor="#4ADE80" android:textSize="14sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Chọn 1 thông số → hiện dạng nút tròn; chọn từ 2 trở lên → tự bung thanh mini gọn (không ép về nhiệt độ nước)." android:textColor="#94A3B8" android:textSize="11sp" />
+                    <TextView android:id="@+id/tvMiniAlphaLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
+                    <SeekBar android:id="@+id/sbMiniAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="70" />
+                    <TextView android:id="@+id/tvMiniScaleLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
+                    <SeekBar android:id="@+id/sbMiniScale" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+                    <TextView android:id="@+id/tvMiniFontLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/text_primary" />
+                    <SeekBar android:id="@+id/sbMiniFontSize" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="15" />
+
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Thông số hiển thị khi HUD thu nhỏ:" android:textColor="@color/text_secondary" android:textSize="12sp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <CheckBox android:id="@+id/cbMiniSpeed" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tốc độ" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbMiniEct" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Nước (ECT)" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbMiniVolt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Điện áp" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <CheckBox android:id="@+id/cbMiniCvtOil" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Dầu CVT/Máy" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbMiniFuelLevel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Mức xăng %" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbMiniRpm" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="RPM" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <CheckBox android:id="@+id/cbMiniCoolingFan" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Quạt két" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbMiniLoad" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tải máy" android:textColor="@color/text_primary" android:textSize="12sp" />
+                        <CheckBox android:id="@+id/cbMiniAltitudeSlope" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Độ cao/Dốc" android:textColor="@color/text_primary" android:textSize="12sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="Viền LED 4 cạnh màn hình (Cảnh báo &amp; Nháy theo nhạc)" android:textColor="#FBBF24" android:textSize="15sp" android:textStyle="bold" />
