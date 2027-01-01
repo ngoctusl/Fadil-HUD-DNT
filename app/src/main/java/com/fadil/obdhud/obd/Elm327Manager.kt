@@ -53,6 +53,10 @@ class Elm327Manager(
     private var fuelLevelUnsupported = false
     private var fuelLevelFailCount = 0
     private var ambientTempUnsupported = false
+    private var oilLifeUnsupported = false
+    private var oilLifeFailCount = 0
+    private var acPressureUnsupported = false
+    private var acPressureFailCount = 0
     private var ambientTempFailCount = 0
     private var bodySensorUnsupported = false
     private var bodyProbeFailCount = 0
@@ -173,6 +177,10 @@ class Elm327Manager(
         fuelLevelUnsupported = false
         fuelLevelFailCount = 0
         ambientTempUnsupported = false
+        oilLifeUnsupported = false
+        oilLifeFailCount = 0
+        acPressureUnsupported = false
+        acPressureFailCount = 0
         ambientTempFailCount = 0
         bodySensorUnsupported = false
         bodyProbeFailCount = 0
@@ -203,6 +211,8 @@ class Elm327Manager(
             var ltft = latestTelemetry.ltftPct
             var fuelLevelPct = latestTelemetry.fuelLevelPct
             var ambientTempC = latestTelemetry.ambientTempC
+            var oilLifePct = latestTelemetry.oilLifePct
+            var acPressureKpa = latestTelemetry.acPressureKpa
             var customVal = latestTelemetry.customPidValue
             var seatbeltUnbuckled = latestTelemetry.seatbeltUnbuckled
             var doorAjar = latestTelemetry.doorAjar
@@ -318,6 +328,36 @@ class Elm327Manager(
                 delay(stepDelay)
             }
 
+            // 5D. Tuổi thọ dầu máy ECU GM/Fadil (22 00 5C, A*100/255) - đọc mỗi 45 vòng (~45s), tự tắt sau 3 lần NO DATA
+            if (!oilLifeUnsupported && (pollCycleCount == 6 || pollCycleCount % 45 == 0)) {
+                val rawOil = safeQuery("22005C", 1800L)
+                val parsedOil = rawOil?.let { PidParser.parseCustomPid(it, "22005C", "A*100/255") }
+                if (parsedOil != null && parsedOil in 0.0..100.0) {
+                    oilLifePct = parsedOil
+                    oilLifeFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawOil != null && (rawOil.uppercase().contains("NO DATA") || rawOil.uppercase().contains("7F 22"))) {
+                    oilLifeFailCount++
+                    if (oilLifeFailCount >= 3) oilLifeUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
+            // 5E. Áp suất gas điều hòa A/C GM/Fadil (22 11 44, A*10 kPa) - đọc mỗi 20 vòng (~20s), tự tắt sau 3 lần NO DATA
+            if (!acPressureUnsupported && (pollCycleCount == 7 || pollCycleCount % 20 == 0)) {
+                val rawAc = safeQuery("221144", 1800L)
+                val parsedAc = rawAc?.let { PidParser.parseCustomPid(it, "221144", "A*10") }
+                if (parsedAc != null && parsedAc in 0.0..3500.0) {
+                    acPressureKpa = parsedAc
+                    acPressureFailCount = 0
+                    gotAnyValidData = true
+                } else if (rawAc != null && (rawAc.uppercase().contains("NO DATA") || rawAc.uppercase().contains("7F 22"))) {
+                    acPressureFailCount++
+                    if (acPressureFailCount >= 3) acPressureUnsupported = true
+                }
+                delay(stepDelay)
+            }
+
             // 6. PID mở rộng tùy chỉnh (CVT/AT/DCT, tuổi thọ dầu...) — phân tầng tần suất an toàn CAN bus
             // Nếu có đổi header ECU (ATSH) thì quét mỗi 10 vòng (~12s); cùng header mặc định thì mỗi 5 vòng (~6s)
             val customCfg = prefs.customPidConfig
@@ -386,6 +426,8 @@ class Elm327Manager(
                     ltftPct = ltft,
                     fuelLevelPct = fuelLevelPct,
                     ambientTempC = ambientTempC,
+                    oilLifePct = oilLifePct,
+                    acPressureKpa = acPressureKpa,
                     customPidLabel = if (customCfg.enabled) customCfg.name else "",
                     customPidValue = if (customCfg.enabled) customVal else null,
                     customPidUnit = if (customCfg.enabled) customCfg.unit else "",
@@ -433,6 +475,14 @@ class Elm327Manager(
         }
         if (!ambientTempUnsupported && t.ambientTempC != null) {
             autoLines.add("• Nhiệt độ môi trường ngoài xe (PID 0146) — ~20 giây/lần")
+        }
+        if (!oilLifeUnsupported && t.oilLifePct != null) {
+            val pctStr = String.format(java.util.Locale.US, "%.0f%%", t.oilLifePct)
+            autoLines.add("• Tuổi thọ dầu máy ECU (PID 22005C: $pctStr) & nhắc thay dầu sớm — ~45 giây/lần")
+        }
+        if (!acPressureUnsupported && t.acPressureKpa != null) {
+            val kpaStr = String.format(java.util.Locale.US, "%.0f kPa", t.acPressureKpa)
+            autoLines.add("• Áp suất gas điều hòa A/C (PID 221144: $kpaStr) & cảnh báo hụt/quá áp — ~20 giây/lần")
         }
 
         // PID mở rộng (CVT/dầu số/tuổi thọ dầu...)

@@ -962,7 +962,7 @@ object OfflineVietnameseBrain {
         }
 
         // 4. Tra cứu trực tiếp lịch bảo dưỡng, dầu máy, dầu hộp số CVT, đăng kiểm, bảo hiểm
-        tryMaintenanceLookup(norm, prefs, driver)?.let {
+        tryMaintenanceLookup(norm, prefs, driver, telemetry)?.let {
             lastAssistantSpokenReply = it
             recordTurn("none")
             return it
@@ -2810,15 +2810,40 @@ object OfflineVietnameseBrain {
         lastTurnTimeMs = System.currentTimeMillis()
     }
 
-    private fun tryMaintenanceLookup(norm: String, prefs: PrefsManager, driver: String): String? {
-        if (containsAny(norm, "bao gio thay dau", "khi nao thay dau", "dau may di duoc", "con bao nhieu km thay dau", "lich thay dau", "thay nhot")) {
+    private fun tryMaintenanceLookup(norm: String, prefs: PrefsManager, driver: String, telemetry: TelemetryData? = null): String? {
+        if (containsAny(norm, "tuoi tho dau", "phan tram dau", "bao gio thay dau", "khi nao thay dau", "dau may di duoc", "con bao nhieu km thay dau", "lich thay dau", "thay nhot", "kiem tra dau may")) {
             val used = (prefs.totalOdoKm - prefs.lastOilChangeKm).coerceAtLeast(0f).roundToInt()
             val remain = (prefs.oilIntervalKm - used).coerceAtLeast(0)
-            return if (remain <= 300) {
-                "Dầu máy đã chạy $used trên ${prefs.oilIntervalKm} ki-lô-mét, sắp đến hạn rồi. $driver nên đặt lịch thay nhớt 5W-30 và lọc dầu sớm nhé."
-            } else {
-                "Dầu máy hiện đã chạy $used ki-lô-mét, còn khoảng $remain ki-lô-mét nữa mới tới kỳ thay tiếp theo ở mốc ${prefs.oilIntervalKm} ki-lô-mét ạ."
+            val ecuOil = telemetry?.oilLifePct
+            val ecuPart = if (ecuOil != null) {
+                " Theo ECU trực tiếp, tuổi thọ dầu máy hiện còn ${ecuOil.roundToInt()} phần trăm."
+            } else ""
+            return when {
+                ecuOil != null && ecuOil <= 20.0 ->
+                    "ECU đang báo tuổi thọ dầu máy còn khoảng ${ecuOil.roundToInt()} phần trăm (đồng hồ đã ghi $used trên ${prefs.oilIntervalKm} ki-lô-mét). $driver nên đặt lịch thay nhớt 5W-30 Dexos 1 và lọc dầu sớm nhé."
+                remain <= 300 ->
+                    "Dầu máy đã chạy $used trên ${prefs.oilIntervalKm} ki-lô-mét, sắp đến hạn rồi.$ecuPart $driver nên đặt lịch thay nhớt 5W-30 và lọc dầu sớm nhé."
+                else ->
+                    "Dầu máy hiện đã chạy $used ki-lô-mét, còn khoảng $remain ki-lô-mét nữa mới tới kỳ thay tiếp theo ở mốc ${prefs.oilIntervalKm} ki-lô-mét.$ecuPart"
             }
+        }
+        if (containsAny(norm, "ap suat gas", "gas dieu hoa", "ga dieu hoa", "thieu gas", "kiem tra dieu hoa")) {
+            val acKpa = telemetry?.acPressureKpa
+            return if (acKpa != null) {
+                val kpaInt = acKpa.roundToInt()
+                val status = when {
+                    acKpa < 180.0 -> "đang hơi thấp, nghi thiếu gas hoặc rò rỉ"
+                    acKpa >= 2400.0 -> "đang quá cao, cần kiểm tra quạt giàn nóng"
+                    else -> "đang trong ngưỡng ổn định"
+                }
+                "Áp suất gas điều hòa ECU đang đọc là $kpaInt kPa, $status ạ (chuẩn tắt A/C khoảng 400 đến 600 kPa, bật A/C khoảng 1000 đến 1700 kPa)."
+            } else {
+                "Hiện chưa đọc được áp suất gas điều hòa từ Vgate. Khi cắm Vgate và bật khóa điện khoảng 20 giây, app sẽ tự đọc mã 221144 để kiểm tra cho $driver nhé."
+            }
+        }
+        if (containsAny(norm, "lich bao duong", "moc bao duong", "bao duong dinh ky", "thu vien nhac nho", "nhac bao duong")) {
+            val ecuOilTxt = telemetry?.oilLifePct?.let { " Hiện ECU báo tuổi thọ dầu máy còn ${it.roundToInt()} phần trăm." } ?: ""
+            return "Lịch bảo dưỡng chuẩn cho VinFast Fadil: mỗi 5 nghìn cây thay nhớt 5W-30 và kiểm tra lọc gió; mỗi 1 vạn cây đảo lốp và thay lọc gió động cơ, lọc gió điều hòa; mỗi 2 vạn cây kiểm tra má phanh, dầu phanh DOT4 và vệ sinh họng ga; mỗi 4 vạn cây thay dầu hộp số CVT chuẩn NS-3, bugi và nước làm mát Dex-Cool.$ecuOilTxt"
         }
         if (containsAny(norm, "dau hop so", "dau cvt", "thay dau so")) {
             val used = (prefs.totalOdoKm - prefs.lastCvtChangeKm).coerceAtLeast(0f).roundToInt()

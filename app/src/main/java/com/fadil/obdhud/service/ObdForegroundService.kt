@@ -59,6 +59,7 @@ import com.fadil.obdhud.dtc.DtcParser
 import com.fadil.obdhud.obd.DemoSimulator
 import com.fadil.obdhud.obd.Elm327Manager
 import com.fadil.obdhud.obd.PidParser
+import com.fadil.obdhud.obd.EcuModuleProbe
 import com.fadil.obdhud.obd.HiddenPidScanner
 import com.fadil.obdhud.obd.PidScanResult
 import com.fadil.obdhud.obd.TripCsvLogger
@@ -1305,8 +1306,44 @@ class ObdForegroundService : Service() {
         }
     }
 
-    suspend fun scanHiddenPids(): List<PidScanResult> {
-        return HiddenPidScanner.candidatesForCar(prefs.selectedCarId).map { cand ->
+    suspend fun probeActiveEcuModules(): List<Pair<EcuModuleProbe, Boolean>> {
+        val mgr = elmManager ?: return emptyList()
+        return HiddenPidScanner.GM_ECU_MODULES.map { mod ->
+            val raw = runCatching {
+                mgr.executeExclusiveCommand(mod.probeCmd, header = mod.header, timeoutMs = 1200L)
+            }.getOrDefault("")
+            val upper = raw.uppercase(Locale.ROOT).replace(" ", "")
+            // Phản hồi dương của TesterPresent (3E00 -> 7E00) hoặc bất kỳ phản hồi UDS 7F nào đều chứng tỏ hộp ECU có mặt trên HS-CAN
+            val alive = upper.isNotBlank() &&
+                !PidParser.isErrorResponse(raw) &&
+                (upper.contains("7E") || upper.contains("7F") || upper.contains("50"))
+            mod to alive
+        }
+    }
+
+    suspend fun scanSupportedMode01Pids(): List<Pair<Int, String>> {
+        val mgr = elmManager ?: return emptyList()
+        val blocks = listOf("0100" to 0x01, "0120" to 0x21, "0140" to 0x41, "0160" to 0x61)
+        val found = mutableListOf<Int>()
+        for ((cmd, base) in blocks) {
+            val raw = runCatching { mgr.executeExclusiveCommand(cmd, header = "", timeoutMs = 1500L) }.getOrDefault("")
+            val pids = HiddenPidScanner.decodeMode01Bitmask(raw, base)
+            if (pids.isEmpty() && base > 0x01) break
+            found.addAll(pids)
+        }
+        return found.distinct().sorted().map { pid ->
+            pid to (HiddenPidScanner.SAE_MODE01_NAMES[pid] ?: String.format(Locale.US, "PID 01%02X", pid))
+        }
+    }
+
+    suspend fun scanHiddenPids(aliveEcuHeaders: Set<String>? = null): List<PidScanResult> {
+        val secondaryOnlyHeaders = setOf("241", "242", "243", "244", "245", "246", "247", "248", "24A", "7E1")
+        return HiddenPidScanner.candidatesForCar(prefs.selectedCarId).mapNotNull { cand ->
+            val hdr = cand.config.header.trim().uppercase(Locale.ROOT)
+            // Tự bỏ qua các hộp phụ không phản hồi probe 3E00 để quét 70+ mã chỉ mất ~10-15 giây
+            if (aliveEcuHeaders != null && hdr in secondaryOnlyHeaders && hdr !in aliveEcuHeaders) {
+                return@mapNotNull null
+            }
             val (raw, parsed) = testCustomPid(cand.config)
             val ok = parsed != null && !PidParser.isErrorResponse(raw)
             PidScanResult(cand, raw, parsed, ok)

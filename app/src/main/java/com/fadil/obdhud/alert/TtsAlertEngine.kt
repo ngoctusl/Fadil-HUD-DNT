@@ -266,6 +266,13 @@ class TtsAlertEngine(
     private var lastFanTempC = 0
     private var lastFanWarnMs = 0L
     private var thermostatWarnedThisTrip = false
+    private var oilLifeWarnedThisTrip = false
+    private var acPressureLowHits = 0
+    private var acPressureHighHits = 0
+    private var lastAcPressWarnMs = 0L
+    private var coldRevWarnedThisTrip = false
+    private var steepDownhillStartMs = 0L
+    private var lastDownhillRemindMs = 0L
     private var lastAcWarnMs = 0L
     private var fuelTrimAbnormalHits = 0
     private var lastFuelTrimWarnMs = 0L
@@ -416,21 +423,59 @@ class TtsAlertEngine(
         return "Chào $period vui vẻ nha $name!$healthPart$weatherSuffix Mình thắt dây an toàn, kiểm tra cửa xe rồi lên đường thôi, chúc $name lái thật êm và bình an nhé!"
     }
 
-    private fun buildMaintenanceAndDateReminders(): String {
+    private fun buildMaintenanceAndDateReminders(data: TelemetryData? = null): String {
         val reminders = mutableListOf<String>()
         if (prefs.dateCountdownEnabled) {
             DateReminderHelper.buildDueVoiceReminder("đăng kiểm", prefs.inspectionDueDate)?.let { reminders.add(it) }
             DateReminderHelper.buildDueVoiceReminder("bảo hiểm trách nhiệm dân sự", prefs.insuranceDueDate)?.let { reminders.add(it) }
         }
         if (prefs.maintenanceReminderEnabled) {
-            val oilDue = prefs.totalOdoKm - prefs.lastOilChangeKm
-            val cvtDue = prefs.totalOdoKm - prefs.lastCvtChangeKm
+            val odo = prefs.totalOdoKm
+            val oilUsed = odo - prefs.lastOilChangeKm
+            val oilRemain = (prefs.oilIntervalKm - oilUsed).toInt()
+            val cvtUsed = odo - prefs.lastCvtChangeKm
+            val cvtRemain = (prefs.cvtIntervalKm - cvtUsed).toInt()
+
             when {
-                oilDue >= prefs.oilIntervalKm -> {
-                    reminders.add("Xe đã chạy quá ${prefs.oilIntervalKm} ki-lô-mét từ lần thay dầu máy gần nhất.")
+                oilUsed >= prefs.oilIntervalKm -> {
+                    reminders.add("Xe đã chạy quá ${prefs.oilIntervalKm} ki-lô-mét từ lần thay dầu máy gần nhất, nên thay nhớt 5W-30 và lọc dầu sớm.")
                 }
-                cvtDue >= prefs.cvtIntervalKm -> {
-                    reminders.add("Đã đến hạn kiểm tra và thay dầu hộp số CVT.")
+                oilRemain in 1..500 -> {
+                    reminders.add("Còn khoảng $oilRemain ki-lô-mét nữa là đến kỳ thay dầu máy định kỳ.")
+                }
+            }
+            when {
+                cvtUsed >= prefs.cvtIntervalKm -> {
+                    reminders.add("Đã đến hạn kiểm tra và thay dầu hộp số CVT chuẩn NS-3.")
+                }
+                cvtRemain in 1..1000 -> {
+                    reminders.add("Còn khoảng $cvtRemain ki-lô-mét nữa là đến mốc thay dầu hộp số CVT.")
+                }
+            }
+
+            // Nhắc theo tuổi thọ dầu máy đọc trực tiếp từ ECU (PID 22005C)
+            val ecuOil = data?.oilLifePct
+            if (ecuOil != null && ecuOil <= 20.0 && reminders.none { it.contains("dầu máy") }) {
+                val pctInt = ecuOil.toInt().coerceAtLeast(0)
+                if (ecuOil <= 10.0) {
+                    reminders.add("ECU báo tuổi thọ dầu máy chỉ còn $pctInt phần trăm, nên đặt lịch thay dầu sớm nhé.")
+                } else {
+                    reminders.add("ECU báo tuổi thọ dầu máy còn khoảng $pctInt phần trăm, sắp tới kỳ thay dầu rồi.")
+                }
+            }
+
+            // Thư viện mốc bảo dưỡng định kỳ VinFast Fadil (1 vạn: đảo lốp & lọc gió, 2 vạn: má phanh & dầu phanh, 4 vạn: bugi & nước làm mát)
+            if (odo >= 5000f && reminders.size < 2) {
+                val mod10k = (odo % 10_000f).toInt()
+                val mod20k = (odo % 20_000f).toInt()
+                val mod40k = (odo % 40_000f).toInt()
+                when {
+                    mod40k in 9_600..9_999 || mod40k in 0..400 ->
+                        reminders.add("Gần mốc bảo dưỡng lớn 4 vạn cây: nhớ kiểm tra bugi, nước làm mát Dex-Cool và dây curoa tổng.")
+                    mod20k in 9_600..9_999 || mod20k in 0..400 ->
+                        reminders.add("Gần mốc 2 vạn cây: nên kiểm tra độ mòn má phanh, dầu phanh DOT4 và vệ sinh họng ga.")
+                    mod10k in 9_600..9_999 || mod10k in 0..400 ->
+                        reminders.add("Gần mốc 1 vạn cây: nên đảo lốp 4 bánh, xịt hoặc thay lọc gió động cơ và lọc gió điều hòa.")
                 }
             }
         }
@@ -483,6 +528,11 @@ class TtsAlertEngine(
         greetingSpokenThisTrip = false
         maintenanceWarnedThisTrip = false
         headlightRemindedThisTrip = false
+        oilLifeWarnedThisTrip = false
+        coldRevWarnedThisTrip = false
+        acPressureLowHits = 0
+        acPressureHighHits = 0
+        steepDownhillStartMs = 0L
         exitFarewellSpokenThisTrip = false
         wasDrivingEngineOn = false
         engineOffStreak = 0
@@ -512,7 +562,7 @@ class TtsAlertEngine(
         lastGreetingSpokenMs = now
         val greeting = buildGreetingMessage(data)
         val reminderPart = if ((prefs.maintenanceReminderEnabled || prefs.dateCountdownEnabled) && !maintenanceWarnedThisTrip) {
-            val text = buildMaintenanceAndDateReminders()
+            val text = buildMaintenanceAndDateReminders(data)
             if (text.isNotBlank()) maintenanceWarnedThisTrip = true
             text
         } else {
@@ -1077,6 +1127,83 @@ class TtsAlertEngine(
             } else {
                 fuelTrimAbnormalHits = 0
             }
+        }
+
+        // 6B. Giám sát tuổi thọ dầu máy trực tiếp từ ECU GM/Fadil (PID 22005C) — nhắc tối đa 1 lần/chuyến
+        val liveOilLife = data.oilLifePct
+        if (prefs.maintenanceReminderEnabled && liveOilLife != null && !oilLifeWarnedThisTrip && data.tripDurationSec >= 15L) {
+            val pctInt = liveOilLife.toInt().coerceAtLeast(0)
+            if (liveOilLife <= 10.0) {
+                oilLifeWarnedThisTrip = true
+                if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                activeMessages.add("Dầu máy ECU còn $pctInt%")
+                OfflineVietnameseBrain.recordCarHealthSymptom(
+                    title = "Tuổi thọ dầu máy ECU thấp ($pctInt%)",
+                    technicalDetail = "Hộp ECU báo tuổi thọ dầu máy chỉ còn $pctInt phần trăm. ${activeOwnerName()} nên thay nhớt 5W-30 chuẩn Dexos 1 và lọc dầu sớm, sau khi thay nhớ reset lại đồng hồ dầu máy nhé."
+                )
+                speak("${activeOwnerName()} ơi ECU báo tuổi thọ dầu máy chỉ còn $pctInt phần trăm thôi, sắp cạn hạn rồi — mình nhớ sắp xếp thay nhớt 5W-30 sớm nhé!")
+            } else if (liveOilLife <= 20.0) {
+                oilLifeWarnedThisTrip = true
+                speak("${activeOwnerName()} ơi nhắc nhẹ là ECU báo tuổi thọ dầu máy còn khoảng $pctInt phần trăm, sắp đến kỳ thay dầu định kỳ rồi nhé!")
+            }
+        }
+
+        // 6C. Giám sát áp suất gas điều hòa A/C từ ECU GM/Fadil (PID 221144) khi đang nổ máy
+        val acKpa = data.acPressureKpa
+        if (acKpa != null && isEngineRunning) {
+            if (acKpa < 180.0) {
+                acPressureLowHits++
+                acPressureHighHits = 0
+                if (acPressureLowHits >= 3) {
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    val kpaInt = acKpa.toInt()
+                    activeMessages.add("Gas A/C thấp (${kpaInt} kPa)")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Áp suất gas điều hòa thấp ($kpaInt kPa)",
+                        technicalDetail = "Áp suất gas A/C đang xuống thấp chỉ còn $kpaInt kPa (bình thường tắt A/C khoảng 400 đến 600 kPa, bật A/C khoảng 1000 đến 1700 kPa). Nghi thiếu gas hoặc rò rỉ giàn lạnh — kiểm tra sớm tránh hại lốc điều hòa ạ."
+                    )
+                    if (now - lastAcPressWarnMs >= maxOf(cooldownMs * 3, 180_000L)) {
+                        speak("${activeOwnerName()} ơi áp suất gas điều hòa tụt thấp còn $kpaInt kPa, nghi hụt gas rồi — kiểm tra sớm cho mát sâu và đỡ hại lốc nhé!")
+                        lastAcPressWarnMs = now
+                    }
+                }
+            } else if (acKpa >= 2400.0) {
+                acPressureHighHits++
+                acPressureLowHits = 0
+                if (acPressureHighHits >= 2) {
+                    if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
+                    val kpaInt = acKpa.toInt()
+                    activeMessages.add("Gas A/C quá áp (${kpaInt} kPa)")
+                    OfflineVietnameseBrain.recordCarHealthSymptom(
+                        title = "Áp suất gas điều hòa quá cao ($kpaInt kPa)",
+                        technicalDetail = "Áp suất gas A/C vọt lên $kpaInt kPa (ngưỡng an toàn dưới 2200 kPa). Nghi quạt giàn nóng quay yếu, giàn nóng bẩn hoặc nạp dư gas — nên giảm điều hòa và kiểm tra sớm ạ."
+                    )
+                    if (now - lastAcPressWarnMs >= maxOf(cooldownMs * 3, 180_000L)) {
+                        speak("${activeOwnerName()} ơi áp suất gas điều hòa đang lên rất cao $kpaInt kPa, nên giảm điều hòa và kiểm tra quạt giàn nóng sớm nhé!")
+                        lastAcPressWarnMs = now
+                    }
+                }
+            } else {
+                acPressureLowHits = 0
+                acPressureHighHits = 0
+            }
+        }
+
+        // 6D. Nhắc giữ ga nhẹ khi máy & dầu CVT còn nguội lúc mới khởi hành (< 45°C mà kéo tua >= 2600)
+        if (!coldRevWarnedThisTrip && ect != null && ect in 1..45 && isEngineRunning && data.tripDurationSec <= 120L && (rpm ?: 0) >= 2600) {
+            coldRevWarnedThisTrip = true
+            speak("${activeOwnerName()} ơi máy và dầu hộp số mới nổ còn nguội $ect độ, mình đệm ga êm nhẹ một hai phút đầu cho dầu bôi trơn đều rồi hẵng thốc ga nhé!")
+        }
+
+        // 6E. Nhắc về số L ghìm máy khi đổ đèo dốc dài (>= 5.5% xuống dốc liên tục >= 10 giây ở tốc độ >= 35 km/h)
+        if (slopeForRpm <= -5.5 && (liveSpd ?: 0) >= 35) {
+            if (steepDownhillStartMs == 0L) steepDownhillStartMs = now
+            else if (now - steepDownhillStartMs >= 10_000L && now - lastDownhillRemindMs >= 15 * 60_000L) {
+                lastDownhillRemindMs = now
+                speak("${activeOwnerName()} ơi đang xuống dốc dài, nhớ gạt cần số về L để ghìm máy bằng động cơ và nhấp phanh dứt khoát cho đỡ nóng phanh nhé!")
+            }
+        } else {
+            steepDownhillStartMs = 0L
         }
 
         // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)

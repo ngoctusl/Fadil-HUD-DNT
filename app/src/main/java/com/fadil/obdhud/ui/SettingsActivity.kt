@@ -2644,17 +2644,34 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                tvTestResult.text = "Đang quét danh sách PID ẩn cho Fadil / Opel Karl..."
+                tvTestResult.text = "Đang dò 12 hộp ECU + giải mã 100% SAE Mode 01 + quét sâu 70+ PID ẩn GM/Fadil..."
                 lifecycleScope.launch {
                     val svc = ObdForegroundService.activeInstance
                     if (svc == null) {
                         tvTestResult.text = "Dịch vụ OBD2 chưa chạy."
                         return@launch
                     }
-                    val results = svc.scanHiddenPids()
+                    val ecuProbes = runCatching { svc.probeActiveEcuModules() }.getOrDefault(emptyList())
+                    val aliveSet = ecuProbes.filter { it.second }.map { it.first.header.uppercase(java.util.Locale.ROOT) }.toSet()
+                    val aliveEcus = ecuProbes.filter { it.second }.map { "${it.first.header} (${it.first.label})" }
+                    val ecuLine = if (aliveEcus.isNotEmpty()) {
+                        "🔌 Hộp ECU mở cổng HS-CAN (${aliveEcus.size}/12):\n${aliveEcus.joinToString(", ")}\n\n"
+                    } else {
+                        "🔌 Chưa nhận diện được hộp ECU phụ (chỉ có 7E0/7DF chuẩn).\n\n"
+                    }
+
+                    val mode01Supported = runCatching { svc.scanSupportedMode01Pids() }.getOrDefault(emptyList())
+                    val mode01Section = if (mode01Supported.isNotEmpty()) {
+                        "📋 Toàn bộ SAE Mode 01 xe hỗ trợ (${mode01Supported.size} mã):\n" +
+                            mode01Supported.joinToString(", ") { (pid, name) ->
+                                String.format(java.util.Locale.US, "01%02X (%s)", pid, name)
+                            } + "\n\n"
+                    } else ""
+
+                    val results = svc.scanHiddenPids(aliveEcuHeaders = aliveSet.ifEmpty { null })
                     val found = results.filter { it.supported }
-                    if (found.isEmpty()) {
-                        tvTestResult.text = "Không có PID mở rộng nào phản hồi trên adapter/chế độ hiện tại."
+                    val reportText = if (found.isEmpty()) {
+                        "${ecuLine}${mode01Section}Không có PID mở rộng nào phản hồi trên adapter/chế độ hiện tại."
                     } else {
                         val first = found.first().candidate.config
                         swEnable.isChecked = true
@@ -2663,8 +2680,18 @@ class SettingsActivity : AppCompatActivity() {
                         etCmd.setText(first.command)
                         etFormula.setText(first.formula)
                         etUnit.setText(first.unit)
-                        tvTestResult.text = "Tìm thấy ${found.size} PID hỗ trợ:\n" +
-                            found.joinToString("\n") { "• ${it.candidate.config.name} (${it.candidate.config.command}) = ${it.parsedValue}" }
+                        "${ecuLine}🎯 Quét sâu GM/Fadil: tìm thấy ${found.size}/${results.size} PID mở rộng:\n" +
+                            found.joinToString("\n") { r ->
+                                val v = r.parsedValue?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "--"
+                                val u = if (r.candidate.config.unit.isNotBlank()) " ${r.candidate.config.unit}" else ""
+                                val hdr = if (r.candidate.config.header.isNotBlank()) "${r.candidate.config.header}/" else ""
+                                "• ${r.candidate.config.name} ($hdr${r.candidate.config.command}) = $v$u"
+                            } + "\n\n${mode01Section}(Đã tự sao chép kết quả quét vào bộ nhớ tạm để bạn tiện dán gửi kiểm tra)"
+                    }
+                    tvTestResult.text = reportText
+                    runCatching {
+                        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilObdScan", reportText))
                     }
                 }
             }
