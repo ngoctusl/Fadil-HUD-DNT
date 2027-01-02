@@ -721,8 +721,7 @@ object OnlineQuickLookupEngine {
             fun unescapeJsString(s: String): String {
                 return decodeHtmlEntities(
                     s.replace("\\u0026", "&")
-                        .replace("\\"", """)
-                        .replace("\"", """)
+                        .replace("\\\"", "\"")
                         .replace("\\n", " ")
                 ).trim()
             }
@@ -738,7 +737,7 @@ object OnlineQuickLookupEngine {
                 val winStart = (matchStart - 220).coerceAtLeast(0)
                 val winEnd = (matchStart + 420).coerceAtMost(sourceBlob.length)
                 val window = sourceBlob.substring(winStart, winEnd)
-                val quotedStrings = Regex("""(?:\"|")([^"\]{3,85})(?:\"|")""")
+                val quotedStrings = Regex("""(?:\\"|")([^"\\]{3,85})(?:\\"|")""")
                     .findAll(window)
                     .map { unescapeJsString(it.groupValues[1]) }
                     .filter { s ->
