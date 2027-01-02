@@ -1155,6 +1155,7 @@ class ObdForegroundService : Service() {
             ACTION_TEST_TTS -> {
                 if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
                     if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
+                    geminiLiveEngine.reconnectIfModelChanged()
                     geminiLiveEngine.startIfEnabled()
                 }
                 ttsEngine.applyVoiceSettings()
@@ -1167,6 +1168,7 @@ class ObdForegroundService : Service() {
             ACTION_TEST_GREETING -> {
                 if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
                     if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
+                    geminiLiveEngine.reconnectIfModelChanged()
                     geminiLiveEngine.startIfEnabled()
                 }
                 ttsEngine.applyVoiceSettings()

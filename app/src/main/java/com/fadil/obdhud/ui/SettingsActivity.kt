@@ -380,6 +380,23 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        val liveModels = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_MODEL_OPTIONS
+        val liveModelAdapter = ArrayAdapter(this, R.layout.item_spinner_dark, liveModels.map { it.label })
+        liveModelAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown_dark)
+        binding.sectionVoice.spGeminiLiveModel.adapter = liveModelAdapter
+        val curLiveModelIdx = liveModels.indexOfFirst { it.modelId.equals(prefs.geminiLiveModelId, ignoreCase = true) }.coerceAtLeast(0)
+        binding.sectionVoice.spGeminiLiveModel.setSelection(curLiveModelIdx)
+        binding.sectionVoice.spGeminiLiveModel.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = liveModels.getOrNull(position) ?: return
+                if (!prefs.geminiLiveModelId.equals(chosen.modelId, ignoreCase = true)) {
+                    prefs.geminiLiveModelId = chosen.modelId
+                    scheduleLivePreview(immediate = true)
+                }
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
         val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
         binding.sectionVoice.spGemini4LiveStyle.adapter = ArrayAdapter(
             this, R.layout.item_spinner_dark, liveStyles.map { it.label }
@@ -2365,6 +2382,11 @@ class SettingsActivity : AppCompatActivity() {
         if (prefs.alwaysUseGemini4Live) {
             prefs.geminiLiveEnabled = true
             binding.sectionVoice.swGeminiLiveEnabled.isChecked = true
+        }
+        val liveModels = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_MODEL_OPTIONS
+        val lmIdx = binding.sectionVoice.spGeminiLiveModel.selectedItemPosition
+        if (lmIdx in liveModels.indices) {
+            prefs.geminiLiveModelId = liveModels[lmIdx].modelId
         }
         val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
         val lsIdx = binding.sectionVoice.spGemini4LiveStyle.selectedItemPosition

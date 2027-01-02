@@ -32,9 +32,13 @@
                 </LinearLayout>
             </LinearLayout>
             <Switch android:id="@+id/swTtsSoftPauses" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Ngắt nhịp phẩy mềm mại, tự nhiên theo câu tiếng Việt" android:textColor="@color/text_primary" android:textSize="14sp" />
-            <CheckBox android:id="@+id/cbAlwaysUseGemini4Live" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="⚡ Luôn sử dụng Gemini 4 Live (Aoede) cho mọi câu đọc khi có mạng" android:textColor="#C4B5FD" android:textSize="14.5sp" android:textStyle="bold" />
+            <CheckBox android:id="@+id/cbAlwaysUseGemini4Live" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="⚡ Luôn sử dụng Gemini Live (Aoede) cho mọi câu đọc khi có mạng" android:textColor="#C4B5FD" android:textSize="14.5sp" android:textStyle="bold" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginStart="24dp" android:gravity="center_vertical" android:orientation="horizontal">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Phong cách 4 Live:" android:textColor="#E2E8F0" android:textSize="14sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Model giọng Live:" android:textColor="#E2E8F0" android:textSize="14sp" android:textStyle="bold" />
+                <Spinner android:id="@+id/spGeminiLiveModel" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="44dp" android:layout_marginStart="8dp" android:layout_weight="1" android:background="@drawable/bg_spinner_dark" android:popupBackground="#1E293B" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginStart="24dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Phong cách đọc:" android:textColor="#E2E8F0" android:textSize="14sp" android:textStyle="bold" />
                 <Spinner android:id="@+id/spGemini4LiveStyle" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="44dp" android:layout_marginStart="8dp" android:layout_weight="1" android:background="@drawable/bg_spinner_dark" android:popupBackground="#1E293B" />
             </LinearLayout>
             <TextView android:id="@+id/tvGemini4LiveStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="24dp" android:layout_marginTop="3dp" android:text="⏳ Trạng thái 4 Live: Đang kiểm tra..." android:textColor="#93C5FD" android:textSize="13.5sp" />

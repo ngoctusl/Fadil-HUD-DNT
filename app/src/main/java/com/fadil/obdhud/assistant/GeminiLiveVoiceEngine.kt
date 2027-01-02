@@ -57,11 +57,22 @@ class GeminiLiveVoiceEngine(
         private const val WS_ENDPOINT_BASE =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val OUTPUT_SAMPLE_RATE = 24_000
-        // Ưu tiên gemini-4-live đứng đầu để chạy được cả Free Tier (0đ) lẫn Paid Tier
+        // Mặc định ưu tiên đúng model giọng v3.55.220 (gemini-2.5-flash-native-audio-preview-12-2025)
         private val LIVE_MODELS = listOf(
+            "models/gemini-2.5-flash-native-audio-preview-12-2025",
             "models/gemini-4-live",
-            "models/gemini-live-1",
-            "models/gemini-2.5-flash-native-audio-preview-12-2025"
+            "models/gemini-live-1"
+        )
+
+        data class LiveModelOption(
+            val modelId: String,
+            val label: String
+        )
+
+        val LIVE_MODEL_OPTIONS: List<LiveModelOption> = listOf(
+            LiveModelOption("models/gemini-2.5-flash-native-audio-preview-12-2025", "⭐ Giọng chuẩn v3.55.220 (2.5 Flash Native Audio)"),
+            LiveModelOption("models/gemini-4-live", "⚡ Gemini 4 Live (mới)"),
+            LiveModelOption("models/gemini-live-1", "🚀 Gemini Live 1")
         )
         private val POISON_PILL = ByteArray(0)
         private const val MAX_PLAYBACK_QUEUE_CHUNKS = 240
@@ -267,6 +278,35 @@ class GeminiLiveVoiceEngine(
             return false
         }
         return true
+    }
+
+    private fun orderedLiveModels(): List<String> {
+        val preferred = prefs.geminiLiveModelId.trim()
+        val list = mutableListOf<String>()
+        if (preferred.startsWith("models/")) list.add(preferred)
+        for (m in LIVE_MODELS) {
+            if (m !in list) list.add(m)
+        }
+        return list
+    }
+
+    fun reconnectIfModelChanged() {
+        val desired = prefs.geminiLiveModelId.trim()
+        if (desired.isBlank()) return
+        if (activeConnectedModel.isNotBlank() && activeConnectedModel != desired) {
+            synchronized(stateLock) {
+                modelIndex = 0
+                resumptionHandle = null
+                isSetupComplete = false
+                isConnecting = false
+                runCatching { webSocket?.close(1000, "Switch model") }
+                webSocket = null
+            }
+            if (isLiveRequested()) {
+                isStarted = true
+                connectInternal(forceFresh = true)
+            }
+        }
     }
 
     fun startIfEnabled() {
@@ -536,7 +576,8 @@ class GeminiLiveVoiceEngine(
 
         val url = "$WS_ENDPOINT_BASE?key=$apiKey"
         val req = Request.Builder().url(url).build()
-        val chosenModel = LIVE_MODELS[modelIndex.coerceIn(0, LIVE_MODELS.lastIndex)]
+        val models = orderedLiveModels()
+        val chosenModel = models[modelIndex.coerceIn(0, models.lastIndex)]
         activeConnectedModel = chosenModel
         lastDiagnosticStatus = "🔄 Đang nối ${chosenModel.removePrefix("models/")} (Key #${apiKeyIndex + 1})..."
         val nowMs = System.currentTimeMillis()
@@ -560,11 +601,17 @@ class GeminiLiveVoiceEngine(
             }
 
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                if (code != 1000) {
+                    lastCloseCode = code
+                    lastCloseReason = reason
+                }
                 ws.close(1000, null)
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                handleSocketClosed(code, reason)
+                val effCode = if (code == 1000 && lastCloseCode != 0 && !isSetupComplete) lastCloseCode else code
+                val effReason = if (reason.isBlank() && lastCloseReason.isNotBlank()) lastCloseReason else reason
+                handleSocketClosed(effCode, effReason)
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
@@ -574,40 +621,43 @@ class GeminiLiveVoiceEngine(
     }
 
     private fun handleSocketClosed(code: Int, reason: String) {
+        val models = orderedLiveModels()
+        var rotatedFallback = false
         synchronized(stateLock) {
             isConnecting = false
             isSetupComplete = false
-            setupLatch?.countDown()
             webSocket = null
-        }
-        lastCloseCode = code
-        lastCloseReason = reason
-        if (code != 1000) {
-            lastDiagnosticStatus = "⚠️ Ngắt ${activeConnectedModel.removePrefix("models/")} (mã $code: ${reason.take(40)})"
+            lastCloseCode = code
+            lastCloseReason = reason
+            if (code != 1000) {
+                lastDiagnosticStatus = "⚠️ Ngắt ${activeConnectedModel.removePrefix("models/")} (mã $code: ${reason.take(40)})"
+            }
+            // Xoay modelIndex/apiKeyIndex TRƯỚC khi mở setupLatch để ensureConnectedAndReady gọi đúng ứng viên kế tiếp!
+            if (code == 1007 || code == 1008 || code == 1011 || code == -1) {
+                if (modelIndex < models.lastIndex) {
+                    modelIndex++
+                    resumptionHandle = null
+                    rotatedFallback = true
+                } else {
+                    val keys = prefs.getGeminiApiKeyList()
+                    if (keys.size > 1 && apiKeyIndex < keys.lastIndex) {
+                        apiKeyIndex++
+                        modelIndex = 0
+                        resumptionHandle = null
+                        rotatedFallback = true
+                    }
+                }
+            }
+            if (code == 1007 || code == 1008) {
+                resumptionHandle = null
+            }
+            setupLatch?.countDown()
         }
         // Nếu rớt kết nối/1011 giữa lượt khi chưa nhận được âm thanh nào -> tự lùi ngay về REST/Offline, không để im bặt!
         triggerTurnFallbackIfPending("closed_$code")
-        // Nếu model hiện tại bị từ chối hoặc lỗi trước khi setup xong (1007/1008/1011/-1) -> xoay vòng sang model/key dự phòng kế tiếp
-        if (code == 1007 || code == 1008 || code == 1011 || code == -1) {
-            if (modelIndex < LIVE_MODELS.lastIndex) {
-                modelIndex++
-                resumptionHandle = null
-                scheduleReconnect(delayMs = 350L, reason = "model_fallback_$code")
-                return
-            } else {
-                val keys = prefs.getGeminiApiKeyList()
-                if (keys.size > 1 && apiKeyIndex < keys.lastIndex) {
-                    apiKeyIndex++
-                    modelIndex = 0
-                    resumptionHandle = null
-                    scheduleReconnect(delayMs = 350L, reason = "key_fallback_$code")
-                    return
-                }
-            }
-        }
-        // Nếu lỗi phiên resumption cũ không hợp lệ -> xóa handle để nối lại phiên mới sạch
-        if (code == 1007 || code == 1008) {
-            resumptionHandle = null
+        if (rotatedFallback) {
+            scheduleReconnect(delayMs = 350L, reason = "model_fallback_$code")
+            return
         }
         if (isStarted && isLiveRequested()) {
             val backoffMs = when (reconnectAttempt) {

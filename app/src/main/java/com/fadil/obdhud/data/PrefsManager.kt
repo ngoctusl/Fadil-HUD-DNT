@@ -530,6 +530,12 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("always_use_gemini_4_live", true)
         set(value) = prefs.edit().putBoolean("always_use_gemini_4_live", value).apply()
 
+    /** Model Gemini Live ưu tiên (mặc định đúng giọng bản v3.55.220: models/gemini-2.5-flash-native-audio-preview-12-2025). */
+    var geminiLiveModelId: String
+        get() = prefs.getString("gemini_live_model_id", "models/gemini-2.5-flash-native-audio-preview-12-2025")
+            .orEmpty().trim().ifBlank { "models/gemini-2.5-flash-native-audio-preview-12-2025" }
+        set(value) = prefs.edit().putString("gemini_live_model_id", value.trim().ifBlank { "models/gemini-2.5-flash-native-audio-preview-12-2025" }).apply()
+
     /** Phong cách giọng nói của Gemini 4 Live (NATURAL_WARM, CHEERFUL_LIVELY, CALM_GENTLE, NORTHERN_CLEAR, SOUTHERN_SWEET, NEWS_PRO). */
     var gemini4LiveStyle: String
         get() = prefs.getString("gemini_4_live_style", "NATURAL_WARM").orEmpty().trim().ifBlank { "NATURAL_WARM" }
