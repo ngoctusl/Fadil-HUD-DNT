@@ -291,10 +291,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.swOverlayOnTopVietmap.isChecked = prefs.overlayOnTopOfVietmapEnabled
         binding.sbAlpha.progress = prefs.overlayAlphaPercent - 30
         binding.tvAlphaLabel.text = "Độ rõ HUD đầy đủ: ${prefs.overlayAlphaPercent}%"
-        val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
+        val wScale = prefs.widgetScalePercent.coerceIn(60, 480)
         binding.sbWidgetScale.progress = wScale - 60
         binding.tvWidgetScaleLabel.text = "Kích cỡ khung HUD đầy đủ: $wScale%"
-        binding.sbFontSize.progress = (prefs.overlayFontSp - 11).coerceIn(0, 13)
+        binding.sbFontSize.progress = (prefs.overlayFontSp - 11).coerceIn(0, 61)
         binding.tvFontLabel.text = "Cỡ chữ HUD đầy đủ: ${prefs.overlayFontSp} sp"
 
         binding.cbEct.isChecked = prefs.showEct
@@ -313,10 +313,10 @@ class SettingsActivity : AppCompatActivity() {
         // HUD Thu nhỏ (riêng biệt)
         binding.sbMiniAlpha.progress = prefs.miniOverlayAlphaPercent - 30
         binding.tvMiniAlphaLabel.text = "Độ rõ HUD thu nhỏ: ${prefs.miniOverlayAlphaPercent}%"
-        val mScale = prefs.miniWidgetScalePercent.coerceIn(60, 160)
+        val mScale = prefs.miniWidgetScalePercent.coerceIn(60, 480)
         binding.sbMiniScale.progress = mScale - 60
         binding.tvMiniScaleLabel.text = "Kích cỡ khung HUD thu nhỏ: $mScale%"
-        binding.sbMiniFontSize.progress = (prefs.miniOverlayFontSp - 9).coerceIn(0, 15)
+        binding.sbMiniFontSize.progress = (prefs.miniOverlayFontSp - 9).coerceIn(0, 63)
         binding.tvMiniFontLabel.text = "Cỡ chữ HUD thu nhỏ: ${prefs.miniOverlayFontSp} sp"
         binding.cbMiniSpeed.isChecked = prefs.miniShowSpeed
         binding.cbMiniEct.isChecked = prefs.miniShowEct
@@ -640,19 +640,23 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        binding.tvUpdateHeaderTitle.text = "Cập nhật ứng dụng (Hiện tại: v${com.fadil.obdhud.BuildConfig.VERSION_NAME})"
         val tabs = listOf(
-            binding.btnTabConn to binding.sectionConn,
-            binding.btnTabSensors to binding.sectionSensors,
             binding.btnTabHud to binding.sectionHud,
             binding.btnTabAlerts to binding.sectionAlerts,
-            binding.btnTabSystem to binding.sectionSystem
+            binding.btnTabVoice to binding.sectionVoice,
+            binding.btnTabConn to binding.sectionConn,
+            binding.btnTabSystem to binding.sectionSystem,
+            binding.btnTabSensors to binding.sectionSensors
         )
         fun selectTab(activeIdx: Int) {
             tabs.forEachIndexed { idx, (btn, sec) ->
                 sec.visibility = if (idx == activeIdx) View.VISIBLE else View.GONE
-                btn.setBackgroundColor(if (idx == activeIdx) 0xFF0284C7.toInt() else 0xFF334155.toInt())
+                btn.setBackgroundColor(if (idx == activeIdx) 0xFF0284C7.toInt() else 0xFF1E293B.toInt())
+                btn.setTextColor(if (idx == activeIdx) 0xFFFFFFFF.toInt() else 0xFFCBD5E1.toInt())
             }
-            if (activeIdx == 1) renderSensorsEncyclopediaTab()
+            binding.svSettingsScroll.post { binding.svSettingsScroll.scrollTo(0, 0) }
+            if (activeIdx == 5) renderSensorsEncyclopediaTab()
         }
         tabs.forEachIndexed { idx, (btn, _) -> btn.setOnClickListener { selectTab(idx) } }
         selectTab(0)
@@ -879,7 +883,7 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Đã tắt toàn bộ thông báo — bấm «Lưu & Áp dụng» để lưu", Toast.LENGTH_SHORT).show()
         }
         binding.btnQuickNotifAdvanced.setOnClickListener {
-            selectTab(3)
+            selectTab(2)
         }
 
         fun updateHudToggleBtnLabel() {
@@ -1215,7 +1219,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.sbAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.tvAlphaLabel.text = "Độ rõ cửa sổ nổi: ${p + 30}%"
+                binding.tvAlphaLabel.text = "Độ rõ HUD đầy đủ: ${p + 30}%"
                 if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -1224,7 +1228,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.sbWidgetScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.tvWidgetScaleLabel.text = "Kích cỡ khung Widget: ${p + 60}%"
+                binding.tvWidgetScaleLabel.text = "Kích cỡ khung HUD đầy đủ: ${p + 60}%"
                 if (fromUser) scheduleLivePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -1435,8 +1439,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.nightDimmingEnabled = binding.swNightDim.isChecked
         prefs.overlayOnTopOfVietmapEnabled = binding.swOverlayOnTopVietmap.isChecked
         prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
-        prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 160)
-        prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 24)
+        prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 480)
+        prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 72)
         prefs.showEct = binding.cbEct.isChecked
         prefs.showVoltage = binding.cbVolt.isChecked
         prefs.showRpm = binding.cbRpm.isChecked
@@ -1450,8 +1454,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.showFuelLevel = binding.cbFuelLevel.isChecked
         prefs.showCoolingFan = binding.cbCoolingFan.isChecked
         prefs.miniOverlayAlphaPercent = binding.sbMiniAlpha.progress + 30
-        prefs.miniWidgetScalePercent = (binding.sbMiniScale.progress + 60).coerceIn(60, 160)
-        prefs.miniOverlayFontSp = (binding.sbMiniFontSize.progress + 9).coerceIn(9, 24)
+        prefs.miniWidgetScalePercent = (binding.sbMiniScale.progress + 60).coerceIn(60, 480)
+        prefs.miniOverlayFontSp = (binding.sbMiniFontSize.progress + 9).coerceIn(9, 72)
         prefs.miniShowSpeed = binding.cbMiniSpeed.isChecked
         prefs.miniShowEct = binding.cbMiniEct.isChecked
         prefs.miniShowVoltage = binding.cbMiniVolt.isChecked
@@ -2602,8 +2606,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.nightDimmingEnabled = binding.swNightDim.isChecked
         prefs.overlayOnTopOfVietmapEnabled = binding.swOverlayOnTopVietmap.isChecked
         prefs.overlayAlphaPercent = binding.sbAlpha.progress + 30
-        prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 160)
-        prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 24)
+        prefs.widgetScalePercent = (binding.sbWidgetScale.progress + 60).coerceIn(60, 480)
+        prefs.overlayFontSp = (binding.sbFontSize.progress + 11).coerceIn(11, 72)
         prefs.showEct = binding.cbEct.isChecked
         prefs.showVoltage = binding.cbVolt.isChecked
         prefs.showRpm = binding.cbRpm.isChecked
@@ -2617,8 +2621,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.showFuelLevel = binding.cbFuelLevel.isChecked
         prefs.showCoolingFan = binding.cbCoolingFan.isChecked
         prefs.miniOverlayAlphaPercent = binding.sbMiniAlpha.progress + 30
-        prefs.miniWidgetScalePercent = (binding.sbMiniScale.progress + 60).coerceIn(60, 160)
-        prefs.miniOverlayFontSp = (binding.sbMiniFontSize.progress + 9).coerceIn(9, 24)
+        prefs.miniWidgetScalePercent = (binding.sbMiniScale.progress + 60).coerceIn(60, 480)
+        prefs.miniOverlayFontSp = (binding.sbMiniFontSize.progress + 9).coerceIn(9, 72)
         prefs.miniShowSpeed = binding.cbMiniSpeed.isChecked
         prefs.miniShowEct = binding.cbMiniEct.isChecked
         prefs.miniShowVoltage = binding.cbMiniVolt.isChecked
@@ -3095,7 +3099,7 @@ class SettingsActivity : AppCompatActivity() {
             com.fadil.obdhud.obd.FytSyuCanbusBridge.anyDoorOpen == true -> "Mở: ${com.fadil.obdhud.obd.FytSyuCanbusBridge.buildOpenDoorsSummary()}"
             else -> "Đóng kín"
         }
-        val ambTxt = com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshAmbientTempC()?.let { "${it}°C" } ?: "--"
+        val ambTxt = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusAmbientTempC?.let { "${it}%" } ?: "--"
         val volTxt = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveMcuVolume?.let { "$it/36" } ?: "--"
         tvSensorsOxproLive?.text = "⚡ Điện áp: $vOxpro  •  🌡️ Ngoài trời: $ambTxt  •  💡 Đèn pha: $illTxt  •  🚪 Cửa: $doorTxt  •  🔊 Loa: $volTxt"
     }

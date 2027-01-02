@@ -244,8 +244,8 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_OVERLAY_ALPHA, value.coerceIn(30, 100)).apply()
 
     var overlayFontSp: Int
-        get() = prefs.getInt(KEY_OVERLAY_FONT_SP, 15).coerceIn(11, 24)
-        set(value) = prefs.edit().putInt(KEY_OVERLAY_FONT_SP, value.coerceIn(11, 24)).apply()
+        get() = prefs.getInt(KEY_OVERLAY_FONT_SP, 15).coerceIn(11, 72)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_FONT_SP, value.coerceIn(11, 72)).apply()
 
     var overlayOnTopOfVietmapEnabled: Boolean
         get() = prefs.getBoolean(KEY_OVERLAY_ON_TOP_VIETMAP, true)
@@ -305,12 +305,12 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_ALPHA, value.coerceIn(30, 100)).apply()
 
     var miniWidgetScalePercent: Int
-        get() = prefs.getInt(KEY_MINI_WIDGET_SCALE, widgetScalePercent).coerceIn(60, 160)
-        set(value) = prefs.edit().putInt(KEY_MINI_WIDGET_SCALE, value.coerceIn(60, 160)).apply()
+        get() = prefs.getInt(KEY_MINI_WIDGET_SCALE, widgetScalePercent).coerceIn(60, 480)
+        set(value) = prefs.edit().putInt(KEY_MINI_WIDGET_SCALE, value.coerceIn(60, 480)).apply()
 
     var miniOverlayFontSp: Int
-        get() = prefs.getInt(KEY_MINI_OVERLAY_FONT_SP, (overlayFontSp - 1).coerceIn(9, 24)).coerceIn(9, 24)
-        set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_FONT_SP, value.coerceIn(9, 24)).apply()
+        get() = prefs.getInt(KEY_MINI_OVERLAY_FONT_SP, (overlayFontSp - 1).coerceIn(9, 72)).coerceIn(9, 72)
+        set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_FONT_SP, value.coerceIn(9, 72)).apply()
 
     var miniShowEct: Boolean
         get() = prefs.getBoolean(KEY_MINI_SHOW_ECT, true)
@@ -1061,8 +1061,8 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_LAB_BYPASS_VOICE_GATES, value).apply()
 
     var widgetScalePercent: Int
-        get() = prefs.getInt(KEY_WIDGET_SCALE_PERCENT, 100).coerceIn(60, 160)
-        set(value) = prefs.edit().putInt(KEY_WIDGET_SCALE_PERCENT, value.coerceIn(60, 160)).apply()
+        get() = prefs.getInt(KEY_WIDGET_SCALE_PERCENT, 100).coerceIn(60, 480)
+        set(value) = prefs.edit().putInt(KEY_WIDGET_SCALE_PERCENT, value.coerceIn(60, 480)).apply()
 
 
     var labLogHistory: String

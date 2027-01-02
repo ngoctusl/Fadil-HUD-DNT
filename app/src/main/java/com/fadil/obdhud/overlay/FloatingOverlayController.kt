@@ -654,8 +654,8 @@ class FloatingOverlayController(
             rootView?.alpha = alphaFloat
         }
         renderMicIndicator()
-        val widgetScale = prefs.widgetScalePercent.coerceIn(60, 160) / 100f
-        val miniScale = prefs.miniWidgetScalePercent.coerceIn(60, 160) / 100f
+        val widgetScale = prefs.widgetScalePercent.coerceIn(60, 480) / 100f
+        val miniScale = prefs.miniWidgetScalePercent.coerceIn(60, 480) / 100f
         val miniMultiMode = countSelectedMiniMetrics() >= 2
         var needWindowLayoutUpdate = false
 
@@ -663,13 +663,13 @@ class FloatingOverlayController(
             lastAppliedFontSp = fontSp
             lastAppliedWidgetScale = widgetScale
             needWindowLayoutUpdate = true
-            // 1. HUD Đầy đủ: cỡ chữ & khung riêng biệt hoàn toàn
-            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.coerceIn(9f, 28f))
-            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.72f).coerceIn(8f, 18f))
-            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.85f).coerceIn(9f, 22f))
+            // 1. HUD Đầy đủ: cỡ chữ & khung riêng biệt hoàn toàn (hỗ trợ phóng đại tới 3x)
+            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.coerceIn(9f, 72f))
+            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.72f).coerceIn(8f, 52f))
+            tvAlertBanner?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.85f).coerceIn(9f, 62f))
 
-            val padH = dpToPx((12f * widgetScale).toInt().coerceAtLeast(6))
-            val padV = dpToPx((7f * widgetScale).toInt().coerceAtLeast(4))
+            val padH = dpToPx((12f * widgetScale).toInt().coerceIn(6, 48))
+            val padV = dpToPx((7f * widgetScale).toInt().coerceIn(4, 28))
             expandedContainer?.setPadding(padH, padV, padH, padV)
             btnMicContainer?.let { micBox ->
                 val lp = micBox.layoutParams
@@ -681,7 +681,7 @@ class FloatingOverlayController(
             }
             btnMicIcon?.let { iv ->
                 val lp = iv.layoutParams
-                val sz = dpToPx((20f * widgetScale).toInt().coerceIn(13, 34))
+                val sz = dpToPx((20f * widgetScale).toInt().coerceIn(13, 96))
                 if (lp != null && (lp.width != sz || lp.height != sz)) {
                     lp.width = sz
                     lp.height = sz
@@ -690,8 +690,8 @@ class FloatingOverlayController(
             }
             micVoiceWaveView?.let { wave ->
                 val lp = wave.layoutParams
-                val w = dpToPx((12f * widgetScale).toInt().coerceIn(8, 22))
-                val h = dpToPx((16f * widgetScale).toInt().coerceIn(10, 28))
+                val w = dpToPx((12f * widgetScale).toInt().coerceIn(8, 60))
+                val h = dpToPx((16f * widgetScale).toInt().coerceIn(10, 78))
                 if (lp != null && (lp.width != w || lp.height != h)) {
                     lp.width = w
                     lp.height = h
@@ -705,12 +705,12 @@ class FloatingOverlayController(
             lastAppliedMiniScale = miniScale
             lastAppliedMiniMultiMode = miniMultiMode
             needWindowLayoutUpdate = true
-            // 2. HUD Thu nhỏ: cỡ chữ, khung & dáng tròn/thanh mini hoàn toàn riêng biệt
-            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, miniFontSp.coerceIn(9f, 24f))
+            // 2. HUD Thu nhỏ: cỡ chữ, khung & dáng tròn/thanh mini riêng biệt (hỗ trợ phóng đại tới 3x)
+            collapsedBubble?.setTextSize(TypedValue.COMPLEX_UNIT_SP, miniFontSp.coerceIn(9f, 72f))
             collapsedContainer?.setPadding(0, 0, 0, 0)
 
             if (miniMultiMode) {
-                bubbleBgDrawable?.setCornerRadiusDp((20f * miniScale).coerceIn(12f, 30f))
+                bubbleBgDrawable?.setCornerRadiusDp((20f * miniScale).coerceIn(12f, 90f))
                 collapsedContainer?.let { cc ->
                     val lp = cc.layoutParams
                     if (lp != null) {
@@ -726,18 +726,18 @@ class FloatingOverlayController(
                         lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                         cb.layoutParams = lp
                     }
-                    cb.minWidth = dpToPx((68f * miniScale).toInt().coerceIn(48, 120))
-                    cb.minHeight = dpToPx((38f * miniScale).toInt().coerceIn(28, 72))
-                    val pH = dpToPx((11f * miniScale).toInt().coerceIn(7, 20))
-                    val pV = dpToPx((6f * miniScale).toInt().coerceIn(4, 14))
+                    cb.minWidth = dpToPx((68f * miniScale).toInt().coerceIn(48, 360))
+                    cb.minHeight = dpToPx((38f * miniScale).toInt().coerceIn(28, 216))
+                    val pH = dpToPx((11f * miniScale).toInt().coerceIn(7, 56))
+                    val pV = dpToPx((6f * miniScale).toInt().coerceIn(4, 36))
                     cb.setPadding(pH, pV, pH, pV)
                     cb.maxLines = 2
                 }
             } else {
-                bubbleBgDrawable?.setCornerRadiusDp((29f * miniScale).coerceIn(18f, 48f))
+                bubbleBgDrawable?.setCornerRadiusDp((29f * miniScale).coerceIn(18f, 144f))
                 collapsedContainer?.let { cc ->
                     val lp = cc.layoutParams
-                    val boxSz = dpToPx((58f * miniScale).toInt().coerceIn(38, 96))
+                    val boxSz = dpToPx((58f * miniScale).toInt().coerceIn(38, 288))
                     if (lp != null && (lp.width != boxSz || lp.height != boxSz)) {
                         lp.width = boxSz
                         lp.height = boxSz
@@ -746,7 +746,7 @@ class FloatingOverlayController(
                 }
                 collapsedBubble?.let { cb ->
                     val lp = cb.layoutParams
-                    val bSz = dpToPx((54f * miniScale).toInt().coerceIn(34, 90))
+                    val bSz = dpToPx((54f * miniScale).toInt().coerceIn(34, 270))
                     if (lp != null && (lp.width != bSz || lp.height != bSz)) {
                         lp.width = bSz
                         lp.height = bSz
@@ -760,7 +760,7 @@ class FloatingOverlayController(
             }
             bubbleMicBadge?.let { badge ->
                 val lp = badge.layoutParams
-                val mSz = dpToPx((18f * miniScale).toInt().coerceIn(12, 30))
+                val mSz = dpToPx((18f * miniScale).toInt().coerceIn(12, 84))
                 if (lp != null && (lp.width != mSz || lp.height != mSz)) {
                     lp.width = mSz
                     lp.height = mSz

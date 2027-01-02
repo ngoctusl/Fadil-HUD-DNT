@@ -50,7 +50,7 @@ object FytSyuCanbusBridge {
     private const val U_DOOR_BACK = 5
     private const val U_STEERING_CANDIDATES = 100
     private const val U_CAN_COOLANT_TEMP = 200   // Nhiệt độ nước làm mát từ hộp Canbus (giá trị - 40 = °C)
-    private const val U_CAN_AMBIENT_TEMP = 201   // Nhiệt độ ngoài trời từ hộp Canbus (°C)
+    private const val U_CAN_PERCENT_201 = 201    // Giá trị % từ gói 0x4A/04 (GmAndraCarInfo tv_text5: %, KHÔNG phải nhiệt độ ngoài trời!)
     private const val U_CAN_BATTERY_VOLT = 203   // Điện áp thật ắc quy từ hộp Canbus/OXPRO (đơn vị 0.1V, VD 124 = 12.4V)
     private const val U_CAN_BOX_ID = 1000        // Mã nhận diện loại hộp CanBox đang cấu hình trên đầu OXPRO
 
@@ -120,9 +120,8 @@ object FytSyuCanbusBridge {
         private set
 
     fun getFreshAmbientTempC(maxAgeMs: Long = 300_000L): Int? {
-        val t = liveCanbusAmbientTempC ?: return null
-        if (System.currentTimeMillis() - liveCanbusAmbientTempMs > maxAgeMs) return null
-        return t
+        // Đã xác minh trực tiếp từ classes.dex (GmAndraCarInfo$1.onNotify): CAN[201] là đơn vị % (không phải °C ngoài trời).
+        return null
     }
 
     fun getFreshCanbusCoolantC(maxAgeMs: Long = 120_000L): Int? {
@@ -287,8 +286,8 @@ object FytSyuCanbusBridge {
                             liveCanbusCoolantMs = System.currentTimeMillis()
                         }
                     }
-                    U_CAN_AMBIENT_TEMP -> {
-                        if (v0 in -20..70) {
+                    U_CAN_PERCENT_201 -> {
+                        if (v0 in 0..100) {
                             liveCanbusAmbientTempC = v0
                             liveCanbusAmbientTempMs = System.currentTimeMillis()
                         }
@@ -377,7 +376,7 @@ object FytSyuCanbusBridge {
             canbusModule?.let { mod ->
                 for (code in listOf(
                     U_DOOR_ENGINE, U_DOOR_FL, U_DOOR_FR, U_DOOR_RL, U_DOOR_RR, U_DOOR_BACK,
-                    U_STEERING_CANDIDATES, U_CAN_COOLANT_TEMP, U_CAN_AMBIENT_TEMP, U_CAN_BATTERY_VOLT, U_CAN_BOX_ID
+                    U_STEERING_CANDIDATES, U_CAN_COOLANT_TEMP, U_CAN_PERCENT_201, U_CAN_BATTERY_VOLT, U_CAN_BOX_ID
                 )) {
                     registerModuleCallback(mod, canbusCallback, code)
                 }

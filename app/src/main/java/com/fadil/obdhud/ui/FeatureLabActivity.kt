@@ -344,10 +344,10 @@ class FeatureLabActivity : AppCompatActivity() {
         }
         binding.tvLabTtsPreset.text = "Giọng đọc TTS: ${prefs.ttsVoicePreset.name}"
         binding.cbLabBypassGates.isChecked = prefs.labBypassVoiceGates
-        val wScale = prefs.widgetScalePercent.coerceIn(60, 160)
+        val wScale = prefs.widgetScalePercent.coerceIn(60, 480)
         binding.sbLabWidgetScale.progress = wScale - 60
         binding.tvLabWidgetScale.text = "Khung Widget: $wScale%"
-        val fSp = prefs.overlayFontSp.coerceIn(11, 24)
+        val fSp = prefs.overlayFontSp.coerceIn(11, 72)
         binding.sbLabFontSize.progress = fSp - 11
         binding.tvLabFontSize.text = "Cỡ chữ Widget: $fSp sp"
         } finally {
@@ -721,7 +721,7 @@ class FeatureLabActivity : AppCompatActivity() {
         }
 
         fun applyWidgetScale(pct: Int) {
-            val clamped = pct.coerceIn(60, 160)
+            val clamped = pct.coerceIn(60, 480)
             prefs.widgetScalePercent = clamped
             binding.sbLabWidgetScale.progress = clamped - 60
             binding.tvLabWidgetScale.text = "Khung Widget: $clamped%"
@@ -731,7 +731,7 @@ class FeatureLabActivity : AppCompatActivity() {
 
         binding.sbLabWidgetScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = (progress + 60).coerceIn(60, 160)
+                val pct = (progress + 60).coerceIn(60, 480)
                 binding.tvLabWidgetScale.text = "Khung Widget: $pct%"
                 if (fromUser) {
                     prefs.widgetScalePercent = pct
@@ -749,7 +749,7 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.btnWidgetXL.setOnClickListener { applyWidgetScale(150) }
 
         fun applyFontSize(sp: Int) {
-            val clamped = sp.coerceIn(11, 24)
+            val clamped = sp.coerceIn(11, 72)
             prefs.overlayFontSp = clamped
             binding.sbLabFontSize.progress = clamped - 11
             binding.tvLabFontSize.text = "Cỡ chữ Widget: $clamped sp"
@@ -759,7 +759,7 @@ class FeatureLabActivity : AppCompatActivity() {
 
         binding.sbLabFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val sp = (progress + 11).coerceIn(11, 24)
+                val sp = (progress + 11).coerceIn(11, 72)
                 binding.tvLabFontSize.text = "Cỡ chữ Widget: $sp sp"
                 if (fromUser) {
                     prefs.overlayFontSp = sp
