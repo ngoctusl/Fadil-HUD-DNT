@@ -899,8 +899,8 @@ class OxproAccessibilityService : AccessibilityService() {
         if (target.isBlank() && onFallbackToGoogleMaps == null) return
         val mySeq = vietmapAutoNavSeq.incrementAndGet()
         val startMs = System.currentTimeMillis()
-        val initialWaitMs = 3_200L
-        val maxDurationMs = 9_500L
+        val initialWaitMs = 5_500L
+        val maxDurationMs = 12_000L
         var sawRouteCard = false
         var clickedDirectionsAtMs = 0L
         var clickedStartAtMs = 0L
@@ -948,10 +948,10 @@ class OxproAccessibilityService : AccessibilityService() {
                     it.packageName?.toString()?.contains("vietmap", ignoreCase = true) == true
                 }
                 if (vmRoot == null) {
-                    if (elapsed >= initialWaitMs && !sawRouteCard && !triggeredFallback) {
+                    if (onFallbackToGoogleMaps != null && elapsed >= initialWaitMs && !sawRouteCard && !triggeredFallback) {
                         triggeredFallback = true
                         finished = true
-                        onFallbackToGoogleMaps?.invoke()
+                        onFallbackToGoogleMaps.invoke()
                     }
                     return@runCatching
                 }
@@ -1026,11 +1026,12 @@ class OxproAccessibilityService : AccessibilityService() {
                 }
 
                 // KHÔNG chạm menu 5 biểu tượng hay kính lúp tìm kiếm trong Vietmap Live nữa!
-                // Nếu quá 3.2s mà Vietmap Live không hiện thẻ Lộ trình / Bắt đầu đi từ link chia sẻ -> nhảy thẳng sang Google Maps dẫn đường luôn!
-                if (!sawRouteCard && clickedStartCount == 0 && elapsed >= initialWaitMs && !triggeredFallback) {
+                // Nếu caller không yêu cầu fallback (onFallbackToGoogleMaps == null, tức đã gửi tọa độ cho Vietmap Live thành công)
+                // thì TUYỆT ĐỐI giữ nguyên Vietmap Live, tiếp tục canh bấm nút Lộ trình / Bắt đầu đi đến hết maxDurationMs!
+                if (onFallbackToGoogleMaps != null && !sawRouteCard && clickedStartCount == 0 && elapsed >= initialWaitMs && !triggeredFallback) {
                     triggeredFallback = true
                     finished = true
-                    onFallbackToGoogleMaps?.invoke()
+                    onFallbackToGoogleMaps.invoke()
                     return@runCatching
                 }
             }

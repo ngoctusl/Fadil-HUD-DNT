@@ -420,20 +420,58 @@ object OnlineQuickLookupEngine {
             return null
         }
 
-        // Địa điểm có tên cụ thể (VD: "Bệnh viện Đa khoa Sơn La", "Quảng trường Tây Bắc", "Chợ Chiềng An"):
-        // 1. Android Google Geocoder ưu tiên gần xe trước
+        // Địa điểm có tên cụ thể (VD: "Quầy thuốc cô Tuyết", "Bệnh viện Đa khoa Sơn La", "Chợ Chiềng An"):
+        // Nếu người lái KHÔNG nêu tên tỉnh/thành khác -> BẮT BUỘC tìm GẦN XE TRƯỚC (bán kính 60 km) qua Google Maps Grounding + Google Geocoder
+        // để khớp đúng địa điểm địa phương (vd "Quầy thuốc Bỉm Sữa Ánh Tuyết" 350m ở Muổi Nọi thay vì "Nhà thuốc Cô Tuyết" ở tỉnh khác cách 1.000 km!).
+        val areaNow = reverseGeocodeAreaName(context, coords)
+        val mentionsOtherRegion = hasExplicitOtherProvinceOrCity(cleaned, areaNow)
+
+        if (coords != null && !mentionsOtherRegion) {
+            val localRadiusKm = 60.0
+            // 1A. Gemini 2.5 Flash Grounding Google Maps + Google Search khóa bán kính 60 km quanh xe (hỗ trợ khớp tên gần giống như Google!)
+            findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = localRadiusKm)
+                .firstOrNull { it.distanceKm != null && it.distanceKm <= localRadiusKm }
+                ?.let { return it }
+
+            // 1B. Android Google Geocoder giới hạn chặt 50 km quanh xe (không cho vọt toàn quốc!)
+            findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = 50.0, allowNationwide = false, requirePoi = false)
+                .firstOrNull()?.let { return it }
+
+            // 1C. Google Maps Web quanh vị trí xe trong bán kính 50 km
+            findPlacesViaGoogleMapsWeb(context, cleaned, coords, preferNearby = true, zoom = 13, maxRadiusKm = 50.0)
+                .firstOrNull()?.let { return it }
+
+            // 1D. Groq browser_search khóa bán kính 60 km quanh xe
+            findPlacesViaGroqWebSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = localRadiusKm)
+                .firstOrNull { it.distanceKm != null && it.distanceKm <= localRadiusKm }
+                ?.let { return it }
+
+            // 1E. Photon / Nominatim khóa trong 50 km quanh xe
+            queryPhotonNearby(cleaned, coords, radiusKm = 50.0, limit = 6, requirePoi = false)
+                .firstOrNull()?.let { return it }
+            queryNominatimBounded(cleaned, coords, 50.0, limit = 6)
+                .firstOrNull()?.let { return it.copy(source = "OSM") }
+        }
+
+        // Pha 2 (Toàn quốc — chỉ chạy khi người lái nêu rõ tỉnh/thành khác HOẶC trong 60 km quanh xe không có địa điểm nào):
+        // 2A. Gemini Google Maps Grounding + Google Search
+        findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = false, maxRadiusKm = null)
+            .firstOrNull { it.distanceKm != null }
+            ?.let { return it }
+
+        // 2B. Android Google Geocoder toàn Việt Nam (ưu tiên kết quả gần xe nhất)
         findPlacesViaAndroidGoogleGeocoder(context, cleaned, coords, radiusKm = null, allowNationwide = true, requirePoi = false)
             .firstOrNull()?.let { return it }
 
-        // 2. Google Maps Web
+        // 2C. Google Maps Web toàn quốc
         findPlacesViaGoogleMapsWeb(context, cleaned, coords, preferNearby = false, zoom = 13, maxRadiusKm = null)
             .firstOrNull()?.let { return it }
 
-        // 3. Photon ưu tiên gần xe
+        // 2D. Photon ưu tiên gần xe
         queryPhotonNearby(cleaned, coords, radiusKm = null, limit = 6, requirePoi = false)
             .firstOrNull()?.let { return it }
 
-        // 4. OSM Nominatim toàn Việt Nam
+        // 2E. OSM Nominatim toàn Việt Nam
         val encodedQ = Uri.encode(canonicalizeVietnamesePoiQuery(cleaned))
         val body = httpGetText(
             "https://nominatim.openstreetmap.org/search?q=$encodedQ&format=json&limit=5&addressdetails=1&extratags=1&countrycodes=vn&accept-language=vi",
@@ -465,13 +503,28 @@ object OnlineQuickLookupEngine {
     private fun canonicalizeVietnamesePoiQuery(cleanedQuery: String): String {
         val low = cleanedQuery.lowercase(Locale("vi", "VN"))
         return when {
-            listOf("quán thuốc", "quầy thuốc", "tiệm thuốc", "hiệu thuốc", "thuốc tây").any { low == it || low.startsWith("$it ") } ->
+            listOf("quán thuốc", "quầy thuốc", "tiệm thuốc", "hiệu thuốc", "thuốc tây").any { low == it } ->
                 "nhà thuốc"
             listOf("cây xăng", "trạm xăng").any { low == it } -> "cây xăng"
             listOf("quán nước", "quán cafe", "tiệm cà phê").any { low == it } -> "cà phê"
             listOf("quán cơm", "quán phở", "quán bún").any { low == it } -> cleanedQuery
             else -> cleanedQuery
         }
+    }
+
+    private fun hasExplicitOtherProvinceOrCity(cleanedQuery: String, currentArea: String): Boolean {
+        val q = cleanedQuery.lowercase(Locale("vi", "VN"))
+        val areaLow = currentArea.lowercase(Locale("vi", "VN"))
+        val regions = listOf(
+            "hà nội", "tp hcm", "tphcm", "hồ chí minh", "sài gòn", "đà nẵng", "hải phòng", "cần thơ",
+            "thanh hóa", "nghệ an", "hà tĩnh", "quảng bình", "quảng trị", "thừa thiên huế", "huế",
+            "quảng nam", "đà lạt", "lâm đồng", "nha trang", "khánh hòa", "vũng tàu", "bình dương", "đồng nai",
+            "bắc ninh", "bắc giang", "quảng ninh", "hạ long", "hải dương", "hưng yên", "thái bình", "nam định",
+            "ninh bình", "hà nam", "vĩnh phúc", "phú thọ", "thái nguyên", "lạng sơn", "cao bằng", "bắc kạn",
+            "tuyên quang", "hà giang", "yên bái", "lào cai", "sa pa", "sapa", "lai châu", "điện biên", "hòa bình",
+            "nội bài", "tân sơn nhất", "phú quốc", "bình định", "quy nhơn", "gia lai", "đắk lắk", "buôn ma thuột"
+        )
+        return regions.any { r -> q.contains(r) && !areaLow.contains(r) }
     }
 
     /**
@@ -856,9 +909,13 @@ object OnlineQuickLookupEngine {
             else -> "Việt Nam"
         }
         val prompt = buildString {
-            append("Tìm tối đa 8 địa điểm THẬT khớp với \"$cleanedQuery\" ")
+            append("Tìm tối đa 8 địa điểm THẬT trên Google Maps khớp với \"$cleanedQuery\" ")
             if (preferNearby) append("gần nhất quanh ") else append("tại ")
             append("$locHint. ")
+            if (maxRadiusKm != null) {
+                append("CHỈ lấy các địa điểm nằm trong bán kính ${maxRadiusKm.toInt()} km quanh tọa độ GPS trên. ")
+                append("Nếu ở gần không có tên khớp 100% từng chữ, HÃY ưu tiên địa điểm cùng loại và có tên gần giống hoặc chung tên riêng ở ngay khu vực gần xe (ví dụ gọi 'quầy thuốc cô Tuyết' thì lấy 'Quầy thuốc Ánh Tuyết' ở gần xe, TUYỆT ĐỐI KHÔNG lấy địa điểm trùng tên ở tỉnh khác cách hàng trăm km). ")
+            }
             append("Ưu tiên tuyệt đối các địa điểm có vị trí ghim rõ trên Google Maps kèm tọa độ GPS chính xác (lat, lon). ")
             append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
             append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
@@ -1057,6 +1114,9 @@ object OnlineQuickLookupEngine {
             append("Dùng công cụ browser_search để tìm tối đa 8 địa điểm THẬT khớp với \"$cleanedQuery\" ")
             if (preferNearby) append("gần nhất quanh ") else append("tại ")
             append("$locHint. ")
+            if (maxRadiusKm != null) {
+                append("CHỈ lấy địa điểm trong bán kính ${maxRadiusKm.toInt()} km quanh khu vực trên; nếu không khớp 100% từng chữ thì lấy địa điểm cùng loại có tên gần giống ở ngay khu vực gần xe, KHÔNG lấy tỉnh khác cách hàng trăm km. ")
+            }
             append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
             append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
         }
@@ -1192,17 +1252,22 @@ object OnlineQuickLookupEngine {
             val geocoder = android.location.Geocoder(context, Locale("vi", "VN"))
             var list: List<android.location.Address>? = null
             if (coords != null && radiusKm != null) {
-                val delta = (radiusKm / 111.0).coerceIn(0.015, 0.35)
+                val delta = (radiusKm / 111.0).coerceIn(0.015, 0.55)
+                val sLat = (coords.first - delta).coerceAtLeast(-89.0)
+                val wLon = (coords.second - delta).coerceAtLeast(-179.0)
+                val nLat = (coords.first + delta).coerceAtMost(89.0)
+                val eLon = (coords.second + delta).coerceAtMost(179.0)
                 list = runCatching {
-                    geocoder.getFromLocationName(
-                        cleanedQuery,
-                        8,
-                        (coords.first - delta).coerceAtLeast(-89.0),
-                        (coords.second - delta).coerceAtLeast(-179.0),
-                        (coords.first + delta).coerceAtMost(89.0),
-                        (coords.second + delta).coerceAtMost(179.0)
-                    )
+                    geocoder.getFromLocationName(cleanedQuery, 8, sLat, wLon, nLat, eLon)
                 }.getOrNull()
+                if (list.isNullOrEmpty()) {
+                    val areaHint = reverseGeocodeAreaName(context, coords)
+                    if (areaHint.isNotBlank() && !cleanedQuery.contains(areaHint, ignoreCase = true)) {
+                        list = runCatching {
+                            geocoder.getFromLocationName("$cleanedQuery, $areaHint", 8, sLat, wLon, nLat, eLon)
+                        }.getOrNull()
+                    }
+                }
             }
             if (list.isNullOrEmpty() && allowNationwide) {
                 val queryVn = if (cleanedQuery.lowercase(Locale.ROOT).contains("việt nam") || cleanedQuery.lowercase(Locale.ROOT).contains("vietnam")) {

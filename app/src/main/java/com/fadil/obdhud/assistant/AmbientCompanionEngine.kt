@@ -164,7 +164,11 @@ class AmbientCompanionEngine(
             val mood = when (evt.type) {
                 CabinCareSoundDetector.CareSoundType.CRYING -> "BABY_CALM"
                 CabinCareSoundDetector.CareSoundType.SIGH_OR_YAWN -> "WAKE_UP"
-                CabinCareSoundDetector.CareSoundType.SNORE -> "SLEEP_SOFT"
+                CabinCareSoundDetector.CareSoundType.SNORE,
+                CabinCareSoundDetector.CareSoundType.SHUSH -> "SLEEP_SOFT"
+                CabinCareSoundDetector.CareSoundType.WHISTLING,
+                CabinCareSoundDetector.CareSoundType.FLUTE,
+                CabinCareSoundDetector.CareSoundType.APPLAUSE_OR_CLAP -> "HAPPY_VIBES"
                 else -> ""
             }
             if (mood.isNotBlank()) {
@@ -765,6 +769,80 @@ class AmbientCompanionEngine(
                 listOf(
                     "Hình như trên xe có ai đang bị nấc cụt đúng không $who? Uống từng ngụm nước nhỏ hoặc nín thở nhẹ vài giây là hết ngay đấy nhé!",
                     "Ơ nghe như có tiếng nấc cụt đều đều thì phải $who nhỉ! Đợi lúc dừng đèn đỏ nhấp một ngụm nước chậm là dịu ngay nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.SNIFFLE_OR_NOSE_BLOW -> Triple(
+                "care_sniffle",
+                4 * 60_000L,
+                listOf(
+                    "Ơ $who đang bị sổ mũi hay ngạt mũi phải không? Nghe tiếng xịt mũi thương quá, $who tăng nhẹ điều hòa cho ấm và lấy gió trong tránh bụi nhé!",
+                    "Hình như $who vừa hỉ mũi hay khụt khịt rồi đấy! Trời Sơn La hay đổi gió dễ cảm lắm, cần em tìm hiệu thuốc gần nhất cứ bảo em ngay nhé!",
+                    "Mũi hơi khó chịu rồi $who nhỉ? $who chỉnh hướng gió điều hòa lên kính cho đỡ lạnh mặt và giữ ấm nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.THROAT_CLEAR -> Triple(
+                "care_throat_clear",
+                8 * 60_000L,
+                listOf(
+                    "$who vừa hắng giọng đấy à? Ngồi máy lạnh lâu dễ khô cổ lắm, tranh thủ nhấp ngụm nước ấm cho thông họng nhé!",
+                    "Nghe $who đằng hắng hơi khàn cổ rồi đấy! $who muốn nói gì với em hay cần giảm gió điều hòa nhẹ xuống không ạ?"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.WHISTLING -> Triple(
+                "care_whistle",
+                5 * 60_000L,
+                listOf(
+                    "Ôi $who huýt sáo nghe yêu đời thế! Tâm trạng hôm nay phấn khởi quá nhỉ, cần em bật thêm chút nhạc chill phụ họa không ạ?",
+                    "Tiếng huýt sáo ngân vang luôn $who ơi! Đúng kiểu lái xe thư thái rồi, chúc $who cả ngày vui vẻ nhé!",
+                    "Huýt sáo hay quá $who ơi! Nghe mà em cũng muốn nhún nhảy theo luôn ấy, có muốn mở bài tủ nào nghe cùng không ạ?"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.FLUTE -> Triple(
+                "care_flute",
+                6 * 60_000L,
+                listOf(
+                    "Ơ tiếng thổi sáo nghe du dương thế $who ơi! Trên xe mình có nghệ sĩ hay đang nghe điệu sáo trúc Tây Bắc đấy ạ?",
+                    "Tiếng sáo nghe êm tai và có hồn quá $who nhỉ! Lái xe giữa núi rừng mà nghe tiếng sáo thế này thì hết nước chấm luôn!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.HORN_OR_TRUMPET -> Triple(
+                "care_horn",
+                4 * 60_000L,
+                listOf(
+                    "Úi nghe tiếng còi kèn vang khá to đấy $who ơi! Đường phía trước hay hai bên có xe xin vượt thì $who cứ bình tĩnh quan sát gương nhé!",
+                    "Nghe tiếng kèn kêu rõ mồn một luôn $who ạ! Nếu là còi xe ngoài đường thì $who giữ chắc tay lái và giữ khoảng cách an toàn nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.APPLAUSE_OR_CLAP -> Triple(
+                "care_clap",
+                6 * 60_000L,
+                listOf(
+                    "Vỗ tay rào rào luôn! Trên xe mình vừa có tin gì vui hay vừa vượt qua pha nào xuất sắc thế $who ơi?",
+                    "Nghe tiếng vỗ tay phấn khởi quá! Cho em góp một tràng pháo tay cổ vũ tinh thần cả xe mình luôn nhé!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.FINGER_SNAP -> Triple(
+                "care_snap",
+                4 * 60_000L,
+                listOf(
+                    "Tách tách! Nghe tiếng búng tay cực nghệ luôn $who ơi, đang có ý tưởng gì hay hay cần em giúp gì cứ gọi em nhé!",
+                    "Ui tiếng búng tay giòn thế $who! Đang bắt nhịp theo điệu nhạc hay định ra lệnh cho em đấy ạ?"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.SHUSH -> Triple(
+                "care_shush",
+                6 * 60_000L,
+                listOf(
+                    "Suỵt, em hiểu rồi ạ! Em giữ im lặng ngay đây, nếu muốn tắt hẳn lời nhắc cho yên tĩnh thì $who bảo em bật chế độ yên tĩnh nhé.",
+                    "Dạ em nghe tiếng suỵt rồi, em hạ tông yên lặng liền để mọi người trên xe nghỉ ngơi ạ!"
+                )
+            )
+            CabinCareSoundDetector.CareSoundType.SIREN_EMERGENCY -> Triple(
+                "care_siren",
+                90_000L,
+                listOf(
+                    "Chú ý $who ơi! Em nghe có tiếng còi hú xe ưu tiên ở gần đây, $who quan sát gương chiếu hậu và chủ động giảm tốc nhường đường an toàn nhé!",
+                    "Có tiếng còi xe cấp cứu hoặc xe ưu tiên đang hú gần mình đấy $who ơi! $who để ý gương và nép phải nhường đường nếu cần nhé!"
                 )
             )
             CabinCareSoundDetector.CareSoundType.LAUGHTER -> Triple(

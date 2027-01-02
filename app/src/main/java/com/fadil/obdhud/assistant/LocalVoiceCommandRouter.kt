@@ -4928,18 +4928,19 @@ object LocalVoiceCommandRouter {
                 )
             }
 
-            // Vietmap Live (Cách 2):
+            // Vietmap Live (Cách 2 — đã sửa dứt điểm lỗi cướp màn hình sang Google Maps):
             // - Bỏ hẳn bước chạm menu 5 biểu tượng & kính lúp tìm đường trong Vietmap Live.
-            // - Nếu có tọa độ điểm đến chuẩn -> gửi link chia sẻ Google Maps sang Vietmap Live;
-            //   nếu Vietmap hiện thẻ Lộ trình / Bắt đầu đi -> bấm luôn, còn nếu không nhận sau 3.2s -> tự mở Google Maps dẫn đường!
-            // - Nếu chưa có tọa độ (chỉ có tên/địa chỉ) -> mở thẳng Google Maps dẫn đường luôn (Vietmap Live chạy bong bóng cảnh báo song song)!
+            // - Nếu có tọa độ điểm đến chuẩn (hoặc link Google Maps) -> gửi link chia sẻ sang Vietmap Live
+            //   và GIỮ NGUYÊN Vietmap Live (allowGmapsFallback = false), chỉ canh bấm "Lộ trình / Bắt đầu đi" nếu hiện ra!
+            // - Chỉ mở Google Maps trực tiếp khi KHÔNG tìm được tọa độ/link hoặc Vietmap Live không mở được Intent chia sẻ.
             if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
                 val shareUrl = when {
-                    mapsUri.startsWith("http") -> mapsUri
+                    mapsUri.startsWith("http") && mapsUri.contains("@") -> mapsUri
                     hasExactDestCoords -> {
                         val placeSlug = java.net.URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
                         "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z"
                     }
+                    mapsUri.startsWith("http") -> mapsUri
                     else -> ""
                 }
                 if (shareUrl.isNotBlank()) {
@@ -4951,7 +4952,7 @@ object LocalVoiceCommandRouter {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
-                        armVietmapAutoStart(alreadyHasPreview = true, allowGmapsFallback = true)
+                        armVietmapAutoStart(alreadyHasPreview = true, allowGmapsFallback = false)
                         return true
                     }
                 }

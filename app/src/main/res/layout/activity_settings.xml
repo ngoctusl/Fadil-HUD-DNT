@@ -181,7 +181,7 @@
                         <Switch android:id="@+id/swExitReminder" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tự ghim đỗ xe &amp; nhắc đồ khi tắt máy" android:textColor="@color/text_primary" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
-                        <Switch android:id="@+id/swCabinCareSound" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💗 Phát hiện tiếng ho, hắt xì, khóc, ngáp, ngáy, nấc để hỏi thăm" android:textColor="#F472B6" android:textStyle="bold" />
+                        <Switch android:id="@+id/swCabinCareSound" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="💗 Nhận diện 17 âm thanh cabin (ho, hắt xì, xịt mũi, huýt/thổi sáo, kèn, vỗ tay, còi hú...)" android:textColor="#F472B6" android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
                 <Button android:id="@+id/btnToggleAlertEngineBox" android:layout_width="match_parent" android:layout_height="40dp" android:text="⚙️ Ngưỡng cảnh báo &amp; Kỹ thuật động cơ (Nâng cao) ▸" android:textAllCaps="false" android:textSize="15sp" android:textStyle="bold" android:textColor="#CBD5E1" android:background="#1E293B" android:gravity="start|center_vertical" android:paddingStart="12dp" android:paddingEnd="12dp" android:layout_marginTop="4dp" android:layout_marginBottom="8dp" />
