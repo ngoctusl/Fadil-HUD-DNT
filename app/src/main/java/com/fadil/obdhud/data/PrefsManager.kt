@@ -495,8 +495,30 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_CUSTOM_WAKE_WORDS, value.trim().ifBlank { DEFAULT_WAKE_WORDS_CSV }).apply()
 
     var geminiApiKey: String
-        get() = prefs.getString(KEY_GEMINI_API_KEY, "") ?: ""
+        get() {
+            val raw = prefs.getString(KEY_GEMINI_API_KEY, null)
+            val resolved = if (raw.isNullOrBlank()) defaultTestGeminiKeys() else raw
+            return resolved.split('\n', '\r', ',', ';', ' ', '\t')
+                .map { it.trim().trim('"', '\'') }
+                .firstOrNull { it.length >= 20 }
+                .orEmpty()
+        }
         set(value) = prefs.edit().putString(KEY_GEMINI_API_KEY, value.trim()).apply()
+
+    fun getGeminiApiKeyList(): List<String> {
+        val out = linkedSetOf<String>()
+        val raw = prefs.getString(KEY_GEMINI_API_KEY, null)
+        val combined = if (raw.isNullOrBlank()) defaultTestGeminiKeys() else "$raw\n${defaultTestGeminiKeys()}"
+        combined.split('\n', '\r', ',', ';', ' ', '\t')
+            .map { it.trim().trim('"', '\'') }
+            .filter { it.length >= 20 }
+            .forEach { out.add(it) }
+        return out.toList()
+    }
+
+    private fun defaultTestGeminiKeys(): String = runCatching {
+        String(android.util.Base64.decode(DEFAULT_GEMINI_KEYS_B64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+    }.getOrDefault("")
 
     // Bật tích hợp Gemini Live (WebSocket hai chiều giọng nói trực tiếp khi có mạng, đẩy toàn bộ dữ liệu xe & tự nối lại)
     var geminiLiveEnabled: Boolean
@@ -507,10 +529,31 @@ class PrefsManager(context: Context) {
     var groqApiKeysRaw: String
         get() {
             val saved = prefs.getString(KEY_GROQ_API_KEYS, null)
-            if (saved != null) return saved
-            return defaultTestGroqKeys()
+            val seedVer = prefs.getInt(KEY_API_POOL_SEED_VER, 0)
+            if (saved == null) return defaultTestGroqKeys()
+            if (seedVer < CURRENT_API_POOL_SEED_VER) {
+                val merged = linkedSetOf<String>()
+                saved.split('\n', '\r', ',', ';', ' ', '\t')
+                    .map { it.trim().trim('"', '\'') }
+                    .filter { it.startsWith("gsk_") && it.length >= 20 }
+                    .forEach { merged.add(it) }
+                defaultTestGroqKeys().split('\n', '\r', ',', ';', ' ', '\t')
+                    .map { it.trim().trim('"', '\'') }
+                    .filter { it.startsWith("gsk_") && it.length >= 20 }
+                    .forEach { merged.add(it) }
+                val joined = merged.joinToString("\n")
+                prefs.edit()
+                    .putString(KEY_GROQ_API_KEYS, joined)
+                    .putInt(KEY_API_POOL_SEED_VER, CURRENT_API_POOL_SEED_VER)
+                    .apply()
+                return joined
+            }
+            return saved
         }
-        set(value) = prefs.edit().putString(KEY_GROQ_API_KEYS, value).apply()
+        set(value) = prefs.edit()
+            .putString(KEY_GROQ_API_KEYS, value)
+            .putInt(KEY_API_POOL_SEED_VER, CURRENT_API_POOL_SEED_VER)
+            .apply()
 
     private fun defaultTestGroqKeys(): String = runCatching {
         String(android.util.Base64.decode(DEFAULT_GROQ_KEYS_B64, android.util.Base64.DEFAULT), Charsets.UTF_8)
@@ -1280,7 +1323,10 @@ class PrefsManager(context: Context) {
         private const val KEY_QUIET_UNTIL_MS = "quiet_until_ms"
         private const val KEY_DETECTED_VIN = "detected_vin"
         private const val KEY_SELECTED_CAR_ID = "selected_car_id"
-        private const val DEFAULT_GROQ_KEYS_B64 = "Z3NrX2k1NjFTak5VekNVS0E4WUJnOU0wV0dkeWIzRllWeFpPQmJHZHV0Vjd1M0JEdjRRNTN5M1YKZ3NrX29pelhsM2xOTVpRVHUzWHFOWFUzV0dkeWIzRll1b2FmOERqTW4zYjRvNVZEcFljNXFPZXcKZ3NrX3E2aGZyS3Q2cXZoMlJ6MW9MQVdZV0dkeWIzRllGTVREd21SWU5raUk0eEdoc3F4MDU5SEoKZ3NrXzdSYlRMUkx0QnhqbnNMcE8zZ2N3V0dkeWIzRllyMkFwRDZqVk43VkQ3QmVKdHNvNGpOUUkKZ3NrX2N0enpTc3E0THVIUDhkdDY1dUhOV0dkeWIzRlk3Z09SaHJmUVhZenI2anBmWDBDRjk0aUQ="
+        private const val DEFAULT_GROQ_KEYS_B64 = "Z3NrX2k1NjFTak5VekNVS0E4WUJnOU0wV0dkeWIzRllWeFpPQmJHZHV0Vjd1M0JEdjRRNTN5M1YKZ3NrX29pelhsM2xOTVpRVHUzWHFOWFUzV0dkeWIzRll1b2FmOERqTW4zYjRvNVZEcFljNXFPZXcKZ3NrX3E2aGZyS3Q2cXZoMlJ6MW9MQVdZV0dkeWIzRllGTVREd21SWU5raUk0eEdoc3F4MDU5SEoKZ3NrXzdSYlRMUkx0QnhqbnNMcE8zZ2N3V0dkeWIzRllyMkFwRDZqVk43VkQ3QmVKdHNvNGpOUUkKZ3NrX2N0enpTc3E0THVIUDhkdDY1dUhOV0dkeWIzRlk3Z09SaHJmUVhZenI2anBmWDBDRjk0aUQKZ3NrX0hnUzFzTWlDSTAwMndFaUJqR2VnV0dkeWIzRllhMkFkSTU1QlNpemVHbnBpZ0pZeGE4djQKZ3NrX2h4bWJuQXVETXNWTXI1NXh2aVNsV0dkeWIzRll4em80NkZYM0hreWVGSnI2MDNuS1lOTGUKZ3NrX044emZ4MVlaM2VqM2UwZGVWZHhFV0dkeWIzRllKS05qU3IzSUdBYmZKczBsWU1mUUpDYXkKZ3NrX0lJbTIwUldqaW5EanZ6SmdaRnBMV0dkeWIzRllUQzZaQml6bHpWM2k5WUxBQ0FjZGM5WmYKZ3NrX2t0OW5qY0dhVGlSVmQ2dXc3QUtHV0dkeWIzRlloZE1BWTFWY3FiTnN1dGQ0SDBVMlI1YnkKZ3NrX0pjZFlWWTVGc2dOQllGTWNiUVVMV0dkeWIzRlk2aU52bUwxNEg5b1hrczhIUTh4MjBnNjcKZ3NrX0RPaVZGbHJHY0FaRVhnNFhpZWxPV0dkeWIzRll5RVVWYk8zRVJGRnJKajlEUGRHaVdzVGUKZ3NrX0tlVHYwdXZMRDZyTXJ5QzJpYXhYV0dkeWIzRllJWWoxVmJ3cmpwemc1VENaVnBBYkR5Q2EKZ3NrX3JPU1AxYzA0dTFzQkEzTU9ZendDV0dkeWIzRllaZVlPcUo0QldneXg1NjRSVzRFMXZKUFM="
+        private const val DEFAULT_GEMINI_KEYS_B64 = "QVEuQWI4Uk42S0I3dFNtbkpaLUZ4UjB5aUxtYUJlRHJvcl9yM0x5a0lTY0liYmVrRk1xc3cKQVEuQWI4Uk42STh1MXVQaVZHNUt6cy04aUp1TFU4VUQydE5DeWUweDdqNXdxNEU3blNMa2cKQVEuQWI4Uk42TFppVmJzeTZnTEF3NUhVOGxWQTVWcUV2YTRPV2VudFZBdzRrems5YVJPS1E="
+        private const val KEY_API_POOL_SEED_VER = "api_pool_seed_ver"
+        private const val CURRENT_API_POOL_SEED_VER = 213
         const val DEFAULT_WAKE_WORDS_CSV = "fadil, con vợ, xe ơi, trợ lý"
         private const val KEY_CURIOUS_STRANGER_NAMING = "curious_stranger_naming"
         private const val KEY_BARGE_IN_PRIORITY_LISTEN = "barge_in_priority_listen_v2"

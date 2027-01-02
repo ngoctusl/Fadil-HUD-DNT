@@ -1061,7 +1061,7 @@ object LocalVoiceCommandRouter {
                             val carCoords = if (found == null) {
                                 OnlineQuickLookupEngine.getBestAvailableCoords(appCtx)
                             } else null
-                            val hasRealFoundCoords = found != null && (found.distanceKm != null || found.source != "Google Search")
+                            val hasRealFoundCoords = found != null && (found.distanceKm != null || (found.source != "Google Search" && found.source != "Groq Search"))
                             val openedApp = openNavigationSmart(
                                 context = appCtx,
                                 destination = navDestLabel,
@@ -1093,8 +1093,10 @@ object LocalVoiceCommandRouter {
                                     "$srcLabel tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!$a11yHint"
                                 }
                                 isNearbySearch -> {
-                                    val keyHint = if (com.fadil.obdhud.data.PrefsManager(appCtx).geminiApiKey.trim().length < 20) {
-                                        " (Chưa nhập Gemini API Key trong Cài đặt nên chưa tìm được qua Google Search)"
+                                    val pKey = com.fadil.obdhud.data.PrefsManager(appCtx)
+                                    val hasAnySearchKey = pKey.geminiApiKey.trim().length >= 20 || (pKey.groqEnabled && pKey.getGroqApiKeyList().isNotEmpty())
+                                    val keyHint = if (!hasAnySearchKey) {
+                                        " (Chưa có API Key Groq/Gemini trong Cài đặt nên chưa tìm được qua Web Search)"
                                     } else ""
                                     "Trong bán kính 30 cây chưa thấy $dest khớp sẵn, em mở $openedApp tự tìm giúp anh nhé!$keyHint"
                                 }
@@ -4909,7 +4911,7 @@ object LocalVoiceCommandRouter {
             if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
                 if (hasExactDestCoords) {
                     val placeSlug = java.net.URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
-                    val gmapShareUrl = "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d$latStr!4d$lonStr!16s%2Fg%2F11"
+                    val gmapShareUrl = "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z"
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         setPackage(pkg)

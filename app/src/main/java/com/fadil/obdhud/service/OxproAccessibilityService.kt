@@ -1156,39 +1156,47 @@ class OxproAccessibilityService : AccessibilityService() {
                             cancelledOldRoute = true
                             lastSearchTapMs = now - 600L
                         } else if (fallbackSearchStage == 0 && elapsed >= 1_200L) {
-                            // Bước 1A (OXPRO X360): Chạm thanh giữa mép dưới (0.50, 0.965) để bật menu 5 biểu tượng của Vietmap Live
-                            val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.965f)
+                            // Bước 1A (OXPRO X360): Chạm thanh giữa mép dưới (0.50, 0.965) theo kích thước vật lý thực (getRealMetrics)
+                            val (sw, sh) = getRealScreenSize()
+                            dispatchTapAt(sw * 0.50f, sh * 0.965f)
                             fallbackSearchStage = 1
                             lastSearchTapMs = now
                         } else if (fallbackSearchStage == 1 && elapsed >= 2_200L) {
-                            // Bước 1B (OXPRO X360): Chạm thẳng biểu tượng KÍNH LÚP lớn đầu tiên bên trái trong menu 5 biểu tượng (0.18, 0.36)
-                            val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.18f, dm.heightPixels * 0.36f)
+                            // Bước 1B (OXPRO X360): Chạm chính tâm biểu tượng KÍNH LÚP lớn bên trái trong menu 5 biểu tượng (0.19, 0.41)
+                            val (sw, sh) = getRealScreenSize()
+                            val magNode = visibleNodes.firstOrNull { n ->
+                                val rc = android.graphics.Rect()
+                                n.getBoundsInScreen(rc)
+                                rc.width() in (sw * 0.05f).toInt()..(sw * 0.20f).toInt() &&
+                                    rc.centerX() in (sw * 0.12f).toInt()..(sw * 0.26f).toInt() &&
+                                    rc.centerY() in (sh * 0.30f).toInt()..(sh * 0.54f).toInt()
+                            }
+                            if (magNode != null) tapNodeBoundsFirst(magNode)
+                            else dispatchTapAt(sw * 0.19f, sh * 0.41f)
                             fallbackSearchStage = 2
                             lastSearchTapMs = now
                         } else if (fallbackSearchStage == 2 && elapsed >= 3_800L) {
-                            // Bước 1C: Thử lại kính lúp dịch nhẹ đề phòng lệch tỉ lệ màn hình (0.19, 0.39)
-                            val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.19f, dm.heightPixels * 0.39f)
+                            // Bước 1C: Thử lại kính lúp dịch nhẹ xuống (0.19, 0.44) đề phòng thanh trạng thái / tỉ lệ màn hình
+                            val (sw, sh) = getRealScreenSize()
+                            dispatchTapAt(sw * 0.19f, sh * 0.44f)
                             fallbackSearchStage = 3
                             lastSearchTapMs = now
                         } else if (fallbackSearchStage == 3 && elapsed >= 5_800L) {
-                            // Đợt 2 (chống trượt khi Vietmap Live khởi động nguội 3-5s trên UIS7862): mở lại thanh đáy giữa (0.50, 0.965)
-                            val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.965f)
+                            // Đợt 2 (chống trượt khi Vietmap Live khởi động nguội 3-5s trên UIS7862): mở lại thanh đáy giữa
+                            val (sw, sh) = getRealScreenSize()
+                            dispatchTapAt(sw * 0.50f, sh * 0.965f)
                             fallbackSearchStage = 4
                             lastSearchTapMs = now
                         } else if (fallbackSearchStage == 4 && elapsed >= 6_800L) {
-                            // Đợt 2: Chạm lại kính lúp lớn (0.18, 0.36)
-                            val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.18f, dm.heightPixels * 0.36f)
+                            // Đợt 2: Chạm lại kính lúp lớn (0.19, 0.41)
+                            val (sw, sh) = getRealScreenSize()
+                            dispatchTapAt(sw * 0.19f, sh * 0.41f)
                             fallbackSearchStage = 5
                             lastSearchTapMs = now
                         } else if (fallbackSearchStage == 5 && elapsed >= 8_400L) {
-                            // Fallback cuối: góc dưới trái
-                            val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.08f, dm.heightPixels * 0.88f)
+                            // Fallback cuối: kính lúp góc dưới trái
+                            val (sw, sh) = getRealScreenSize()
+                            dispatchTapAt(sw * 0.08f, sh * 0.88f)
                             fallbackSearchStage = 6
                             lastSearchTapMs = now
                         }
@@ -2793,6 +2801,20 @@ class OxproAccessibilityService : AccessibilityService() {
             }
         }
         return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getRealScreenSize(): Pair<Float, Float> {
+        val dm = android.util.DisplayMetrics()
+        val wm = getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+        if (wm != null) {
+            runCatching { wm.defaultDisplay?.getRealMetrics(dm) }
+        }
+        if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+            return dm.widthPixels.toFloat() to dm.heightPixels.toFloat()
+        }
+        val fallback = resources.displayMetrics
+        return fallback.widthPixels.toFloat() to fallback.heightPixels.toFloat()
     }
 
     private fun dispatchTapAt(x: Float, y: Float): Boolean {

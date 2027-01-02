@@ -355,6 +355,8 @@ object OnlineQuickLookupEngine {
             // Lớp 0 (SIÊU CHÍNH XÁC CHO NÔNG THÔN/SƠN LA): Gemini + Google Search Grounding (trả kết quả Google Local y như điện thoại!)
             val geminiHits = findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM)
             pickBestCandidate(geminiHits, MAX_NEARBY_RADIUS_KM)?.let { return it }
+            val groqHits = findPlacesViaGroqWebSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM)
+            pickBestCandidate(groqHits, MAX_NEARBY_RADIUS_KM)?.let { return it }
 
             for (radiusKm in NEARBY_RADII_KM) {
                 val pool = mutableListOf<PlaceResult>()
@@ -842,10 +844,11 @@ object OnlineQuickLookupEngine {
         preferNearby: Boolean,
         maxRadiusKm: Double? = null
     ): List<PlaceResult> {
-        val apiKey = com.fadil.obdhud.data.PrefsManager(context).geminiApiKey.trim()
-        if (apiKey.length < 20) return emptyList()
-        return runCatching {
-            val area = reverseGeocodeAreaName(context, coords)
+        val apiKeys = com.fadil.obdhud.data.PrefsManager(context).getGeminiApiKeyList()
+        if (apiKeys.isEmpty()) return emptyList()
+        val area = reverseGeocodeAreaName(context, coords)
+        for (apiKey in apiKeys.take(3)) {
+            val hitList = runCatching {
             val locHint = when {
                 coords != null && area.isNotBlank() ->
                     "khu vực $area (tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)})"
@@ -937,7 +940,123 @@ object OnlineQuickLookupEngine {
                 out.add(PlaceResult(name = name, shortAddress = addr, lat = finalLat, lon = finalLon, distanceKm = distKm, source = "Google Search"))
             }
             if (coords != null) out.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else out
-        }.getOrDefault(emptyList())
+            }.getOrDefault(emptyList())
+            if (hitList.isNotEmpty()) return hitList
+        }
+        return emptyList()
+    }
+
+    /**
+     * Tận dụng trực tiếp kho Groq API Key sẵn có của người dùng (PrefsManager.getGroqApiKeyList())
+     * cùng công cụ tìm kiếm web tích hợp `browser_search` của `openai/gpt-oss-20b` / `openai/gpt-oss-120b`
+     * để tìm địa điểm thực tế (hiệu thuốc, trường học, quán ăn...) ở Sơn La mà không cần thêm Gemini API Key.
+     */
+    private fun findPlacesViaGroqWebSearch(
+        context: Context,
+        cleanedQuery: String,
+        coords: Pair<Double, Double>?,
+        preferNearby: Boolean,
+        maxRadiusKm: Double? = null
+    ): List<PlaceResult> {
+        val prefs = com.fadil.obdhud.data.PrefsManager(context)
+        if (!prefs.groqEnabled) return emptyList()
+        val keys = prefs.getGroqApiKeyList()
+        if (keys.isEmpty()) return emptyList()
+        val area = reverseGeocodeAreaName(context, coords)
+        val locHint = when {
+            coords != null && area.isNotBlank() ->
+                "khu vực $area (GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)})"
+            coords != null ->
+                "tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)} tại Việt Nam"
+            else -> "Việt Nam"
+        }
+        val prompt = buildString {
+            append("Dùng công cụ browser_search để tìm tối đa 4 địa điểm THẬT khớp với \"$cleanedQuery\" ")
+            if (preferNearby) append("gần nhất quanh ") else append("tại ")
+            append("$locHint. ")
+            append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
+            append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
+        }
+        val models = listOf("openai/gpt-oss-20b", "openai/gpt-oss-120b")
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val client = SharedHttpClient.withTimeouts(6_000L, 12_000L)
+        for (model in models) {
+            for (apiKey in keys.take(2)) {
+                val res = runCatching {
+                    val bodyJson = JSONObject().apply {
+                        put("model", model)
+                        put("temperature", 0.1)
+                        put("max_tokens", 900)
+                        put("reasoning_effort", "low")
+                        put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+                        put("messages", JSONArray().put(
+                            JSONObject().apply {
+                                put("role", "user")
+                                put("content", prompt)
+                            }
+                        ))
+                    }
+                    val req = Request.Builder()
+                        .url("https://api.groq.com/openai/v1/chat/completions")
+                        .header("Authorization", "Bearer $apiKey")
+                        .post(bodyJson.toString().toRequestBody(mediaType))
+                        .build()
+                    val respText = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList<PlaceResult>()
+                        resp.body?.string().orEmpty()
+                    }
+                    if (respText.isBlank()) return@runCatching emptyList<PlaceResult>()
+                    val content = JSONObject(respText)
+                        .optJSONArray("choices")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("message")
+                        ?.optString("content")
+                        .orEmpty()
+                        .trim()
+                    val arr = extractFirstJsonObjectArray(content) ?: return@runCatching emptyList<PlaceResult>()
+                    val out = mutableListOf<PlaceResult>()
+                    val seen = HashSet<String>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val name = obj.optString("name").trim()
+                        val addr = obj.optString("address").trim()
+                        if (name.length < 2) continue
+                        var la = obj.optDouble("lat", Double.NaN)
+                        var lo = obj.optDouble("lon", Double.NaN)
+                        if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) {
+                            val geoQuery = if (addr.isNotBlank()) "$name, $addr" else "$name, $area"
+                            val geoHit = findPlacesViaAndroidGoogleGeocoder(context, geoQuery, coords, radiusKm = maxRadiusKm, allowNationwide = !preferNearby, requirePoi = false).firstOrNull()
+                            if (geoHit != null) {
+                                la = geoHit.lat
+                                lo = geoHit.lon
+                            }
+                        }
+                        val hasValidCoords = !la.isNaN() && !lo.isNaN() && la in 8.0..23.6 && lo in 102.0..110.0
+                        val finalLat: Double
+                        val finalLon: Double
+                        val distKm: Double?
+                        if (hasValidCoords) {
+                            finalLat = la
+                            finalLon = lo
+                            distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                            if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
+                        } else if (coords != null) {
+                            finalLat = coords.first
+                            finalLon = coords.second
+                            distKm = null
+                        } else {
+                            continue
+                        }
+                        val key = name.lowercase(Locale.ROOT)
+                        if (!seen.add(key)) continue
+                        out.add(PlaceResult(name = name, shortAddress = addr, lat = finalLat, lon = finalLon, distanceKm = distKm, source = "Groq Search"))
+                    }
+                    if (coords != null) out.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else out
+                }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) return res
+            }
+        }
+        return emptyList()
     }
 
     private fun extractFirstJsonObjectArray(raw: String): JSONArray? {
@@ -1077,6 +1196,9 @@ object OnlineQuickLookupEngine {
         }
 
         addCandidates(findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM))
+        if (picked.size < targetLimit) {
+            addCandidates(findPlacesViaGroqWebSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM))
+        }
         if (merged.size >= targetLimit) {
             val fastTop = merged.sortedBy { it.distanceKm ?: Double.MAX_VALUE }.take(targetLimit)
             lastSuggestedPlaces = fastTop
