@@ -380,11 +380,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
-        val brainModels = com.fadil.obdhud.assistant.HeadlessGeminiApiEngine.BRAIN_MODEL_OPTIONS
-        val bmIdx = binding.sectionVoice.spGeminiBrainModel.selectedItemPosition
-        if (bmIdx in brainModels.indices) {
-            prefs.geminiBrainModelId = brainModels[bmIdx].id
-        }
         val liveModels = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_MODEL_OPTIONS
         val liveModelAdapter = ArrayAdapter(this, R.layout.item_spinner_dark, liveModels.map { it.label })
         val brainModels = com.fadil.obdhud.assistant.HeadlessGeminiApiEngine.BRAIN_MODEL_OPTIONS
@@ -2424,6 +2419,11 @@ class SettingsActivity : AppCompatActivity() {
         if (prefs.alwaysUseGemini4Live) {
             prefs.geminiLiveEnabled = true
             binding.sectionVoice.swGeminiLiveEnabled.isChecked = true
+        }
+        val brainModels = com.fadil.obdhud.assistant.HeadlessGeminiApiEngine.BRAIN_MODEL_OPTIONS
+        val bmIdx = binding.sectionVoice.spGeminiBrainModel.selectedItemPosition
+        if (bmIdx in brainModels.indices) {
+            prefs.geminiBrainModelId = brainModels[bmIdx].id
         }
         val liveModels = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_MODEL_OPTIONS
         val lmIdx = binding.sectionVoice.spGeminiLiveModel.selectedItemPosition

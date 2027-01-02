@@ -97,7 +97,7 @@ class FloatingOverlayController(
     var onStopSpeakingRequested: (() -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val voiceTypewriterRunnable = object : Runnable {
+    private val voiceTypewriterRunnable: Runnable = object : Runnable {
         override fun run() {
             if (voiceBodyText == null || voiceIsListening) {
                 return
@@ -122,7 +122,7 @@ class FloatingOverlayController(
             }
         }
     }
-    private val voiceCardExpireRunnable = Runnable {
+    private val voiceCardExpireRunnable: Runnable = Runnable {
         if (voiceBodyText != null && System.currentTimeMillis() >= voiceUntilMs) {
             mainHandler.removeCallbacks(voiceTypewriterRunnable)
             voiceHeaderText = null
@@ -445,9 +445,7 @@ class FloatingOverlayController(
     }
 
     fun showTripGoodbyeCard(summaryText: String, durationMs: Long = 8000L) {
-        val wordEst = cleanHudVoiceBody(body, isListening).split(' ').count { it.isNotEmpty() }
-        val minTypewriterDur = if (!isListening && wordEst > 0) wordEst * 130L + 4_000L else 1_500L
-        val safeDur = maxOf(durationMs, minTypewriterDur).coerceIn(1_500L, 60_000L)
+        val safeDur = durationMs.coerceAtLeast(1_500L)
         goodbyeCardText = summaryText
         goodbyeUntilMs = System.currentTimeMillis() + safeDur
         mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
@@ -488,7 +486,9 @@ class FloatingOverlayController(
     }
 
     fun showVoiceCard(header: String, body: String, isListening: Boolean, durationMs: Long = 7000L) {
-        val safeDur = durationMs.coerceAtLeast(1_500L)
+        val wordEst = cleanHudVoiceBody(body, isListening).split(' ').count { it.isNotEmpty() }
+        val minTypewriterDur = if (!isListening && wordEst > 0) wordEst * 130L + 4_000L else 1_500L
+        val safeDur = maxOf(durationMs, minTypewriterDur).coerceIn(1_500L, 60_000L)
         val cleanHeader = resolveHudVoiceHeader(header, isListening)
         val cleanBody = cleanHudVoiceBody(body, isListening)
         val wasAlreadyShowingVoice = voiceBodyText != null &&
