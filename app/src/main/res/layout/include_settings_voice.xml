@@ -7,6 +7,14 @@
             <Switch android:id="@+id/swTtsEnabled" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bật đọc cảnh báo &amp; giọng nói trả lời" android:textColor="@color/text_primary" android:textSize="15sp" />
             <Button android:minHeight="46dp" android:id="@+id/btnTestTts" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="🔊 Thử giọng nói" android:textSize="14.5sp" />
         </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:layout_marginBottom="4dp" android:background="#172554" android:orientation="vertical" android:padding="12dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🧠 HỆ THỐNG TƯ DUY AI (TÁCH RIÊNG — TỰ LÙI BẢN)" android:textColor="#60A5FA" android:textSize="15sp" android:textStyle="bold" android:layout_marginBottom="4dp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:layout_width="132dp" android:layout_height="wrap_content" android:text="Bộ não tư duy:" android:textColor="#CBD5E1" android:textSize="14sp" android:textStyle="bold" />
+                <Spinner android:id="@+id/spGeminiBrainModel" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="46dp" android:layout_weight="1" android:background="@drawable/bg_spinner_dark" android:popupBackground="#1E293B" />
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Tư duy xong sẽ chuyển qua đúng hệ thống giọng đọc bên dưới (không ảnh hưởng giọng đã chọn). Nếu bản cao lỗi hoặc chạm hạn mức sẽ tự lùi bản thấp hơn." android:textColor="#93C5FD" android:textSize="12.5sp" />
+        </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:layout_marginBottom="6dp" android:background="#1E1B4B" android:orientation="vertical" android:padding="12dp">
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="⚡ GIỌNG AI GEMINI LIVE (KHI CÓ MẠNG)" android:textColor="#C4B5FD" android:textSize="15sp" android:textStyle="bold" android:layout_marginBottom="4dp" />
             <CheckBox android:id="@+id/cbAlwaysUseGemini4Live" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Luôn dùng giọng AI Gemini Live cho mọi câu đọc khi có mạng" android:textColor="#F8FAFC" android:textSize="14.5sp" android:textStyle="bold" />

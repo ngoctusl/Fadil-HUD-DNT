@@ -872,7 +872,23 @@ class HeadlessVoiceAssistant(
                         return@runOnAiExecutor
                     }
                 }
-                if (useGeminiLive) {
+                val brainPref = PrefsManager(appCtxAi).geminiBrainModelId
+                val useSeparateBrain = !brainPref.equals("LIVE_DIRECT", ignoreCase = true) &&
+                    HeadlessGeminiApiEngine.hasApiKey(appCtxAi)
+
+                // Chế độ tách Não tư duy riêng (Helium -> 3.8 -> 2.5) + giữ nguyên hệ thống giọng đọc hiện tại
+                var separateBrainReply: String? = null
+                if (useSeparateBrain) {
+                    separateBrainReply = runCatching {
+                        HeadlessGeminiApiEngine.generateNaturalReply(
+                            appCtxAi, spoken, telSnap, tripSnap, spkSnap,
+                            deadlineMs = 5_800L
+                        )
+                    }.getOrNull()
+                }
+
+                // Nếu chọn LIVE_DIRECT hoặc bộ não tách riêng chưa trả lời được -> chạy thẳng Gemini Live như cũ
+                if (separateBrainReply.isNullOrBlank() && useGeminiLive) {
                     val sentToLive = runCatching {
                         onTryGeminiLiveTurn?.invoke(spoken, resolvedSpeaker, telSnap, tripSnap) == true
                     }.getOrDefault(false)
@@ -887,18 +903,18 @@ class HeadlessVoiceAssistant(
                         return@runOnAiExecutor
                     }
                 }
-                // Ưu tiên Groq siêu tốc (tối đa 5.0s, tối đa 2 lượt thử) -> sau đó chỉ gọi Gemini nếu còn ngân sách thời gian
-                val groqReply = if (GroqApiEngine.hasApiKey(appCtxAi)) {
+                // Dự phòng Groq siêu tốc -> rồi Gemini REST (nếu chưa gọi ở bước não riêng)
+                val groqReply = if (separateBrainReply.isNullOrBlank() && GroqApiEngine.hasApiKey(appCtxAi)) {
                     runCatching {
                         GroqApiEngine.generateNaturalReply(
                             appCtxAi, spoken, telSnap, tripSnap, spkSnap,
-                            deadlineMs = 5_000L,
+                            deadlineMs = 4_500L,
                             maxAttempts = 2
                         )
                     }.getOrNull()
                 } else null
                 val remAfterGroq = totalCloudBudgetMs - (System.currentTimeMillis() - aiStartMs)
-                val aiReply = groqReply ?: if (HeadlessGeminiApiEngine.hasApiKey(appCtxAi) && remAfterGroq >= 2_000L) {
+                val aiReply = separateBrainReply ?: groqReply ?: if (!useSeparateBrain && HeadlessGeminiApiEngine.hasApiKey(appCtxAi) && remAfterGroq >= 2_000L) {
                     runCatching {
                         HeadlessGeminiApiEngine.generateNaturalReply(
                             appCtxAi, spoken, telSnap, tripSnap, spkSnap,

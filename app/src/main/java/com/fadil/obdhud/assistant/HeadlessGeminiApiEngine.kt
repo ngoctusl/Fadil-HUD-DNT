@@ -22,10 +22,35 @@ import java.util.Locale
  */
 object HeadlessGeminiApiEngine {
 
-    private val MODELS = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+    data class BrainModelOption(
+        val id: String,
+        val label: String
+    )
+
+    val BRAIN_MODEL_OPTIONS: List<BrainModelOption> = listOf(
+        BrainModelOption("AUTO_HELIUM", "🧠 Tự động thông minh nhất: Helium → 3.8 → 2.5 (Giữ nguyên giọng đọc)"),
+        BrainModelOption("gemini-helium", "🚀 Gemini Helium (Mới nhất, Free) → tự lùi 3.8 → 2.5"),
+        BrainModelOption("gemini-3.8-flash", "⚡ Gemini 3.8 Flash (Nhanh, Free) → tự lùi 2.5"),
+        BrainModelOption("gemini-2.5-flash", "✨ Gemini 2.5 Flash (Ổn định, Free)"),
+        BrainModelOption("LIVE_DIRECT", "🎙️ Để model giọng Live tự nghĩ & nói trực tiếp (Ít trễ nhất)")
+    )
+
+    @Volatile
+    var lastActiveBrainModel: String = ""
+
+    private val MODELS = listOf("gemini-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.0-flash")
+
+    fun resolveModelChain(selectedId: String): List<String> {
+        return when (selectedId.trim().lowercase(Locale.ROOT)) {
+            "gemini-3.8-flash" -> listOf("gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.0-flash")
+            "gemini-2.5-flash" -> listOf("gemini-2.5-flash", "gemini-2.0-flash")
+            else -> MODELS
+        }
+    }
 
     fun hasApiKey(context: Context): Boolean {
-        return PrefsManager(context).geminiApiKey.trim().length >= 20
+        val prefs = PrefsManager(context)
+        return prefs.getGeminiApiKeyList().isNotEmpty() || prefs.geminiApiKey.trim().length >= 20
     }
 
     fun generateNaturalReply(
@@ -37,12 +62,16 @@ object HeadlessGeminiApiEngine {
         deadlineMs: Long = 5_000L
     ): String? {
         val prefs = PrefsManager(context)
-        val apiKey = prefs.geminiApiKey.trim()
-        if (apiKey.length < 20) return null
+        val apiKeys = prefs.getGeminiApiKeyList().ifEmpty {
+            listOf(prefs.geminiApiKey.trim()).filter { it.length >= 20 }
+        }
+        if (apiKeys.isEmpty()) return null
         if (!OnlineQuickLookupEngine.isOnline(context)) return null
 
         val driver = speakerName?.trim()?.takeIf { it.isNotBlank() } ?: prefs.resolveActiveOwnerName(context)
-        val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, userSpoken, telemetry, tripStats)
+        val styleNote = GeminiLiveVoiceEngine.resolveStyleInstruction(prefs.gemini4LiveStyle)
+        val systemPrompt = buildCarPersonaPrompt(context, prefs, driver, userSpoken, telemetry, tripStats) +
+            "\n- Phong cách diễn đạt ưu tiên: $styleNote."
         val historyTurns = OfflineVietnameseBrain.getRecentTurnsForLlm()
 
         val contents = buildList {
@@ -53,17 +82,28 @@ object HeadlessGeminiApiEngine {
             add(GeminiContentDto(role = "user", parts = listOf(GeminiPartDto(text = "[$driver]: ${userSpoken.trim()}"))))
         }
 
+        val modelChain = resolveModelChain(prefs.geminiBrainModelId)
         val startWallMs = System.currentTimeMillis()
-        for (model in MODELS) {
+        for (model in modelChain) {
             val remainingMs = deadlineMs - (System.currentTimeMillis() - startWallMs)
-            if (remainingMs < 1_500L) break
+            if (remainingMs < 1_400L) break
             val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 340)
-            val (reply, code) = callGeminiEndpoint(model, apiKey, payload, readTimeoutMs = remainingMs.coerceIn(2_000L, 4_500L))
-            if (!reply.isNullOrBlank()) {
-                return sanitizeForSpokenTts(reply)
+            var invalidAuthAllKeys = true
+            for (apiKey in apiKeys) {
+                val remKey = deadlineMs - (System.currentTimeMillis() - startWallMs)
+                if (remKey < 1_200L) break
+                val (reply, code) = callGeminiEndpoint(model, apiKey, payload, readTimeoutMs = remKey.coerceIn(1_800L, 4_200L))
+                if (!reply.isNullOrBlank()) {
+                    lastActiveBrainModel = model
+                    return sanitizeForSpokenTts(reply)
+                }
+                if (code != 401 && code != 403) {
+                    invalidAuthAllKeys = false
+                }
+                // Nếu lỗi 404/400 (model không hỗ trợ tham số hoặc chưa mở) -> lùi thẳng sang model kế tiếp trong chuỗi
+                if (code == 400 || code == 404) break
             }
-            // Key không hợp lệ / bị chặn quyền -> dừng sớm để rơi về chế độ tra cứu nhanh, tránh gọi thừa model thứ 2
-            if (code == 400 || code == 401 || code == 403) break
+            if (invalidAuthAllKeys) break
         }
         return null
     }
@@ -114,7 +154,8 @@ object HeadlessGeminiApiEngine {
 
     @Serializable
     private data class GeminiThinkingConfigDto(
-        val thinkingBudget: Int
+        val thinkingBudget: Int? = null,
+        val thinkingLevel: String? = null
     )
 
     @Serializable
@@ -160,7 +201,11 @@ object HeadlessGeminiApiEngine {
                 temperature = 0.72,
                 topP = 0.9,
                 maxOutputTokens = maxOutputTokens,
-                thinkingConfig = if (model.startsWith("gemini-2.5")) GeminiThinkingConfigDto(0) else null
+                thinkingConfig = when {
+                    model.startsWith("gemini-helium") -> GeminiThinkingConfigDto(thinkingLevel = "minimal")
+                    model.startsWith("gemini-2.5") -> GeminiThinkingConfigDto(thinkingBudget = 0)
+                    else -> null
+                }
             )
         )
         return geminiJson.encodeToString(GeminiGenerateRequestDto.serializer(), req)

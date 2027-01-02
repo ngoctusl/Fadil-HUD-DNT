@@ -380,8 +380,29 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        val brainModels = com.fadil.obdhud.assistant.HeadlessGeminiApiEngine.BRAIN_MODEL_OPTIONS
+        val bmIdx = binding.sectionVoice.spGeminiBrainModel.selectedItemPosition
+        if (bmIdx in brainModels.indices) {
+            prefs.geminiBrainModelId = brainModels[bmIdx].id
+        }
         val liveModels = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_MODEL_OPTIONS
         val liveModelAdapter = ArrayAdapter(this, R.layout.item_spinner_dark, liveModels.map { it.label })
+        val brainModels = com.fadil.obdhud.assistant.HeadlessGeminiApiEngine.BRAIN_MODEL_OPTIONS
+        val brainModelAdapter = ArrayAdapter(this, R.layout.item_spinner_dark, brainModels.map { it.label })
+        brainModelAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown_dark)
+        binding.sectionVoice.spGeminiBrainModel.adapter = brainModelAdapter
+        val curBrainIdx = brainModels.indexOfFirst { it.id.equals(prefs.geminiBrainModelId, ignoreCase = true) }.coerceAtLeast(0)
+        binding.sectionVoice.spGeminiBrainModel.setSelection(curBrainIdx)
+        binding.sectionVoice.spGeminiBrainModel.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = brainModels.getOrNull(position) ?: return
+                if (!prefs.geminiBrainModelId.equals(chosen.id, ignoreCase = true)) {
+                    prefs.geminiBrainModelId = chosen.id
+                }
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
         liveModelAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown_dark)
         binding.sectionVoice.spGeminiLiveModel.adapter = liveModelAdapter
         val curLiveModelIdx = liveModels.indexOfFirst { it.modelId.equals(prefs.geminiLiveModelId, ignoreCase = true) }.coerceAtLeast(0)

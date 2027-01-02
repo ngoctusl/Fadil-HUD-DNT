@@ -561,6 +561,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getString("gemini_4_live_style", "NATURAL_WARM").orEmpty().trim().ifBlank { "NATURAL_WARM" }
         set(value) = prefs.edit().putString("gemini_4_live_style", value.trim().ifBlank { "NATURAL_WARM" }).apply()
 
+    /** Model hệ thống tư duy riêng (AUTO_HELIUM, gemini-helium, gemini-3.8-flash, gemini-2.5-flash, LIVE_DIRECT). */
+    var geminiBrainModelId: String
+        get() = prefs.getString("gemini_brain_model_id", "AUTO_HELIUM").orEmpty().trim().ifBlank { "AUTO_HELIUM" }
+        set(value) = prefs.edit().putString("gemini_brain_model_id", value.trim().ifBlank { "AUTO_HELIUM" }).apply()
+
     // Groq AI siêu nhanh: lưu danh sách nhiều API Key (gsk_..., mỗi dòng 1 key) để tự xoay vòng
     var groqApiKeysRaw: String
         get() {
