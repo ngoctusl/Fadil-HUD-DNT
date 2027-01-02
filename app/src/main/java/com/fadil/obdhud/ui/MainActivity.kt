@@ -894,7 +894,7 @@ class MainActivity : AppCompatActivity() {
         val dongle = resolveObdDongleName()
         val connState = obdService?.connectionState?.value ?: ConnectionState.DISCONNECTED
         val d = lastTelemetry
-        val obdOk = connState == ConnectionState.CONNECTED && !d.isOxproStandalone
+        val obdOk = connState == ConnectionState.CONNECTED && d?.isOxproStandalone != true
 
         binding.tvScanObdHeader.text = "🔌 OBD2 — $dongle"
         binding.tvScanObdStatus.text = when {
@@ -907,18 +907,18 @@ class MainActivity : AppCompatActivity() {
 
         val obdSb = StringBuilder()
         obdSb.appendLine("▸ Vận hành")
-        obdSb.appendLine("  • Tốc độ: ${d.speedKmh?.let { "$it km/h" } ?: "--"}   |   Vòng tua: ${d.rpm?.let { "$it RPM" } ?: "--"}")
-        obdSb.appendLine("  • Tải máy: ${d.engineLoadPct?.let { "${it.toInt()}%" } ?: "--"}   |   Bướm ga: ${d.throttlePct?.let { "${it.toInt()}%" } ?: "--"}")
+        obdSb.appendLine("  • Tốc độ: ${d?.speedKmh?.let { "$it km/h" } ?: "--"}   |   Vòng tua: ${d?.rpm?.let { "$it RPM" } ?: "--"}")
+        obdSb.appendLine("  • Tải máy: ${d?.engineLoadPct?.let { "${it.toInt()}%" } ?: "--"}   |   Bướm ga: ${d?.throttlePct?.let { "${it.toInt()}%" } ?: "--"}")
         obdSb.appendLine()
         obdSb.appendLine("▸ Nhiệt độ & Giải nhiệt")
-        obdSb.appendLine("  • Nước làm mát: ${d.coolantTempC?.let { "$it °C" } ?: "--"}   |   Dầu CVT: ${d.oilTempC?.let { "${it.toInt()} °C" } ?: "--"}")
-        obdSb.appendLine("  • Quạt két nước: ${d.coolingFanPct?.let { "${it.toInt()}%" } ?: "--"}   |   Khí nạp: ${d.intakeTempC?.let { "$it °C" } ?: "--"}")
+        obdSb.appendLine("  • Nước làm mát: ${d?.coolantTempC?.let { "$it °C" } ?: "--"}   |   Dầu CVT: ${d?.oilTempC?.let { "${it.toInt()} °C" } ?: "--"}")
+        obdSb.appendLine("  • Quạt két nước: ${d?.coolingFanPct?.let { "${it.toInt()}%" } ?: "--"}   |   Khí nạp: ${d?.intakeTempC?.let { "$it °C" } ?: "--"}")
         obdSb.appendLine()
         obdSb.appendLine("▸ Điện & Nhiên liệu")
-        obdSb.appendLine("  • Ắc quy OBD2: ${d.voltageV?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "--"}   |   Mức xăng: ${d.fuelLevelPct?.let { "$it%" } ?: "--"}")
-        val stftStr = d.stftPct?.let { String.format(java.util.Locale.US, "%+.1f%%", it) } ?: "--"
-        val ltftStr = d.ltftPct?.let { String.format(java.util.Locale.US, "%+.1f%%", it) } ?: "--"
-        obdSb.appendLine("  • Cổ hút MAP: ${d.mapKpa?.let { "$it kPa" } ?: "--"}   |   Fuel Trim: $stftStr / $ltftStr")
+        obdSb.appendLine("  • Ắc quy OBD2: ${d?.voltageV?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "--"}   |   Mức xăng: ${d?.fuelLevelPct?.let { "$it%" } ?: "--"}")
+        val stftStr = d?.stftPct?.let { String.format(java.util.Locale.US, "%+.1f%%", it) } ?: "--"
+        val ltftStr = d?.ltftPct?.let { String.format(java.util.Locale.US, "%+.1f%%", it) } ?: "--"
+        obdSb.appendLine("  • Cổ hút MAP: ${d?.mapKpa?.let { "$it kPa" } ?: "--"}   |   Fuel Trim: $stftStr / $ltftStr")
 
         val savedMatrix = prefs.obdCapabilityMatrix.trim()
         if (savedMatrix.isNotEmpty()) {
@@ -946,7 +946,7 @@ class MainActivity : AppCompatActivity() {
                 renderVehicleScanPanel()
                 val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
                 val canState = if (com.fadil.obdhud.obd.FytSyuCanbusBridge.isConnected) "Canbus màn hình: OK" else "Canbus màn hình: Chưa có"
-                val obdState = if ((obdService?.connectionState?.value == ConnectionState.CONNECTED) && !lastTelemetry.isOxproStandalone) {
+                val obdState = if ((obdService?.connectionState?.value == ConnectionState.CONNECTED) && lastTelemetry?.isOxproStandalone != true) {
                     "OBD2 (${resolveObdDongleName()}): OK"
                 } else {
                     "OBD2 (${resolveObdDongleName()}): Chưa kết nối"
