@@ -671,7 +671,7 @@ class SettingsActivity : AppCompatActivity() {
         wireCollapsible(binding.btnToggleLedPerEffect, binding.llLedPerEffectBox, "✨ Chỉnh độ sáng riêng từng kiểu LED ▸", "✨ Ẩn độ sáng riêng từng kiểu LED ▴")
         wireCollapsible(binding.btnToggleAlertEngineBox, binding.llAlertEngineBox, "⚙️ Ngưỡng cảnh báo & Kỹ thuật động cơ (Nâng cao) ▸", "⚙️ Ẩn ngưỡng & cảnh báo kỹ thuật ▴")
         wireCollapsible(binding.sectionVoice.btnToggleVoiceAiBox, binding.sectionVoice.llVoiceAiAdvancedBox, "🧠 AI (Gemini / Groq) & Lọc ồn nâng cao ▸", "🧠 Ẩn AI & Lọc ồn nâng cao ▴")
-        wireCollapsible(binding.btnToggleConnTechBox, binding.llConnTechBox, "🧰 Công cụ kỹ thuật Canbus & OBD2 ▸", "🧰 Ẩn công cụ kỹ thuật Canbus & OBD2 ▴")
+        wireCollapsible(binding.btnToggleConnTechBox, binding.llConnTechBox, "⚙️ PID mở rộng (OBD2 nâng cao) ▸", "⚙️ Ẩn PID mở rộng ▴")
         wireCollapsible(binding.btnToggleSystemSensorsBox, binding.sectionSensors, "🔬 Giám sát trực tiếp 27 Cảm biến OBD2 ▸", "🔬 Ẩn bảng 27 Cảm biến OBD2 ▴") {
             renderSensorsEncyclopediaTab()
         }
@@ -763,18 +763,112 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         binding.btnConnCustomPid.setOnClickListener { showCustomPidDialog() }
-        fun refreshObdCapabilityMatrixUi() {
-            val saved = prefs.obdCapabilityMatrix.trim()
-            binding.tvConnObdCapabilityMatrix.text = if (saved.isNotEmpty()) {
-                saved
-            } else {
-                "Chưa có dữ liệu quét OBD2 trên xe này. Khi cắm Vgate và nổ máy khoảng 5–10 giây, app sẽ tự liệt kê mục nào đang được tự động giám sát & nhắc nhở (kèm tần suất quét an toàn) và mục nào không có qua OBD2 để bạn tự kiểm tra thủ công."
+        fun resolveObdDeviceLabel(): String {
+            return when (prefs.connectionMode) {
+                ConnectionMode.BLUETOOTH_SPP -> {
+                    val nm = prefs.btDeviceName.trim()
+                    if (nm.isNotEmpty()) "$nm (BT SPP)" else "Chưa chọn cục Bluetooth"
+                }
+                ConnectionMode.BLUETOOTH_BLE -> {
+                    val nm = prefs.btDeviceName.trim()
+                    if (nm.isNotEmpty()) "$nm (BLE 4.0)" else "Chưa chọn cục BLE"
+                }
+                ConnectionMode.WIFI_TCP -> "Wi-Fi (${prefs.wifiHost}:${prefs.wifiPort})"
+                ConnectionMode.USB_SERIAL -> "USB OTG (ELM327)"
             }
+        }
+
+        fun refreshObdCapabilityMatrixUi() {
+            val sb = StringBuilder()
+
+            // 1. NGUỒN CANBUS TỪ MÀN HÌNH (OXPRO X360 / FYT SYU)
+            val canConnected = com.fadil.obdhud.obd.FytSyuCanbusBridge.isConnected
+            val boxIdRaw = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanBoxId
+            val boxInfo = if (boxIdRaw != null) {
+                val cid = boxIdRaw and 0xFFFF
+                val car = (boxIdRaw ushr 16) and 0xFFFF
+                " (CanBox #$cid • Car #$car)"
+            } else ""
+            sb.appendLine("📺 NGUỒN CANBUS TỪ MÀN HÌNH (OXPRO / FYT)$boxInfo")
+            sb.appendLine(if (canConnected) "Trạng thái: ✅ Đang nhận tín hiệu trực tiếp từ màn hình" else "Trạng thái: ○ Chưa nhận tín hiệu Canbus màn hình")
+
+            val hl = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveHeadlightsOn
+            val rev = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveReverseState
+            val doors = if (com.fadil.obdhud.obd.FytSyuCanbusBridge.hasDoorUpdate) {
+                val openDesc = com.fadil.obdhud.obd.FytSyuCanbusBridge.buildOpenDoorsSummary()
+                if (openDesc.isBlank()) "Đóng kín" else "Đang mở: $openDesc"
+            } else "Sẵn sàng (chưa có cửa mở)"
+            val canVolt = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusBatteryVolt
+            val canEct = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusCoolantC
+            val canPct201 = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusAmbientTempC
+
+            sb.appendLine("  • Đèn pha / ILL (MAIN[4]): ${when (hl) { true -> "Đang BẬT"; false -> "Đang TẮT"; else -> "Chờ tín hiệu" }}")
+            sb.appendLine("  • Số lùi (MAIN[12]): ${when (rev) { true -> "Đang vào số lùi"; false -> "Bình thường"; else -> "Chờ tín hiệu" }}")
+            sb.appendLine("  • 6 Cửa xe (CAN[0..5]): $doors")
+            sb.appendLine("  • Điện áp ắc quy (CAN[203]): ${canVolt?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "--"}")
+            sb.appendLine("  • Nước làm mát (CAN[200]): ${canEct?.let { "$it °C" } ?: "--"}")
+            if (canPct201 != null) {
+                sb.appendLine("  • Thông số % Canbus (CAN[201]): $canPct201%")
+            }
+
+            sb.appendLine()
+
+            // 2. NGUỒN OBD2 TỪ CỤC KẾT NỐI (HIỂN THỊ ĐÚNG TÊN CỤC)
+            val dongleName = resolveObdDeviceLabel()
+            val svc = ObdForegroundService.activeInstance
+            val connState = svc?.connectionState?.value ?: com.fadil.obdhud.data.ConnectionState.DISCONNECTED
+            val data = svc?.telemetry?.value
+            val obdConnected = connState == com.fadil.obdhud.data.ConnectionState.CONNECTED && data != null && !data.isOxproStandalone
+
+            sb.appendLine("🔌 NGUỒN OBD2 — Cục kết nối: $dongleName")
+            val obdStatusStr = when {
+                obdConnected -> "✅ Đang kết nối trực tiếp"
+                connState == com.fadil.obdhud.data.ConnectionState.CONNECTING -> "⏳ Đang kết nối tới $dongleName..."
+                else -> "○ Chưa kết nối cục OBD2"
+            }
+            sb.appendLine("Trạng thái: $obdStatusStr")
+            if (obdConnected && data != null) {
+                val spd = data.speedKmh?.let { "$it km/h" } ?: "--"
+                val rpm = data.rpm?.let { "$it RPM" } ?: "--"
+                val load = data.engineLoadPct?.let { "${it.toInt()}%" } ?: "--"
+                val cvt = data.oilTempC?.let { "${it.toInt()} °C" } ?: "--"
+                val fan = data.coolingFanPct?.let { "${it.toInt()}%" } ?: "--"
+                val fuel = data.fuelLevelPct?.let { "$it%" } ?: "--"
+                val ect = data.coolantTempC?.let { "$it °C" } ?: "--"
+                val volt = data.voltageV?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "--"
+                sb.appendLine("  • Tốc độ: $spd | Vòng tua: $rpm | Tải máy: $load")
+                sb.appendLine("  • Dầu hộp số CVT: $cvt | Quạt két nước: $fan | Xăng: $fuel")
+                sb.appendLine("  • Nước làm mát: $ect | Ắc quy: $volt | Mã lỗi DTC: Sẵn sàng")
+            } else {
+                sb.appendLine("  • Chuyên đọc: Tốc độ, Vòng tua (RPM), Dầu hộp số CVT, Quạt két nước, Mức xăng, Tải động cơ & Đọc/Xóa mã lỗi DTC.")
+            }
+
+            val saved = prefs.obdCapabilityMatrix.trim()
+            if (saved.isNotEmpty()) {
+                sb.appendLine()
+                sb.appendLine("📋 Chi tiết PID đã nhận trên $dongleName:")
+                sb.append(saved)
+            }
+            binding.tvConnObdCapabilityMatrix.text = sb.toString().trim()
         }
         refreshObdCapabilityMatrixUi()
         binding.btnConnRefreshCapability.setOnClickListener {
-            refreshObdCapabilityMatrixUi()
-            Toast.makeText(this, "Đã cập nhật danh mục giám sát OBD2", Toast.LENGTH_SHORT).show()
+            binding.btnConnRefreshCapability.isEnabled = false
+            binding.btnConnRefreshCapability.text = "⏳ Đang quét chung..."
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.fadil.obdhud.obd.FytSyuCanbusBridge.connect(applicationContext) }
+                val svc = ObdForegroundService.activeInstance
+                if (svc != null && svc.connectionState.value == com.fadil.obdhud.data.ConnectionState.DISCONNECTED && prefs.btDeviceAddress.isNotBlank()) {
+                    runCatching { svc.startConnection() }
+                }
+                kotlinx.coroutines.delay(900L)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    refreshObdCapabilityMatrixUi()
+                    binding.btnConnRefreshCapability.isEnabled = true
+                    binding.btnConnRefreshCapability.text = "🔍 Quét chung (Canbus + OBD2)"
+                    Toast.makeText(this@SettingsActivity, "Đã quét chung Canbus màn hình & OBD2", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         // Mục bật/tắt nhanh tùy chọn thông báo ngay gần tùy chỉnh OBD2 (đồng bộ 2 chiều với Tab 3 & Tab 4)
