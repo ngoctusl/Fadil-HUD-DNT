@@ -513,7 +513,7 @@ class FloatingOverlayController(
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (isDragging) {
-                            val showingMini = (lastShowingBubble == true) || (collapsedBubble?.visibility == View.VISIBLE)
+                            val showingMini = (collapsedContainer?.visibility == View.VISIBLE) && (expandedContainer?.visibility != View.VISIBLE)
                             if (showingMini) {
                                 prefs.miniOverlayX = params.x
                                 prefs.miniOverlayY = params.y
@@ -857,10 +857,10 @@ class FloatingOverlayController(
             isCollapsed = (lastData.alertLevel == AlertLevel.NORMAL)
         }
 
-        syncBubbleWindowY(isCollapsed)
         if (isCollapsed) {
             if (expandedContainer?.visibility != View.GONE) expandedContainer?.visibility = View.GONE
             if (collapsedContainer?.visibility != View.VISIBLE) collapsedContainer?.visibility = View.VISIBLE
+            syncBubbleWindowY(true)
             val bubbleText = buildCollapsedBubbleText()
             val bubbleStr = bubbleText.toString()
             if (lastBubbleTextStr != bubbleStr) {
@@ -871,6 +871,7 @@ class FloatingOverlayController(
         } else {
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
+            syncBubbleWindowY(false)
 
             val isHorizontal = prefs.hudStyle == HudStyle.HORIZONTAL_BAR
             expandedBgDrawable?.setCornerRadiusDp(if (isHorizontal && lastData.activeAlertText.isBlank()) 22f else 16f)
