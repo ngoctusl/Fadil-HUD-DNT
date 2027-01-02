@@ -592,6 +592,27 @@ object FytSyuCanbusBridge {
         boundContext = null
     }
 
+    fun buildCompactLiveSnapshot(): Pair<String, String> {
+        val counts = "CAN:${canbusCodeValues.size} • MAIN:${mainCodeValues.size} • SOUND:${soundCodeValues.size} • STEER:${steerCodeValues.size} • TPMS:${tpmsCodeValues.size}"
+        fun formatNonZero(tag: String, map: ConcurrentHashMap<Int, String>): String? {
+            val active = map.entries
+                .sortedBy { it.key }
+                .filter { (_, v) -> v.isNotBlank() && v != "[0]" && v != "[0, 0]" && v != "[]" }
+                .take(40)
+            if (active.isEmpty()) return null
+            return "$tag (${active.size}): " + active.joinToString("  |  ") { "[${it.key}]=${it.value}" }
+        }
+        val lines = listOfNotNull(
+            formatNonZero("CANBUS", canbusCodeValues),
+            formatNonZero("MAIN", mainCodeValues),
+            formatNonZero("STEER", steerCodeValues),
+            formatNonZero("TPMS", tpmsCodeValues),
+            formatNonZero("SOUND", soundCodeValues),
+            formatNonZero("OBD_MOD", obdModCodeValues)
+        )
+        return counts to lines.joinToString("\n")
+    }
+
     fun getShortStatusLine(): String {
         val doorTxt = when {
             !hasDoorUpdate -> "chưa có gói cửa"
