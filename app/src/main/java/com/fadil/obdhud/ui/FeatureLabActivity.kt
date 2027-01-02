@@ -324,8 +324,8 @@ class FeatureLabActivity : AppCompatActivity() {
         binding.cbLabDpdfNet.isChecked = prefs.labEnableDpdfNet
         binding.cbLabCarMicDsp.isChecked = prefs.labEnableCarMicDsp
         binding.cbLabTwoChAec.isChecked = prefs.twoChannelMusicAecEnabled
-        val mcAdapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, musicCancelModeLabels).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val mcAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner_dark, musicCancelModeLabels).apply {
+            setDropDownViewResource(R.layout.item_spinner_dropdown_dark)
         }
         binding.spLabMusicCancelMode.adapter = mcAdapter
         binding.spLabMusicCancelMode.setSelection(8)

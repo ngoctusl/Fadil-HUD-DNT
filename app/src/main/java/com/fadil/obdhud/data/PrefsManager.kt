@@ -522,7 +522,7 @@ class PrefsManager(context: Context) {
 
     // Bật tích hợp Gemini Live (WebSocket hai chiều giọng nói trực tiếp khi có mạng, đẩy toàn bộ dữ liệu xe & tự nối lại)
     var geminiLiveEnabled: Boolean
-        get() = prefs.getBoolean(KEY_GEMINI_LIVE_ENABLED, false)
+        get() = prefs.getBoolean(KEY_GEMINI_LIVE_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_GEMINI_LIVE_ENABLED, value).apply()
 
     // Groq AI siêu nhanh: lưu danh sách nhiều API Key (gsk_..., mỗi dòng 1 key) để tự xoay vòng
@@ -775,20 +775,6 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("tts_prefer_online_voice", true)
         set(value) = prefs.edit().putBoolean("tts_prefer_online_voice", value).apply()
 
-    /** Khóa cứng đúng tên giọng Google TTS tiếng Việt (vd: vi-vn-x-gft-network, vi-vn-x-vic-network). Rỗng = tự chọn theo Phong cách. */
-    var ttsExactVoiceName: String
-        get() = prefs.getString("tts_exact_voice_name", "").orEmpty().trim()
-        set(value) = prefs.edit().putString("tts_exact_voice_name", value.trim()).apply()
-
-    /** Bật giọng AI Gemini 3.8 Flash TTS (dùng chung Gemini API Key khi có mạng; tự lùi về Google TTS khi mất sóng/hết lượt). */
-    var geminiTtsEnabled: Boolean
-        get() = prefs.getBoolean("tts_gemini_flash_enabled", true)
-        set(value) = prefs.edit().putBoolean("tts_gemini_flash_enabled", value).apply()
-
-    /** Tên giọng Gemini 3.8 Flash TTS (Aoede, Kore, Leda, Sulafat, Umbriel, Achird, Vindemiatrix, Puck, Charon, Orus). */
-    var geminiTtsVoiceName: String
-        get() = prefs.getString("tts_gemini_flash_voice", "Aoede").orEmpty().trim().ifBlank { "Aoede" }
-        set(value) = prefs.edit().putString("tts_gemini_flash_voice", value.trim().ifBlank { "Aoede" }).apply()
 
     var ttsDuckMusicEnabled: Boolean
         get() = prefs.getBoolean("tts_duck_music_enabled", true)

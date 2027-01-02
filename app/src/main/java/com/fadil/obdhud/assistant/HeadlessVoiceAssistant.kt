@@ -690,7 +690,9 @@ class HeadlessVoiceAssistant(
         val onlineNow = isOnline()
         val isDetLocal = OfflineVietnameseBrain.isDeterministicLocalQuery(spoken)
         val isLiveWeb = OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
-        val useGeminiLive = PrefsManager(context).geminiLiveEnabled &&
+        val prefsNow = PrefsManager(context)
+        val useGeminiLive = prefsNow.geminiLiveEnabled &&
+            prefsNow.ttsPreferOnlineVoice &&
             onTryGeminiLiveTurn != null &&
             HeadlessGeminiApiEngine.hasApiKey(context) &&
             onlineNow &&

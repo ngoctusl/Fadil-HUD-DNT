@@ -2404,67 +2404,6 @@ class TtsAlertEngine(
             val chunks = splitLongProseChunks(spoken, maxLen = 260)
             val session = speechSessionSeq.get()
             val cacheDir = runCatching { File(appContext.cacheDir, "tts_pcm").apply { mkdirs() } }.getOrNull()
-            // Ưu tiên giọng AI Gemini 3.8 Flash TTS (24 kHz) khi bật, không khóa Offline, có mạng và có Gemini API Key
-            if (prefs.geminiTtsEnabled &&
-                prefs.ttsPreferOnlineVoice &&
-                cacheDir != null &&
-                cacheDir.exists() &&
-                GeminiFlashTtsEngine.isNetworkAvailable(appContext) &&
-                prefs.getGeminiApiKeyList().isNotEmpty()
-            ) {
-                val gChunks = splitLongProseChunks(spoken, maxLen = 520)
-                val gVoice = prefs.geminiTtsVoiceName
-                val lastIdx = gChunks.lastIndex
-                finalUtteranceId = "GEMINI_TTS_${session}_$lastIdx"
-                scheduleTtsStuckWatchdog(spoken.length * 180L + 14_000L)
-                runCatching {
-                    pcmSpeechExecutor.execute {
-                        var anyPlayed = false
-                        var anyFallbackQueued = false
-                        for (idx in gChunks.indices) {
-                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) return@execute
-                            val wavFile = File(cacheDir, "GTTS_${session}_${idx}_${UUID.randomUUID().toString().take(6)}.wav")
-                            val gRes = GeminiFlashTtsEngine.synthesizeToWav(appContext, prefs, gChunks[idx], wavFile, gVoice)
-                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) {
-                                runCatching { wavFile.delete() }
-                                return@execute
-                            }
-                            if (gRes.ok) {
-                                anyPlayed = true
-                                utteranceStartedConfirmed = true
-                                mainHandler.removeCallbacks(ttsStartVerifyRunnable)
-                                playSynthesizedWavDirect(
-                                    SynthTask(
-                                        file = wavFile,
-                                        session = session,
-                                        isFirst = (idx == 0),
-                                        isLast = (idx == lastIdx),
-                                        fallbackText = gChunks[idx]
-                                    )
-                                )
-                            } else {
-                                runCatching { wavFile.delete() }
-                                // Tự lùi mượt về Google TTS nếu hết quota 429 / timeout / rớt mạng
-                                anyFallbackQueued = true
-                                val fallbackUid = "PROSE_GFB_${session}_$idx"
-                                if (idx == lastIdx) finalUtteranceId = fallbackUid
-                                mainHandler.post {
-                                    if (!wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
-                                        val fbRes = runCatching { tts?.speak(gChunks[idx], TextToSpeech.QUEUE_ADD, params, fallbackUid) }.getOrNull()
-                                        if (fbRes != TextToSpeech.SUCCESS && idx == lastIdx) {
-                                            finishCurrentSpeechSegment()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (!anyPlayed && !anyFallbackQueued && !wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
-                            mainHandler.post { finishCurrentSpeechSegment() }
-                        }
-                    }
-                }
-                return TextToSpeech.SUCCESS
-            }
             var synthOk = cacheDir != null && cacheDir.exists()
             val queuedSynthIds = mutableListOf<String>()
             if (synthOk && cacheDir != null) {
@@ -2678,21 +2617,18 @@ class TtsAlertEngine(
     @Volatile private var lockedVoice: Voice? = null
     @Volatile private var lockedVoicePreset: TtsVoicePreset? = null
     @Volatile private var lockedVoicePreferOnline: Boolean? = null
-    @Volatile private var lockedExactVoiceName: String? = null
 
     /**
-     * Đảm bảo Google TTS luôn giữ nguyên đúng 1 giọng đọc đã khóa (đúng giọng chỉ định hoặc Online/Offline theo Phong cách),
+     * Đảm bảo giọng dự phòng Offline/Hệ thống luôn ổn định theo phong cách đã chọn,
      * không nhảy loạn giữa các giọng khác nhau khi chạy xe.
      */
     private fun ensureLockedVoice(engine: TextToSpeech) {
         val desiredPreset = prefs.ttsVoicePreset
         val desiredOnline = prefs.ttsPreferOnlineVoice
-        val desiredExact = prefs.ttsExactVoiceName
         val cached = lockedVoice
         if (cached != null &&
             lockedVoicePreset == desiredPreset &&
-            lockedVoicePreferOnline == desiredOnline &&
-            lockedExactVoiceName == desiredExact
+            lockedVoicePreferOnline == desiredOnline
         ) {
             val currentName = runCatching { engine.voice?.name }.getOrNull()
             if (currentName != cached.name) {
@@ -2719,23 +2655,6 @@ class TtsAlertEngine(
         }
 
         val preferOnline = prefs.ttsPreferOnlineVoice
-        val exactVoiceName = prefs.ttsExactVoiceName
-        if (exactVoiceName.isNotBlank()) {
-            val targetName = if (!preferOnline && exactVoiceName.lowercase(Locale.ROOT).contains("-network")) {
-                exactVoiceName.replace("-network", "-local", ignoreCase = true)
-            } else {
-                exactVoiceName
-            }
-            val exactMatch = viVoices.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
-            if (exactMatch != null) {
-                lockedVoice = exactMatch
-                lockedVoicePreset = preset
-                lockedVoicePreferOnline = preferOnline
-                lockedExactVoiceName = exactVoiceName
-                runCatching { engine.voice = exactMatch }
-                return
-            }
-        }
         val onlineViVoices = viVoices.filter { v ->
             v.isNetworkConnectionRequired || v.name.lowercase(Locale.ROOT).contains("-network")
         }
@@ -2809,7 +2728,6 @@ class TtsAlertEngine(
             lockedVoice = best
             lockedVoicePreset = preset
             lockedVoicePreferOnline = preferOnline
-            lockedExactVoiceName = exactVoiceName
             runCatching { engine.voice = best }
         }
     }
@@ -2951,78 +2869,72 @@ class TtsAlertEngine(
                 return
             }
 
-            var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
-            try {
-                track = builtTrack
-                activeSpeechTrack = builtTrack
-                isPcmSpeechPlaying = true
-                runCatching { builtTrack.setVolume(AudioTrack.getMaxVolume()) }
-                runCatching {
-                    loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(builtTrack.audioSessionId).apply {
-                        setTargetGain(450) // +4.5 dB DSP boost đồng bộ độ to với VietMap Live trên OXPRO X360
-                        enabled = true
+            track = builtTrack
+            activeSpeechTrack = builtTrack
+            isPcmSpeechPlaying = true
+            runCatching { builtTrack.setVolume(AudioTrack.getMaxVolume()) }
+            builtTrack.play()
+
+            // 1. Mồi mở cổng DSP Navi Mix trên đầu OXPRO X360 (140ms dither siêu nhỏ ±4, tai không nghe thấy nhưng mở van loa 100% trước âm tiết đầu tiên)
+            if (task.isFirst && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                val leadSamples = (sampleRate * channels * 140) / 1000
+                val leadBuf = ShortArray(leadSamples) { i -> if ((i and 1) == 0) 4.toShort() else (-4).toShort() }
+                builtTrack.write(leadBuf, 0, leadBuf.size)
+            }
+
+            // 2. Đo đồng thời RMS và Peak thực tế -> chỉ nâng nhẹ giọng nhỏ (tối đa 1.85x) và luôn chừa headroom dưới 0.90 (-0.9 dBFS),
+            // gỡ bỏ LoudnessEnhancer (+4.5 dB) và không ép gain >= 2.2x để tiếng trong trẻo 100%, không rè/vỡ âm trên loa xe!
+            val endPos = dataOffset + (dataSize and 1.inv())
+            var sumSq = 0.0
+            var activeCount = 0
+            var peakAbs = 0f
+            var scanPos = dataOffset
+            while (scanPos + 1 < endPos) {
+                val lo = wav[scanPos].toInt() and 0xFF
+                val hi = wav[scanPos + 1].toInt()
+                val s = (hi shl 8) or lo
+                val absNorm = kotlin.math.abs(s) / 32768f
+                if (absNorm > peakAbs) peakAbs = absNorm
+                if (kotlin.math.abs(s) >= 320) {
+                    sumSq += (absNorm * absNorm).toDouble()
+                    activeCount++
+                }
+                scanPos += 2
+            }
+            val activeRms = if (activeCount > 32) kotlin.math.sqrt(sumSq / activeCount).toFloat() else 0.18f
+            val rmsGain = (0.20f / activeRms.coerceAtLeast(0.06f)).coerceIn(1.0f, 1.85f)
+            val maxSafeGain = if (peakAbs > 0.01f) (0.90f / peakAbs) else 1.85f
+            val cleanGain = minOf(rmsGain, maxSafeGain).coerceIn(0.95f, 1.85f)
+
+            val frameSamples = ((sampleRate * channels) / 50).coerceAtLeast(256) // ~20ms mỗi khung để cắt tức thì khi barge-in
+            val pcmBuf = ShortArray(frameSamples)
+            var bytePos = dataOffset
+            while (bytePos < endPos && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                val samplesToRead = ((endPos - bytePos) / 2).coerceAtMost(frameSamples)
+                for (i in 0 until samplesToRead) {
+                    val lo = wav[bytePos].toInt() and 0xFF
+                    val hi = wav[bytePos + 1].toInt()
+                    val raw = (hi shl 8) or lo
+                    val scaled = (raw / 32768f) * cleanGain
+                    val absVal = kotlin.math.abs(scaled)
+                    val limited = if (absVal <= 0.92f) {
+                        scaled
+                    } else {
+                        val knee = 0.92f + 0.06f * kotlin.math.tanh(((absVal - 0.92f) / 0.06f).toDouble()).toFloat()
+                        if (scaled >= 0f) knee else -knee
                     }
+                    pcmBuf[i] = (limited * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    bytePos += 2
                 }
-                builtTrack.play()
+                val written = builtTrack.write(pcmBuf, 0, samplesToRead)
+                if (written < 0) break
+            }
 
-                // 1. Mồi mở cổng DSP Navi Mix trên đầu OXPRO X360 (140ms dither siêu nhỏ ±4, tai không nghe thấy nhưng mở van loa 100% trước âm tiết đầu tiên)
-                if (task.isFirst && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
-                    val leadSamples = (sampleRate * channels * 140) / 1000
-                    val leadBuf = ShortArray(leadSamples) { i -> if ((i and 1) == 0) 4.toShort() else (-4).toShort() }
-                    builtTrack.write(leadBuf, 0, leadBuf.size)
-                }
-
-                // 2. Đo RMS thực tế của giọng Google TTS (vốn khá nhỏ ~ -16 dBFS) -> tự động chuẩn hóa lên chuẩn phòng thu (~ -8.4 dBFS ngang VietMap Live) + soft-knee limiter chống rè!
-                val endPos = dataOffset + (dataSize and 1.inv())
-                var sumSq = 0.0
-                var activeCount = 0
-                var scanPos = dataOffset
-                while (scanPos + 1 < endPos) {
-                    val lo = wav[scanPos].toInt() and 0xFF
-                    val hi = wav[scanPos + 1].toInt()
-                    val s = (hi shl 8) or lo
-                    if (kotlin.math.abs(s) >= 320) {
-                        val norm = s / 32768.0
-                        sumSq += norm * norm
-                        activeCount++
-                    }
-                    scanPos += 2
-                }
-                val activeRms = if (activeCount > 32) kotlin.math.sqrt(sumSq / activeCount).toFloat() else 0.14f
-                val adaptiveGain = (0.38f / activeRms.coerceAtLeast(0.05f)).coerceIn(2.2f, 4.2f)
-
-                val frameSamples = ((sampleRate * channels) / 50).coerceAtLeast(256) // ~20ms mỗi khung để cắt tức thì khi barge-in
-                val pcmBuf = ShortArray(frameSamples)
-                var bytePos = dataOffset
-                while (bytePos < endPos && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
-                    val samplesToRead = ((endPos - bytePos) / 2).coerceAtMost(frameSamples)
-                    for (i in 0 until samplesToRead) {
-                        val lo = wav[bytePos].toInt() and 0xFF
-                        val hi = wav[bytePos + 1].toInt()
-                        val raw = (hi shl 8) or lo
-                        val scaled = (raw / 32768f) * adaptiveGain
-                        val absVal = kotlin.math.abs(scaled)
-                        val limited = if (absVal <= 0.78f) {
-                            scaled
-                        } else {
-                            val knee = 0.78f + 0.20f * kotlin.math.tanh(((absVal - 0.78f) / 0.20f).toDouble()).toFloat()
-                            if (scaled >= 0f) knee else -knee
-                        }
-                        pcmBuf[i] = (limited * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                        bytePos += 2
-                    }
-                    val written = builtTrack.write(pcmBuf, 0, samplesToRead)
-                    if (written < 0) break
-                }
-
-                // 3. Đệm đuôi 120ms im lặng ở đoạn cuối để không bao giờ cụt âm tiết cuối cùng
-                if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
-                    val tailSamples = (sampleRate * channels * 120) / 1000
-                    val tailBuf = ShortArray(tailSamples)
-                    builtTrack.write(tailBuf, 0, tailBuf.size)
-                }
-            } finally {
-                runCatching { loudnessEnhancer?.release() }
+            // 3. Đệm đuôi 120ms im lặng ở đoạn cuối để không bao giờ cụt âm tiết cuối cùng
+            if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                val tailSamples = (sampleRate * channels * 120) / 1000
+                val tailBuf = ShortArray(tailSamples)
+                builtTrack.write(tailBuf, 0, tailBuf.size)
             }
         } catch (_: Throwable) {
             // Bỏ qua lỗi ngắt giữa chừng khi bị stop/barge-in
