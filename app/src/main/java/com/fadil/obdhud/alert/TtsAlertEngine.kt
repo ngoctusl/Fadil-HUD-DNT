@@ -2405,6 +2405,10 @@ class TtsAlertEngine(
             ) {
                 val liveHook = onTrySpeakViaGeminiLive
                 if (liveHook != null && liveHook(spoken) { speakSystemFallbackDirect(rawText) }) {
+                    // Nhường toàn bộ cờ isSpeakingNow và AudioFocus lại cho GeminiLiveVoiceEngine (tránh treo cờ hoặc đè AudioFocus)
+                    isSpeakingNow = false
+                    onTtsSpeakingChanged?.invoke(false)
+                    abandonFocus()
                     return TextToSpeech.SUCCESS
                 }
             }

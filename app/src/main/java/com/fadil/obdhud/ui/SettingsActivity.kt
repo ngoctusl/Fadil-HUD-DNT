@@ -1185,10 +1185,17 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Đã xóa tọa độ nút Home đã lưu", Toast.LENGTH_SHORT).show()
         }
 
+        binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
         binding.sectionVoice.btnTestTts.setOnClickListener {
             previewDirty = true
             persistTtsControls()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
+            previewHandler.postDelayed({
+                binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
+            }, 2_200L)
+            previewHandler.postDelayed({
+                binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
+            }, 5_000L)
         }
         binding.sectionVoice.btnTestGreeting.setOnClickListener {
             previewDirty = true
@@ -1669,7 +1676,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.wakeWordOnlyMode = binding.sectionVoice.swWakeWordOnly.isChecked
         prefs.customWakeWordsCsv = binding.sectionVoice.etCustomWakeWords.text?.toString().orEmpty()
         prefs.geminiApiKey = binding.sectionVoice.etGeminiApiKey.text?.toString().orEmpty()
-        prefs.geminiLiveEnabled = binding.sectionVoice.swGeminiLiveEnabled.isChecked
+        prefs.geminiLiveEnabled = binding.sectionVoice.swGeminiLiveEnabled.isChecked || binding.sectionVoice.cbAlwaysUseGemini4Live.isChecked
         prefs.curiousStrangerNamingEnabled = binding.sectionVoice.swCuriousStrangerNaming.isChecked
         prefs.bargeInPriorityListenEnabled = binding.sectionVoice.swBargeInListen.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
@@ -2355,6 +2362,10 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsPitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.sectionVoice.swTtsSoftPauses.isChecked
         prefs.alwaysUseGemini4Live = binding.sectionVoice.cbAlwaysUseGemini4Live.isChecked
+        if (prefs.alwaysUseGemini4Live) {
+            prefs.geminiLiveEnabled = true
+            binding.sectionVoice.swGeminiLiveEnabled.isChecked = true
+        }
         val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
         val lsIdx = binding.sectionVoice.spGemini4LiveStyle.selectedItemPosition
         if (lsIdx in liveStyles.indices) {

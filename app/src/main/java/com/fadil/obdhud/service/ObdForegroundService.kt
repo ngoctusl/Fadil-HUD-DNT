@@ -1153,6 +1153,10 @@ class ObdForegroundService : Service() {
                 stopMusicAecCapture()
             }
             ACTION_TEST_TTS -> {
+                if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
+                    if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
+                    geminiLiveEngine.startIfEnabled()
+                }
                 ttsEngine.applyVoiceSettings()
                 val name = prefs.resolveActiveOwnerName(this)
                 ttsEngine.speak("$name ơi, em đang thử giọng đây nè. Nhiệt độ nước làm mát đang êm ru ở 89 độ C, điện áp 14 phẩy 1 vôn, nghe giọng em có mềm và êm tai hơn chưa ạ?", force = true)
@@ -1161,6 +1165,10 @@ class ObdForegroundService : Service() {
                 handleAccWakeSequence()
             }
             ACTION_TEST_GREETING -> {
+                if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
+                    if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
+                    geminiLiveEngine.startIfEnabled()
+                }
                 ttsEngine.applyVoiceSettings()
                 ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
             }
