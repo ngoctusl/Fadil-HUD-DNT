@@ -989,15 +989,12 @@ class MainActivity : AppCompatActivity() {
         populateHorizontalMetricGrid(binding.llScanCanbusGrid, canItems, columns = 4)
 
         val canDetailParts = listOfNotNull(
-            canRawDump.takeIf { it.isNotBlank() }?.let { "▸ Dữ liệu mã Canbus đang sống:
-$it" },
+            canRawDump.takeIf { it.isNotBlank() }?.let { "▸ Dữ liệu mã Canbus đang sống:\n$it" },
             lastCanbusScanExtra.takeIf { it.isNotBlank() }
         )
         if (canDetailParts.isNotEmpty()) {
             binding.tvScanCanbusRawDetails.visibility = View.VISIBLE
-            binding.tvScanCanbusRawDetails.text = canDetailParts.joinToString("
-
-")
+            binding.tvScanCanbusRawDetails.text = canDetailParts.joinToString("\n\n")
         } else {
             binding.tvScanCanbusRawDetails.visibility = View.GONE
         }
@@ -1096,15 +1093,12 @@ $it" },
         } else {
             val savedMatrix = prefs.obdCapabilityMatrix.trim()
             if (savedMatrix.isNotEmpty()) {
-                obdDetailParts.add("▸ Danh mục PID đã lưu ($dongle):
-$savedMatrix")
+                obdDetailParts.add("▸ Danh mục PID đã lưu ($dongle):\n$savedMatrix")
             }
         }
         if (obdDetailParts.isNotEmpty()) {
             binding.tvScanObdRawDetails.visibility = View.VISIBLE
-            binding.tvScanObdRawDetails.text = obdDetailParts.joinToString("
-
-")
+            binding.tvScanObdRawDetails.text = obdDetailParts.joinToString("\n\n")
         } else {
             binding.tvScanObdRawDetails.visibility = View.GONE
         }
@@ -1123,8 +1117,7 @@ $savedMatrix")
                 com.fadil.obdhud.obd.FytSyuCanbusBridge.scanHeadUnitCanbusServices(applicationContext)
             }.getOrDefault("")
             if (canServices.isNotBlank()) {
-                lastCanbusScanExtra = "▸ Dịch vụ Canbus trên màn hình:
-$canServices"
+                lastCanbusScanExtra = "▸ Dịch vụ Canbus trên màn hình:\n$canServices"
             }
 
             // 2. Quét OBD2 (kết nối nếu đang ngắt, hoặc quét sâu ECU + PID Mode 01 nếu đã kết nối)
@@ -1160,8 +1153,7 @@ $canServices"
                             }
                         }.getOrDefault(emptyList())
                         if (pids.isNotEmpty()) {
-                            pidSummary = "▸ Danh mục PID Mode 01 hỗ trợ (${pids.size} mã):
-" +
+                            pidSummary = "▸ Danh mục PID Mode 01 hỗ trợ (${pids.size} mã):\n" +
                                 pids.joinToString("  |  ") { (code, name) ->
                                     String.format(java.util.Locale.US, "01%02X: %s", code, name)
                                 }
@@ -1173,9 +1165,7 @@ $canServices"
                     kotlinx.coroutines.delay(600L)
                 }
             }
-            val combinedObd = listOf(ecuSummary, pidSummary).filter { it.isNotBlank() }.joinToString("
-
-")
+            val combinedObd = listOf(ecuSummary, pidSummary).filter { it.isNotBlank() }.joinToString("\n\n")
             if (combinedObd.isNotBlank()) {
                 lastObdScanExtra = combinedObd
             }

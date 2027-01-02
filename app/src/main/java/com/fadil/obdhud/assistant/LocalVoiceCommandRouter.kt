@@ -855,7 +855,7 @@ object LocalVoiceCommandRouter {
                             )
                             onAsyncStatus?.invoke(
                                 "🍽️ Tìm $foodOrPlaceCue → ${openedApp ?: "Bản đồ"}",
-                                if (openedApp != null) "Trong bán kính 30 cây chưa có danh sách $foodOrPlaceCue sẵn, em mở $openedApp quanh vị trí xe để anh chọn ngay nhé!"
+                                if (openedApp != null) "Trong bán kính 35 cây chưa có danh sách $foodOrPlaceCue sẵn, em mở $openedApp quanh vị trí xe để anh chọn ngay nhé!"
                                 else "Em chưa tìm thấy ứng dụng bản đồ để tìm $foodOrPlaceCue quanh đây ạ.",
                                 openedApp != null
                             )
@@ -1060,7 +1060,7 @@ object LocalVoiceCommandRouter {
                                     } ?: ""
                                     "Google tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!"
                                 }
-                                isNearbySearch -> "Trong bán kính 30 cây chưa thấy $dest khớp sẵn, em mở $openedApp quanh vị trí xe để anh chọn nhé!"
+                                isNearbySearch -> "Trong bán kính 35 cây chưa thấy $dest khớp sẵn, em mở $openedApp quanh vị trí xe để anh chọn nhé!"
                                 else -> "Dạ em mở $openedApp dẫn đường đến $dest ngay ạ!"
                             }
                             onAsyncStatus?.invoke("🗺️ Google → ${openedApp ?: "Dẫn đường"}", msg, true)
@@ -4865,42 +4865,52 @@ object LocalVoiceCommandRouter {
                 OxproAccessibilityService.instance?.autoSearchInVietmapLive(vietmapSearchText, alreadyHasRoutePreview = alreadyHasPreview)
             }
 
-            // Lớp A (đặc trị Vietmap Live v3): Chia sẻ link tọa độ Google Maps qua ACTION_SEND khi có tọa độ điểm đến thật
-            if (pkg.contains("vietmap", ignoreCase = true) && hasExactDestCoords) {
-                val shareText = "$destination\nhttps://maps.google.com/?q=$latStr,$lonStr"
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
+            // Lớp A: geo: URI có tọa độ & tên điểm đến (ưu tiên số 1 cho Vietmap Live v3 -> mở thẳng thẻ địa điểm / lộ trình thay vì chỉ mở màn hình chính!)
+            val navFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (hasExactDestCoords) {
+                val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
                     setPackage(pkg)
-                    putExtra(Intent.EXTRA_SUBJECT, destination)
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(navFlags)
                 }
-                if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
+                if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) {
                     armVietmapAutoStart(alreadyHasPreview = true)
                     return true
                 }
-            }
 
-            // Lớp B: google.navigation URI (chỉ khi có tọa độ điểm đến thật)
-            if (hasExactDestCoords) {
+                // Lớp B: google.navigation URI
                 val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$latStr,$lonStr&mode=d")).apply {
                     setPackage(pkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(navFlags)
                 }
                 if (canResolveIntent(navIntent) && tryStartActivity(context, navIntent)) {
                     armVietmapAutoStart(alreadyHasPreview = true)
                     return true
                 }
-            }
 
-            // Lớp C: geo: URI có zoom (z=16 hoặc z=15 quanh GPS xe)
-            val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
-                setPackage(pkg)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) {
-                armVietmapAutoStart(alreadyHasPreview = hasExactDestCoords)
-                return true
+                // Lớp C: Chia sẻ URL Google Maps SẠCH (không ghép tiền tố nhiều dòng làm lỗi parser của Vietmap Live)
+                if (pkg.contains("vietmap", ignoreCase = true)) {
+                    val cleanShareUrl = "https://maps.google.com/?q=$latStr,$lonStr"
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage(pkg)
+                        putExtra(Intent.EXTRA_SUBJECT, destination)
+                        putExtra(Intent.EXTRA_TEXT, cleanShareUrl)
+                        addFlags(navFlags)
+                    }
+                    if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
+                        armVietmapAutoStart(alreadyHasPreview = true)
+                        return true
+                    }
+                }
+            } else {
+                val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                    setPackage(pkg)
+                    addFlags(navFlags)
+                }
+                if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) {
+                    armVietmapAutoStart(alreadyHasPreview = false)
+                    return true
+                }
             }
 
             if (hasExactDestCoords) {
