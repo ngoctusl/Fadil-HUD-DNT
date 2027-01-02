@@ -346,7 +346,7 @@ class GeminiLiveVoiceEngine(
         isStarted = true
         ensurePlaybackThread()
 
-        if (!ensureConnectedAndReady(waitMs = 3_800L)) {
+        if (!ensureConnectedAndReady(totalBudgetMs = 6_500L)) {
             return false
         }
         val ws = webSocket ?: return false
