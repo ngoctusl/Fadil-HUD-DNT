@@ -780,6 +780,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getString("tts_exact_voice_name", "").orEmpty().trim()
         set(value) = prefs.edit().putString("tts_exact_voice_name", value.trim()).apply()
 
+    /** Bật giọng AI Gemini 3.8 Flash TTS (dùng chung Gemini API Key khi có mạng; tự lùi về Google TTS khi mất sóng/hết lượt). */
+    var geminiTtsEnabled: Boolean
+        get() = prefs.getBoolean("tts_gemini_flash_enabled", true)
+        set(value) = prefs.edit().putBoolean("tts_gemini_flash_enabled", value).apply()
+
+    /** Tên giọng Gemini 3.8 Flash TTS (Aoede, Kore, Leda, Sulafat, Umbriel, Achird, Vindemiatrix, Puck, Charon, Orus). */
+    var geminiTtsVoiceName: String
+        get() = prefs.getString("tts_gemini_flash_voice", "Aoede").orEmpty().trim().ifBlank { "Aoede" }
+        set(value) = prefs.edit().putString("tts_gemini_flash_voice", value.trim().ifBlank { "Aoede" }).apply()
+
     var ttsDuckMusicEnabled: Boolean
         get() = prefs.getBoolean("tts_duck_music_enabled", true)
         set(value) = prefs.edit().putBoolean("tts_duck_music_enabled", value).apply()

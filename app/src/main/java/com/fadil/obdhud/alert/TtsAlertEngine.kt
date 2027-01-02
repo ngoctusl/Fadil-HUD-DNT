@@ -2404,6 +2404,67 @@ class TtsAlertEngine(
             val chunks = splitLongProseChunks(spoken, maxLen = 260)
             val session = speechSessionSeq.get()
             val cacheDir = runCatching { File(appContext.cacheDir, "tts_pcm").apply { mkdirs() } }.getOrNull()
+            // Ưu tiên giọng AI Gemini 3.8 Flash TTS (24 kHz) khi bật, không khóa Offline, có mạng và có Gemini API Key
+            if (prefs.geminiTtsEnabled &&
+                prefs.ttsPreferOnlineVoice &&
+                cacheDir != null &&
+                cacheDir.exists() &&
+                GeminiFlashTtsEngine.isNetworkAvailable(appContext) &&
+                prefs.getGeminiApiKeyList().isNotEmpty()
+            ) {
+                val gChunks = splitLongProseChunks(spoken, maxLen = 520)
+                val gVoice = prefs.geminiTtsVoiceName
+                val lastIdx = gChunks.lastIndex
+                finalUtteranceId = "GEMINI_TTS_${session}_$lastIdx"
+                scheduleTtsStuckWatchdog(spoken.length * 180L + 14_000L)
+                runCatching {
+                    pcmSpeechExecutor.execute {
+                        var anyPlayed = false
+                        var anyFallbackQueued = false
+                        for (idx in gChunks.indices) {
+                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) return@execute
+                            val wavFile = File(cacheDir, "GTTS_${session}_${idx}_${UUID.randomUUID().toString().take(6)}.wav")
+                            val gRes = GeminiFlashTtsEngine.synthesizeToWav(appContext, prefs, gChunks[idx], wavFile, gVoice)
+                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) {
+                                runCatching { wavFile.delete() }
+                                return@execute
+                            }
+                            if (gRes.ok) {
+                                anyPlayed = true
+                                utteranceStartedConfirmed = true
+                                mainHandler.removeCallbacks(ttsStartVerifyRunnable)
+                                playSynthesizedWavDirect(
+                                    SynthTask(
+                                        file = wavFile,
+                                        session = session,
+                                        isFirst = (idx == 0),
+                                        isLast = (idx == lastIdx),
+                                        fallbackText = gChunks[idx]
+                                    )
+                                )
+                            } else {
+                                runCatching { wavFile.delete() }
+                                // Tự lùi mượt về Google TTS nếu hết quota 429 / timeout / rớt mạng
+                                anyFallbackQueued = true
+                                val fallbackUid = "PROSE_GFB_${session}_$idx"
+                                if (idx == lastIdx) finalUtteranceId = fallbackUid
+                                mainHandler.post {
+                                    if (!wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
+                                        val fbRes = runCatching { tts?.speak(gChunks[idx], TextToSpeech.QUEUE_ADD, params, fallbackUid) }.getOrNull()
+                                        if (fbRes != TextToSpeech.SUCCESS && idx == lastIdx) {
+                                            finishCurrentSpeechSegment()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!anyPlayed && !anyFallbackQueued && !wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
+                            mainHandler.post { finishCurrentSpeechSegment() }
+                        }
+                    }
+                }
+                return TextToSpeech.SUCCESS
+            }
             var synthOk = cacheDir != null && cacheDir.exists()
             val queuedSynthIds = mutableListOf<String>()
             if (synthOk && cacheDir != null) {

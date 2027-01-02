@@ -124,6 +124,8 @@ class SettingsActivity : AppCompatActivity() {
         val ttsSoftPausesEnabled: Boolean,
         val ttsPreferOnlineVoice: Boolean,
         val ttsExactVoiceName: String,
+        val geminiTtsEnabled: Boolean,
+        val geminiTtsVoiceName: String,
         val replyWhileMusicPlayingEnabled: Boolean,
         val ttsDuckMusicEnabled: Boolean,
         val ttsDuckMusicPercent: Int
@@ -131,6 +133,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private var ttsSpinnerInitialized = false
     private var exactVoiceSpinnerInitialized = false
+    private var geminiVoiceSpinnerInitialized = false
+    @Volatile private var geminiPreviewTrack: android.media.AudioTrack? = null
     private val exactVoiceIds = mutableListOf<String>()
     private var previewTtsEngine: android.speech.tts.TextToSpeech? = null
     private var previewTtsReady = false
@@ -387,6 +391,7 @@ class SettingsActivity : AppCompatActivity() {
             prefs.ttsPreferOnlineVoice = !isChecked
             scheduleLivePreview(immediate = true)
         }
+        setupGeminiFlashTtsControls()
         setupExactGoogleVoicePicker()
         com.fadil.obdhud.assistant.VoiceModelDownloader.cleanupLegacyOfflineTts(this)
         binding.sectionVoice.swReplyWhileMusicPlaying.isChecked = prefs.replyWhileMusicPlayingEnabled
@@ -2325,6 +2330,12 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsPitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.sectionVoice.swTtsSoftPauses.isChecked
         prefs.ttsPreferOnlineVoice = !binding.sectionVoice.cbTtsForceOfflineVoice.isChecked
+        prefs.geminiTtsEnabled = binding.sectionVoice.swGeminiFlashTts.isChecked
+        val gIdx = binding.sectionVoice.spGeminiTtsVoice.selectedItemPosition
+        val gVoices = com.fadil.obdhud.alert.GeminiFlashTtsEngine.CURATED_VOICES
+        if (gIdx in gVoices.indices) {
+            prefs.geminiTtsVoiceName = gVoices[gIdx].id
+        }
         val exactIdx = binding.sectionVoice.spTtsExactVoice.selectedItemPosition
         if (exactIdx in exactVoiceIds.indices) {
             prefs.ttsExactVoiceName = exactVoiceIds[exactIdx]
@@ -2713,6 +2724,8 @@ class SettingsActivity : AppCompatActivity() {
         ttsSoftPausesEnabled = prefs.ttsSoftPausesEnabled,
         ttsPreferOnlineVoice = prefs.ttsPreferOnlineVoice,
         ttsExactVoiceName = prefs.ttsExactVoiceName,
+        geminiTtsEnabled = prefs.geminiTtsEnabled,
+        geminiTtsVoiceName = prefs.geminiTtsVoiceName,
         replyWhileMusicPlayingEnabled = prefs.replyWhileMusicPlayingEnabled,
         ttsDuckMusicEnabled = prefs.ttsDuckMusicEnabled,
         ttsDuckMusicPercent = prefs.ttsDuckMusicPercent
@@ -2854,6 +2867,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSoftPausesEnabled = snap.ttsSoftPausesEnabled
         prefs.ttsPreferOnlineVoice = snap.ttsPreferOnlineVoice
         prefs.ttsExactVoiceName = snap.ttsExactVoiceName
+        prefs.geminiTtsEnabled = snap.geminiTtsEnabled
+        prefs.geminiTtsVoiceName = snap.geminiTtsVoiceName
         prefs.replyWhileMusicPlayingEnabled = snap.replyWhileMusicPlayingEnabled
         prefs.ttsDuckMusicEnabled = snap.ttsDuckMusicEnabled
         prefs.ttsDuckMusicPercent = snap.ttsDuckMusicPercent
@@ -3021,8 +3036,142 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupGeminiFlashTtsControls() {
+        val sw = binding.sectionVoice.swGeminiFlashTts
+        val sp = binding.sectionVoice.spGeminiTtsVoice
+        val btn = binding.sectionVoice.btnPreviewGeminiTts
+        val tvHint = binding.sectionVoice.tvGeminiTtsHint
+        val voices = com.fadil.obdhud.alert.GeminiFlashTtsEngine.CURATED_VOICES
+
+        sw.isChecked = prefs.geminiTtsEnabled
+        sw.setOnCheckedChangeListener { _, checked ->
+            prefs.geminiTtsEnabled = checked
+            if (checked && binding.sectionVoice.cbTtsForceOfflineVoice.isChecked) {
+                binding.sectionVoice.cbTtsForceOfflineVoice.isChecked = false
+                prefs.ttsPreferOnlineVoice = true
+            }
+            scheduleLivePreview(immediate = true)
+        }
+
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, voices.map { it.label })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        geminiVoiceSpinnerInitialized = false
+        sp.adapter = adapter
+        val curIdx = voices.indexOfFirst { it.id.equals(prefs.geminiTtsVoiceName, ignoreCase = true) }.coerceAtLeast(0)
+        sp.setSelection(curIdx, false)
+        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!geminiVoiceSpinnerInitialized) {
+                    geminiVoiceSpinnerInitialized = true
+                    return
+                }
+                if (position in voices.indices) {
+                    prefs.geminiTtsVoiceName = voices[position].id
+                    scheduleLivePreview(immediate = true)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        btn.setOnClickListener {
+            val idx = sp.selectedItemPosition.coerceIn(0, voices.lastIndex)
+            val chosen = voices[idx]
+            btn.isEnabled = false
+            tvHint.text = "⏳ Đang gọi Gemini 3.8 Flash TTS giọng ${chosen.id}..."
+            val driverName = binding.sectionVoice.etDriverName.text?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "anh"
+            val sample = "Chào $driverName, đây là giọng AI Gemini 3.8 Flash TTS ${chosen.id}. Chúc $driverName lái xe an toàn và thật nhiều niềm vui trên mọi nẻo đường."
+            keyTestExecutor.execute {
+                val tmpWav = java.io.File(cacheDir, "preview_gemini_tts.wav")
+                val res = com.fadil.obdhud.alert.GeminiFlashTtsEngine.synthesizeToWav(
+                    applicationContext, prefs, sample, tmpWav, chosen.id
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    btn.isEnabled = true
+                    if (res.ok) {
+                        tvHint.text = "✅ Đang phát giọng ${chosen.id} (${res.modelUsed}, 24 kHz)."
+                    } else {
+                        tvHint.text = "⚠️ Không tạo được giọng ${chosen.id}: ${res.errorMessage}"
+                        Toast.makeText(this, "Gemini TTS: ${res.errorMessage}", Toast.LENGTH_LONG).show()
+                    }
+                }
+                if (res.ok && tmpWav.exists() && tmpWav.length() > 44L) {
+                    playPreviewWavFile(tmpWav)
+                }
+            }
+        }
+    }
+
+    private fun playPreviewWavFile(wavFile: java.io.File) {
+        runCatching {
+            geminiPreviewTrack?.let { old ->
+                runCatching { old.stop() }
+                runCatching { old.release() }
+            }
+            geminiPreviewTrack = null
+
+            val wav = wavFile.readBytes()
+            if (wav.size < 44) return
+            val bb = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            var sampleRate = 24000
+            var channels = 1
+            var dataOffset = 44
+            var dataSize = (wav.size - 44).coerceAtLeast(0)
+            var pos = 12
+            while (pos + 8 <= wav.size) {
+                val id = String(wav, pos, 4, Charsets.US_ASCII)
+                val sz = bb.getInt(pos + 4).coerceAtLeast(0)
+                val bodyStart = pos + 8
+                if (id == "fmt " && bodyStart + 16 <= wav.size) {
+                    channels = bb.getShort(bodyStart + 2).toInt().coerceIn(1, 2)
+                    sampleRate = bb.getInt(bodyStart + 4).coerceIn(8000, 48000)
+                } else if (id == "data") {
+                    dataOffset = bodyStart
+                    dataSize = sz.coerceAtMost((wav.size - bodyStart).coerceAtLeast(0))
+                    break
+                }
+                pos = bodyStart + sz + (sz and 1)
+            }
+            if (dataSize < 2) return
+            val chMask = if (channels == 2) android.media.AudioFormat.CHANNEL_OUT_STEREO else android.media.AudioFormat.CHANNEL_OUT_MONO
+            val minBuf = android.media.AudioTrack.getMinBufferSize(sampleRate, chMask, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            val attrs = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val fmt = android.media.AudioFormat.Builder()
+                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(chMask)
+                .build()
+            val track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(fmt)
+                .setBufferSizeInBytes(maxOf(minBuf * 2, 8192))
+                .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+                .build()
+            geminiPreviewTrack = track
+            track.play()
+            var written = 0
+            while (written < dataSize) {
+                val len = minOf(4096, dataSize - written)
+                val n = track.write(wav, dataOffset + written, len)
+                if (n <= 0) break
+                written += n
+            }
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            if (geminiPreviewTrack === track) geminiPreviewTrack = null
+        }
+    }
+
     override fun onDestroy() {
         revertPreviewIfUnsaved(showToast = false)
+        runCatching {
+            geminiPreviewTrack?.stop()
+            geminiPreviewTrack?.release()
+            geminiPreviewTrack = null
+        }
         runCatching {
             previewTtsEngine?.stop()
             previewTtsEngine?.shutdown()

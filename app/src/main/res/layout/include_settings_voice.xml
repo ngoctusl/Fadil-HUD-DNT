@@ -33,6 +33,15 @@
             </LinearLayout>
             <Switch android:id="@+id/swTtsSoftPauses" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Ngắt nhịp phẩy mềm mại, tự nhiên theo câu tiếng Việt" android:textColor="@color/text_primary" android:textSize="12.5sp" />
             <CheckBox android:id="@+id/cbTtsForceOfflineVoice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="📱 Luôn sử dụng giọng Offline (không dùng mạng, đọc ngay tức thì)" android:textColor="#34D399" android:textSize="13sp" android:textStyle="bold" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:background="#207C3AED" android:orientation="vertical" android:padding="8dp">
+                <Switch android:id="@+id/swGeminiFlashTts" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✨ Giọng AI Gemini 3.8 Flash TTS (24 kHz — giống Gemini Live)" android:textColor="#C4B5FD" android:textSize="13sp" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Giọng Gemini:" android:textColor="#E2E8F0" android:textSize="13sp" android:textStyle="bold" />
+                    <Spinner android:id="@+id/spGeminiTtsVoice" android:layout_width="0dp" android:layout_height="38dp" android:layout_marginStart="6dp" android:layout_weight="1" />
+                    <Button android:id="@+id/btnPreviewGeminiTts" android:layout_width="wrap_content" android:layout_height="36dp" android:layout_marginStart="6dp" android:backgroundTint="#6D28D9" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="🔊 Nghe thử" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="12sp" />
+                </LinearLayout>
+                <TextView android:id="@+id/tvGeminiTtsHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Dùng chung Gemini API Key sẵn có. Tự động lùi về Google TTS ngay nếu mất 4G hoặc hết lượt miễn phí trong ngày." android:textColor="#CBD5E1" android:textSize="11.5sp" />
+            </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎯 Giọng Google:" android:textColor="#38BDF8" android:textSize="13.5sp" android:textStyle="bold" />
                 <Spinner android:id="@+id/spTtsExactVoice" android:layout_width="0dp" android:layout_height="38dp" android:layout_marginStart="6dp" android:layout_weight="1" />
