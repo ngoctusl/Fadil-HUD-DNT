@@ -213,13 +213,22 @@ object OnlineQuickLookupEngine {
         val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasFine || hasCoarse) {
             val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-            var bestLoc: Location? = null
-            for (p in providers) {
-                val loc = runCatching { lm?.getLastKnownLocation(p) }.getOrNull() ?: continue
-                if (bestLoc == null || loc.time > bestLoc.time) {
-                    bestLoc = loc
-                }
+            val now = System.currentTimeMillis()
+            val gpsLoc = runCatching { lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+            val netLoc = runCatching { lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+            val passiveLoc = runCatching { lm?.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER) }.getOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+
+            // Ưu tiên TUYỆT ĐỐI GPS vệ tinh (tránh NETWORK_PROVIDER của SIM 4G đầu OXPRO nhảy sai tỉnh hàng trăm km!)
+            val gpsFresh = gpsLoc != null && (now - gpsLoc.time) <= 30 * 60_000L
+            val bestLoc = when {
+                gpsFresh -> gpsLoc
+                gpsLoc != null && (netLoc == null || netLoc.accuracy > 2500f || (netLoc.time - gpsLoc.time) < 60 * 60_000L) -> gpsLoc
+                netLoc != null && netLoc.accuracy <= 2500f -> netLoc
+                passiveLoc != null -> passiveLoc
+                else -> gpsLoc ?: netLoc
             }
             if (bestLoc != null && (bestLoc.latitude != 0.0 || bestLoc.longitude != 0.0)) {
                 return bestLoc.latitude to bestLoc.longitude
@@ -917,8 +926,9 @@ object OnlineQuickLookupEngine {
                 append("Nếu ở gần không có tên khớp 100% từng chữ, HÃY ưu tiên địa điểm cùng loại và có tên gần giống hoặc chung tên riêng ở ngay khu vực gần xe (ví dụ gọi 'quầy thuốc cô Tuyết' thì lấy 'Quầy thuốc Ánh Tuyết' ở gần xe, TUYỆT ĐỐI KHÔNG lấy địa điểm trùng tên ở tỉnh khác cách hàng trăm km). ")
             }
             append("Ưu tiên tuyệt đối các địa điểm có vị trí ghim rõ trên Google Maps kèm tọa độ GPS chính xác (lat, lon). ")
+            append("Nếu KHÔNG có tọa độ lat/lon thật từ kết quả tìm kiếm thì để \"lat\":null,\"lon\":null — TUYỆT ĐỐI KHÔNG tự bịa tọa độ hoặc copy tọa độ của xe. ")
             append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
-            append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
+            append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ đầy đủ (xã/phường, huyện, tỉnh)\",\"lat\":null,\"lon\":null}]")
         }
         val mediaType = "application/json; charset=utf-8".toMediaType()
         val client = SharedHttpClient.withTimeouts(6_000L, 12_000L)
@@ -1030,27 +1040,26 @@ object OnlineQuickLookupEngine {
                 for ((name, addr, ll) in rawItems.take(8)) {
                     val key = name.lowercase(Locale.ROOT)
                     if (!seen.add(key)) continue
-                    var la = ll.first
-                    var lo = ll.second
-                    if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) {
-                        val geoQuery = if (addr.isNotBlank()) "$name, $addr" else "$name, $area"
-                        val geoHit = findPlacesViaAndroidGoogleGeocoder(
-                            context, geoQuery, coords, radiusKm = maxRadiusKm, allowNationwide = !preferNearby, requirePoi = false
-                        ).firstOrNull() ?: if (coords != null) {
-                            queryNominatimBounded(geoQuery, coords, maxRadiusKm ?: 30.0, limit = 2).firstOrNull()
-                        } else null
-                        if (geoHit != null) {
-                            la = geoHit.lat
-                            lo = geoHit.lon
-                        }
-                    }
+                    // Chặn địa điểm ở tỉnh khác khi đang tìm quanh xe (tránh AI bịa tọa độ 1km cho quán ở tỉnh khác cách 100km!)
+                    if (maxRadiusKm != null && isAddressInDifferentProvince(addr, area)) continue
+
+                    val verified = verifyAiPlaceCoords(
+                        context = context,
+                        name = name,
+                        addr = addr,
+                        area = area,
+                        aiLat = ll.first,
+                        aiLon = ll.second,
+                        coords = coords,
+                        preferNearby = preferNearby,
+                        maxRadiusKm = maxRadiusKm
+                    )
                     // Ghép link Google Maps thật nếu khớp tên trong groundingChunks
                     val matchedMapsUri = mapsUriByTitle[key]?.second
                         ?: mapsUriByTitle.entries.firstOrNull { (k, _) -> k.contains(key) || key.contains(k) }?.value?.second
                         ?: ""
-                    val hasValidCoords = !la.isNaN() && !lo.isNaN() && la in 8.0..23.6 && lo in 102.0..110.0
-                    if (hasValidCoords) {
-                        val distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                    if (verified != null) {
+                        val (la, lo, distKm) = verified
                         if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
                         withRealCoords.add(
                             PlaceResult(
@@ -1063,7 +1072,7 @@ object OnlineQuickLookupEngine {
                                 mapsUri = matchedMapsUri
                             )
                         )
-                    } else if (coords != null) {
+                    } else if (coords != null && !isAddressInDifferentProvince(addr, area)) {
                         withoutRealCoords.add(
                             PlaceResult(
                                 name = name,
@@ -1164,26 +1173,29 @@ object OnlineQuickLookupEngine {
                         val name = obj.optString("name").trim()
                         val addr = obj.optString("address").trim()
                         if (name.length < 2) continue
-                        var la = obj.optDouble("lat", Double.NaN)
-                        var lo = obj.optDouble("lon", Double.NaN)
-                        if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) {
-                            val geoQuery = if (addr.isNotBlank()) "$name, $addr" else "$name, $area"
-                            val geoHit = findPlacesViaAndroidGoogleGeocoder(context, geoQuery, coords, radiusKm = maxRadiusKm, allowNationwide = !preferNearby, requirePoi = false).firstOrNull()
-                            if (geoHit != null) {
-                                la = geoHit.lat
-                                lo = geoHit.lon
-                            }
-                        }
-                        val hasValidCoords = !la.isNaN() && !lo.isNaN() && la in 8.0..23.6 && lo in 102.0..110.0
+                        if (maxRadiusKm != null && isAddressInDifferentProvince(addr, area)) continue
+                        val rawLa = obj.optDouble("lat", Double.NaN)
+                        val rawLo = obj.optDouble("lon", Double.NaN)
+                        val verified = verifyAiPlaceCoords(
+                            context = context,
+                            name = name,
+                            addr = addr,
+                            area = area,
+                            aiLat = rawLa,
+                            aiLon = rawLo,
+                            coords = coords,
+                            preferNearby = preferNearby,
+                            maxRadiusKm = maxRadiusKm
+                        )
                         val finalLat: Double
                         val finalLon: Double
                         val distKm: Double?
-                        if (hasValidCoords) {
-                            finalLat = la
-                            finalLon = lo
-                            distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                        if (verified != null) {
+                            finalLat = verified.first
+                            finalLon = verified.second
+                            distKm = verified.third
                             if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
-                        } else if (coords != null) {
+                        } else if (coords != null && !isAddressInDifferentProvince(addr, area)) {
                             finalLat = coords.first
                             finalLon = coords.second
                             distKm = null
@@ -1200,6 +1212,94 @@ object OnlineQuickLookupEngine {
             }
         }
         return emptyList()
+    }
+
+    /**
+     * Kiểm tra địa chỉ trả về có thuộc tỉnh/thành phố khác với khu vực hiện tại của xe không
+     * (chặn AI ghép nhầm tọa độ giả ~1 km cho địa điểm thật nằm ở tỉnh khác cách hàng trăm km).
+     */
+    private fun isAddressInDifferentProvince(address: String, currentArea: String): Boolean {
+        if (address.isBlank() || currentArea.isBlank()) return false
+        val addrFold = CarAppLauncher.foldVietnamese(address)
+        val areaFold = CarAppLauncher.foldVietnamese(currentArea)
+        val provinces = listOf(
+            "ha noi", "tp hcm", "ho chi minh", "sai gon", "hai phong", "da nang", "can tho",
+            "son la", "dien bien", "lai chau", "lao cai", "yen bai", "hoa binh", "phu tho",
+            "ha giang", "cao bang", "bac kan", "tuyen quang", "thai nguyen", "lang son",
+            "quang ninh", "bac giang", "bac ninh", "vinh phuc", "hai duong", "hung yen",
+            "thai binh", "ha nam", "nam dinh", "ninh binh", "thanh hoa", "nghe an", "ha tinh",
+            "quang binh", "quang tri", "thua thien hue", "hue", "quang nam", "quang ngai",
+            "binh dinh", "phu yen", "khanh hoa", "nha trang", "ninh thuan", "binh thuan",
+            "kon tum", "gia lai", "dak lak", "dak nong", "lam dong", "da lat", "binh phuoc",
+            "tay ninh", "binh duong", "dong nai", "ba ria", "vung tau", "long an", "tien giang",
+            "ben tre", "tra vinh", "vinh long", "dong thap", "an giang", "kien giang", "phu quoc",
+            "hau giang", "soc trang", "bac lieu", "ca mau"
+        )
+        val currentProv = provinces.firstOrNull { areaFold.contains(it) } ?: return false
+        val addrProv = provinces.firstOrNull { addrFold.contains(it) } ?: return false
+        return addrProv != currentProv
+    }
+
+    /**
+     * Xác thực tọa độ địa điểm do AI trả về bằng Geocoder thật (Android Google Geocoder / Nominatim).
+     * LUÔN ưu tiên tọa độ thật từ Geocoder để tính khoảng cách chính xác — KHÔNG bao giờ tin mù tọa độ AI tự bịa quanh xe!
+     */
+    private fun verifyAiPlaceCoords(
+        context: Context,
+        name: String,
+        addr: String,
+        area: String,
+        aiLat: Double,
+        aiLon: Double,
+        coords: Pair<Double, Double>?,
+        preferNearby: Boolean,
+        maxRadiusKm: Double?
+    ): Triple<Double, Double, Double?>? {
+        // 1. Luôn tra Geocoder thật bằng tên + địa chỉ trước (cho tọa độ thật 100%, phát hiện ngay nếu cách >100km!)
+        val geoQueryFull = when {
+            addr.isNotBlank() -> "$name, $addr"
+            area.isNotBlank() -> "$name, $area"
+            else -> name
+        }
+        val geoHit = findPlacesViaAndroidGoogleGeocoder(
+            context,
+            geoQueryFull,
+            coords,
+            radiusKm = null, // Tra không khóa bán kính để biết ĐÚNG khoảng cách thật của địa chỉ!
+            allowNationwide = true,
+            requirePoi = false
+        ).firstOrNull() ?: if (addr.isNotBlank()) {
+            // Dự phòng tra riêng địa chỉ nếu tên quán nhỏ chưa lên Geocoder
+            findPlacesViaAndroidGoogleGeocoder(
+                context, addr, coords, radiusKm = null, allowNationwide = true, requirePoi = false
+            ).firstOrNull()
+        } else {
+            null
+        } ?: if (coords != null) {
+            queryNominatimBounded(geoQueryFull, coords, maxRadiusKm ?: 40.0, limit = 2).firstOrNull()
+        } else {
+            null
+        }
+
+        if (geoHit != null && geoHit.lat in 8.0..23.6 && geoHit.lon in 102.0..110.0) {
+            val realDist = coords?.let { haversineKm(it.first, it.second, geoHit.lat, geoHit.lon) }
+            if (maxRadiusKm != null && realDist != null && realDist > maxRadiusKm) {
+                // Địa chỉ thật nằm cách quá xa -> loại thẳng, không dùng tọa độ AI tự bịa!
+                return null
+            }
+            return Triple(geoHit.lat, geoHit.lon, realDist)
+        }
+
+        // 2. Nếu Geocoder không có điểm đó (quán nhỏ vùng sâu) -> chỉ chấp nhận tọa độ AI khi:
+        //    - Nằm trong VN, không trùng sát tọa độ xe (< 80m, dấu hiệu AI copy GPS xe),
+        //    - Có địa chỉ xác nhận cùng khu vực/tỉnh hiện tại.
+        val aiValid = !aiLat.isNaN() && !aiLon.isNaN() && aiLat in 8.0..23.6 && aiLon in 102.0..110.0
+        if (!aiValid) return null
+        if (maxRadiusKm != null && (addr.isBlank() || isAddressInDifferentProvince(addr, area))) return null
+        val aiDist = coords?.let { haversineKm(it.first, it.second, aiLat, aiLon) }
+        if (aiDist != null && aiDist < 0.08) return null // AI copy y nguyên tọa độ xe
+        if (maxRadiusKm != null && aiDist != null && aiDist > maxRadiusKm) return null
+        return Triple(aiLat, aiLon, aiDist)
     }
 
     private fun extractFirstJsonObjectArray(raw: String): JSONArray? {

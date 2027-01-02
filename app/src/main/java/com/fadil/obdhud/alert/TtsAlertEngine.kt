@@ -2404,20 +2404,22 @@ class TtsAlertEngine(
             val chunks = splitLongProseChunks(spoken, maxLen = 260)
             val session = speechSessionSeq.get()
             val cacheDir = runCatching { File(appContext.cacheDir, "tts_pcm").apply { mkdirs() } }.getOrNull()
-            // Ưu tiên động cơ giọng AI Neural 100% Offline (Piper VITS ONNX) nếu người dùng bật & đã tải model
-            if (prefs.ttsUseOfflineAiVoice && cacheDir != null && cacheDir.exists() && PiperViTtsOnnx.isReady(appContext)) {
-                val baseRate = prefs.ttsSpeechRate.coerceIn(0.72f, 1.38f)
-                val lastIdx = chunks.lastIndex
-                finalUtteranceId = "PIPER_${session}_$lastIdx"
-                scheduleTtsStuckWatchdog(spoken.length * 185L + 9_000L)
+            // Ưu tiên động cơ giọng AI Neural 100% Offline (Supertonic 3 INT8 44.1 kHz) nếu người dùng bật & đã tải model
+            if (prefs.ttsUseOfflineAiVoice && cacheDir != null && cacheDir.exists() && SupertonicViTtsOnnx.isReady(appContext)) {
+                val stChunks = splitLongProseChunks(spoken, maxLen = 190)
+                val baseRate = prefs.ttsSpeechRate.coerceIn(0.75f, 1.35f)
+                val voicePreset = prefs.ttsVoicePreset
+                val lastIdx = stChunks.lastIndex
+                finalUtteranceId = "SUPERTONIC_${session}_$lastIdx"
+                scheduleTtsStuckWatchdog(spoken.length * 210L + 12_000L)
                 runCatching {
                     pcmSpeechExecutor.execute {
                         var anyPlayed = false
                         var anyFallbackQueued = false
-                        for (idx in chunks.indices) {
+                        for (idx in stChunks.indices) {
                             if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) return@execute
-                            val wavFile = File(cacheDir, "PIPER_${session}_${idx}_${UUID.randomUUID().toString().take(6)}.wav")
-                            val ok = PiperViTtsOnnx.synthesizeToWav(appContext, chunks[idx], wavFile, baseRate)
+                            val wavFile = File(cacheDir, "ST3_${session}_${idx}_${UUID.randomUUID().toString().take(6)}.wav")
+                            val ok = SupertonicViTtsOnnx.synthesizeToWav(appContext, stChunks[idx], wavFile, baseRate, voicePreset)
                             if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) {
                                 runCatching { wavFile.delete() }
                                 return@execute
@@ -2432,18 +2434,18 @@ class TtsAlertEngine(
                                         session = session,
                                         isFirst = (idx == 0),
                                         isLast = (idx == lastIdx),
-                                        fallbackText = chunks[idx]
+                                        fallbackText = stChunks[idx]
                                     )
                                 )
                             } else {
                                 runCatching { wavFile.delete() }
-                                // Dự phòng mượt sang Google TTS nếu đoạn này Piper không tổng hợp được
+                                // Dự phòng mượt sang Google TTS nếu đoạn này Supertonic 3 không tổng hợp được
                                 anyFallbackQueued = true
                                 val fallbackUid = "PROSE_FB_${session}_$idx"
                                 if (idx == lastIdx) finalUtteranceId = fallbackUid
                                 mainHandler.post {
                                     if (!wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
-                                        val fbRes = runCatching { tts?.speak(chunks[idx], TextToSpeech.QUEUE_ADD, params, fallbackUid) }.getOrNull()
+                                        val fbRes = runCatching { tts?.speak(stChunks[idx], TextToSpeech.QUEUE_ADD, params, fallbackUid) }.getOrNull()
                                         if (fbRes != TextToSpeech.SUCCESS && idx == lastIdx) {
                                             finishCurrentSpeechSegment()
                                         }
@@ -3177,7 +3179,7 @@ class TtsAlertEngine(
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }
         runCatching { dspPrimerExecutor.shutdownNow() }
         runCatching { pcmSpeechExecutor.shutdownNow() }
-        runCatching { PiperViTtsOnnx.release() }
+        runCatching { SupertonicViTtsOnnx.release() }
         abandonFocus()
         runCatching {
             tts?.stop()

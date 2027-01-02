@@ -380,16 +380,17 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
         binding.sectionVoice.swTtsPreferOnlineVoice.isChecked = prefs.ttsPreferOnlineVoice
         binding.sectionVoice.swTtsOfflineAiVoice.isChecked = prefs.ttsUseOfflineAiVoice
-        val piperReadyNow = com.fadil.obdhud.assistant.VoiceModelDownloader.isViTtsReady(this)
-        binding.sectionVoice.tvOfflineAiVoiceStatus.text = if (piperReadyNow) {
-            "✅ Đã cài đặt giọng AI Offline Piper VITS (~61 MB) — sẵn sàng chạy 100% không cần 4G."
+        com.fadil.obdhud.assistant.VoiceModelDownloader.cleanupLegacyPiperTts(this)
+        val st3ReadyNow = com.fadil.obdhud.assistant.VoiceModelDownloader.isViTtsReady(this)
+        binding.sectionVoice.tvOfflineAiVoiceStatus.text = if (st3ReadyNow) {
+            "✅ Đã cài giọng AI Supertonic 3 (44.1 kHz, 4 chất giọng) — sẵn sàng chạy 100% không cần 4G."
         } else {
-            "Chưa tải gói Piper VITS (~61 MB). Bấm nút Tải 1 lần để đọc giọng AI 100% không cần mạng."
+            "Chưa tải gói Supertonic 3 (~79 MB). Bấm nút Tải 1 lần để đọc giọng AI tự nhiên 44.1 kHz không cần mạng."
         }
-        binding.sectionVoice.btnDownloadOfflineAiVoice.text = if (piperReadyNow) "✅ Đã tải" else "📥 Tải (61 MB)"
+        binding.sectionVoice.btnDownloadOfflineAiVoice.text = if (st3ReadyNow) "✅ Đã tải" else "📥 Tải (79 MB)"
         binding.sectionVoice.btnDownloadOfflineAiVoice.setOnClickListener {
             binding.sectionVoice.btnDownloadOfflineAiVoice.isEnabled = false
-            binding.sectionVoice.tvOfflineAiVoiceStatus.text = "⏳ Đang kết nối tải giọng AI Offline Piper VITS (~61 MB)..."
+            binding.sectionVoice.tvOfflineAiVoiceStatus.text = "⏳ Đang kết nối tải giọng AI Supertonic 3 (~79 MB)..."
             com.fadil.obdhud.assistant.VoiceModelDownloader.downloadViTtsAsync(
                 this,
                 onProgress = { statusTxt ->
@@ -403,7 +404,7 @@ class SettingsActivity : AppCompatActivity() {
                             binding.sectionVoice.btnDownloadOfflineAiVoice.text = "✅ Đã tải"
                             binding.sectionVoice.swTtsOfflineAiVoice.isChecked = true
                             prefs.ttsUseOfflineAiVoice = true
-                            Toast.makeText(this, "Đã tải xong & bật giọng AI Offline Piper VITS!", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Đã tải xong & bật giọng AI Offline Supertonic 3!", Toast.LENGTH_LONG).show()
                         } else {
                             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                         }
