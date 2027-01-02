@@ -2639,63 +2639,49 @@ class TtsAlertEngine(
         }.getOrDefault(false)
     }
 
+    private val delayedAbandonFocusRunnable = Runnable {
+        synchronized(duckLock) {
+            if (!isSpeakingNow) {
+                releaseFocusAndRestoreLocked()
+            }
+        }
+        if (!isSpeakingNow) {
+            SmoothMusicDuckController.onTtsFinished()
+        }
+    }
+
     private fun selectAudioAttributesForDuckMode(): AudioAttributes {
-        // Trên đầu OXPRO X360 (FYT UIS7862):
-        // - Khi trình phát nhạc ẩn nội bộ đang chạy -> MCU đã ở nguồn Android Media -> dùng USAGE_MEDIA + tự hạ âm lượng player nội bộ.
-        // - Khi không phát nhạc ẩn (đang ở Vietmap Live, màn chính, hoặc MCU đang phát BT Music/Radio) ->
-        //   dùng USAGE_ASSISTANCE_NAVIGATION_GUIDANCE (Navi Mix luôn mở loa ngay cả khi STREAM_MUSIC bị MCU ngắt),
-        //   chỉ lùi sang USAGE_MEDIA nếu kênh thông báo/dẫn đường đang bị vặn về 0 hoặc người dùng tắt hạ nhạc (100%).
-        val internalPlaying = com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.isActiveOrPlaying() ||
-            com.fadil.obdhud.assistant.HiddenMusicPlayer.isActiveOrPlaying()
-        if (internalPlaying) return audioAttrsMediaNoDuck
-        val mcuMediaActive = com.fadil.obdhud.obd.FytSyuCanbusBridge.isMcuMediaSourceActive()
-        if (mcuMediaActive) return audioAttrsNavGuide
-        val duckOn = prefs.ttsDuckMusicEnabled
-        val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
-        if (!duckOn || pct >= 100) return audioAttrsMediaNoDuck
-        return if (isNavAudioChannelMuted()) audioAttrsMediaNoDuck else audioAttrsNavGuide
+        // Chuẩn đầu ra dẫn đường giống VietMap Live trên đầu OXPRO X360 (FYT UIS7862):
+        // Luôn đi thẳng kênh DSP Navi Mix (USAGE_ASSISTANCE_NAVIGATION_GUIDANCE + CONTENT_TYPE_SPEECH)
+        // để giọng nói tách bạch khỏi EQ bass nhạc, trong rõ trên loa trước và trộn mượt với Radio/BT/YouTube/Zing.
+        return audioAttrsNavGuide
     }
 
     private fun acquireFocusAndDuckMusic() {
+        mainHandler.removeCallbacks(delayedAbandonFocusRunnable)
         applyAudioAttributesIfNeeded(tts, selectAudioAttributesForDuckMode())
         val duckOn = prefs.ttsDuckMusicEnabled
         val pct = prefs.ttsDuckMusicPercent.coerceIn(0, 100)
-        if (!duckOn || pct >= 100) {
-            abandonFocus()
-            return
-        }
-        // 1. Hạ âm lượng trực tiếp trên trình phát nhạc ẩn của chính app (KHÔNG xin AudioFocus -> không bao giờ lag Audio HAL!)
-        val duckFactor = (pct / 100f).coerceIn(0.0f, 1.0f)
+
+        // 1. Nếu nhạc ẩn nội bộ đang chạy và bật hạ nhạc -> hạ êm trực tiếp trên player nội bộ
         val internalPlaying = com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.isActiveOrPlaying() ||
             com.fadil.obdhud.assistant.HiddenMusicPlayer.isActiveOrPlaying()
-        if (internalPlaying) {
-            val staleReq = synchronized(duckLock) {
-                val r = activeFocusRequest
-                activeFocusRequest = null
-                isMusicDuckedNow = true
-                r
-            }
-            if (staleReq != null) {
-                dspPrimerExecutor.execute { runCatching { audioManager.abandonAudioFocusRequest(staleReq) } }
-            }
+        if (internalPlaying && duckOn && pct < 100) {
+            val duckFactor = (pct / 100f).coerceIn(0.0f, 1.0f)
             com.fadil.obdhud.assistant.FrozenZingHiddenPlayer.setTtsDuckVolume(duckFactor)
             com.fadil.obdhud.assistant.HiddenMusicPlayer.setTtsDuckVolume(duckFactor)
-            return
         }
-        // 2. Nếu nhạc đến từ app ngoài: xin AudioFocus trên luồng nền với audioAttrsNavGuide (tránh block main thread & tránh freeze USAGE_MEDIA trên FYT/OXPRO)
-        val musicPlayingNow = runCatching { audioManager.isMusicActive }.getOrDefault(false)
-        if (!musicPlayingNow) {
-            synchronized(duckLock) { isMusicDuckedNow = false }
-            return
-        }
-        val desiredReq = if (pct == 0) focusRequestTransientPause else focusRequestTransientDuck
+
+        // 2. Luôn xin AudioFocus kênh dẫn đường (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK giống VietMap Live)
+        // để MCU OXPRO mở luồng DSP Navi Mix sạch rõ và trộn mượt mọi nguồn nhạc (kể cả Radio/BT/YouTube).
+        val desiredReq = if (duckOn && pct == 0) focusRequestTransientPause else focusRequestTransientDuck
         val prevReq: AudioFocusRequest?
         val needRequest: Boolean
         synchronized(duckLock) {
             needRequest = activeFocusRequest !== desiredReq
             prevReq = if (needRequest) activeFocusRequest else null
             if (needRequest) activeFocusRequest = desiredReq
-            isMusicDuckedNow = true
+            isMusicDuckedNow = duckOn && pct < 100
         }
         if (needRequest) {
             runCatching {
@@ -2732,11 +2718,17 @@ class TtsAlertEngine(
         isMusicDuckedNow = false
     }
 
-    private fun abandonFocus() {
-        synchronized(duckLock) {
-            releaseFocusAndRestoreLocked()
+    private fun abandonFocus(immediate: Boolean = false) {
+        mainHandler.removeCallbacks(delayedAbandonFocusRunnable)
+        if (immediate) {
+            synchronized(duckLock) {
+                releaseFocusAndRestoreLocked()
+            }
+            SmoothMusicDuckController.onTtsFinished()
+        } else {
+            // Giữ kênh Navi Mix thêm 280ms sau âm tiết cuối giống VietMap Live để không cụt đuôi tiếng & trả nhạc êm hơn
+            mainHandler.postDelayed(delayedAbandonFocusRunnable, 280L)
         }
-        SmoothMusicDuckController.onTtsFinished()
     }
 
     fun shutdown() {
@@ -2747,6 +2739,8 @@ class TtsAlertEngine(
         deferredAfterNav = null
         onTtsSpeakingChanged = null
         synchronized(pendingSegments) { pendingSegments.clear() }
+        mainHandler.removeCallbacks(delayedAbandonFocusRunnable)
+        abandonFocus(immediate = true)
         mainHandler.removeCallbacksAndMessages(null)
         FadilMelodyHumEngine.stopSoftPoetryPad()
         isSpeakingNow = false
