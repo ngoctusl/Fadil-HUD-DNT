@@ -4895,19 +4895,42 @@ object LocalVoiceCommandRouter {
             }
             val isVietmapPkg = pkg.contains("vietmap", ignoreCase = true)
 
-            fun armVietmapAutoStart(alreadyHasPreview: Boolean) {
-                if (!isVietmapPkg || vietmapSearchText.isBlank()) return
-                runCatching {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilNav", vietmapSearchText))
+            fun openGoogleMapsDirectFallback(): Boolean {
+                val gPkg = "com.google.android.apps.maps"
+                val fallbackUri = when {
+                    hasExactDestCoords -> Uri.parse("google.navigation:q=$latStr,$lonStr&mode=d")
+                    isNearbySearch -> geoUri
+                    else -> Uri.parse("google.navigation:q=$encodedDest&mode=d")
                 }
-                OxproAccessibilityService.instance?.autoSearchInVietmapLive(vietmapSearchText, alreadyHasRoutePreview = alreadyHasPreview)
+                val gIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                    setPackage(gPkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (canResolveIntent(gIntent) && tryStartActivity(context, gIntent)) return true
+                val geoFallback = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                    setPackage(gPkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return canResolveIntent(geoFallback) && tryStartActivity(context, geoFallback)
             }
 
-            // Vietmap Live (Flutter):
-            // - Nếu có tọa độ điểm đến chuẩn -> gửi ACTION_SEND đúng chuẩn link chia sẻ Google Maps (/maps/place/<Tên>/@lat,lon,17z/data=...!3dlat!4dlon)
-            //   để Vietmap Live mở thẳng thẻ điểm đến có nút "Lộ trình / Bắt đầu đi" -> Trợ năng bấm 1 phát đi luôn!
-            // - Nếu Vietmap Live không hiện thẻ sau 1.6s (hoặc chưa có tọa độ) -> Trợ năng tự dự phòng bấm Kính lúp & gõ TÊN + ĐỊA CHỈ!
+            fun armVietmapAutoStart(alreadyHasPreview: Boolean, allowGmapsFallback: Boolean = false) {
+                if (!isVietmapPkg || vietmapSearchText.isBlank()) return
+                val fallbackCb: (() -> Unit)? = if (allowGmapsFallback) {
+                    { mainHandler.post { openGoogleMapsDirectFallback() } }
+                } else null
+                OxproAccessibilityService.instance?.autoSearchInVietmapLive(
+                    vietmapSearchText,
+                    alreadyHasRoutePreview = alreadyHasPreview,
+                    onFallbackToGoogleMaps = fallbackCb
+                )
+            }
+
+            // Vietmap Live (Cách 2):
+            // - Bỏ hẳn bước chạm menu 5 biểu tượng & kính lúp tìm đường trong Vietmap Live.
+            // - Nếu có tọa độ điểm đến chuẩn -> gửi link chia sẻ Google Maps sang Vietmap Live;
+            //   nếu Vietmap hiện thẻ Lộ trình / Bắt đầu đi -> bấm luôn, còn nếu không nhận sau 3.2s -> tự mở Google Maps dẫn đường!
+            // - Nếu chưa có tọa độ (chỉ có tên/địa chỉ) -> mở thẳng Google Maps dẫn đường luôn (Vietmap Live chạy bong bóng cảnh báo song song)!
             if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
                 if (hasExactDestCoords) {
                     val placeSlug = java.net.URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
@@ -4920,15 +4943,11 @@ object LocalVoiceCommandRouter {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
-                        armVietmapAutoStart(alreadyHasPreview = true)
+                        armVietmapAutoStart(alreadyHasPreview = true, allowGmapsFallback = true)
                         return true
                     }
                 }
-                val launch = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (launch != null && tryStartActivity(context, launch)) {
-                    armVietmapAutoStart(alreadyHasPreview = false)
+                if (openGoogleMapsDirectFallback()) {
                     return true
                 }
             }
