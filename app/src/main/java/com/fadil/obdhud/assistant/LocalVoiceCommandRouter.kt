@@ -1061,7 +1061,7 @@ object LocalVoiceCommandRouter {
                             val carCoords = if (found == null) {
                                 OnlineQuickLookupEngine.getBestAvailableCoords(appCtx)
                             } else null
-                            val hasRealFoundCoords = found != null && (found.distanceKm != null || (found.source != "Google Search" && found.source != "Groq Search"))
+                            val hasRealFoundCoords = found != null && (found.distanceKm != null || (found.source != "Google Maps" && found.source != "Google Search" && found.source != "Groq Search"))
                             val openedApp = openNavigationSmart(
                                 context = appCtx,
                                 destination = navDestLabel,
@@ -1071,7 +1071,8 @@ object LocalVoiceCommandRouter {
                                 explicitNavMode = explicitNavMode,
                                 anchorLat = carCoords?.first,
                                 anchorLon = carCoords?.second,
-                                isNearbySearch = isNearbySearch
+                                isNearbySearch = isNearbySearch,
+                                mapsUri = found?.mapsUri.orEmpty()
                             )
                             val msg = when {
                                 openedApp == null -> "Chưa tìm thấy ứng dụng dẫn đường nào trên màn hình xe ạ."
@@ -4823,7 +4824,8 @@ object LocalVoiceCommandRouter {
         explicitNavMode: String? = null,
         anchorLat: Double? = null,
         anchorLon: Double? = null,
-        isNearbySearch: Boolean = false
+        isNearbySearch: Boolean = false,
+        mapsUri: String = ""
     ): String? {
         val targetMode = when {
             !explicitNavMode.isNullOrBlank() -> explicitNavMode
@@ -4932,14 +4934,20 @@ object LocalVoiceCommandRouter {
             //   nếu Vietmap hiện thẻ Lộ trình / Bắt đầu đi -> bấm luôn, còn nếu không nhận sau 3.2s -> tự mở Google Maps dẫn đường!
             // - Nếu chưa có tọa độ (chỉ có tên/địa chỉ) -> mở thẳng Google Maps dẫn đường luôn (Vietmap Live chạy bong bóng cảnh báo song song)!
             if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
-                if (hasExactDestCoords) {
-                    val placeSlug = java.net.URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
-                    val gmapShareUrl = "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z"
+                val shareUrl = when {
+                    mapsUri.startsWith("http") -> mapsUri
+                    hasExactDestCoords -> {
+                        val placeSlug = java.net.URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
+                        "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z"
+                    }
+                    else -> ""
+                }
+                if (shareUrl.isNotBlank()) {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         setPackage(pkg)
                         putExtra(Intent.EXTRA_SUBJECT, destination.ifBlank { "Điểm đến" })
-                        putExtra(Intent.EXTRA_TEXT, gmapShareUrl)
+                        putExtra(Intent.EXTRA_TEXT, shareUrl)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {

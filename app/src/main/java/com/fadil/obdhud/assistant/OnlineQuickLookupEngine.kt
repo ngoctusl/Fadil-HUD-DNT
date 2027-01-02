@@ -46,7 +46,8 @@ object OnlineQuickLookupEngine {
         val phone: String = "",
         val openingHours: String = "",
         val cuisine: String = "",
-        val source: String = "Google"
+        val source: String = "Google",
+        val mapsUri: String = ""
     )
 
     data class WeatherContext(
@@ -847,99 +848,181 @@ object OnlineQuickLookupEngine {
         val apiKeys = com.fadil.obdhud.data.PrefsManager(context).getGeminiApiKeyList()
         if (apiKeys.isEmpty()) return emptyList()
         val area = reverseGeocodeAreaName(context, coords)
-        for (apiKey in apiKeys.take(3)) {
-            val hitList = runCatching {
-            val locHint = when {
-                coords != null && area.isNotBlank() ->
-                    "khu vực $area (tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)})"
-                coords != null ->
-                    "tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)} tại Việt Nam"
-                else -> "Việt Nam"
+        val locHint = when {
+            coords != null && area.isNotBlank() ->
+                "khu vực $area (tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)})"
+            coords != null ->
+                "tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)} tại Việt Nam"
+            else -> "Việt Nam"
+        }
+        val prompt = buildString {
+            append("Tìm tối đa 8 địa điểm THẬT khớp với \"$cleanedQuery\" ")
+            if (preferNearby) append("gần nhất quanh ") else append("tại ")
+            append("$locHint. ")
+            append("Ưu tiên tuyệt đối các địa điểm có vị trí ghim rõ trên Google Maps kèm tọa độ GPS chính xác (lat, lon). ")
+            append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
+            append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
+        }
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val client = SharedHttpClient.withTimeouts(6_000L, 12_000L)
+
+        fun buildPayload(useMapsGrounding: Boolean): String {
+            val toolsArr = JSONArray().apply {
+                if (useMapsGrounding) put(JSONObject().put("google_maps", JSONObject()))
+                put(JSONObject().put("google_search", JSONObject()))
             }
-            val prompt = buildString {
-                append("Tìm tối đa 4 địa điểm THẬT khớp với \"$cleanedQuery\" ")
-                if (preferNearby) append("gần nhất quanh ") else append("tại ")
-                append("$locHint. ")
-                append("Bắt buộc dùng Google Search để lấy tên thật, địa chỉ ngắn và tọa độ GPS chính xác. ")
-                append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
-                append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
-            }
-            val bodyJson = JSONObject().apply {
+            return JSONObject().apply {
                 put("contents", JSONArray().put(
                     JSONObject().apply {
                         put("role", "user")
                         put("parts", JSONArray().put(JSONObject().put("text", prompt)))
                     }
                 ))
-                put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+                put("tools", toolsArr)
+                if (useMapsGrounding && coords != null) {
+                    put("toolConfig", JSONObject().put(
+                        "retrievalConfig",
+                        JSONObject().put(
+                            "latLng",
+                            JSONObject()
+                                .put("latitude", coords.first)
+                                .put("longitude", coords.second)
+                        )
+                    ))
+                }
                 put("generationConfig", JSONObject().apply {
                     put("temperature", 0.1)
-                    put("maxOutputTokens", 1024)
+                    put("maxOutputTokens", 1400)
                     put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
                 })
-            }
-            val mediaType = "application/json; charset=utf-8".toMediaType()
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-            val req = Request.Builder()
-                .url(url)
-                .post(bodyJson.toString().toRequestBody(mediaType))
-                .build()
-            val client = SharedHttpClient.withTimeouts(6_000L, 11_000L)
-            val respText = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching emptyList()
-                resp.body?.string().orEmpty()
-            }
-            if (respText.isBlank()) return@runCatching emptyList()
-            val rootObj = JSONObject(respText)
-            val parts = rootObj.optJSONArray("candidates")
-                ?.optJSONObject(0)
-                ?.optJSONObject("content")
-                ?.optJSONArray("parts") ?: return@runCatching emptyList()
-            val sb = StringBuilder()
-            for (i in 0 until parts.length()) {
-                sb.append(parts.optJSONObject(i)?.optString("text").orEmpty())
-            }
-            val rawOut = sb.toString().trim()
-            val arr = extractFirstJsonObjectArray(rawOut) ?: return@runCatching emptyList()
-            val out = mutableListOf<PlaceResult>()
-            val seen = HashSet<String>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val name = obj.optString("name").trim()
-                val addr = obj.optString("address").trim()
-                if (name.length < 2) continue
-                var la = obj.optDouble("lat", Double.NaN)
-                var lo = obj.optDouble("lon", Double.NaN)
-                if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) {
-                    val geoQuery = if (addr.isNotBlank()) "$name, $addr" else "$name, $area"
-                    val geoHit = findPlacesViaAndroidGoogleGeocoder(context, geoQuery, coords, radiusKm = maxRadiusKm, allowNationwide = !preferNearby, requirePoi = false).firstOrNull()
-                    if (geoHit != null) {
-                        la = geoHit.lat
-                        lo = geoHit.lon
+            }.toString()
+        }
+
+        for (apiKey in apiKeys.take(3)) {
+            val hitList = runCatching {
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+                var respText = ""
+                var usedMaps = false
+                // Ưu tiên gọi Google Maps Grounding + Google Search cùng lúc (có latLng), fallback Google Search nếu key chưa mở Maps tool
+                for (tryMaps in listOf(true, false)) {
+                    val req = Request.Builder()
+                        .url(url)
+                        .post(buildPayload(tryMaps).toRequestBody(mediaType))
+                        .build()
+                    val (code, body) = client.newCall(req).execute().use { resp ->
+                        resp.code to resp.body?.string().orEmpty()
+                    }
+                    if (code in 200..299 && body.isNotBlank()) {
+                        respText = body
+                        usedMaps = tryMaps
+                        break
+                    }
+                    if (code == 401 || code == 403 || code == 429) break
+                }
+                if (respText.isBlank()) return@runCatching emptyList<PlaceResult>()
+                val rootObj = JSONObject(respText)
+                val cand0 = rootObj.optJSONArray("candidates")?.optJSONObject(0) ?: return@runCatching emptyList<PlaceResult>()
+
+                // Đọc link Google Maps thật từ groundingMetadata.groundingChunks[].maps (giống hệt link chia sẻ Google Maps!)
+                val mapsUriByTitle = LinkedHashMap<String, Pair<String, String>>() // normTitle -> (title, uri)
+                val chunks = cand0.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")
+                if (chunks != null) {
+                    for (ci in 0 until chunks.length()) {
+                        val mObj = chunks.optJSONObject(ci)?.optJSONObject("maps") ?: continue
+                        val mTitle = mObj.optString("title").trim()
+                        val mUri = mObj.optString("uri").trim()
+                        if (mTitle.length >= 2 && mUri.startsWith("http")) {
+                            mapsUriByTitle[mTitle.lowercase(Locale.ROOT)] = mTitle to mUri
+                        }
                     }
                 }
-                val hasValidCoords = !la.isNaN() && !lo.isNaN() && la in 8.0..23.6 && lo in 102.0..110.0
-                val finalLat: Double
-                val finalLon: Double
-                val distKm: Double?
-                if (hasValidCoords) {
-                    finalLat = la
-                    finalLon = lo
-                    distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
-                    if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
-                } else if (coords != null) {
-                    // Vẫn giữ lại địa điểm THẬT từ Google Search dù snippet không ghi tọa độ GPS (Vietmap Live tìm bằng tên + địa chỉ!)
-                    finalLat = coords.first
-                    finalLon = coords.second
-                    distKm = null
-                } else {
-                    continue
+
+                val parts = cand0.optJSONObject("content")?.optJSONArray("parts")
+                val sb = StringBuilder()
+                if (parts != null) {
+                    for (i in 0 until parts.length()) {
+                        sb.append(parts.optJSONObject(i)?.optString("text").orEmpty())
+                    }
                 }
-                val key = name.lowercase(Locale.ROOT)
-                if (!seen.add(key)) continue
-                out.add(PlaceResult(name = name, shortAddress = addr, lat = finalLat, lon = finalLon, distanceKm = distKm, source = "Google Search"))
-            }
-            if (coords != null) out.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else out
+                val arr = extractFirstJsonObjectArray(sb.toString().trim())
+                val rawItems = mutableListOf<Triple<String, String, Pair<Double, Double>>>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val name = obj.optString("name").trim()
+                        val addr = obj.optString("address").trim()
+                        if (name.length < 2) continue
+                        val la = obj.optDouble("lat", Double.NaN)
+                        val lo = obj.optDouble("lon", Double.NaN)
+                        rawItems.add(Triple(name, addr, la to lo))
+                    }
+                }
+                // Bổ sung thêm các điểm thật từ groundingChunks.maps nếu model bỏ sót trong JSON
+                for ((_, pair) in mapsUriByTitle) {
+                    val (mTitle, _) = pair
+                    if (rawItems.none { it.first.equals(mTitle, ignoreCase = true) }) {
+                        rawItems.add(Triple(mTitle, area, Double.NaN to Double.NaN))
+                    }
+                }
+
+                val withRealCoords = mutableListOf<PlaceResult>()
+                val withoutRealCoords = mutableListOf<PlaceResult>()
+                val seen = HashSet<String>()
+                val srcTag = if (usedMaps) "Google Maps" else "Google Search"
+
+                for ((name, addr, ll) in rawItems.take(8)) {
+                    val key = name.lowercase(Locale.ROOT)
+                    if (!seen.add(key)) continue
+                    var la = ll.first
+                    var lo = ll.second
+                    if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) {
+                        val geoQuery = if (addr.isNotBlank()) "$name, $addr" else "$name, $area"
+                        val geoHit = findPlacesViaAndroidGoogleGeocoder(
+                            context, geoQuery, coords, radiusKm = maxRadiusKm, allowNationwide = !preferNearby, requirePoi = false
+                        ).firstOrNull() ?: if (coords != null) {
+                            queryNominatimBounded(geoQuery, coords, maxRadiusKm ?: 30.0, limit = 2).firstOrNull()
+                        } else null
+                        if (geoHit != null) {
+                            la = geoHit.lat
+                            lo = geoHit.lon
+                        }
+                    }
+                    // Ghép link Google Maps thật nếu khớp tên trong groundingChunks
+                    val matchedMapsUri = mapsUriByTitle[key]?.second
+                        ?: mapsUriByTitle.entries.firstOrNull { (k, _) -> k.contains(key) || key.contains(k) }?.value?.second
+                        ?: ""
+                    val hasValidCoords = !la.isNaN() && !lo.isNaN() && la in 8.0..23.6 && lo in 102.0..110.0
+                    if (hasValidCoords) {
+                        val distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                        if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
+                        withRealCoords.add(
+                            PlaceResult(
+                                name = name,
+                                shortAddress = addr,
+                                lat = la,
+                                lon = lo,
+                                distanceKm = distKm,
+                                source = srcTag,
+                                mapsUri = matchedMapsUri
+                            )
+                        )
+                    } else if (coords != null) {
+                        withoutRealCoords.add(
+                            PlaceResult(
+                                name = name,
+                                shortAddress = addr,
+                                lat = coords.first,
+                                lon = coords.second,
+                                distanceKm = null,
+                                source = srcTag,
+                                mapsUri = matchedMapsUri
+                            )
+                        )
+                    }
+                }
+                // LUÔN ưu tiên điểm CÓ TỌA ĐỘ THẬT gần xe nhất (sắp tăng dần theo khoảng cách), chỉ dùng điểm không tọa độ nếu cả 8 điểm đều không có!
+                val sortedReal = if (coords != null) withRealCoords.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else withRealCoords
+                if (sortedReal.isNotEmpty()) sortedReal + withoutRealCoords else withoutRealCoords
             }.getOrDefault(emptyList())
             if (hitList.isNotEmpty()) return hitList
         }
@@ -971,7 +1054,7 @@ object OnlineQuickLookupEngine {
             else -> "Việt Nam"
         }
         val prompt = buildString {
-            append("Dùng công cụ browser_search để tìm tối đa 4 địa điểm THẬT khớp với \"$cleanedQuery\" ")
+            append("Dùng công cụ browser_search để tìm tối đa 8 địa điểm THẬT khớp với \"$cleanedQuery\" ")
             if (preferNearby) append("gần nhất quanh ") else append("tại ")
             append("$locHint. ")
             append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
@@ -1051,7 +1134,7 @@ object OnlineQuickLookupEngine {
                         if (!seen.add(key)) continue
                         out.add(PlaceResult(name = name, shortAddress = addr, lat = finalLat, lon = finalLon, distanceKm = distKm, source = "Groq Search"))
                     }
-                    if (coords != null) out.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else out
+                    if (coords != null) out.sortedWith(compareBy<PlaceResult> { it.distanceKm == null }.thenBy { it.distanceKm ?: Double.MAX_VALUE }) else out
                 }.getOrDefault(emptyList())
                 if (res.isNotEmpty()) return res
             }
