@@ -397,6 +397,23 @@ class SettingsActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
         }
 
+        val liveVoices = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_VOICE_OPTIONS
+        val liveVoiceAdapter = ArrayAdapter(this, R.layout.item_spinner_dark, liveVoices.map { it.label })
+        liveVoiceAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown_dark)
+        binding.sectionVoice.spGeminiLiveVoice.adapter = liveVoiceAdapter
+        val curLiveVoiceIdx = liveVoices.indexOfFirst { it.voiceName.equals(prefs.geminiLiveVoiceName, ignoreCase = true) }.coerceAtLeast(0)
+        binding.sectionVoice.spGeminiLiveVoice.setSelection(curLiveVoiceIdx)
+        binding.sectionVoice.spGeminiLiveVoice.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = liveVoices.getOrNull(position) ?: return
+                if (!prefs.geminiLiveVoiceName.equals(chosen.voiceName, ignoreCase = true)) {
+                    prefs.geminiLiveVoiceName = chosen.voiceName
+                    scheduleLivePreview(immediate = true)
+                }
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
         val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
         binding.sectionVoice.spGemini4LiveStyle.adapter = ArrayAdapter(
             this, R.layout.item_spinner_dark, liveStyles.map { it.label }
@@ -1202,27 +1219,31 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Đã xóa tọa độ nút Home đã lưu", Toast.LENGTH_SHORT).show()
         }
 
+        fun scheduleLiveStatusRefresh() {
+            binding.sectionVoice.tvGemini4LiveStatus.text = "🔄 Đang gửi câu thử giọng..."
+            listOf(1_200L, 3_000L, 6_000L).forEach { delay ->
+                previewHandler.postDelayed({
+                    binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
+                }, delay)
+            }
+        }
         binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
         binding.sectionVoice.btnTestTts.setOnClickListener {
             previewDirty = true
             persistTtsControls()
+            scheduleLiveStatusRefresh()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
-            previewHandler.postDelayed({
-                binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
-            }, 2_200L)
-            previewHandler.postDelayed({
-                binding.sectionVoice.tvGemini4LiveStatus.text = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.lastDiagnosticStatus
-            }, 5_000L)
         }
         binding.sectionVoice.btnTestGreeting.setOnClickListener {
             previewDirty = true
             persistTtsControls()
             val savedDriverName = binding.sectionVoice.etDriverName.text.toString().trim()
-        prefs.driverName = savedDriverName
-        if (savedDriverName.isNotBlank()) {
-            SpeakerVoiceprintStore(this).syncOwnerProfileName(savedDriverName)
-        }
+            prefs.driverName = savedDriverName
+            if (savedDriverName.isNotBlank()) {
+                SpeakerVoiceprintStore(this).syncOwnerProfileName(savedDriverName)
+            }
             prefs.customGreetingTemplate = binding.sectionVoice.etCustomGreeting.text.toString()
+            scheduleLiveStatusRefresh()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_GREETING))
         }
 
@@ -2387,6 +2408,11 @@ class SettingsActivity : AppCompatActivity() {
         val lmIdx = binding.sectionVoice.spGeminiLiveModel.selectedItemPosition
         if (lmIdx in liveModels.indices) {
             prefs.geminiLiveModelId = liveModels[lmIdx].modelId
+        }
+        val liveVoices = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_VOICE_OPTIONS
+        val lvIdx = binding.sectionVoice.spGeminiLiveVoice.selectedItemPosition
+        if (lvIdx in liveVoices.indices) {
+            prefs.geminiLiveVoiceName = liveVoices[lvIdx].voiceName
         }
         val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
         val lsIdx = binding.sectionVoice.spGemini4LiveStyle.selectedItemPosition

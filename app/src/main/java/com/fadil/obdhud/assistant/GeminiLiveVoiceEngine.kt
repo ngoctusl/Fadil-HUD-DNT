@@ -30,6 +30,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sqrt
 
 /**
@@ -57,11 +58,10 @@ class GeminiLiveVoiceEngine(
         private const val WS_ENDPOINT_BASE =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val OUTPUT_SAMPLE_RATE = 24_000
-        // Mặc định ưu tiên đúng model giọng v3.55.220 (gemini-2.5-flash-native-audio-preview-12-2025)
+        // Tuyệt đối không nhảy sang gemini-live-1; chỉ giữ 2 model chất lượng cao (v3.55.220 & gemini-4-live)
         private val LIVE_MODELS = listOf(
             "models/gemini-2.5-flash-native-audio-preview-12-2025",
-            "models/gemini-4-live",
-            "models/gemini-live-1"
+            "models/gemini-4-live"
         )
 
         data class LiveModelOption(
@@ -71,8 +71,7 @@ class GeminiLiveVoiceEngine(
 
         val LIVE_MODEL_OPTIONS: List<LiveModelOption> = listOf(
             LiveModelOption("models/gemini-2.5-flash-native-audio-preview-12-2025", "⭐ Giọng chuẩn v3.55.220 (2.5 Flash Native Audio)"),
-            LiveModelOption("models/gemini-4-live", "⚡ Gemini 4 Live (mới)"),
-            LiveModelOption("models/gemini-live-1", "🚀 Gemini Live 1")
+            LiveModelOption("models/gemini-4-live", "⚡ Gemini 4 Live (Free cả ngày — lỗi thì lùi giọng mặc định)")
         )
         private val POISON_PILL = ByteArray(0)
         private const val MAX_PLAYBACK_QUEUE_CHUNKS = 240
@@ -87,11 +86,41 @@ class GeminiLiveVoiceEngine(
             val promptInstruction: String
         )
 
+        data class LiveVoiceOption(
+            val voiceName: String,
+            val label: String
+        )
+
+        val LIVE_VOICE_OPTIONS: List<LiveVoiceOption> = listOf(
+            LiveVoiceOption("Aoede", "✨ Aoede — Nữ ấm áp, chuẩn v3.55.220 (mặc định)"),
+            LiveVoiceOption("Leda", "🎀 Leda — Nữ trẻ trung, nhí nhảnh, tươi tắn"),
+            LiveVoiceOption("Zephyr", "🌸 Zephyr — Nữ trẻ sáng giọng, lanh lợi, dễ thương"),
+            LiveVoiceOption("Laomedeia", "🎶 Laomedeia — Nữ trẻ vui tươi, hoạt bát, giàu năng lượng"),
+            LiveVoiceOption("Autonoe", "💫 Autonoe — Nữ trẻ trong trẻo, ngọt ngào"),
+            LiveVoiceOption("Vindemiatrix", "🌷 Vindemiatrix — Nữ dịu dàng, mềm mại"),
+            LiveVoiceOption("Kore", "🎙️ Kore — Nữ rõ ràng, tự tin")
+        )
+
         val LIVE_STYLE_OPTIONS: List<LiveStyleOption> = listOf(
             LiveStyleOption(
                 "NATURAL_WARM",
                 "✨ Tự nhiên, ấm áp (mặc định)",
                 "giọng tiếng Việt tự nhiên, ấm áp, nhanh gọn, dí dỏm vừa phải như người thật ngồi ghế phụ"
+            ),
+            LiveStyleOption(
+                "YOUNG_PLAYFUL",
+                "🎀 Nữ trẻ nhí nhảnh, tinh nghịch, dễ thương",
+                "giọng cô gái trẻ tuổi nhí nhảnh, tinh nghịch, tươi tắn, hơi nũng nịu dễ thương và có nhịp điệu sinh động như bạn thân ngồi ghế phụ"
+            ),
+            LiveStyleOption(
+                "SWEET_COPILOT",
+                "💕 Em gái ghế phụ ngọt ngào, hay pha trò",
+                "giọng nữ trẻ ngọt ngào, thân mật, duyên dáng, hay pha trò nhẹ nhàng giúp người lái tỉnh táo và vui vẻ"
+            ),
+            LiveStyleOption(
+                "BUBBLY_ENERGETIC",
+                "⚡ Trẻ trung sôi nổi, lanh lợi, tràn năng lượng",
+                "giọng nữ trẻ sôi nổi, lanh lợi, nhanh nhẹn, trong trẻo và tràn đầy năng lượng tích cực"
             ),
             LiveStyleOption(
                 "CHEERFUL_LIVELY",
@@ -157,7 +186,10 @@ class GeminiLiveVoiceEngine(
     @Volatile private var apiKeyIndex = 0
     @Volatile private var reconnectAttempt = 0
     @Volatile private var isVerbatimTurn = false
+    @Volatile private var isServerTurnInFlight = false
     @Volatile private var activeConnectedModel = ""
+    @Volatile private var activeConnectedVoice = "Aoede"
+    private val socketSeq = AtomicLong(0L)
     @Volatile private var lastCloseCode = 0
     @Volatile private var lastCloseReason = ""
     @Volatile private var reconnectFuture: ScheduledFuture<*>? = null
@@ -282,8 +314,14 @@ class GeminiLiveVoiceEngine(
 
     private fun orderedLiveModels(): List<String> {
         val preferred = prefs.geminiLiveModelId.trim()
+        // Nếu người dùng chọn riêng Gemini 4 Live: chỉ chạy gemini-4-live, lỗi thì lùi thẳng về giọng mặc định (không nhảy sang gemini-live-1)
+        if (preferred == "models/gemini-4-live") {
+            return listOf("models/gemini-4-live")
+        }
         val list = mutableListOf<String>()
-        if (preferred.startsWith("models/")) list.add(preferred)
+        if (preferred.startsWith("models/") && !preferred.contains("gemini-live-1", ignoreCase = true)) {
+            list.add(preferred)
+        }
         for (m in LIVE_MODELS) {
             if (m !in list) list.add(m)
         }
@@ -291,21 +329,44 @@ class GeminiLiveVoiceEngine(
     }
 
     fun reconnectIfModelChanged() {
-        val desired = prefs.geminiLiveModelId.trim()
-        if (desired.isBlank()) return
-        if (activeConnectedModel.isNotBlank() && activeConnectedModel != desired) {
+        reconnectIfConfigChanged()
+    }
+
+    fun reconnectIfConfigChanged() {
+        val desiredModel = prefs.geminiLiveModelId.trim()
+        val desiredVoice = prefs.geminiLiveVoiceName.trim().ifBlank { "Aoede" }
+        val modelChanged = desiredModel.isNotBlank() && activeConnectedModel.isNotBlank() && activeConnectedModel != desiredModel
+        val voiceChanged = activeConnectedVoice.isNotBlank() && !activeConnectedVoice.equals(desiredVoice, ignoreCase = true)
+        if (modelChanged || voiceChanged) {
+            stopSpeaking()
             synchronized(stateLock) {
+                socketSeq.incrementAndGet()
                 modelIndex = 0
                 resumptionHandle = null
                 isSetupComplete = false
                 isConnecting = false
-                runCatching { webSocket?.close(1000, "Switch model") }
+                isServerTurnInFlight = false
+                runCatching { webSocket?.close(1000, "Switch config") }
                 webSocket = null
             }
             if (isLiveRequested()) {
                 isStarted = true
                 connectInternal(forceFresh = true)
             }
+        }
+    }
+
+    /** Hủy sạch socket cũ nếu lượt trước vẫn đang stream dở để tránh xung đột khi người dùng hỏi liên tục. */
+    private fun resetSocketIfTurnInFlight() {
+        if (!isServerTurnInFlight && !speakingFlag.get()) return
+        stopSpeaking()
+        synchronized(stateLock) {
+            socketSeq.incrementAndGet()
+            isSetupComplete = false
+            isConnecting = false
+            isServerTurnInFlight = false
+            runCatching { webSocket?.cancel() }
+            webSocket = null
         }
     }
 
@@ -386,6 +447,7 @@ class GeminiLiveVoiceEngine(
         isStarted = true
         ensurePlaybackThread()
 
+        resetSocketIfTurnInFlight()
         if (!ensureConnectedAndReady(totalBudgetMs = 6_500L)) {
             return false
         }
@@ -442,8 +504,10 @@ class GeminiLiveVoiceEngine(
             }.getOrNull()
         }
 
+        isServerTurnInFlight = true
         val sent = ws.send(combinedMsg)
         if (!sent) {
+            isServerTurnInFlight = false
             cancelPendingTurnWatchdog()
             scheduleReconnect(delayMs = 1_000L, reason = "send_failed", forceReconnect = true)
             return false
@@ -466,6 +530,7 @@ class GeminiLiveVoiceEngine(
         ensurePlaybackThread()
         scheduler.execute {
             try {
+                resetSocketIfTurnInFlight()
                 if (!ensureConnectedAndReady(totalBudgetMs = 8_500L)) {
                     val reason = if (lastCloseCode != 0) "mã $lastCloseCode ${lastCloseReason.take(48)}" else "hết thời gian chờ kết nối"
                     lastDiagnosticStatus = "⚠️ Rớt về Google TTS ($reason)"
@@ -512,8 +577,10 @@ class GeminiLiveVoiceEngine(
                         }, TURN_WATCHDOG_MS, TimeUnit.MILLISECONDS)
                     }.getOrNull()
                 }
+                isServerTurnInFlight = true
                 val sent = ws.send(msg)
                 if (!sent) {
+                    isServerTurnInFlight = false
                     lastDiagnosticStatus = "⚠️ Rớt về Google TTS (gửi gói Live thất bại)"
                     triggerTurnFallbackIfPending("verbatim_send_failed")
                 }
@@ -578,29 +645,42 @@ class GeminiLiveVoiceEngine(
         val req = Request.Builder().url(url).build()
         val models = orderedLiveModels()
         val chosenModel = models[modelIndex.coerceIn(0, models.lastIndex)]
+        val chosenVoice = prefs.geminiLiveVoiceName.trim().ifBlank { "Aoede" }
         activeConnectedModel = chosenModel
-        lastDiagnosticStatus = "🔄 Đang nối ${chosenModel.removePrefix("models/")} (Key #${apiKeyIndex + 1})..."
+        activeConnectedVoice = chosenVoice
+        lastDiagnosticStatus = "🔄 Đang nối ${chosenModel.removePrefix("models/")} ($chosenVoice • Key #${apiKeyIndex + 1})..."
         val nowMs = System.currentTimeMillis()
         if (resumptionHandle != null && nowMs - resumptionHandleSavedMs > RESUMPTION_HANDLE_MAX_AGE_MS) {
             resumptionHandle = null
         }
         val handleToUse = if (forceFresh) null else resumptionHandle
+        val mySocketId = socketSeq.incrementAndGet()
 
         webSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                if (socketSeq.get() != mySocketId) {
+                    runCatching { ws.close(1000, "Superseded") }
+                    return
+                }
                 val setupJson = buildSetupMessage(chosenModel, handleToUse)
                 ws.send(setupJson)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
+                if (socketSeq.get() != mySocketId) return
                 handleServerMessage(text)
             }
 
             override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                if (socketSeq.get() != mySocketId) return
                 handleServerMessage(bytes.utf8())
             }
 
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                if (socketSeq.get() != mySocketId) {
+                    runCatching { ws.close(1000, null) }
+                    return
+                }
                 if (code != 1000) {
                     lastCloseCode = code
                     lastCloseReason = reason
@@ -609,12 +689,14 @@ class GeminiLiveVoiceEngine(
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (socketSeq.get() != mySocketId) return
                 val effCode = if (code == 1000 && lastCloseCode != 0 && !isSetupComplete) lastCloseCode else code
                 val effReason = if (reason.isBlank() && lastCloseReason.isNotBlank()) lastCloseReason else reason
                 handleSocketClosed(effCode, effReason)
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                if (socketSeq.get() != mySocketId) return
                 handleSocketClosed(-1, t.message.orEmpty())
             }
         })
@@ -626,6 +708,7 @@ class GeminiLiveVoiceEngine(
         synchronized(stateLock) {
             isConnecting = false
             isSetupComplete = false
+            isServerTurnInFlight = false
             webSocket = null
             lastCloseCode = code
             lastCloseReason = reason
@@ -712,7 +795,7 @@ class GeminiLiveVoiceEngine(
                 lastCloseCode = 0
                 lastCloseReason = ""
                 lastContextPushMs = System.currentTimeMillis()
-                lastDiagnosticStatus = "🟢 Đang chạy: ${activeConnectedModel.removePrefix("models/")} (Aoede • Key #${apiKeyIndex + 1})"
+                lastDiagnosticStatus = "🟢 Đang chạy: ${activeConnectedModel.removePrefix("models/")} ($activeConnectedVoice • Key #${apiKeyIndex + 1})"
                 setupLatch?.countDown()
             }
             return
@@ -747,6 +830,7 @@ class GeminiLiveVoiceEngine(
         val serverContent = root.optJSONObject("serverContent") ?: return
 
         if (serverContent.optBoolean("interrupted", false)) {
+            isServerTurnInFlight = false
             stopSpeaking()
             return
         }
@@ -763,7 +847,7 @@ class GeminiLiveVoiceEngine(
                     val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
                     if (isVerbatimTurn || activeUserText.isBlank()) {
                         val mShort = activeConnectedModel.removePrefix("models/").ifBlank { "gemini-4-live" }
-                        onTranscriptUpdate("⚡ $mShort (Aoede)", fullNow, 9_000L)
+                        onTranscriptUpdate("⚡ $mShort ($activeConnectedVoice)", fullNow, 9_000L)
                     } else {
                         val userPreview = activeUserText.take(65)
                         onTranscriptUpdate("⚡ Gemini Live • $spk", "“$userPreview”\n→ $fullNow", 12_000L)
@@ -792,6 +876,7 @@ class GeminiLiveVoiceEngine(
 
         // Kết thúc lượt trả lời
         if (serverContent.optBoolean("turnComplete", false)) {
+            isServerTurnInFlight = false
             markTurnResponseReceived()
             audioQueue.offer(POISON_PILL)
             val wasVerbatim = isVerbatimTurn
@@ -1153,7 +1238,7 @@ class GeminiLiveVoiceEngine(
                 put("speechConfig", JSONObject().apply {
                     put("voiceConfig", JSONObject().apply {
                         put("prebuiltVoiceConfig", JSONObject().apply {
-                            put("voiceName", "Aoede")
+                            put("voiceName", prefs.geminiLiveVoiceName.trim().ifBlank { "Aoede" })
                         })
                     })
                 })

@@ -1153,26 +1153,34 @@ class ObdForegroundService : Service() {
                 stopMusicAecCapture()
             }
             ACTION_TEST_TTS -> {
+                if (::geminiLiveEngine.isInitialized) {
+                    geminiLiveEngine.stopSpeaking()
+                }
+                ttsEngine.stopSpeaking()
                 if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
                     if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
-                    geminiLiveEngine.reconnectIfModelChanged()
+                    geminiLiveEngine.reconnectIfConfigChanged()
                     geminiLiveEngine.startIfEnabled()
                 }
                 ttsEngine.applyVoiceSettings()
                 val name = prefs.resolveActiveOwnerName(this)
-                ttsEngine.speak("$name ơi, em đang thử giọng đây nè. Nhiệt độ nước làm mát đang êm ru ở 89 độ C, điện áp 14 phẩy 1 vôn, nghe giọng em có mềm và êm tai hơn chưa ạ?", force = true)
+                ttsEngine.speak("$name ơi, em đang thử giọng đây nè. Nhiệt độ nước làm mát đang êm ru ở 89 độ C, điện áp 14 phẩy 1 vôn, nghe giọng em có mềm và êm tai hơn chưa ạ?", force = true, bypassDedupe = true)
             }
             ACTION_ACC_WAKE -> {
                 handleAccWakeSequence()
             }
             ACTION_TEST_GREETING -> {
+                if (::geminiLiveEngine.isInitialized) {
+                    geminiLiveEngine.stopSpeaking()
+                }
+                ttsEngine.stopSpeaking()
                 if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
                     if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
-                    geminiLiveEngine.reconnectIfModelChanged()
+                    geminiLiveEngine.reconnectIfConfigChanged()
                     geminiLiveEngine.startIfEnabled()
                 }
                 ttsEngine.applyVoiceSettings()
-                ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true)
+                ttsEngine.speak(ttsEngine.buildGreetingMessage(_telemetry.value), force = true, bypassDedupe = true)
             }
             ACTION_PAUSE_AMBIENT_MIC -> {
                 ambientCompanion.setPausedForVoice(true)

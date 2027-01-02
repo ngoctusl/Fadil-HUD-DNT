@@ -2127,7 +2127,7 @@ class TtsAlertEngine(
         }
     }
 
-    fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false) {
+    fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false, bypassDedupe: Boolean = false) {
         if ((inEvaluateAlert || urgent) && message.isNotBlank() && !isBenignNonAlertSpeech(message)) {
             runCatching { onAlertSpoken?.invoke(message.trim(), urgent) }
         }
@@ -2157,7 +2157,7 @@ class TtsAlertEngine(
             delayedAfterMicRunnable?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
                 delayedAfterMicRunnable = null
-                speak(message, force = force, queueAdd = queueAdd, urgent = urgent)
+                speak(message, force = force, queueAdd = queueAdd, urgent = urgent, bypassDedupe = bypassDedupe)
             }
             delayedAfterMicRunnable = r
             mainHandler.postDelayed(r, waitMs)
@@ -2188,7 +2188,7 @@ class TtsAlertEngine(
             !urgent && !force && (exactKey.contains("phanh hoi gap") || exactKey.contains("khuc cua vua roi")) -> "topic:driving_style"
             else -> null
         }
-        if (exactKey.length >= 6) {
+        if (!bypassDedupe && exactKey.length >= 6) {
             synchronized(recentSpeechLock) {
                 val exactWindowMs = when {
                     urgent -> 2_500L
@@ -2637,7 +2637,7 @@ class TtsAlertEngine(
         bypassGeminiLiveUntilMs = System.currentTimeMillis() + 250L
         mainHandler.post {
             bypassGeminiLiveUntilMs = System.currentTimeMillis() + 250L
-            speak(text, force = true, queueAdd = false)
+            speak(text, force = true, queueAdd = false, bypassDedupe = true)
         }
     }
 

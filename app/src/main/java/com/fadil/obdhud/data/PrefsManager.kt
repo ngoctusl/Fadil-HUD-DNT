@@ -530,13 +530,33 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("always_use_gemini_4_live", true)
         set(value) = prefs.edit().putBoolean("always_use_gemini_4_live", value).apply()
 
-    /** Model Gemini Live ưu tiên (mặc định đúng giọng bản v3.55.220: models/gemini-2.5-flash-native-audio-preview-12-2025). */
+    /** Model Gemini Live ưu tiên (chỉ dùng v3.55.220 hoặc gemini-4-live; tuyệt đối không dùng gemini-live-1). */
     var geminiLiveModelId: String
-        get() = prefs.getString("gemini_live_model_id", "models/gemini-2.5-flash-native-audio-preview-12-2025")
-            .orEmpty().trim().ifBlank { "models/gemini-2.5-flash-native-audio-preview-12-2025" }
-        set(value) = prefs.edit().putString("gemini_live_model_id", value.trim().ifBlank { "models/gemini-2.5-flash-native-audio-preview-12-2025" }).apply()
+        get() {
+            val saved = prefs.getString("gemini_live_model_id", "models/gemini-2.5-flash-native-audio-preview-12-2025")
+                .orEmpty().trim()
+            return if (saved.isBlank() || saved.contains("gemini-live-1", ignoreCase = true)) {
+                "models/gemini-2.5-flash-native-audio-preview-12-2025"
+            } else {
+                saved
+            }
+        }
+        set(value) {
+            val clean = value.trim()
+            val safe = if (clean.isBlank() || clean.contains("gemini-live-1", ignoreCase = true)) {
+                "models/gemini-2.5-flash-native-audio-preview-12-2025"
+            } else {
+                clean
+            }
+            prefs.edit().putString("gemini_live_model_id", safe).apply()
+        }
 
-    /** Phong cách giọng nói của Gemini 4 Live (NATURAL_WARM, CHEERFUL_LIVELY, CALM_GENTLE, NORTHERN_CLEAR, SOUTHERN_SWEET, NEWS_PRO). */
+    /** Tên giọng nhân vật Gemini Live (Aoede, Leda, Zephyr, Laomedeia, Autonoe, Vindemiatrix, Kore). */
+    var geminiLiveVoiceName: String
+        get() = prefs.getString("gemini_live_voice_name", "Aoede").orEmpty().trim().ifBlank { "Aoede" }
+        set(value) = prefs.edit().putString("gemini_live_voice_name", value.trim().ifBlank { "Aoede" }).apply()
+
+    /** Phong cách giọng nói của Gemini 4 Live (NATURAL_WARM, YOUNG_PLAYFUL, SWEET_COPILOT, BUBBLY_ENERGETIC, CHEERFUL_LIVELY, CALM_GENTLE, NORTHERN_CLEAR, SOUTHERN_SWEET, NEWS_PRO). */
     var gemini4LiveStyle: String
         get() = prefs.getString("gemini_4_live_style", "NATURAL_WARM").orEmpty().trim().ifBlank { "NATURAL_WARM" }
         set(value) = prefs.edit().putString("gemini_4_live_style", value.trim().ifBlank { "NATURAL_WARM" }).apply()

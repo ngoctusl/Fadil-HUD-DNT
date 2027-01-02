@@ -691,7 +691,7 @@ class HeadlessVoiceAssistant(
         val isDetLocal = OfflineVietnameseBrain.isDeterministicLocalQuery(spoken)
         val isLiveWeb = OfflineVietnameseBrain.isLiveWebLookupQuery(spoken)
         val prefsNow = PrefsManager(context)
-        val useGeminiLive = prefsNow.geminiLiveEnabled &&
+        val useGeminiLive = (prefsNow.geminiLiveEnabled || prefsNow.alwaysUseGemini4Live) &&
             prefsNow.ttsPreferOnlineVoice &&
             onTryGeminiLiveTurn != null &&
             HeadlessGeminiApiEngine.hasApiKey(context) &&
@@ -880,6 +880,8 @@ class HeadlessVoiceAssistant(
                         mainHandler.post {
                             if (reqId == requestSeq.get() && turnCompleted.compareAndSet(false, true)) {
                                 awaitingAsyncNetworkReply = false
+                                // Đảm bảo tự giải phóng khóa lượt tối đa sau ~9.5s nếu hỏi liên tục mà callback kết thúc bị trễ
+                                scheduleBusyReleaseAndDrain(140)
                             }
                         }
                         return@runOnAiExecutor
