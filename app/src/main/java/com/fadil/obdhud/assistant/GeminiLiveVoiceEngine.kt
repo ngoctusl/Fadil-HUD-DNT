@@ -58,9 +58,11 @@ class GeminiLiveVoiceEngine(
         private const val WS_ENDPOINT_BASE =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val OUTPUT_SAMPLE_RATE = 24_000
-        // Tuyệt đối không nhảy sang gemini-live-1; chỉ giữ 2 model chất lượng cao (v3.55.220 & gemini-4-live)
+        // Tuyệt đối không nhảy sang gemini-live-1; giữ 4 model Live Free chất lượng cao để chọn & so giọng trực tiếp
         private val LIVE_MODELS = listOf(
             "models/gemini-2.5-flash-native-audio-preview-12-2025",
+            "models/gemini-3.1-flash-live-preview",
+            "models/gemini-3.8-live",
             "models/gemini-4-live"
         )
 
@@ -71,6 +73,8 @@ class GeminiLiveVoiceEngine(
 
         val LIVE_MODEL_OPTIONS: List<LiveModelOption> = listOf(
             LiveModelOption("models/gemini-2.5-flash-native-audio-preview-12-2025", "⭐ Giọng chuẩn v3.55.220 (2.5 Flash Native Audio)"),
+            LiveModelOption("models/gemini-3.1-flash-live-preview", "🎵 Gemini 3.1 Flash Live (Preview — Free)"),
+            LiveModelOption("models/gemini-3.8-live", "🚀 Gemini 3.8 Live (Nhanh, thông minh — Free)"),
             LiveModelOption("models/gemini-4-live", "⚡ Gemini 4 Live (Free cả ngày — lỗi thì lùi giọng mặc định)")
         )
         private val POISON_PILL = ByteArray(0)
