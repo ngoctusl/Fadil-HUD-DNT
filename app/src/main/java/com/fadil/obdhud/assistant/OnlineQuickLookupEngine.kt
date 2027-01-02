@@ -18,7 +18,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import com.fadil.obdhud.data.SharedHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URL
 import java.util.Locale
 import kotlin.math.atan2
@@ -350,10 +352,14 @@ object OnlineQuickLookupEngine {
                 return nearest
             }
 
+            // Lớp 0 (SIÊU CHÍNH XÁC CHO NÔNG THÔN/SƠN LA): Gemini + Google Search Grounding (trả kết quả Google Local y như điện thoại!)
+            val geminiHits = findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM)
+            pickBestCandidate(geminiHits, MAX_NEARBY_RADIUS_KM)?.let { return it }
+
             for (radiusKm in NEARBY_RADII_KM) {
                 val pool = mutableListOf<PlaceResult>()
 
-                // Lớp 1: Android Google Geocoder giới hạn chặt trong bán kính hiện tại (dữ liệu Google Maps cực đầy đủ ở cả vùng nông thôn/Sơn La!)
+                // Lớp 1: Android Google Geocoder giới hạn chặt trong bán kính hiện tại (kèm ghép tên xã/huyện/tỉnh để Google tìm ra đúng địa điểm gần xe!)
                 for (syn in synonyms.take(3)) {
                     pool.addAll(
                         findPlacesViaAndroidGoogleGeocoder(
@@ -811,6 +817,117 @@ object OnlineQuickLookupEngine {
     }
 
     @Suppress("DEPRECATION")
+    private fun reverseGeocodeAreaName(context: Context, coords: Pair<Double, Double>?): String {
+        if (coords == null) return ""
+        return runCatching {
+            val geocoder = android.location.Geocoder(context, Locale("vi", "VN"))
+            @Suppress("DEPRECATION")
+            val list = geocoder.getFromLocation(coords.first, coords.second, 1) ?: return@runCatching ""
+            val a = list.firstOrNull() ?: return@runCatching ""
+            listOfNotNull(
+                a.subLocality?.takeIf { it.isNotBlank() },
+                a.subAdminArea?.takeIf { it.isNotBlank() },
+                a.adminArea?.takeIf { it.isNotBlank() }
+            ).distinct().joinToString(", ")
+        }.getOrDefault("")
+    }
+
+    /**
+     * Tìm địa điểm gần xe bằng Gemini 2.5 Flash + Google Search Grounding (cho kết quả Google Maps/Local thật ở cả vùng nông thôn như Sơn La).
+     */
+    private fun findPlacesViaGeminiGoogleSearch(
+        context: Context,
+        cleanedQuery: String,
+        coords: Pair<Double, Double>?,
+        preferNearby: Boolean,
+        maxRadiusKm: Double? = null
+    ): List<PlaceResult> {
+        val apiKey = com.fadil.obdhud.data.PrefsManager(context).geminiApiKey.trim()
+        if (apiKey.length < 20) return emptyList()
+        return runCatching {
+            val area = reverseGeocodeAreaName(context, coords)
+            val locHint = when {
+                coords != null && area.isNotBlank() ->
+                    "khu vực $area (tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)})"
+                coords != null ->
+                    "tọa độ GPS ${String.format(Locale.US, "%.5f, %.5f", coords.first, coords.second)} tại Việt Nam"
+                else -> "Việt Nam"
+            }
+            val prompt = buildString {
+                append("Tìm tối đa 4 địa điểm THẬT khớp với \"$cleanedQuery\" ")
+                if (preferNearby) append("gần nhất quanh ") else append("tại ")
+                append("$locHint. ")
+                append("Bắt buộc dùng Google Search để lấy tên thật, địa chỉ ngắn và tọa độ GPS chính xác. ")
+                append("Chỉ trả về DUY NHẤT một mảng JSON hợp lệ (không giải thích, không markdown): ")
+                append("[{\"name\":\"Tên thật\",\"address\":\"Địa chỉ ngắn\",\"lat\":21.12345,\"lon\":103.12345}]")
+            }
+            val bodyJson = JSONObject().apply {
+                put("contents", JSONArray().put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                    }
+                ))
+                put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.1)
+                    put("maxOutputTokens", 450)
+                })
+            }
+            val mediaType = "application/json; charset=utf-8".toMediaType()
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+            val req = Request.Builder()
+                .url(url)
+                .post(bodyJson.toString().toRequestBody(mediaType))
+                .build()
+            val client = SharedHttpClient.withTimeouts(5_500L, 6_500L)
+            val respText = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                resp.body?.string().orEmpty()
+            }
+            if (respText.isBlank()) return@runCatching emptyList()
+            val rootObj = JSONObject(respText)
+            val parts = rootObj.optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts") ?: return@runCatching emptyList()
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                sb.append(parts.optJSONObject(i)?.optString("text").orEmpty())
+            }
+            val rawOut = sb.toString().trim()
+            val startIdx = rawOut.indexOf('[')
+            val endIdx = rawOut.lastIndexOf(']')
+            if (startIdx < 0 || endIdx <= startIdx) return@runCatching emptyList()
+            val arr = JSONArray(rawOut.substring(startIdx, endIdx + 1))
+            val out = mutableListOf<PlaceResult>()
+            val seen = HashSet<String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                val addr = obj.optString("address").trim()
+                if (name.length < 2) continue
+                var la = obj.optDouble("lat", Double.NaN)
+                var lo = obj.optDouble("lon", Double.NaN)
+                if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) {
+                    val geoQuery = if (addr.isNotBlank()) "$name, $addr" else "$name, $area"
+                    val geoHit = findPlacesViaAndroidGoogleGeocoder(context, geoQuery, coords, radiusKm = maxRadiusKm, allowNationwide = !preferNearby, requirePoi = false).firstOrNull()
+                    if (geoHit != null) {
+                        la = geoHit.lat
+                        lo = geoHit.lon
+                    }
+                }
+                if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) continue
+                val distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
+                val key = name.lowercase(Locale.ROOT)
+                if (!seen.add(key)) continue
+                out.add(PlaceResult(name = name, shortAddress = addr, lat = la, lon = lo, distanceKm = distKm, source = "Google Search"))
+            }
+            if (coords != null) out.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else out
+        }.getOrDefault(emptyList())
+    }
+
     private fun findPlacesViaAndroidGoogleGeocoder(
         context: Context,
         cleanedQuery: String,
@@ -908,6 +1025,14 @@ object OnlineQuickLookupEngine {
                     merged.add(item)
                 }
             }
+        }
+
+        addCandidates(findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM))
+        if (merged.size >= targetLimit) {
+            val fastTop = merged.sortedBy { it.distanceKm ?: Double.MAX_VALUE }.take(targetLimit)
+            lastSuggestedPlaces = fastTop
+            lastSuggestedAtMs = System.currentTimeMillis()
+            return fastTop
         }
 
         for (radiusKm in NEARBY_RADII_KM) {

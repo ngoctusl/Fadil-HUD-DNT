@@ -944,12 +944,19 @@ object LocalVoiceCommandRouter {
         }
         val hasNearbyCue = listOf("gần đây", "gần nhất", "quanh đây", "xung quanh").any { lower.contains(it) }
         val isFuelMetaQuestion = listOf("giá xăng", "xăng gì", "xăng nào", "mấy lít", "bao nhiêu lít", "lần đổ", "tiền xăng").any { lower.contains(it) }
+        val genericNearbyQuestionMatch = if (hasNearbyCue && !isFuelMetaQuestion && !lower.contains("thời tiết")) {
+            Regex("""(?:có\s+)(.+?)(?:\s+nào)?\s+(?:ở\s+)?(?:gần đây|quanh đây|xung quanh|gần nhất)""", RegexOption.IGNORE_CASE)
+                .find(lower)?.groupValues?.getOrNull(1)?.trim()
+                ?.takeIf { it.length in 2..36 && !it.contains("gì ") && !it.contains("tin ") && !it.contains("mưa") }
+        } else null
         val isNearbySearch = hasNearbyCue && (
+            genericNearbyQuestionMatch != null ||
             listOf(
                 "quán ăn", "nhà hàng", "quán phở", "quán bún", "quán cơm", "quán lẩu", "quán nướng", "quán nhậu", "bánh mì", "ăn sáng", "cà phê", "cafe", "trà sữa", "trà đá",
                 "cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil",
                 "trạm sạc", "sạc điện", "gara", "sửa xe", "rửa xe", "vá lốp", "vá vỏ", "lốp",
-                "bệnh viện", "phòng khám", "hiệu thuốc", "nhà thuốc", "tiệm thuốc", "quán thuốc", "quầy thuốc", "thuốc tây",
+                "bệnh viện", "phòng khám", "trạm y tế", "hiệu thuốc", "nhà thuốc", "tiệm thuốc", "quán thuốc", "quầy thuốc", "thuốc tây",
+                "trường học", "trường tiểu học", "trường thcs", "trường thpt", "ủy ban", "bưu điện", "công an", "chùa", "sân bóng",
                 "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "trạm dừng", "nhà vệ sinh", "chợ", "siêu thị", "tạp hóa", "cửa hàng tiện lợi"
             ).any { lower.contains(it) } ||
             (lower.contains("xăng") && !isFuelMetaQuestion) ||
@@ -995,7 +1002,11 @@ object LocalVoiceCommandRouter {
                 listOf("nhà nghỉ", "khách sạn").any { lower.contains(it) } -> "khách sạn"
                 listOf("siêu thị").any { lower.contains(it) } -> "siêu thị"
                 listOf("chợ").any { lower.contains(it) } -> "chợ"
-                else -> null
+                listOf("trường học", "trường tiểu học", "trường thcs", "trường thpt").any { lower.contains(it) } -> "trường học"
+                listOf("trạm y tế").any { lower.contains(it) } -> "trạm y tế"
+                listOf("ủy ban").any { lower.contains(it) } -> "ủy ban nhân dân"
+                listOf("bưu điện").any { lower.contains(it) } -> "bưu điện"
+                else -> genericNearbyQuestionMatch
             } else null
             val dest = canonicalNearbyDest ?: extractQuery(
                 text,
@@ -1058,7 +1069,11 @@ object LocalVoiceCommandRouter {
                                             ", cách đây khoảng $kmStr ki-lô-mét"
                                         }
                                     } ?: ""
-                                    "Google tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!"
+                                    val srcLabel = found.source.ifBlank { "Google" }
+                                    val a11yHint = if (openedApp.contains("Vietmap", ignoreCase = true) && OxproAccessibilityService.instance == null) {
+                                        " (Lưu ý: bật quyền Trợ năng OXPRO để tự bấm Bắt đầu đi)"
+                                    } else ""
+                                    "$srcLabel tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!$a11yHint"
                                 }
                                 isNearbySearch -> "Trong bán kính 35 cây chưa thấy $dest khớp sẵn, em mở $openedApp quanh vị trí xe để anh chọn nhé!"
                                 else -> "Dạ em mở $openedApp dẫn đường đến $dest ngay ạ!"

@@ -1137,17 +1137,23 @@ class OxproAccessibilityService : AccessibilityService() {
                         if (stopRouteBtn != null && tapNodeBoundsFirst(stopRouteBtn)) {
                             cancelledOldRoute = true
                             lastSearchTapMs = now - 1_000L
-                        } else if (fallbackSearchStage == 0 && elapsed >= 2_200L) {
-                            // Fallback 1 cho Vietmap Live trên OXPRO X360: thanh tìm kiếm / dẫn đường giữa mép dưới
+                        } else if (fallbackSearchStage == 0 && elapsed >= 2_000L) {
+                            // Fallback 1 cho Vietmap Live trên OXPRO X360: thanh tìm kiếm / MiMi giữa mép dưới (y ≈ 96.5%)
                             val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.93f)
+                            dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.965f)
                             fallbackSearchStage = 1
                             lastSearchTapMs = now
-                        } else if (fallbackSearchStage == 1 && elapsed >= 4_200L) {
+                        } else if (fallbackSearchStage == 1 && elapsed >= 3_800L) {
                             // Fallback 2 cho Vietmap Live v3: biểu tượng kính lúp góc dưới trái
                             val dm = resources.displayMetrics
                             dispatchTapAt(dm.widthPixels * 0.08f, dm.heightPixels * 0.88f)
                             fallbackSearchStage = 2
+                            lastSearchTapMs = now
+                        } else if (fallbackSearchStage == 2 && elapsed >= 5_600L) {
+                            // Fallback 3 cho Vietmap Live v3: thanh tìm kiếm góc trên trái
+                            val dm = resources.displayMetrics
+                            dispatchTapAt(dm.widthPixels * 0.22f, dm.heightPixels * 0.12f)
+                            fallbackSearchStage = 3
                             lastSearchTapMs = now
                         }
                     }

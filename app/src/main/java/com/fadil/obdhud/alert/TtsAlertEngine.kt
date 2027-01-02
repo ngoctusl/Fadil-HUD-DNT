@@ -1270,14 +1270,15 @@ class TtsAlertEngine(
                 fanFailStartMs = 0L
             }
 
-            if (!thermostatWarnedThisTrip && data.tripDurationSec >= 720L && ect in 20..74) {
+            // Chỉ chẩn đoán kẹt mở van hằng nhiệt khi XE ĐANG CHẠY (>= 30 km/h) đủ >= 15 phút (tránh báo nhầm khi nổ đứng im bật quạt gió/sưởi mùa đông!)
+            if (!thermostatWarnedThisTrip && speed >= 30 && data.tripDurationSec >= 900L && ect in 20..68) {
                 thermostatWarnedThisTrip = true
                 activeMessages.add("Nghi kẹt mở van hằng nhiệt")
                 OfflineVietnameseBrain.recordCarHealthSymptom(
                     title = "Nghi kẹt mở van hằng nhiệt ($ect°C)",
-                    technicalDetail = "Em chạy hơn 12 phút rồi mà nước làm mát vẫn chỉ $ect độ C (dưới 75 độ). Rất có thể van hằng nhiệt đang bị kẹt mở khiến máy lâu đạt nhiệt chuẩn và tốn xăng hơn — hôm nào tiện ${activeOwnerName()} cho gara kiểm tra van hằng nhiệt nhé."
+                    technicalDetail = "Xe đã chạy hơn 15 phút ở tốc độ đều mà nước làm mát vẫn chỉ $ect độ C (dưới 69 độ). Có thể van hằng nhiệt bị kẹt mở khiến máy lâu đạt nhiệt chuẩn và tốn xăng hơn — hôm nào tiện ${activeOwnerName()} cho gara kiểm tra van hằng nhiệt nhé."
                 )
-                speak("${activeOwnerName()} ơi mình chạy hơn 12 phút rồi mà người em vẫn lạnh dưới 75 độ, nghi van hằng nhiệt bị kẹt mở rồi. Hôm nào rảnh cho em đi kiểm tra cho đỡ tốn xăng nhé!")
+                speak("${activeOwnerName()} ơi mình chạy hơn 15 phút rồi mà nước làm mát vẫn chỉ $ect độ, nghi van hằng nhiệt bị kẹt mở rồi. Hôm nào rảnh cho em đi kiểm tra cho đỡ tốn xăng nhé!")
             }
         }
 
@@ -1621,30 +1622,30 @@ class TtsAlertEngine(
             }
         }
 
-        // 6T. Phát hiện họng ga bẩn (TPS 0111 không tải ấm máy cao bất thường >= 26%)
+        // 6T. Phát hiện họng ga bẩn (trên Fadil 1.4L, PID 0111 không tải kèm quạt gió/tải điện thường 18-28% -> chỉ nhắc khi >= 32% liên tục 12 mẫu lúc máy ấm >= 85°C)
         val tpsVal = data.throttlePct
-        if (isHotIdleNoAc && (ect ?: 0) >= 80 && data.tripDurationSec >= 240L && tpsVal != null && !tpsDirtyWarnedThisTrip) {
-            if (tpsVal >= 26.0) {
+        if (isHotIdleNoAc && (ect ?: 0) >= 85 && data.tripDurationSec >= 300L && tpsVal != null && !tpsDirtyWarnedThisTrip) {
+            if (tpsVal >= 32.0) {
                 tpsIdleHighHits++
-                if (tpsIdleHighHits >= 5) {
+                if (tpsIdleHighHits >= 12) {
                     tpsDirtyWarnedThisTrip = true
-                    speak("${activeOwnerName()} ơi độ mở bướm ga lúc nổ không tải đang hơi cao ${tpsVal.toInt()} phần trăm, kỳ bảo dưỡng tới mình vệ sinh họng ga cho máy êm và đỡ hao xăng nhé!")
+                    speak("${activeOwnerName()} ơi độ mở bướm ga lúc nổ không tải đang khá cao ${tpsVal.toInt()} phần trăm, kỳ bảo dưỡng tới mình vệ sinh họng ga cho máy êm và đỡ hao xăng nhé!")
                 }
             } else {
                 tpsIdleHighHits = 0
             }
         }
 
-        // 6U. Phát hiện máy làm nóng quá chậm (nghi van hằng nhiệt kẹt mở sau >= 10 phút chạy)
-        if (isEngineRunning && data.tripDurationSec >= 600L && speed >= 25 && ect != null && ect in 1..65 && !slowWarmupWarnedThisTrip) {
+        // 6U. Phát hiện máy làm nóng quá chậm (chỉ kiểm tra khi xe đang chạy >= 30 km/h sau >= 15 phút mà nước vẫn <= 62°C)
+        if (isEngineRunning && data.tripDurationSec >= 900L && speed >= 30 && ect != null && ect in 1..62 && !slowWarmupWarnedThisTrip) {
             slowWarmupWarnedThisTrip = true
             if (overallLevel == AlertLevel.NORMAL) overallLevel = AlertLevel.WARNING
             activeMessages.add("Máy làm nóng chậm (${ect}°C)")
             OfflineVietnameseBrain.recordCarHealthSymptom(
-                title = "Động cơ làm nóng quá chậm ($ect°C sau 10 phút)",
-                technicalDetail = "Sau hơn 10 phút chạy mà nước làm mát vẫn chỉ $ect độ C (chuẩn 85–98°C), nghi van hằng nhiệt bị kẹt mở khiến máy tốn xăng hơn bình thường."
+                title = "Động cơ làm nóng quá chậm ($ect°C sau 15 phút)",
+                technicalDetail = "Sau hơn 15 phút chạy tốc độ đều mà nước làm mát vẫn chỉ $ect độ C (chuẩn 85–98°C), nghi van hằng nhiệt bị kẹt mở khiến máy tốn xăng hơn bình thường."
             )
-            speak("${activeOwnerName()} ơi xe chạy hơn 10 phút rồi mà nước làm mát vẫn chỉ $ect độ, có thể van hằng nhiệt bị kẹt mở làm hơi hao xăng đấy — hôm nào tiện mình kiểm tra nhé!")
+            speak("${activeOwnerName()} ơi xe chạy hơn 15 phút rồi mà nước làm mát vẫn chỉ $ect độ, có thể van hằng nhiệt bị kẹt mở làm hơi hao xăng đấy — hôm nào tiện mình kiểm tra nhé!")
         }
 
         // 7. Nhắc nghỉ ngơi lái đường dài (ban đêm 22h-5h nhắc sau 90 phút, ban ngày sau 2 giờ - chạy cả khi chưa cắm OBD2)
@@ -2803,43 +2804,78 @@ class TtsAlertEngine(
                 return
             }
 
-            track = builtTrack
-            activeSpeechTrack = builtTrack
-            isPcmSpeechPlaying = true
-            runCatching { builtTrack.setVolume(AudioTrack.getMaxVolume()) }
-            builtTrack.play()
-
-            // 1. Mồi mở cổng DSP Navi Mix trên đầu OXPRO X360 (140ms dither siêu nhỏ ±4, tai không nghe thấy nhưng mở van loa 100% trước âm tiết đầu tiên)
-            if (task.isFirst && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
-                val leadSamples = (sampleRate * channels * 140) / 1000
-                val leadBuf = ShortArray(leadSamples) { i -> if ((i and 1) == 0) 4.toShort() else (-4).toShort() }
-                builtTrack.write(leadBuf, 0, leadBuf.size)
-            }
-
-            // 2. Phát giọng nói với tăng lực 1.30x + nén mềm chống rè (trong, nổi bật hẳn trên nền nhạc giống VietMap Live)
-            val frameSamples = ((sampleRate * channels) / 50).coerceAtLeast(256) // ~20ms mỗi khung để cắt tức thì khi barge-in
-            val pcmBuf = ShortArray(frameSamples)
-            var bytePos = dataOffset
-            val endPos = dataOffset + (dataSize and 1.inv())
-            while (bytePos < endPos && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
-                val samplesToRead = ((endPos - bytePos) / 2).coerceAtMost(frameSamples)
-                for (i in 0 until samplesToRead) {
-                    val lo = wav[bytePos].toInt() and 0xFF
-                    val hi = wav[bytePos + 1].toInt()
-                    val raw = (hi shl 8) or lo
-                    val boosted = (raw * 1.30f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    pcmBuf[i] = boosted.toShort()
-                    bytePos += 2
+            var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+            try {
+                track = builtTrack
+                activeSpeechTrack = builtTrack
+                isPcmSpeechPlaying = true
+                runCatching { builtTrack.setVolume(AudioTrack.getMaxVolume()) }
+                runCatching {
+                    loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(builtTrack.audioSessionId).apply {
+                        setTargetGain(450) // +4.5 dB DSP boost đồng bộ độ to với VietMap Live trên OXPRO X360
+                        enabled = true
+                    }
                 }
-                val written = builtTrack.write(pcmBuf, 0, samplesToRead)
-                if (written < 0) break
-            }
+                builtTrack.play()
 
-            // 3. Đệm đuôi 120ms im lặng ở đoạn cuối để không bao giờ cụt âm tiết cuối cùng
-            if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
-                val tailSamples = (sampleRate * channels * 120) / 1000
-                val tailBuf = ShortArray(tailSamples)
-                builtTrack.write(tailBuf, 0, tailBuf.size)
+                // 1. Mồi mở cổng DSP Navi Mix trên đầu OXPRO X360 (140ms dither siêu nhỏ ±4, tai không nghe thấy nhưng mở van loa 100% trước âm tiết đầu tiên)
+                if (task.isFirst && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                    val leadSamples = (sampleRate * channels * 140) / 1000
+                    val leadBuf = ShortArray(leadSamples) { i -> if ((i and 1) == 0) 4.toShort() else (-4).toShort() }
+                    builtTrack.write(leadBuf, 0, leadBuf.size)
+                }
+
+                // 2. Đo RMS thực tế của giọng Google TTS (vốn khá nhỏ ~ -16 dBFS) -> tự động chuẩn hóa lên chuẩn phòng thu (~ -8.4 dBFS ngang VietMap Live) + soft-knee limiter chống rè!
+                val endPos = dataOffset + (dataSize and 1.inv())
+                var sumSq = 0.0
+                var activeCount = 0
+                var scanPos = dataOffset
+                while (scanPos + 1 < endPos) {
+                    val lo = wav[scanPos].toInt() and 0xFF
+                    val hi = wav[scanPos + 1].toInt()
+                    val s = (hi shl 8) or lo
+                    if (kotlin.math.abs(s) >= 320) {
+                        val norm = s / 32768.0
+                        sumSq += norm * norm
+                        activeCount++
+                    }
+                    scanPos += 2
+                }
+                val activeRms = if (activeCount > 32) kotlin.math.sqrt(sumSq / activeCount).toFloat() else 0.14f
+                val adaptiveGain = (0.38f / activeRms.coerceAtLeast(0.05f)).coerceIn(2.2f, 4.2f)
+
+                val frameSamples = ((sampleRate * channels) / 50).coerceAtLeast(256) // ~20ms mỗi khung để cắt tức thì khi barge-in
+                val pcmBuf = ShortArray(frameSamples)
+                var bytePos = dataOffset
+                while (bytePos < endPos && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                    val samplesToRead = ((endPos - bytePos) / 2).coerceAtMost(frameSamples)
+                    for (i in 0 until samplesToRead) {
+                        val lo = wav[bytePos].toInt() and 0xFF
+                        val hi = wav[bytePos + 1].toInt()
+                        val raw = (hi shl 8) or lo
+                        val scaled = (raw / 32768f) * adaptiveGain
+                        val absVal = kotlin.math.abs(scaled)
+                        val limited = if (absVal <= 0.78f) {
+                            scaled
+                        } else {
+                            val knee = 0.78f + 0.20f * kotlin.math.tanh(((absVal - 0.78f) / 0.20f).toDouble()).toFloat()
+                            if (scaled >= 0f) knee else -knee
+                        }
+                        pcmBuf[i] = (limited * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                        bytePos += 2
+                    }
+                    val written = builtTrack.write(pcmBuf, 0, samplesToRead)
+                    if (written < 0) break
+                }
+
+                // 3. Đệm đuôi 120ms im lặng ở đoạn cuối để không bao giờ cụt âm tiết cuối cùng
+                if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                    val tailSamples = (sampleRate * channels * 120) / 1000
+                    val tailBuf = ShortArray(tailSamples)
+                    builtTrack.write(tailBuf, 0, tailBuf.size)
+                }
+            } finally {
+                runCatching { loudnessEnhancer?.release() }
             }
         } catch (_: Throwable) {
             // Bỏ qua lỗi ngắt giữa chừng khi bị stop/barge-in
