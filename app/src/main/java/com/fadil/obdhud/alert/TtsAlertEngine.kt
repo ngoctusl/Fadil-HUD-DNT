@@ -22,10 +22,14 @@ import com.fadil.obdhud.data.DateReminderHelper
 import com.fadil.obdhud.data.PrefsManager
 import com.fadil.obdhud.data.TelemetryData
 import com.fadil.obdhud.data.TtsVoicePreset
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.text.Normalizer
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
@@ -74,11 +78,47 @@ class TtsAlertEngine(
     }
     private val primerReleaseRunnable = Runnable { releasePrimerTrack() }
 
+    // Động cơ phát PCM nội bộ qua AudioTrack trực tiếp (giống cơ chế VietMap Live trên đầu OXPRO X360):
+    // Tổng hợp WAV qua TextToSpeech.synthesizeToFile -> phát trực tiếp từ tiến trình app qua AudioTrack
+    // với USAGE_ASSISTANCE_NAVIGATION_GUIDANCE + AudioFocus đồng bộ + mồi mở cổng DSP 140ms -> không bao giờ bị nhạc nuốt tiếng!
+    private data class SynthTask(
+        val file: File,
+        val session: Long,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+        val fallbackText: String
+    )
+    private val synthTaskMap = ConcurrentHashMap<String, SynthTask>()
+    @Volatile private var activeSpeechTrack: AudioTrack? = null
+    @Volatile private var isPcmSpeechPlaying: Boolean = false
+    private val pcmSpeechExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Fadil-VietmapPcmVoice").apply { isDaemon = true }
+    }
+
+    private fun isAudioCurrentlyPlaying(): Boolean {
+        return isPcmSpeechPlaying || activeSpeechTrack != null || runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+    }
+
+    private fun stopActivePcmSpeech() {
+        isPcmSpeechPlaying = false
+        val trk = activeSpeechTrack
+        activeSpeechTrack = null
+        if (trk != null) {
+            runCatching { trk.pause() }
+            runCatching { trk.flush() }
+            runCatching { trk.stop() }
+            runCatching { trk.release() }
+        }
+        val stale = synthTaskMap.values.toList()
+        synthTaskMap.clear()
+        stale.forEach { runCatching { it.file.delete() } }
+    }
+
     // Bộ chống nói đè lên cảnh báo giao thông Vietmap Live / bản đồ dẫn đường
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ttsStuckWatchdogRunnable = Runnable {
         if (!isSpeakingNow) return@Runnable
-        val engineActuallySpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+        val engineActuallySpeaking = isAudioCurrentlyPlaying()
         if (engineActuallySpeaking) {
             scheduleTtsStuckWatchdog(8_000L)
             return@Runnable
@@ -101,7 +141,7 @@ class TtsAlertEngine(
     @Volatile private var utteranceStartedConfirmed: Boolean = false
     private val ttsStartVerifyRunnable = Runnable {
         if (!isSpeakingNow || utteranceStartedConfirmed || wasInterruptedByBargeIn) return@Runnable
-        val engineActuallySpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+        val engineActuallySpeaking = isAudioCurrentlyPlaying()
         if (!engineActuallySpeaking) {
             // Google TTS nhận lệnh SUCCESS nhưng không chịu phát sau 2.4s -> tự hồi sinh và đọc lại ngay!
             handleAsyncTtsError()
@@ -355,25 +395,28 @@ class TtsAlertEngine(
                 onTtsSpeakingChanged?.invoke(true)
             }
             override fun onDone(utteranceId: String?) {
+                if (utteranceId != null && utteranceId.startsWith("SYNTH_")) {
+                    val task = synthTaskMap.remove(utteranceId) ?: return
+                    if (wasInterruptedByBargeIn || task.session != speechSessionSeq.get()) {
+                        runCatching { task.file.delete() }
+                        return
+                    }
+                    utteranceStartedConfirmed = true
+                    mainHandler.removeCallbacks(ttsStartVerifyRunnable)
+                    runCatching { pcmSpeechExecutor.execute { playSynthesizedWavDirect(task) } }
+                    return
+                }
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) {
                     return
                 }
-                val hasNext = synchronized(pendingSegments) { pendingSegments.isNotEmpty() }
-                if (hasNext) {
-                    mainHandler.post { speakNextSegment(TextToSpeech.QUEUE_FLUSH) }
-                    return
-                }
-                cancelTtsStuckWatchdog()
-                FadilMelodyHumEngine.stopSoftPoetryPad()
-                isSpeakingNow = false
-                lastActiveSpeechForRetry = null
-                ttsAsyncErrorRetryCount = 0
-                lastSpokenEndMs = System.currentTimeMillis()
-                onTtsSpeakingChanged?.invoke(false)
-                abandonFocus()
+                finishCurrentSpeechSegment()
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                if (utteranceId != null && utteranceId.startsWith("SYNTH_")) {
+                    handleSynthFallbackError(utteranceId)
+                    return
+                }
                 val baseId = finalUtteranceId.substringBeforeLast('_')
                 if (finalUtteranceId.isNotBlank() && utteranceId != null &&
                     utteranceId != finalUtteranceId && (baseId.isBlank() || !utteranceId.startsWith(baseId))
@@ -381,6 +424,10 @@ class TtsAlertEngine(
                 handleAsyncTtsError()
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId != null && utteranceId.startsWith("SYNTH_")) {
+                    handleSynthFallbackError(utteranceId)
+                    return
+                }
                 val baseId = finalUtteranceId.substringBeforeLast('_')
                 if (finalUtteranceId.isNotBlank() && utteranceId != null &&
                     utteranceId != finalUtteranceId && (baseId.isBlank() || !utteranceId.startsWith(baseId))
@@ -388,6 +435,10 @@ class TtsAlertEngine(
                 handleAsyncTtsError()
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                if (utteranceId != null && utteranceId.startsWith("SYNTH_")) {
+                    synthTaskMap.remove(utteranceId)?.let { runCatching { it.file.delete() } }
+                    return
+                }
                 if (finalUtteranceId.isNotBlank() && utteranceId != null && utteranceId != finalUtteranceId) return
                 cancelTtsStuckWatchdog()
                 synchronized(pendingSegments) { pendingSegments.clear() }
@@ -2083,9 +2134,9 @@ class TtsAlertEngine(
             return
         }
 
-        // Tự kiểm tra 2: Tự gỡ kẹt cờ isSpeakingNow nếu thực tế Google TTS đã dừng (> 1.2s)
+        // Tự kiểm tra 2: Tự gỡ kẹt cờ isSpeakingNow nếu thực tế Google TTS & AudioTrack đã dừng (> 1.2s)
         if (isSpeakingNow && (now - lastSpokenStartMs) > 1_200L) {
-            val actuallySpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+            val actuallySpeaking = isAudioCurrentlyPlaying()
             if (!actuallySpeaking) {
                 isSpeakingNow = false
                 onTtsSpeakingChanged?.invoke(false)
@@ -2185,6 +2236,9 @@ class TtsAlertEngine(
         speechSessionSeq.incrementAndGet()
         cancelPendingPrimer()
         releasePrimerTrack()
+        if (!queueAdd) {
+            stopActivePcmSpeech()
+        }
         dispatchSpeakNextSegment(mode, spoken)
     }
 
@@ -2318,6 +2372,41 @@ class TtsAlertEngine(
             // -> Tránh lỗi đứt tiếng / nuốt câu đầu do playSilentUtterance liên tiếp trên đầu Android ô tô FYT/OXPRO!
             // Chia câu trả lời AI dài (> 260 ký tự) thành các đoạn gọn theo dấu câu để Google TTS trên Android 10 không bị nuốt/rớt tiếng!
             val chunks = splitLongProseChunks(spoken, maxLen = 260)
+            val session = speechSessionSeq.get()
+            val cacheDir = runCatching { File(appContext.cacheDir, "tts_pcm").apply { mkdirs() } }.getOrNull()
+            var synthOk = cacheDir != null && cacheDir.exists()
+            val queuedSynthIds = mutableListOf<String>()
+            if (synthOk && cacheDir != null) {
+                val lastIdx = chunks.lastIndex
+                finalUtteranceId = "SYNTH_${session}_$lastIdx"
+                for (idx in chunks.indices) {
+                    val uid = "SYNTH_${session}_${idx}_${UUID.randomUUID().toString().take(6)}"
+                    val wavFile = File(cacheDir, "$uid.wav")
+                    synthTaskMap[uid] = SynthTask(
+                        file = wavFile,
+                        session = session,
+                        isFirst = (idx == 0),
+                        isLast = (idx == lastIdx),
+                        fallbackText = chunks[idx]
+                    )
+                    val sRes = runCatching {
+                        tts?.synthesizeToFile(chunks[idx], params, wavFile, uid)
+                    }.getOrNull() ?: TextToSpeech.ERROR
+                    if (sRes != TextToSpeech.SUCCESS) {
+                        synthOk = false
+                        break
+                    }
+                    queuedSynthIds.add(uid)
+                }
+            }
+            if (synthOk) {
+                scheduleTtsStartVerify()
+                scheduleTtsStuckWatchdog(spoken.length * 155L + 7_000L)
+                return TextToSpeech.SUCCESS
+            }
+            // Fallback an toàn nếu máy TTS không hỗ trợ synthesizeToFile -> phát trực tiếp tts.speak() + mồi DSP
+            queuedSynthIds.forEach { uid -> synthTaskMap.remove(uid)?.let { runCatching { it.file.delete() } } }
+            fireDspGatePrimer(selectAudioAttributesForDuckMode())
             val baseUid = "PROSE_${UUID.randomUUID()}"
             val lastIdx = chunks.lastIndex
             finalUtteranceId = if (lastIdx <= 0) baseUid else "${baseUid}_$lastIdx"
@@ -2579,10 +2668,163 @@ class TtsAlertEngine(
         stopSpeaking()
     }
 
+    private fun finishCurrentSpeechSegment() {
+        val hasNext = synchronized(pendingSegments) { pendingSegments.isNotEmpty() }
+        if (hasNext) {
+            mainHandler.post { speakNextSegment(TextToSpeech.QUEUE_FLUSH) }
+            return
+        }
+        cancelTtsStuckWatchdog()
+        FadilMelodyHumEngine.stopSoftPoetryPad()
+        isSpeakingNow = false
+        lastActiveSpeechForRetry = null
+        ttsAsyncErrorRetryCount = 0
+        lastSpokenEndMs = System.currentTimeMillis()
+        onTtsSpeakingChanged?.invoke(false)
+        abandonFocus()
+    }
+
+    private fun handleSynthFallbackError(utteranceId: String) {
+        val task = synthTaskMap.remove(utteranceId)
+        task?.let { runCatching { it.file.delete() } }
+        if (task == null || wasInterruptedByBargeIn || task.session != speechSessionSeq.get()) return
+        val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f) }
+        val fbUid = "PROSE_FB_${task.session}_${UUID.randomUUID().toString().take(6)}"
+        if (task.isLast) finalUtteranceId = fbUid
+        acquireFocusAndDuckMusic()
+        val res = runCatching { tts?.speak(task.fallbackText, TextToSpeech.QUEUE_ADD, params, fbUid) }.getOrNull() ?: TextToSpeech.ERROR
+        if (res != TextToSpeech.SUCCESS) {
+            handleAsyncTtsError()
+        }
+    }
+
+    private fun playSynthesizedWavDirect(task: SynthTask) {
+        var track: AudioTrack? = null
+        try {
+            if (wasInterruptedByBargeIn || task.session != speechSessionSeq.get()) return
+            if (!task.file.exists() || task.file.length() < 44L) {
+                if (task.isLast && task.session == speechSessionSeq.get() && !wasInterruptedByBargeIn) {
+                    mainHandler.post { finishCurrentSpeechSegment() }
+                }
+                return
+            }
+            val wav = task.file.readBytes()
+            if (wav.size < 44) return
+
+            // Đọc header RIFF WAV (hỗ trợ mọi định dạng 16-bit PCM từ Google TTS: 16kHz / 22.05kHz / 24kHz / 48kHz)
+            val bb = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+            var sampleRate = 22050
+            var channels = 1
+            var dataOffset = 44
+            var dataSize = (wav.size - 44).coerceAtLeast(0)
+            var pos = 12
+            while (pos + 8 <= wav.size) {
+                val chunkId = String(wav, pos, 4, Charsets.US_ASCII)
+                val chunkSize = bb.getInt(pos + 4).coerceAtLeast(0)
+                val bodyStart = pos + 8
+                if (chunkId == "fmt " && bodyStart + 16 <= wav.size) {
+                    channels = bb.getShort(bodyStart + 2).toInt().coerceIn(1, 2)
+                    sampleRate = bb.getInt(bodyStart + 4).coerceIn(8000, 48000)
+                } else if (chunkId == "data") {
+                    dataOffset = bodyStart
+                    dataSize = chunkSize.coerceAtMost((wav.size - bodyStart).coerceAtLeast(0))
+                    break
+                }
+                pos = bodyStart + chunkSize + (chunkSize and 1)
+            }
+            if (dataSize < 2) {
+                if (task.isLast && task.session == speechSessionSeq.get() && !wasInterruptedByBargeIn) {
+                    mainHandler.post { finishCurrentSpeechSegment() }
+                }
+                return
+            }
+
+            // Xin AudioFocus ĐỒNG BỘ kênh Navi Mix TRƯỚC khi mở AudioTrack (giống hệt VietMap Live)
+            acquireFocusAndDuckMusic()
+
+            val channelMask = if (channels >= 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+            val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+                .coerceAtLeast(4096)
+            val attrs = selectAudioAttributesForDuckMode()
+            track = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelMask)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { track.release() }
+                track = null
+                handleSynthFallbackError("DIRECT_INIT_FAIL")
+                return
+            }
+
+            activeSpeechTrack = track
+            isPcmSpeechPlaying = true
+            runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
+            track.play()
+
+            // 1. Mồi mở cổng DSP Navi Mix trên đầu OXPRO X360 (140ms dither siêu nhỏ ±4, tai không nghe thấy nhưng mở van loa 100% trước âm tiết đầu tiên)
+            if (task.isFirst && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                val leadSamples = (sampleRate * channels * 140) / 1000
+                val leadBuf = ShortArray(leadSamples) { i -> if ((i and 1) == 0) 4.toShort() else (-4).toShort() }
+                track.write(leadBuf, 0, leadBuf.size)
+            }
+
+            // 2. Phát giọng nói với tăng lực 1.30x + nén mềm chống rè (trong, nổi bật hẳn trên nền nhạc giống VietMap Live)
+            val frameSamples = ((sampleRate * channels) / 50).coerceAtLeast(256) // ~20ms mỗi khung để cắt tức thì khi barge-in
+            val pcmBuf = ShortArray(frameSamples)
+            var bytePos = dataOffset
+            val endPos = dataOffset + (dataSize and 1.inv())
+            while (bytePos < endPos && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                val samplesToRead = ((endPos - bytePos) / 2).coerceAtMost(frameSamples)
+                for (i in 0 until samplesToRead) {
+                    val lo = wav[bytePos].toInt() and 0xFF
+                    val hi = wav[bytePos + 1].toInt()
+                    val raw = (hi shl 8) or lo
+                    val boosted = (raw * 1.30f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    pcmBuf[i] = boosted.toShort()
+                    bytePos += 2
+                }
+                val written = track.write(pcmBuf, 0, samplesToRead)
+                if (written < 0) break
+            }
+
+            // 3. Đệm đuôi 120ms im lặng ở đoạn cuối để không bao giờ cụt âm tiết cuối cùng
+            if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                val tailSamples = (sampleRate * channels * 120) / 1000
+                val tailBuf = ShortArray(tailSamples)
+                track.write(tailBuf, 0, tailBuf.size)
+            }
+        } catch (_: Throwable) {
+            // Bỏ qua lỗi ngắt giữa chừng khi bị stop/barge-in
+        } finally {
+            runCatching { task.file.delete() }
+            isPcmSpeechPlaying = false
+            val trk = track
+            if (activeSpeechTrack === trk) activeSpeechTrack = null
+            if (trk != null) {
+                runCatching { trk.stop() }
+                runCatching { trk.release() }
+            }
+            if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
+                mainHandler.post { finishCurrentSpeechSegment() }
+            }
+        }
+    }
+
     fun stopSpeaking() {
         speechSessionSeq.incrementAndGet()
         cancelPendingPrimer()
         releasePrimerTrack()
+        stopActivePcmSpeech()
         cancelTtsStuckWatchdog()
         synchronized(pendingSegments) { pendingSegments.clear() }
         FadilMelodyHumEngine.stopSoftPoetryPad()
@@ -2684,12 +2926,8 @@ class TtsAlertEngine(
             isMusicDuckedNow = duckOn && pct < 100
         }
         if (needRequest) {
-            runCatching {
-                dspPrimerExecutor.execute {
-                    prevReq?.let { old -> runCatching { audioManager.abandonAudioFocusRequest(old) } }
-                    runCatching { audioManager.requestAudioFocus(desiredReq) }
-                }
-            }
+            prevReq?.let { old -> runCatching { audioManager.abandonAudioFocusRequest(old) } }
+            runCatching { audioManager.requestAudioFocus(desiredReq) }
         }
     }
 
@@ -2735,6 +2973,7 @@ class TtsAlertEngine(
         speechSessionSeq.incrementAndGet()
         cancelPendingPrimer()
         releasePrimerTrack()
+        stopActivePcmSpeech()
         cancelTtsStuckWatchdog()
         deferredAfterNav = null
         onTtsSpeakingChanged = null
@@ -2746,6 +2985,7 @@ class TtsAlertEngine(
         isSpeakingNow = false
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }
         runCatching { dspPrimerExecutor.shutdownNow() }
+        runCatching { pcmSpeechExecutor.shutdownNow() }
         abandonFocus()
         runCatching {
             tts?.stop()

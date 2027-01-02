@@ -165,10 +165,10 @@ class SettingsActivity : AppCompatActivity() {
                 startService(svcIntent)
             }
             Toast.makeText(this, "Đã bật Khử nhạc 2 kênh (AEC + AudioPlaybackCapture)", Toast.LENGTH_SHORT).show()
-            binding.tvTwoChannelMusicAecStatus.postDelayed({ updateMusicAecStatusUi() }, 550L)
+            binding.sectionVoice.tvTwoChannelMusicAecStatus.postDelayed({ updateMusicAecStatusUi() }, 550L)
         } else {
             suppressMusicAecSwitchCallback = true
-            binding.swTwoChannelMusicAec.isChecked = ObdForegroundService.isMusicAecCaptureActive
+            binding.sectionVoice.swTwoChannelMusicAec.isChecked = ObdForegroundService.isMusicAecCaptureActive
             suppressMusicAecSwitchCallback = false
             updateMusicAecStatusUi()
             Toast.makeText(this, "Chưa cấp quyền thu âm tham chiếu — đang dùng lọc mic 1 kênh", Toast.LENGTH_SHORT).show()
@@ -225,7 +225,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.spEdgeLedMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ledModes)
 
         val ttsStyles = TtsVoicePreset.entries.map { it.labelVi }
-        binding.spTtsVoiceStyle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ttsStyles)
+        binding.sectionVoice.spTtsVoiceStyle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ttsStyles)
 
 
     }
@@ -366,37 +366,37 @@ class SettingsActivity : AppCompatActivity() {
         updateLedSelectedSummary()
 
         // TTS Alerts
-        binding.swTtsEnabled.isChecked = prefs.ttsEnabled
+        binding.sectionVoice.swTtsEnabled.isChecked = prefs.ttsEnabled
         ttsSpinnerInitialized = false
-        binding.spTtsVoiceStyle.setSelection(TtsVoicePreset.entries.indexOf(prefs.ttsVoicePreset).coerceAtLeast(0))
+        binding.sectionVoice.spTtsVoiceStyle.setSelection(TtsVoicePreset.entries.indexOf(prefs.ttsVoicePreset).coerceAtLeast(0))
         val rateProg = ((prefs.ttsSpeechRate * 100f).toInt() - 70).coerceIn(0, 70)
         val pitchProg = ((prefs.ttsPitch * 100f).toInt() - 75).coerceIn(0, 60)
-        binding.sbTtsRate.progress = rateProg
-        binding.sbTtsPitch.progress = pitchProg
-        binding.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
-        binding.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
-        binding.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
-        binding.swReplyWhileMusicPlaying.isChecked = prefs.replyWhileMusicPlayingEnabled
-        binding.swTtsDuckMusic.isChecked = prefs.ttsDuckMusicEnabled
+        binding.sectionVoice.sbTtsRate.progress = rateProg
+        binding.sectionVoice.sbTtsPitch.progress = pitchProg
+        binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
+        binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
+        binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        binding.sectionVoice.swReplyWhileMusicPlaying.isChecked = prefs.replyWhileMusicPlayingEnabled
+        binding.sectionVoice.swTtsDuckMusic.isChecked = prefs.ttsDuckMusicEnabled
         val duckStep = (prefs.ttsDuckMusicPercent / 5).coerceIn(0, 20)
-        binding.sbTtsDuckMusic.progress = duckStep
-        binding.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(duckStep * 5)
+        binding.sectionVoice.sbTtsDuckMusic.progress = duckStep
+        binding.sectionVoice.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(duckStep * 5)
         updateTtsDuckSliderState(prefs.ttsDuckMusicEnabled)
 
         suppressMusicAecSwitchCallback = true
-        binding.swTwoChannelMusicAec.isChecked = prefs.twoChannelMusicAecEnabled && ObdForegroundService.isMusicAecCaptureActive
+        binding.sectionVoice.swTwoChannelMusicAec.isChecked = prefs.twoChannelMusicAecEnabled && ObdForegroundService.isMusicAecCaptureActive
         suppressMusicAecSwitchCallback = false
         updateMusicAecStatusUi()
-        binding.swDpdfNetHeavyEnhancer.isChecked = prefs.dpdfNetHeavyEnhancerEnabled
-        binding.swAdaptiveAgc2.isChecked = prefs.adaptiveAgc2Enabled
-        binding.swCloudWhisperRescue.isChecked = prefs.cloudWhisperRescueEnabled
+        binding.sectionVoice.swDpdfNetHeavyEnhancer.isChecked = prefs.dpdfNetHeavyEnhancerEnabled
+        binding.sectionVoice.swAdaptiveAgc2.isChecked = prefs.adaptiveAgc2Enabled
+        binding.sectionVoice.swCloudWhisperRescue.isChecked = prefs.cloudWhisperRescueEnabled
         updateHomeButtonCoordsStatusUi()
         binding.swWarmupAlert.isChecked = prefs.warmupAlertEnabled
         binding.swRapidHeat.isChecked = prefs.rapidHeatAlertEnabled
-        binding.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
-        binding.etDriverName.setText(prefs.driverName)
-        binding.etGreetingDelaySec.setText(prefs.startupGreetingDelaySec.toString())
-        binding.etCustomGreeting.setText(prefs.customGreetingTemplate)
+        binding.sectionVoice.swStartupGreeting.isChecked = prefs.startupGreetingEnabled
+        binding.sectionVoice.etDriverName.setText(prefs.driverName)
+        binding.sectionVoice.etGreetingDelaySec.setText(prefs.startupGreetingDelaySec.toString())
+        binding.sectionVoice.etCustomGreeting.setText(prefs.customGreetingTemplate)
         binding.swRolloffReminder.isChecked = prefs.rolloffReminderEnabled
         binding.swBodySensorProbe.isChecked = prefs.bodySensorProbeEnabled
         binding.swDownhillAlert.isChecked = prefs.downhillAlertEnabled
@@ -407,18 +407,18 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAcCutoffWarn.isChecked = prefs.acCutoffEarlyWarnEnabled
         binding.swFuelTrimWatch.isChecked = prefs.fuelTrimWatchEnabled
         binding.swFatigueReminder.isChecked = prefs.fatigueReminderEnabled
-        binding.swCompanionMode.isChecked = prefs.companionModeEnabled
-        binding.swAmbientMicWatch.isChecked = prefs.ambientMicWatchEnabled
-        binding.swAlwaysOnVoice.isChecked = prefs.alwaysOnVoiceEnabled
-        binding.swFarFieldCabinMic.isChecked = prefs.farFieldCabinMicEnabled
+        binding.sectionVoice.swCompanionMode.isChecked = prefs.companionModeEnabled
+        binding.sectionVoice.swAmbientMicWatch.isChecked = prefs.ambientMicWatchEnabled
+        binding.sectionVoice.swAlwaysOnVoice.isChecked = prefs.alwaysOnVoiceEnabled
+        binding.sectionVoice.swFarFieldCabinMic.isChecked = prefs.farFieldCabinMicEnabled
         val micSensPct = prefs.micSensitivityPercent
-        binding.sbMicSensitivity.max = 30
-        binding.sbMicSensitivity.progress = ((micSensPct - 50) / 10).coerceIn(0, 30)
-        binding.tvMicSensitivityLabel.text = formatMicSensitivityLabel(micSensPct)
-        binding.sbMicSensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        binding.sectionVoice.sbMicSensitivity.max = 30
+        binding.sectionVoice.sbMicSensitivity.progress = ((micSensPct - 50) / 10).coerceIn(0, 30)
+        binding.sectionVoice.tvMicSensitivityLabel.text = formatMicSensitivityLabel(micSensPct)
+        binding.sectionVoice.sbMicSensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 val pct = (50 + p * 10).coerceIn(50, 350)
-                binding.tvMicSensitivityLabel.text = formatMicSensitivityLabel(pct)
+                binding.sectionVoice.tvMicSensitivityLabel.text = formatMicSensitivityLabel(pct)
                 if (fromUser) {
                     prefs.micSensitivityPercent = pct
                 }
@@ -426,7 +426,7 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
-        binding.btnTestMicAsr.setOnClickListener {
+        binding.sectionVoice.btnTestMicAsr.setOnClickListener {
             if (AlwaysOnVoiceWatcher.isMicTestModeActive) {
                 stopLiveMicTestMode()
             } else {
@@ -458,78 +458,78 @@ class SettingsActivity : AppCompatActivity() {
             launchOfficialSyuCanbusTableDump()
         }
         updateOxproPermissionCard()
-        binding.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
-        binding.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
-        binding.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
-        binding.etCustomWakeWords.setText(prefs.customWakeWordsCsv)
-        binding.etGeminiApiKey.setText(prefs.geminiApiKey)
-        binding.swGeminiLiveEnabled.isChecked = prefs.geminiLiveEnabled
-        binding.swGeminiLiveEnabled.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked && binding.etGeminiApiKey.text?.toString().orEmpty().trim().length < 20) {
+        binding.sectionVoice.swAutoLearnVoices.isChecked = prefs.autoLearnNewVoices
+        binding.sectionVoice.swOnlyReplyNamedVoices.isChecked = prefs.onlyReplyNamedVoices
+        binding.sectionVoice.swWakeWordOnly.isChecked = prefs.wakeWordOnlyMode
+        binding.sectionVoice.etCustomWakeWords.setText(prefs.customWakeWordsCsv)
+        binding.sectionVoice.etGeminiApiKey.setText(prefs.geminiApiKey)
+        binding.sectionVoice.swGeminiLiveEnabled.isChecked = prefs.geminiLiveEnabled
+        binding.sectionVoice.swGeminiLiveEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked && binding.sectionVoice.etGeminiApiKey.text?.toString().orEmpty().trim().length < 20) {
                 Toast.makeText(this, "💡 Hãy dán Gemini API Key (AIza...) ở ô trên để bật Gemini Live khi có mạng nhé!", Toast.LENGTH_LONG).show()
             }
         }
-        binding.btnTestGeminiKey.setOnClickListener {
-            val rawKey = binding.etGeminiApiKey.text?.toString().orEmpty().trim()
-            binding.btnTestGeminiKey.isEnabled = false
-            binding.tvGeminiKeyStatus.visibility = android.view.View.VISIBLE
-            binding.tvGeminiKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
-            binding.tvGeminiKeyStatus.text = "⏳ Đang kiểm tra kết nối Gemini..."
+        binding.sectionVoice.btnTestGeminiKey.setOnClickListener {
+            val rawKey = binding.sectionVoice.etGeminiApiKey.text?.toString().orEmpty().trim()
+            binding.sectionVoice.btnTestGeminiKey.isEnabled = false
+            binding.sectionVoice.tvGeminiKeyStatus.visibility = android.view.View.VISIBLE
+            binding.sectionVoice.tvGeminiKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+            binding.sectionVoice.tvGeminiKeyStatus.text = "⏳ Đang kiểm tra kết nối Gemini..."
             keyTestExecutor.execute {
                 val (ok, msg) = runCatching { HeadlessGeminiApiEngine.testApiKey(rawKey) }
                     .getOrElse { false to "Lỗi kiểm tra kết nối: ${it.message ?: "không xác định"}" }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    binding.btnTestGeminiKey.isEnabled = true
-                    binding.tvGeminiKeyStatus.setTextColor(
+                    binding.sectionVoice.btnTestGeminiKey.isEnabled = true
+                    binding.sectionVoice.tvGeminiKeyStatus.setTextColor(
                         android.graphics.Color.parseColor(if (ok) "#4ADE80" else "#F87171")
                     )
-                    binding.tvGeminiKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
+                    binding.sectionVoice.tvGeminiKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
                     if (ok) prefs.geminiApiKey = rawKey
                 }
             }
         }
-        binding.swGroqEnabled.isChecked = prefs.groqEnabled
-        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
-        binding.etGroqModel.setText(prefs.groqPrimaryModel)
+        binding.sectionVoice.swGroqEnabled.isChecked = prefs.groqEnabled
+        binding.sectionVoice.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+        binding.sectionVoice.etGroqModel.setText(prefs.groqPrimaryModel)
         refreshGroqStatusSummary()
-        binding.btnAddGroqKey.setOnClickListener { showAddGroqKeyDialog() }
-        binding.btnManageGroqKeys.setOnClickListener { showManageGroqKeysDialog() }
-        binding.btnTestGroqKeys.setOnClickListener {
-            val raw = binding.etGroqApiKeys.text?.toString().orEmpty()
-            val model = binding.etGroqModel.text?.toString().orEmpty().trim().ifBlank { GroqApiEngine.DEFAULT_MODEL }
+        binding.sectionVoice.btnAddGroqKey.setOnClickListener { showAddGroqKeyDialog() }
+        binding.sectionVoice.btnManageGroqKeys.setOnClickListener { showManageGroqKeysDialog() }
+        binding.sectionVoice.btnTestGroqKeys.setOnClickListener {
+            val raw = binding.sectionVoice.etGroqApiKeys.text?.toString().orEmpty()
+            val model = binding.sectionVoice.etGroqModel.text?.toString().orEmpty().trim().ifBlank { GroqApiEngine.DEFAULT_MODEL }
             val parsed = GroqApiEngine.parseKeysFromRaw(raw)
             if (parsed.isEmpty()) {
-                binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#F87171"))
-                binding.tvGroqKeyStatus.text = "⚠️ Chưa có khóa gsk_... hợp lệ để kiểm tra."
+                binding.sectionVoice.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#F87171"))
+                binding.sectionVoice.tvGroqKeyStatus.text = "⚠️ Chưa có khóa gsk_... hợp lệ để kiểm tra."
                 return@setOnClickListener
             }
-            binding.btnTestGroqKeys.isEnabled = false
-            binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
-            binding.tvGroqKeyStatus.text = "⏳ Đang kiểm tra ${parsed.size} Groq API Key..."
+            binding.sectionVoice.btnTestGroqKeys.isEnabled = false
+            binding.sectionVoice.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+            binding.sectionVoice.tvGroqKeyStatus.text = "⏳ Đang kiểm tra ${parsed.size} Groq API Key..."
             keyTestExecutor.execute {
                 val (ok, msg) = runCatching { GroqApiEngine.testAllKeys(raw, model) }
                     .getOrElse { false to "Lỗi kiểm tra: ${it.message ?: "không rõ"}" }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    binding.btnTestGroqKeys.isEnabled = true
-                    binding.tvGroqKeyStatus.setTextColor(
+                    binding.sectionVoice.btnTestGroqKeys.isEnabled = true
+                    binding.sectionVoice.tvGroqKeyStatus.setTextColor(
                         android.graphics.Color.parseColor(if (ok) "#4ADE80" else "#F87171")
                     )
-                    binding.tvGroqKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
+                    binding.sectionVoice.tvGroqKeyStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
                     if (ok) {
                         prefs.setGroqApiKeyList(parsed)
                         prefs.groqPrimaryModel = model
-                        prefs.groqEnabled = binding.swGroqEnabled.isChecked
-                        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                        prefs.groqEnabled = binding.sectionVoice.swGroqEnabled.isChecked
+                        binding.sectionVoice.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
                     }
                 }
             }
         }
-        binding.swCuriousStrangerNaming.isChecked = prefs.curiousStrangerNamingEnabled
-        binding.swBargeInListen.isChecked = prefs.bargeInPriorityListenEnabled
+        binding.sectionVoice.swCuriousStrangerNaming.isChecked = prefs.curiousStrangerNamingEnabled
+        binding.sectionVoice.swBargeInListen.isChecked = prefs.bargeInPriorityListenEnabled
         binding.swSpeedAutoVolume.isChecked = prefs.speedAutoVolumeEnabled
-        binding.swContextAutoMusic.isChecked = prefs.contextAutoMusicEnabled
+        binding.sectionVoice.swContextAutoMusic.isChecked = prefs.contextAutoMusicEnabled
         binding.swCabinCareSound.isChecked = prefs.cabinCareSoundEnabled
         binding.swAutoNightMood.isChecked = prefs.autoNightMoodEnabled
         binding.swReverseAutoHide.isChecked = prefs.reverseAutoHideEnabled
@@ -545,8 +545,8 @@ class SettingsActivity : AppCompatActivity() {
             "▶️ YouTube gốc (Google)" + if (CarAppLauncher.isYouTubeModeInstalled(this, "YOUTUBE")) " ✓" else "",
             "🎵 NewPipe / Pure Tuber" + if (CarAppLauncher.isYouTubeModeInstalled(this, "NEWPIPE")) " ✓" else ""
         )
-        binding.spPreferredYouTubeApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ytLabels)
-        binding.spPreferredYouTubeApp.setSelection(ytModes.indexOf(prefs.preferredYouTubeApp.uppercase()).coerceAtLeast(0))
+        binding.sectionVoice.spPreferredYouTubeApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ytLabels)
+        binding.sectionVoice.spPreferredYouTubeApp.setSelection(ytModes.indexOf(prefs.preferredYouTubeApp.uppercase()).coerceAtLeast(0))
         val navModes = listOf("VIETMAP_LIVE", "GOOGLE_MAPS", "VIETMAP_S2", "GOFA", "NAVITEL", "AUTO")
         val navLabels = listOf(
             "🧭 Vietmap Live (Tra Google → Mở Vietmap)" + if (CarAppLauncher.isNavModeInstalled(this, "VIETMAP_LIVE")) " ✓" else "",
@@ -556,9 +556,9 @@ class SettingsActivity : AppCompatActivity() {
             "📍 Navitel" + if (CarAppLauncher.isNavModeInstalled(this, "NAVITEL")) " ✓" else "",
             "🔄 Tự động (Vietmap Live → Google Maps → S2)"
         )
-        binding.spPreferredNavApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, navLabels)
-        binding.spPreferredNavApp.setSelection(navModes.indexOf(prefs.preferredNavApp.uppercase()).coerceAtLeast(0))
-        binding.swZingHiddenBgMode.isChecked = prefs.useFrozenZingHiddenPlayer
+        binding.sectionVoice.spPreferredNavApp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, navLabels)
+        binding.sectionVoice.spPreferredNavApp.setSelection(navModes.indexOf(prefs.preferredNavApp.uppercase()).coerceAtLeast(0))
+        binding.sectionVoice.swZingHiddenBgMode.isChecked = prefs.useFrozenZingHiddenPlayer
         binding.swOverspeedAlert.isChecked = prefs.overspeedAlertEnabled
         binding.etOverspeedLimit.setText(prefs.overspeedLimitKmh.toString())
         binding.swHeadlightReminder.isChecked = prefs.headlightReminderEnabled
@@ -598,13 +598,13 @@ class SettingsActivity : AppCompatActivity() {
 
     @SuppressLint("BatteryLife")
     private fun setupListeners() {
-        binding.btnOwnerVoiceStudio.setOnClickListener {
+        binding.sectionVoice.btnOwnerVoiceStudio.setOnClickListener {
             showVoiceCalibrationStudioDialog()
         }
-        binding.btnManageVoiceProfiles.setOnClickListener {
+        binding.sectionVoice.btnManageVoiceProfiles.setOnClickListener {
             showVoiceProfileManagerDialog()
         }
-        binding.btnDownloadVoiceAi.setOnClickListener {
+        binding.sectionVoice.btnDownloadVoiceAi.setOnClickListener {
             val cur = VoiceModelDownloader.refreshStatus(this)
             if (cur.allReady) {
                 renderVoiceAiModelStatus(cur)
@@ -644,7 +644,7 @@ class SettingsActivity : AppCompatActivity() {
         val tabs = listOf(
             binding.btnTabHud to binding.sectionHud,
             binding.btnTabAlerts to binding.sectionAlerts,
-            binding.btnTabVoice to binding.sectionVoice,
+            binding.btnTabVoice to binding.sectionVoice.root,
             binding.btnTabConn to binding.sectionConn,
             binding.btnTabSystem to binding.sectionSystem,
             binding.btnTabSensors to binding.sectionSensors
@@ -766,23 +766,23 @@ class SettingsActivity : AppCompatActivity() {
         var syncingQuickNotif = false
         fun syncQuickNotifFromDetail() {
             syncingQuickNotif = true
-            binding.swQuickNotifTts.isChecked = binding.swTtsEnabled.isChecked
-            binding.swQuickNotifGreeting.isChecked = binding.swStartupGreeting.isChecked
+            binding.swQuickNotifTts.isChecked = binding.sectionVoice.swTtsEnabled.isChecked
+            binding.swQuickNotifGreeting.isChecked = binding.sectionVoice.swStartupGreeting.isChecked
             binding.swQuickNotifTemp.isChecked = binding.swWarmupAlert.isChecked || binding.swRapidHeat.isChecked
             binding.swQuickNotifBattery.isChecked = binding.swCrankingMonitor.isChecked || binding.swCooldownAssist.isChecked
             binding.swQuickNotifSpeed.isChecked = binding.swOverspeedAlert.isChecked || binding.swHighRpmAlert.isChecked
             binding.swQuickNotifSafety.isChecked = binding.swRolloffReminder.isChecked || binding.swHeadlightReminder.isChecked || binding.swFatigueReminder.isChecked || binding.swExitReminder.isChecked
             binding.swQuickNotifMaint.isChecked = binding.swMaintenanceEnabled.isChecked || binding.swDateCountdown.isChecked
-            binding.swQuickNotifCompanion.isChecked = binding.swCompanionMode.isChecked || binding.swAmbientMicWatch.isChecked
+            binding.swQuickNotifCompanion.isChecked = binding.sectionVoice.swCompanionMode.isChecked || binding.sectionVoice.swAmbientMicWatch.isChecked
             syncingQuickNotif = false
         }
         syncQuickNotifFromDetail()
 
         binding.swQuickNotifTts.setOnCheckedChangeListener { _, on ->
-            if (!syncingQuickNotif) binding.swTtsEnabled.isChecked = on
+            if (!syncingQuickNotif) binding.sectionVoice.swTtsEnabled.isChecked = on
         }
         binding.swQuickNotifGreeting.setOnCheckedChangeListener { _, on ->
-            if (!syncingQuickNotif) binding.swStartupGreeting.isChecked = on
+            if (!syncingQuickNotif) binding.sectionVoice.swStartupGreeting.isChecked = on
         }
         binding.swQuickNotifTemp.setOnCheckedChangeListener { _, on ->
             if (!syncingQuickNotif) {
@@ -818,13 +818,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.swQuickNotifCompanion.setOnCheckedChangeListener { _, on ->
             if (!syncingQuickNotif) {
-                binding.swCompanionMode.isChecked = on
-                binding.swAmbientMicWatch.isChecked = on
+                binding.sectionVoice.swCompanionMode.isChecked = on
+                binding.sectionVoice.swAmbientMicWatch.isChecked = on
             }
         }
         binding.btnNotifAllOn.setOnClickListener {
-            binding.swTtsEnabled.isChecked = true
-            binding.swStartupGreeting.isChecked = true
+            binding.sectionVoice.swTtsEnabled.isChecked = true
+            binding.sectionVoice.swStartupGreeting.isChecked = true
             binding.swWarmupAlert.isChecked = true
             binding.swRapidHeat.isChecked = true
             binding.swCrankingMonitor.isChecked = true
@@ -837,14 +837,14 @@ class SettingsActivity : AppCompatActivity() {
             binding.swExitReminder.isChecked = true
             binding.swMaintenanceEnabled.isChecked = true
             binding.swDateCountdown.isChecked = true
-            binding.swCompanionMode.isChecked = true
-            binding.swAmbientMicWatch.isChecked = true
+            binding.sectionVoice.swCompanionMode.isChecked = true
+            binding.sectionVoice.swAmbientMicWatch.isChecked = true
             syncQuickNotifFromDetail()
             Toast.makeText(this, "Đã bật tất cả thông báo — bấm «Lưu & Áp dụng» để lưu", Toast.LENGTH_SHORT).show()
         }
         binding.btnNotifEmergencyOnly.setOnClickListener {
-            binding.swTtsEnabled.isChecked = true
-            binding.swStartupGreeting.isChecked = false
+            binding.sectionVoice.swTtsEnabled.isChecked = true
+            binding.sectionVoice.swStartupGreeting.isChecked = false
             binding.swWarmupAlert.isChecked = false
             binding.swRapidHeat.isChecked = true
             binding.swCrankingMonitor.isChecked = true
@@ -857,14 +857,14 @@ class SettingsActivity : AppCompatActivity() {
             binding.swExitReminder.isChecked = false
             binding.swMaintenanceEnabled.isChecked = false
             binding.swDateCountdown.isChecked = false
-            binding.swCompanionMode.isChecked = false
-            binding.swAmbientMicWatch.isChecked = false
+            binding.sectionVoice.swCompanionMode.isChecked = false
+            binding.sectionVoice.swAmbientMicWatch.isChecked = false
             syncQuickNotifFromDetail()
             Toast.makeText(this, "Chỉ giữ cảnh báo khẩn cấp (nhiệt/điện/quá tốc) — bấm «Lưu & Áp dụng»", Toast.LENGTH_SHORT).show()
         }
         binding.btnNotifAllOff.setOnClickListener {
-            binding.swTtsEnabled.isChecked = false
-            binding.swStartupGreeting.isChecked = false
+            binding.sectionVoice.swTtsEnabled.isChecked = false
+            binding.sectionVoice.swStartupGreeting.isChecked = false
             binding.swWarmupAlert.isChecked = false
             binding.swRapidHeat.isChecked = false
             binding.swCrankingMonitor.isChecked = false
@@ -877,8 +877,8 @@ class SettingsActivity : AppCompatActivity() {
             binding.swExitReminder.isChecked = false
             binding.swMaintenanceEnabled.isChecked = false
             binding.swDateCountdown.isChecked = false
-            binding.swCompanionMode.isChecked = false
-            binding.swAmbientMicWatch.isChecked = false
+            binding.sectionVoice.swCompanionMode.isChecked = false
+            binding.sectionVoice.swAmbientMicWatch.isChecked = false
             syncQuickNotifFromDetail()
             Toast.makeText(this, "Đã tắt toàn bộ thông báo — bấm «Lưu & Áp dụng» để lưu", Toast.LENGTH_SHORT).show()
         }
@@ -928,7 +928,7 @@ class SettingsActivity : AppCompatActivity() {
         })
         binding.btnPickBtDevice.setOnClickListener { showPairedBluetoothPicker() }
         listOf(binding.rbBluetooth, binding.rbBle, binding.rbWifi, binding.rbUsb).forEach { rb -> rb.setOnCheckedChangeListener { _, isChecked -> if (isChecked) updateConnectionModeHint() } }
-        binding.spTtsVoiceStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        binding.sectionVoice.spTtsVoiceStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (!ttsSpinnerInitialized) {
                     ttsSpinnerInitialized = true
@@ -937,50 +937,50 @@ class SettingsActivity : AppCompatActivity() {
                 val preset = TtsVoicePreset.entries.getOrElse(position) { TtsVoicePreset.SWEET_YOUNG }
                 val rProg = ((preset.defaultRate * 100f).toInt() - 70).coerceIn(0, 70)
                 val pProg = ((preset.defaultPitch * 100f).toInt() - 75).coerceIn(0, 60)
-                binding.sbTtsRate.progress = rProg
-                binding.sbTtsPitch.progress = pProg
-                binding.tvTtsRateLabel.text = formatTtsRateLabel(preset.defaultRate)
-                binding.tvTtsPitchLabel.text = formatTtsPitchLabel(preset.defaultPitch)
+                binding.sectionVoice.sbTtsRate.progress = rProg
+                binding.sectionVoice.sbTtsPitch.progress = pProg
+                binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(preset.defaultRate)
+                binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(preset.defaultPitch)
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        binding.sbTtsRate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        binding.sectionVoice.sbTtsRate.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 val rate = (70 + p) / 100f
-                binding.tvTtsRateLabel.text = formatTtsRateLabel(rate)
+                binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(rate)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        binding.sbTtsPitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        binding.sectionVoice.sbTtsPitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 val pitch = (75 + p) / 100f
-                binding.tvTtsPitchLabel.text = formatTtsPitchLabel(pitch)
+                binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(pitch)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        binding.swTtsDuckMusic.setOnCheckedChangeListener { _, isChecked ->
+        binding.sectionVoice.swTtsDuckMusic.setOnCheckedChangeListener { _, isChecked ->
             updateTtsDuckSliderState(isChecked)
         }
 
-        binding.sbTtsDuckMusic.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        binding.sectionVoice.sbTtsDuckMusic.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(p * 5)
+                binding.sectionVoice.tvTtsDuckMusicLabel.text = formatTtsDuckLabel(p * 5)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        binding.swTwoChannelMusicAec.setOnCheckedChangeListener { _, isChecked ->
+        binding.sectionVoice.swTwoChannelMusicAec.setOnCheckedChangeListener { _, isChecked ->
             if (suppressMusicAecSwitchCallback) return@setOnCheckedChangeListener
             if (isChecked) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     suppressMusicAecSwitchCallback = true
-                    binding.swTwoChannelMusicAec.isChecked = false
+                    binding.sectionVoice.swTwoChannelMusicAec.isChecked = false
                     suppressMusicAecSwitchCallback = false
                     Toast.makeText(this, "Khử nhạc 2 kênh yêu cầu Android 10 trở lên", Toast.LENGTH_SHORT).show()
                     return@setOnCheckedChangeListener
@@ -995,57 +995,57 @@ class SettingsActivity : AppCompatActivity() {
                             musicAecProjectionLauncher.launch(mpm.createScreenCaptureIntent())
                         }.onFailure {
                             suppressMusicAecSwitchCallback = true
-                            binding.swTwoChannelMusicAec.isChecked = false
+                            binding.sectionVoice.swTwoChannelMusicAec.isChecked = false
                             suppressMusicAecSwitchCallback = false
                             Toast.makeText(this, "Không mở được hộp thoại cấp quyền thu âm hệ thống", Toast.LENGTH_SHORT).show()
                         }
                     } else {
                         suppressMusicAecSwitchCallback = true
-                        binding.swTwoChannelMusicAec.isChecked = false
+                        binding.sectionVoice.swTwoChannelMusicAec.isChecked = false
                         suppressMusicAecSwitchCallback = false
                     }
                 }
             } else {
                 prefs.twoChannelMusicAecEnabled = false
                 startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_STOP_MUSIC_AEC_CAPTURE))
-                binding.tvTwoChannelMusicAecStatus.postDelayed({ updateMusicAecStatusUi() }, 250L)
+                binding.sectionVoice.tvTwoChannelMusicAecStatus.postDelayed({ updateMusicAecStatusUi() }, 250L)
             }
         }
 
-        binding.swDpdfNetHeavyEnhancer.setOnCheckedChangeListener { _, isChecked ->
+        binding.sectionVoice.swDpdfNetHeavyEnhancer.setOnCheckedChangeListener { _, isChecked ->
             prefs.dpdfNetHeavyEnhancerEnabled = isChecked
         }
-        binding.swAdaptiveAgc2.setOnCheckedChangeListener { _, isChecked ->
+        binding.sectionVoice.swAdaptiveAgc2.setOnCheckedChangeListener { _, isChecked ->
             prefs.adaptiveAgc2Enabled = isChecked
         }
-        binding.swCloudWhisperRescue.setOnCheckedChangeListener { _, isChecked ->
+        binding.sectionVoice.swCloudWhisperRescue.setOnCheckedChangeListener { _, isChecked ->
             prefs.cloudWhisperRescueEnabled = isChecked
         }
-        binding.btnCalibrateHomeButton.setOnClickListener {
+        binding.sectionVoice.btnCalibrateHomeButton.setOnClickListener {
             com.fadil.obdhud.overlay.HomeButtonCalibratorOverlay.show(this) { _, _ ->
                 runOnUiThread { updateHomeButtonCoordsStatusUi() }
             }
         }
-        binding.btnResetHomeButton.setOnClickListener {
+        binding.sectionVoice.btnResetHomeButton.setOnClickListener {
             prefs.clearCustomHomeButtonCoords()
             updateHomeButtonCoordsStatusUi()
             Toast.makeText(this, "Đã xóa tọa độ nút Home đã lưu", Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnTestTts.setOnClickListener {
+        binding.sectionVoice.btnTestTts.setOnClickListener {
             previewDirty = true
             persistTtsControls()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_TTS))
         }
-        binding.btnTestGreeting.setOnClickListener {
+        binding.sectionVoice.btnTestGreeting.setOnClickListener {
             previewDirty = true
             persistTtsControls()
-            val savedDriverName = binding.etDriverName.text.toString().trim()
+            val savedDriverName = binding.sectionVoice.etDriverName.text.toString().trim()
         prefs.driverName = savedDriverName
         if (savedDriverName.isNotBlank()) {
             SpeakerVoiceprintStore(this).syncOwnerProfileName(savedDriverName)
         }
-            prefs.customGreetingTemplate = binding.etCustomGreeting.text.toString()
+            prefs.customGreetingTemplate = binding.sectionVoice.etCustomGreeting.text.toString()
             startService(Intent(this, ObdForegroundService::class.java).setAction(ObdForegroundService.ACTION_TEST_GREETING))
         }
 
@@ -1487,14 +1487,14 @@ class SettingsActivity : AppCompatActivity() {
         if (binding.cbLedEngine.isChecked) pickedModes.add(EdgeLedMode.ENGINE_AMBIENT)
         if (pickedModes.isNotEmpty()) prefs.edgeLedSelectedModes = pickedModes
 
-        prefs.ttsEnabled = binding.swTtsEnabled.isChecked
+        prefs.ttsEnabled = binding.sectionVoice.swTtsEnabled.isChecked
         persistTtsControls()
         prefs.warmupAlertEnabled = binding.swWarmupAlert.isChecked
         prefs.rapidHeatAlertEnabled = binding.swRapidHeat.isChecked
-        prefs.startupGreetingEnabled = binding.swStartupGreeting.isChecked
-        prefs.driverName = binding.etDriverName.text.toString()
-        prefs.startupGreetingDelaySec = (binding.etGreetingDelaySec.text.toString().toIntOrNull() ?: 5).coerceIn(0, 30)
-        prefs.customGreetingTemplate = binding.etCustomGreeting.text.toString()
+        prefs.startupGreetingEnabled = binding.sectionVoice.swStartupGreeting.isChecked
+        prefs.driverName = binding.sectionVoice.etDriverName.text.toString()
+        prefs.startupGreetingDelaySec = (binding.sectionVoice.etGreetingDelaySec.text.toString().toIntOrNull() ?: 5).coerceIn(0, 30)
+        prefs.customGreetingTemplate = binding.sectionVoice.etCustomGreeting.text.toString()
         prefs.rolloffReminderEnabled = binding.swRolloffReminder.isChecked
         prefs.bodySensorProbeEnabled = binding.swBodySensorProbe.isChecked
         prefs.downhillAlertEnabled = binding.swDownhillAlert.isChecked
@@ -1505,21 +1505,21 @@ class SettingsActivity : AppCompatActivity() {
         prefs.acCutoffEarlyWarnEnabled = binding.swAcCutoffWarn.isChecked
         prefs.fuelTrimWatchEnabled = binding.swFuelTrimWatch.isChecked
         prefs.fatigueReminderEnabled = binding.swFatigueReminder.isChecked
-        prefs.companionModeEnabled = binding.swCompanionMode.isChecked
-        prefs.ambientMicWatchEnabled = binding.swAmbientMicWatch.isChecked
-        prefs.alwaysOnVoiceEnabled = binding.swAlwaysOnVoice.isChecked
-        prefs.farFieldCabinMicEnabled = binding.swFarFieldCabinMic.isChecked
-        prefs.micSensitivityPercent = (50 + binding.sbMicSensitivity.progress * 10).coerceIn(50, 350)
-        prefs.autoLearnNewVoices = binding.swAutoLearnVoices.isChecked
-        prefs.onlyReplyNamedVoices = binding.swOnlyReplyNamedVoices.isChecked
-        prefs.wakeWordOnlyMode = binding.swWakeWordOnly.isChecked
-        prefs.customWakeWordsCsv = binding.etCustomWakeWords.text?.toString().orEmpty()
-        prefs.geminiApiKey = binding.etGeminiApiKey.text?.toString().orEmpty()
-        prefs.geminiLiveEnabled = binding.swGeminiLiveEnabled.isChecked
-        prefs.curiousStrangerNamingEnabled = binding.swCuriousStrangerNaming.isChecked
-        prefs.bargeInPriorityListenEnabled = binding.swBargeInListen.isChecked
+        prefs.companionModeEnabled = binding.sectionVoice.swCompanionMode.isChecked
+        prefs.ambientMicWatchEnabled = binding.sectionVoice.swAmbientMicWatch.isChecked
+        prefs.alwaysOnVoiceEnabled = binding.sectionVoice.swAlwaysOnVoice.isChecked
+        prefs.farFieldCabinMicEnabled = binding.sectionVoice.swFarFieldCabinMic.isChecked
+        prefs.micSensitivityPercent = (50 + binding.sectionVoice.sbMicSensitivity.progress * 10).coerceIn(50, 350)
+        prefs.autoLearnNewVoices = binding.sectionVoice.swAutoLearnVoices.isChecked
+        prefs.onlyReplyNamedVoices = binding.sectionVoice.swOnlyReplyNamedVoices.isChecked
+        prefs.wakeWordOnlyMode = binding.sectionVoice.swWakeWordOnly.isChecked
+        prefs.customWakeWordsCsv = binding.sectionVoice.etCustomWakeWords.text?.toString().orEmpty()
+        prefs.geminiApiKey = binding.sectionVoice.etGeminiApiKey.text?.toString().orEmpty()
+        prefs.geminiLiveEnabled = binding.sectionVoice.swGeminiLiveEnabled.isChecked
+        prefs.curiousStrangerNamingEnabled = binding.sectionVoice.swCuriousStrangerNaming.isChecked
+        prefs.bargeInPriorityListenEnabled = binding.sectionVoice.swBargeInListen.isChecked
         prefs.speedAutoVolumeEnabled = binding.swSpeedAutoVolume.isChecked
-        prefs.contextAutoMusicEnabled = binding.swContextAutoMusic.isChecked
+        prefs.contextAutoMusicEnabled = binding.sectionVoice.swContextAutoMusic.isChecked
         prefs.cabinCareSoundEnabled = binding.swCabinCareSound.isChecked
         prefs.autoNightMoodEnabled = binding.swAutoNightMood.isChecked
         prefs.reverseAutoHideEnabled = binding.swReverseAutoHide.isChecked
@@ -1528,10 +1528,10 @@ class SettingsActivity : AppCompatActivity() {
         prefs.idlingAlertMinutes = binding.etIdlingMin.text.toString().toIntOrNull() ?: 5
         prefs.autoSkipYouTubeAdsEnabled = binding.swAutoSkipYtAds.isChecked
         val ytModesSave = listOf("AUTO", "SMARTTUBE", "REVANCED", "YOUTUBE", "NEWPIPE")
-        prefs.preferredYouTubeApp = ytModesSave.getOrElse(binding.spPreferredYouTubeApp.selectedItemPosition) { "AUTO" }
+        prefs.preferredYouTubeApp = ytModesSave.getOrElse(binding.sectionVoice.spPreferredYouTubeApp.selectedItemPosition) { "AUTO" }
         val navModesSave = listOf("VIETMAP_LIVE", "GOOGLE_MAPS", "VIETMAP_S2", "GOFA", "NAVITEL", "AUTO")
-        prefs.preferredNavApp = navModesSave.getOrElse(binding.spPreferredNavApp.selectedItemPosition) { "VIETMAP_LIVE" }
-        prefs.useFrozenZingHiddenPlayer = binding.swZingHiddenBgMode.isChecked
+        prefs.preferredNavApp = navModesSave.getOrElse(binding.sectionVoice.spPreferredNavApp.selectedItemPosition) { "VIETMAP_LIVE" }
+        prefs.useFrozenZingHiddenPlayer = binding.sectionVoice.swZingHiddenBgMode.isChecked
         prefs.overspeedAlertEnabled = binding.swOverspeedAlert.isChecked
         prefs.overspeedLimitKmh = (binding.etOverspeedLimit.text.toString().toIntOrNull() ?: 80).coerceIn(30, 140)
         prefs.headlightReminderEnabled = binding.swHeadlightReminder.isChecked
@@ -1613,18 +1613,18 @@ class SettingsActivity : AppCompatActivity() {
             st.lastError.isNotBlank() -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel\n⚠️ ${st.lastError}"
             else -> "🧠 AI Giọng nói: $asrLabel • $dpdfLabel • $gtcrnLabel • $vadLabel • $camLabel"
         }
-        binding.tvVoiceAiModelStatus.text = detail
-        binding.tvVoiceAiModelStatus.setTextColor(
+        binding.sectionVoice.tvVoiceAiModelStatus.text = detail
+        binding.sectionVoice.tvVoiceAiModelStatus.setTextColor(
             if (st.allReady && !st.downloading) android.graphics.Color.parseColor("#4ADE80")
             else android.graphics.Color.parseColor("#E2E8F0")
         )
         if (st.allReady && !st.downloading) {
             // Đã nâng cấp đầy đủ bản mới nhất -> ẩn hẳn nút nâng cấp để giao diện gọn gàng
-            binding.btnDownloadVoiceAi.visibility = android.view.View.GONE
+            binding.sectionVoice.btnDownloadVoiceAi.visibility = android.view.View.GONE
         } else {
-            binding.btnDownloadVoiceAi.visibility = android.view.View.VISIBLE
-            binding.btnDownloadVoiceAi.isEnabled = !st.downloading
-            binding.btnDownloadVoiceAi.text = when {
+            binding.sectionVoice.btnDownloadVoiceAi.visibility = android.view.View.VISIBLE
+            binding.sectionVoice.btnDownloadVoiceAi.isEnabled = !st.downloading
+            binding.sectionVoice.btnDownloadVoiceAi.text = when {
                 st.downloading -> "⏳ Đang tải..."
                 st.asr68mReady && st.sileroReady && st.camPlusReady && !st.gtcrnReady -> "⬇️ Tải AI khử ồn GTCRN"
                 st.asr68mReady -> "⬇️ Tải GTCRN/VAD/CAM++"
@@ -1635,7 +1635,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun getConfiguredOwnerName(): String {
-        val raw = binding.etDriverName.text?.toString()?.trim().orEmpty().ifBlank { prefs.driverName.trim() }
+        val raw = binding.sectionVoice.etDriverName.text?.toString()?.trim().orEmpty().ifBlank { prefs.driverName.trim() }
         return if (raw.isBlank() || raw.equals("quý khách", ignoreCase = true)) "Ông chủ" else raw
     }
 
@@ -1653,7 +1653,7 @@ class SettingsActivity : AppCompatActivity() {
                 val newName = input.text.toString().trim()
                 if (newName.isNotBlank()) {
                     prefs.driverName = newName
-                    binding.etDriverName.setText(newName)
+                    binding.sectionVoice.etDriverName.setText(newName)
                     store.syncOwnerProfileName(newName)
                     Toast.makeText(this, "✅ Đã đặt tên Chủ xe: $newName", Toast.LENGTH_SHORT).show()
                 }
@@ -1906,7 +1906,7 @@ class SettingsActivity : AppCompatActivity() {
                     store.renameProfile(profile.id, newName)
                     if (profile.isOwner || store.getOwnerProfile()?.name.equals(newName, ignoreCase = true)) {
                         prefs.driverName = newName
-                        binding.etDriverName.setText(newName)
+                        binding.sectionVoice.etDriverName.setText(newName)
                     }
                     Toast.makeText(this, "✅ Đã lưu tên (và tự gộp nếu trùng người): $newName", Toast.LENGTH_SHORT).show()
                 }
@@ -2046,7 +2046,7 @@ class SettingsActivity : AppCompatActivity() {
                 val typedOwner = etOwnerName.text.toString().trim().ifBlank { ownerName }
                 if (typedOwner.isNotBlank() && !typedOwner.equals("quý khách", ignoreCase = true)) {
                     prefs.driverName = typedOwner
-                    binding.etDriverName.setText(typedOwner)
+                    binding.sectionVoice.etDriverName.setText(typedOwner)
                     store.syncOwnerProfileName(typedOwner)
                 }
                 val chosenOpt = targetOptions.getOrElse(spTarget.selectedItemPosition) { targetOptions[0] }
@@ -2194,42 +2194,42 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun persistTtsControls() {
-        prefs.ttsVoicePreset = TtsVoicePreset.entries.getOrElse(binding.spTtsVoiceStyle.selectedItemPosition) {
+        prefs.ttsVoicePreset = TtsVoicePreset.entries.getOrElse(binding.sectionVoice.spTtsVoiceStyle.selectedItemPosition) {
             TtsVoicePreset.SWEET_YOUNG
         }
-        prefs.ttsSpeechRate = (70 + binding.sbTtsRate.progress) / 100f
-        prefs.ttsPitch = (75 + binding.sbTtsPitch.progress) / 100f
-        prefs.ttsSoftPausesEnabled = binding.swTtsSoftPauses.isChecked
-        prefs.replyWhileMusicPlayingEnabled = binding.swReplyWhileMusicPlaying.isChecked
-        prefs.ttsDuckMusicEnabled = binding.swTtsDuckMusic.isChecked
-        prefs.ttsDuckMusicPercent = (binding.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
+        prefs.ttsSpeechRate = (70 + binding.sectionVoice.sbTtsRate.progress) / 100f
+        prefs.ttsPitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
+        prefs.ttsSoftPausesEnabled = binding.sectionVoice.swTtsSoftPauses.isChecked
+        prefs.replyWhileMusicPlayingEnabled = binding.sectionVoice.swReplyWhileMusicPlaying.isChecked
+        prefs.ttsDuckMusicEnabled = binding.sectionVoice.swTtsDuckMusic.isChecked
+        prefs.ttsDuckMusicPercent = (binding.sectionVoice.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
     }
 
     private fun updateTtsDuckSliderState(enabled: Boolean) {
-        binding.sbTtsDuckMusic.isEnabled = enabled
-        binding.llTtsDuckPercentContainer.alpha = if (enabled) 1.0f else 0.45f
+        binding.sectionVoice.sbTtsDuckMusic.isEnabled = enabled
+        binding.sectionVoice.llTtsDuckPercentContainer.alpha = if (enabled) 1.0f else 0.45f
     }
 
     private fun updateHomeButtonCoordsStatusUi() {
         val hasCoords = prefs.hasCustomHomeButtonCoords()
-        binding.tvHomeButtonCoordsStatus.text = if (hasCoords) {
+        binding.sectionVoice.tvHomeButtonCoordsStatus.text = if (hasCoords) {
             "✅ Đã lưu tọa độ nút Home (${prefs.customHomeButtonX.toInt()}, ${prefs.customHomeButtonY.toInt()}) — luôn bấm thẳng ở 0ms"
         } else {
             "Chưa chấm tọa độ — đang tự quét nút Home ảo ở 0ms (nên chấm 1 lần để trúng 100%)"
         }
-        binding.tvHomeButtonCoordsStatus.setTextColor(
+        binding.sectionVoice.tvHomeButtonCoordsStatus.setTextColor(
             if (hasCoords) android.graphics.Color.parseColor("#34D399") else android.graphics.Color.parseColor("#94A3B8")
         )
-        binding.btnResetHomeButton.isEnabled = hasCoords
-        binding.btnResetHomeButton.alpha = if (hasCoords) 1f else 0.45f
+        binding.sectionVoice.btnResetHomeButton.isEnabled = hasCoords
+        binding.sectionVoice.btnResetHomeButton.alpha = if (hasCoords) 1f else 0.45f
     }
 
     private fun updateMusicAecStatusUi() {
         val active = ObdForegroundService.isMusicAecCaptureActive && prefs.twoChannelMusicAecEnabled
         suppressMusicAecSwitchCallback = true
-        binding.swTwoChannelMusicAec.isChecked = active
+        binding.sectionVoice.swTwoChannelMusicAec.isChecked = active
         suppressMusicAecSwitchCallback = false
-        binding.tvTwoChannelMusicAecStatus.text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        binding.sectionVoice.tvTwoChannelMusicAecStatus.text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             "Không hỗ trợ (yêu cầu Android 10 trở lên)"
         } else {
             ObdForegroundService.getMusicAecStatusSummary()
@@ -2260,17 +2260,17 @@ class SettingsActivity : AppCompatActivity() {
     private fun startLiveMicTestMode() {
         micTestLines.clear()
         AlwaysOnVoiceWatcher.isMicTestModeActive = true
-        binding.btnTestMicAsr.text = "⏹ Dừng thử"
-        binding.tvMicTestStatus.text = "🔴 Đang nghe..."
-        binding.tvMicTestTranscript.text = "🎤 Hãy nói thử một câu bình thường (nhỏ hoặc vừa) — chữ nhận diện sẽ hiện ngay tại đây..."
+        binding.sectionVoice.btnTestMicAsr.text = "⏹ Dừng thử"
+        binding.sectionVoice.tvMicTestStatus.text = "🔴 Đang nghe..."
+        binding.sectionVoice.tvMicTestTranscript.text = "🎤 Hãy nói thử một câu bình thường (nhỏ hoặc vừa) — chữ nhận diện sẽ hiện ngay tại đây..."
 
         var receivedLiveWatcherFrame = false
         AlwaysOnVoiceWatcher.liveTestLevelListener = { level01, rms, inSpeech ->
             receivedLiveWatcherFrame = true
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    binding.pbMicTestLevel.progress = (level01 * 100f).toInt().coerceIn(0, 100)
-                    binding.tvMicTestStatus.text = if (inSpeech) {
+                    binding.sectionVoice.pbMicTestLevel.progress = (level01 * 100f).toInt().coerceIn(0, 100)
+                    binding.sectionVoice.tvMicTestStatus.text = if (inSpeech) {
                         "🟢 Đang bắt giọng (RMS ${rms.toInt()})"
                     } else {
                         "⚪ Chờ giọng (RMS ${rms.toInt()})"
@@ -2292,7 +2292,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun startFallbackAndroidMicTest() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            binding.tvMicTestStatus.text = "⚠️ Hãy bật Mic rảnh tay"
+            binding.sectionVoice.tvMicTestStatus.text = "⚠️ Hãy bật Mic rảnh tay"
             return
         }
         runCatching {
@@ -2301,12 +2301,12 @@ class SettingsActivity : AppCompatActivity() {
             fallbackMicTestRecognizer = sr
             sr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    binding.tvMicTestStatus.text = "🟢 Đang nghe (Android ASR)"
+                    binding.sectionVoice.tvMicTestStatus.text = "🟢 Đang nghe (Android ASR)"
                 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {
                     val pct = (((rmsdB + 2f) / 12f) * 100f).toInt().coerceIn(0, 100)
-                    binding.pbMicTestLevel.progress = pct
+                    binding.sectionVoice.pbMicTestLevel.progress = pct
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
@@ -2329,7 +2329,7 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                     if (partial.isNotBlank()) {
-                        binding.tvMicTestStatus.text = "🟡 $partial"
+                        binding.sectionVoice.tvMicTestStatus.text = "🟡 $partial"
                     }
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -2349,7 +2349,7 @@ class SettingsActivity : AppCompatActivity() {
                 val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
                 micTestLines.addFirst("[$timeStr • $engineTag] $text")
                 while (micTestLines.size > 4) micTestLines.removeLast()
-                binding.tvMicTestTranscript.text = micTestLines.joinToString("\n")
+                binding.sectionVoice.tvMicTestTranscript.text = micTestLines.joinToString("\n")
             }
         }
     }
@@ -2361,9 +2361,9 @@ class SettingsActivity : AppCompatActivity() {
         runCatching { fallbackMicTestRecognizer?.cancel(); fallbackMicTestRecognizer?.destroy() }
         fallbackMicTestRecognizer = null
         if (!isFinishing && !isDestroyed) {
-            binding.btnTestMicAsr.text = "🎤 Thử nhận diện chữ"
-            binding.pbMicTestLevel.progress = 0
-            binding.tvMicTestStatus.text = "Đã dừng"
+            binding.sectionVoice.btnTestMicAsr.text = "🎤 Thử nhận diện chữ"
+            binding.sectionVoice.pbMicTestLevel.progress = 0
+            binding.sectionVoice.tvMicTestStatus.text = "Đã dừng"
         }
     }
 
@@ -2440,14 +2440,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshGroqStatusSummary() {
-        val keys = GroqApiEngine.parseKeysFromRaw(binding.etGroqApiKeys.text?.toString().orEmpty())
+        val keys = GroqApiEngine.parseKeysFromRaw(binding.sectionVoice.etGroqApiKeys.text?.toString().orEmpty())
         if (keys.isEmpty()) {
-            binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-            binding.tvGroqKeyStatus.text = "Chưa có Groq API Key (dán khóa gsk_... hoặc bấm '+ Thêm key')."
+            binding.sectionVoice.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+            binding.sectionVoice.tvGroqKeyStatus.text = "Chưa có Groq API Key (dán khóa gsk_... hoặc bấm '+ Thêm key')."
         } else {
             val estDaily = keys.size * 300
-            binding.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
-            binding.tvGroqKeyStatus.text = "✅ Đã nạp ${keys.size} Groq API Key (xoay vòng 3 model ≈ $estDaily lượt/ngày miễn phí)."
+            binding.sectionVoice.tvGroqKeyStatus.setTextColor(android.graphics.Color.parseColor("#4ADE80"))
+            binding.sectionVoice.tvGroqKeyStatus.text = "✅ Đã nạp ${keys.size} Groq API Key (xoay vòng 3 model ≈ $estDaily lượt/ngày miễn phí)."
         }
     }
 
@@ -2469,11 +2469,11 @@ class SettingsActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
                 val merged = linkedSetOf<String>()
-                merged.addAll(GroqApiEngine.parseKeysFromRaw(binding.etGroqApiKeys.text?.toString().orEmpty()))
+                merged.addAll(GroqApiEngine.parseKeysFromRaw(binding.sectionVoice.etGroqApiKeys.text?.toString().orEmpty()))
                 merged.addAll(newKeys)
                 val list = merged.toList()
                 prefs.setGroqApiKeyList(list)
-                binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                binding.sectionVoice.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
                 refreshGroqStatusSummary()
                 Toast.makeText(this, "Đã lưu tổng cộng ${list.size} Groq API Key.", Toast.LENGTH_SHORT).show()
             }
@@ -2482,7 +2482,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showManageGroqKeysDialog() {
-        val keys = GroqApiEngine.parseKeysFromRaw(binding.etGroqApiKeys.text?.toString().orEmpty()).toMutableList()
+        val keys = GroqApiEngine.parseKeysFromRaw(binding.sectionVoice.etGroqApiKeys.text?.toString().orEmpty()).toMutableList()
         if (keys.isEmpty()) {
             Toast.makeText(this, "Chưa có Groq API Key nào để sửa hoặc xóa.", Toast.LENGTH_SHORT).show()
             return
@@ -2508,13 +2508,13 @@ class SettingsActivity : AppCompatActivity() {
                         }
                         keys[which] = updated
                         prefs.setGroqApiKeyList(keys)
-                        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                        binding.sectionVoice.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
                         refreshGroqStatusSummary()
                     }
                     .setNeutralButton("Xóa key này") { _, _ ->
                         keys.removeAt(which)
                         prefs.setGroqApiKeyList(keys)
-                        binding.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
+                        binding.sectionVoice.etGroqApiKeys.setText(prefs.groqApiKeysRaw)
                         refreshGroqStatusSummary()
                         Toast.makeText(this, "Đã xóa Key #${which + 1}.", Toast.LENGTH_SHORT).show()
                     }
@@ -2523,7 +2523,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             .setNeutralButton("Xóa tất cả") { _, _ ->
                 prefs.setGroqApiKeyList(emptyList())
-                binding.etGroqApiKeys.setText("")
+                binding.sectionVoice.etGroqApiKeys.setText("")
                 refreshGroqStatusSummary()
                 Toast.makeText(this, "Đã xóa toàn bộ Groq API Key.", Toast.LENGTH_SHORT).show()
             }
