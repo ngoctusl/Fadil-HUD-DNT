@@ -928,7 +928,7 @@ class GeminiLiveVoiceEngine(
             val prebufferChunks = ArrayList<ByteArray>(8)
             var prebufferBytes = 0
             var prebufferStartMs = 0L
-            var prebufferTurnGen = -1L
+            var prebufferTurnGen = -1
 
             fun feedVisualizer(pcm: ByteArray) {
                 val sampleCount = (pcm.size / 2).coerceAtMost(vizShorts.size)
@@ -946,7 +946,7 @@ class GeminiLiveVoiceEngine(
                 onVisualizerPcm(vizShorts, sampleCount, rms)
             }
 
-            fun flushPrebufferAndPlay(track: AudioTrack, expectedGen: Long) {
+            fun flushPrebufferAndPlay(track: AudioTrack, expectedGen: Int) {
                 if (prebufferChunks.isEmpty()) return
                 if (expectedGen != audioTurnGen.get()) {
                     prebufferChunks.clear()

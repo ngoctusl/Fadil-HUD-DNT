@@ -473,7 +473,7 @@ class FloatingOverlayController(
                 s = s.removePrefix("→ ").trim()
             }
         }
-        return s.replace(Regex("\s+"), " ").trim()
+        return s.replace(Regex("\\s+"), " ").trim()
     }
 
     fun showVoiceCard(header: String, body: String, isListening: Boolean, durationMs: Long = 7000L) {
