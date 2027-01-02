@@ -671,6 +671,13 @@ class ObdForegroundService : Service() {
                 mainHandler.post { ttsEngine.speak(text, force = true, queueAdd = false) }
             }
         )
+        ttsEngine.onTrySpeakViaGeminiLive = { text, onFallback ->
+            if (::geminiLiveEngine.isInitialized) {
+                geminiLiveEngine.speakVerbatimViaGemini4Live(text, onFallback)
+            } else {
+                false
+            }
+        }
         geminiLiveEngine.startIfEnabled()
         if (prefs.alwaysOnVoiceEnabled && !prefs.steeringWheelPttOnlyEnabled) {
             ambientCompanion.setPausedForVoice(true)

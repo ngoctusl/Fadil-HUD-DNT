@@ -2397,6 +2397,17 @@ class TtsAlertEngine(
             val rawText = seg.lines.joinToString(" ").trim()
             val spoken = normalizeForVietnameseTts(rawText)
             if (spoken.isBlank()) return speakNextSegment(firstMode)
+            // Nếu bật "Luôn sử dụng Gemini 4 Live" và không khóa Offline -> chuyển thẳng câu đọc sang gemini-4-live (Aoede)
+            val nowBypass = System.currentTimeMillis()
+            if (prefs.alwaysUseGemini4Live &&
+                prefs.ttsPreferOnlineVoice &&
+                nowBypass >= bypassGeminiLiveUntilMs
+            ) {
+                val liveHook = onTrySpeakViaGeminiLive
+                if (liveHook != null && liveHook(spoken) { speakSystemFallbackDirect(rawText) }) {
+                    return TextToSpeech.SUCCESS
+                }
+            }
             applyDynamicProsody(rawText, isPoetry = false)
             // Đọc văn xuôi liền mạch thành 1 utterance duy nhất (dấu chấm/phẩy tự tạo nhịp nghỉ chuẩn trong Google TTS)
             // -> Tránh lỗi đứt tiếng / nuốt câu đầu do playSilentUtterance liên tiếp trên đầu Android ô tô FYT/OXPRO!
@@ -2612,6 +2623,18 @@ class TtsAlertEngine(
         selectVietnameseVoiceForPreset(engine, prefs.ttsVoicePreset)
         engine.setSpeechRate(prefs.ttsSpeechRate)
         engine.setPitch(prefs.ttsPitch)
+    }
+
+    /** Hook ưu tiên đọc mọi câu văn xuôi qua Gemini 4 Live (Aoede) khi bật "Luôn sử dụng Gemini 4 Live" và có mạng. */
+    var onTrySpeakViaGeminiLive: ((text: String, onFallback: () -> Unit) -> Boolean)? = null
+    @Volatile private var bypassGeminiLiveUntilMs: Long = 0L
+
+    fun speakSystemFallbackDirect(text: String) {
+        bypassGeminiLiveUntilMs = System.currentTimeMillis() + 250L
+        mainHandler.post {
+            bypassGeminiLiveUntilMs = System.currentTimeMillis() + 250L
+            speak(text, force = true, queueAdd = false)
+        }
     }
 
     @Volatile private var lockedVoice: Voice? = null

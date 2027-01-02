@@ -69,6 +69,50 @@ class GeminiLiveVoiceEngine(
         private const val RESUMPTION_HANDLE_MAX_AGE_MS = 50L * 60_000L
         private const val SELF_ECHO_WINDOW_MS = 8_500L
         private val REGEX_ECHO_SPLIT = Regex("""[^\p{L}\p{N}]+""")
+
+        data class LiveStyleOption(
+            val id: String,
+            val label: String,
+            val promptInstruction: String
+        )
+
+        val LIVE_STYLE_OPTIONS: List<LiveStyleOption> = listOf(
+            LiveStyleOption(
+                "NATURAL_WARM",
+                "✨ Tự nhiên, ấm áp (mặc định)",
+                "giọng tiếng Việt tự nhiên, ấm áp, nhanh gọn, dí dỏm vừa phải như người thật ngồi ghế phụ"
+            ),
+            LiveStyleOption(
+                "CHEERFUL_LIVELY",
+                "😄 Vui vẻ, năng động, dí dỏm",
+                "giọng tiếng Việt vui vẻ, tươi tắn, giàu năng lượng, hơi tinh nghịch và dí dỏm để không khí trên xe luôn hào hứng"
+            ),
+            LiveStyleOption(
+                "CALM_GENTLE",
+                "🌿 Nhẹ nhàng, êm ái, chậm rãi",
+                "giọng tiếng Việt nhẹ nhàng, êm ái, điềm tĩnh và chậm rãi hơn một chút, tạo cảm giác thư giãn khi lái xe"
+            ),
+            LiveStyleOption(
+                "NORTHERN_CLEAR",
+                "🎙️ Giọng Bắc chuẩn, rõ ràng",
+                "giọng miền Bắc chuẩn, phát âm tròn vành rõ chữ, ngắn gọn, súc tích và lịch sự"
+            ),
+            LiveStyleOption(
+                "SOUTHERN_SWEET",
+                "🌸 Giọng Nam ngọt ngào, thân thiện",
+                "giọng miền Nam ngọt ngào, mềm mại, thân thiện và gần gũi như người bạn đồng hành"
+            ),
+            LiveStyleOption(
+                "NEWS_PRO",
+                "📻 Phát thanh viên chuyên nghiệp",
+                "giọng phát thanh viên chuyên nghiệp, mạch lạc, rõ nhịp, dứt khoát và đáng tin cậy"
+            )
+        )
+
+        fun resolveStyleInstruction(styleId: String): String {
+            return LIVE_STYLE_OPTIONS.firstOrNull { it.id.equals(styleId, ignoreCase = true) }?.promptInstruction
+                ?: LIVE_STYLE_OPTIONS.first().promptInstruction
+        }
     }
 
     private val appContext = context.applicationContext
@@ -170,18 +214,27 @@ class GeminiLiveVoiceEngine(
         }
     }
 
+    @Volatile private var pendingVerbatimFallback: (() -> Unit)? = null
+
     private fun triggerTurnFallbackIfPending(reason: String) {
+        val verbatimFb: (() -> Unit)?
         val shouldFallback = synchronized(stateLock) {
             if (!pendingTurnAwaitingResponse) {
+                verbatimFb = null
                 false
             } else {
                 pendingTurnAwaitingResponse = false
                 pendingTurnFallbackFuture?.cancel(false)
                 pendingTurnFallbackFuture = null
+                verbatimFb = pendingVerbatimFallback
+                pendingVerbatimFallback = null
                 true
             }
         }
-        if (shouldFallback && activeUserText.isNotBlank()) {
+        if (!shouldFallback) return
+        if (verbatimFb != null) {
+            verbatimFb.invoke()
+        } else if (activeUserText.isNotBlank()) {
             val uText = activeUserText
             val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
             onTurnFallback(uText, spk, reason)
@@ -280,6 +333,7 @@ class GeminiLiveVoiceEngine(
         synchronized(transcriptBuilder) {
             transcriptBuilder.clear()
         }
+        synchronized(stateLock) { pendingVerbatimFallback = null }
         activeUserText = spokenText.trim()
         activeSpeakerName = speakerName.trim().ifBlank { prefs.resolveActiveOwnerName(appContext) }
         receivedAudioInCurrentTurn = false
@@ -329,6 +383,73 @@ class GeminiLiveVoiceEngine(
             cancelPendingTurnWatchdog()
             scheduleReconnect(delayMs = 1_000L, reason = "send_failed", forceReconnect = true)
             return false
+        }
+        return true
+    }
+
+    /**
+     * Đọc nguyên văn bất kỳ câu nào (lời chào, xác nhận lệnh nhanh, tra cứu web, thử giọng, cảnh báo)
+     * qua đúng giọng hội thoại Gemini 4 Live (Aoede) khi xe có mạng.
+     * Chạy kết nối/gửi trên luồng scheduler để không bao giờ khựng UI; lỗi/timeout sẽ gọi onFallback().
+     */
+    fun speakVerbatimViaGemini4Live(text: String, onFallback: () -> Unit): Boolean {
+        val cleanText = text.trim()
+        if (cleanText.isBlank()) return false
+        if (!prefs.alwaysUseGemini4Live || !prefs.ttsPreferOnlineVoice || !isEnabledAndReadyToUse()) {
+            return false
+        }
+        isStarted = true
+        ensurePlaybackThread()
+        scheduler.execute {
+            try {
+                if (!ensureConnectedAndReady(waitMs = 3_800L)) {
+                    onFallback()
+                    return@execute
+                }
+                val ws = webSocket
+                if (ws == null) {
+                    onFallback()
+                    return@execute
+                }
+                stopSpeaking()
+                synchronized(transcriptBuilder) { transcriptBuilder.clear() }
+                activeUserText = ""
+                receivedAudioInCurrentTurn = false
+                toolExecutedInCurrentTurn = false
+
+                val styleDesc = resolveStyleInstruction(prefs.gemini4LiveStyle)
+                val prompt = "Hãy đọc nguyên văn câu sau bằng $styleDesc, tuyệt đối không thêm bớt hay bình luận thêm:\n\"$cleanText\""
+                val msg = JSONObject().apply {
+                    put("clientContent", JSONObject().apply {
+                        put("turns", JSONArray().put(JSONObject().apply {
+                            put("role", "user")
+                            put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                        }))
+                        put("turnComplete", true)
+                    })
+                }.toString()
+
+                val thisTurnId = pendingTurnId.incrementAndGet()
+                synchronized(stateLock) {
+                    pendingVerbatimFallback = onFallback
+                    pendingTurnAwaitingResponse = true
+                    pendingTurnFallbackFuture?.cancel(false)
+                    pendingTurnFallbackFuture = runCatching {
+                        scheduler.schedule({
+                            if (pendingTurnAwaitingResponse && pendingTurnId.get() == thisTurnId) {
+                                scheduleReconnect(delayMs = 600L, reason = "verbatim_timeout", forceReconnect = true)
+                                triggerTurnFallbackIfPending("verbatim_timeout")
+                            }
+                        }, TURN_WATCHDOG_MS, TimeUnit.MILLISECONDS)
+                    }.getOrNull()
+                }
+                val sent = ws.send(msg)
+                if (!sent) {
+                    triggerTurnFallbackIfPending("verbatim_send_failed")
+                }
+            } catch (_: Throwable) {
+                onFallback()
+            }
         }
         return true
     }
@@ -948,7 +1069,8 @@ class GeminiLiveVoiceEngine(
         return buildString {
             append("Bạn là Fadil — người bạn đồng hành bằng giọng nói tiếng Việt trên chiếc VinFast Fadil 2019 bản Nâng cao (Plus, màu đỏ, động cơ 1.4L LV7/B14XE, hộp số vô cấp Jatco CVT7 JF015E, màn hình Android OXPRO X360). ")
             append("Bạn xưng '$selfPronoun', gọi chủ xe là '$owner' (hoặc đúng tên trong ngoặc [Tên]: của người đang hỏi). ")
-            append("Nói tiếng Việt tự nhiên, ấm áp, nhanh gọn, dí dỏm vừa phải như người thật ngồi ghế phụ; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
+            val styleDesc = resolveStyleInstruction(prefs.gemini4LiveStyle)
+            append("Hãy nói bằng $styleDesc; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
             append("Khi lái xe hãy trả lời ngắn gọn, súc tích 1 đến 3 câu đi thẳng vào ý chính, dễ nghe trên loa ô tô. ")
             if (prefs.simpleBeginnerModeEnabled) append("Chủ xe không rành kỹ thuật ô tô: hãy giải thích bằng tiếng Việt đời thường cực dễ hiểu, tránh thuật ngữ như ECT, OBD2, STFT, LTFT, MAP hay Mode 03 trừ khi được hỏi kỹ; khi có cảnh báo/sự cố luôn nói theo 3 bước: có đi tiếp được không, 1 việc cần làm ngay, và gợi ý tìm gara hoặc cây xăng. ")
             append("Bạn sẽ liên tục nhận được bản tin [DỮ LIỆU XE CẬP NHẬT] ngay trước mỗi câu hỏi — hãy ghi nhớ ngầm toàn bộ thông số đó để trả lời cực kỳ chính xác khi chủ xe hỏi về tình trạng xe, xăng, nước mát, ắc quy, hành trình, chi phí hay thời tiết; KHÔNG đọc lại bản tin dữ liệu nếu chủ xe không hỏi. ")

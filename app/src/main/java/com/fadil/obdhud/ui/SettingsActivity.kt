@@ -123,6 +123,8 @@ class SettingsActivity : AppCompatActivity() {
         val ttsPitch: Float,
         val ttsSoftPausesEnabled: Boolean,
         val ttsPreferOnlineVoice: Boolean,
+        val alwaysUseGemini4Live: Boolean,
+        val gemini4LiveStyle: String,
         val replyWhileMusicPlayingEnabled: Boolean,
         val ttsDuckMusicEnabled: Boolean,
         val ttsDuckMusicPercent: Int
@@ -378,9 +380,41 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
+        binding.sectionVoice.spGemini4LiveStyle.adapter = ArrayAdapter(
+            this, R.layout.item_spinner_dark, liveStyles.map { it.label }
+        ).apply { setDropDownViewResource(R.layout.item_spinner_dropdown_dark) }
+        val curLiveIdx = liveStyles.indexOfFirst { it.id.equals(prefs.gemini4LiveStyle, ignoreCase = true) }.coerceAtLeast(0)
+        binding.sectionVoice.spGemini4LiveStyle.setSelection(curLiveIdx, false)
+        binding.sectionVoice.spGemini4LiveStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position in liveStyles.indices) {
+                    prefs.gemini4LiveStyle = liveStyles[position].id
+                    scheduleLivePreview(immediate = true)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        binding.sectionVoice.cbAlwaysUseGemini4Live.isChecked = prefs.alwaysUseGemini4Live
+        binding.sectionVoice.cbAlwaysUseGemini4Live.setOnCheckedChangeListener { _, isChecked ->
+            prefs.alwaysUseGemini4Live = isChecked
+            if (isChecked) {
+                prefs.geminiLiveEnabled = true
+                binding.sectionVoice.swGeminiLiveEnabled.isChecked = true
+                if (binding.sectionVoice.cbTtsForceOfflineVoice.isChecked) {
+                    binding.sectionVoice.cbTtsForceOfflineVoice.isChecked = false
+                    prefs.ttsPreferOnlineVoice = true
+                }
+            }
+            scheduleLivePreview(immediate = true)
+        }
         binding.sectionVoice.cbTtsForceOfflineVoice.isChecked = !prefs.ttsPreferOnlineVoice
         binding.sectionVoice.cbTtsForceOfflineVoice.setOnCheckedChangeListener { _, isChecked ->
             prefs.ttsPreferOnlineVoice = !isChecked
+            if (isChecked && binding.sectionVoice.cbAlwaysUseGemini4Live.isChecked) {
+                binding.sectionVoice.cbAlwaysUseGemini4Live.isChecked = false
+                prefs.alwaysUseGemini4Live = false
+            }
             scheduleLivePreview(immediate = true)
         }
 
@@ -2320,6 +2354,12 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSpeechRate = (70 + binding.sectionVoice.sbTtsRate.progress) / 100f
         prefs.ttsPitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.sectionVoice.swTtsSoftPauses.isChecked
+        prefs.alwaysUseGemini4Live = binding.sectionVoice.cbAlwaysUseGemini4Live.isChecked
+        val liveStyles = com.fadil.obdhud.assistant.GeminiLiveVoiceEngine.LIVE_STYLE_OPTIONS
+        val lsIdx = binding.sectionVoice.spGemini4LiveStyle.selectedItemPosition
+        if (lsIdx in liveStyles.indices) {
+            prefs.gemini4LiveStyle = liveStyles[lsIdx].id
+        }
         prefs.ttsPreferOnlineVoice = !binding.sectionVoice.cbTtsForceOfflineVoice.isChecked
         prefs.replyWhileMusicPlayingEnabled = binding.sectionVoice.swReplyWhileMusicPlaying.isChecked
         prefs.ttsDuckMusicEnabled = binding.sectionVoice.swTtsDuckMusic.isChecked
@@ -2704,6 +2744,8 @@ class SettingsActivity : AppCompatActivity() {
         ttsPitch = prefs.ttsPitch,
         ttsSoftPausesEnabled = prefs.ttsSoftPausesEnabled,
         ttsPreferOnlineVoice = prefs.ttsPreferOnlineVoice,
+        alwaysUseGemini4Live = prefs.alwaysUseGemini4Live,
+        gemini4LiveStyle = prefs.gemini4LiveStyle,
         replyWhileMusicPlayingEnabled = prefs.replyWhileMusicPlayingEnabled,
         ttsDuckMusicEnabled = prefs.ttsDuckMusicEnabled,
         ttsDuckMusicPercent = prefs.ttsDuckMusicPercent
@@ -2844,6 +2886,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsPitch = snap.ttsPitch
         prefs.ttsSoftPausesEnabled = snap.ttsSoftPausesEnabled
         prefs.ttsPreferOnlineVoice = snap.ttsPreferOnlineVoice
+        prefs.alwaysUseGemini4Live = snap.alwaysUseGemini4Live
+        prefs.gemini4LiveStyle = snap.gemini4LiveStyle
         prefs.replyWhileMusicPlayingEnabled = snap.replyWhileMusicPlayingEnabled
         prefs.ttsDuckMusicEnabled = snap.ttsDuckMusicEnabled
         prefs.ttsDuckMusicPercent = snap.ttsDuckMusicPercent

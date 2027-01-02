@@ -525,6 +525,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_GEMINI_LIVE_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_GEMINI_LIVE_ENABLED, value).apply()
 
+    /** Luôn dùng Gemini 4 Live (Aoede) để đọc mọi câu trả lời, lời chào, xác nhận lệnh & tra cứu khi có mạng. */
+    var alwaysUseGemini4Live: Boolean
+        get() = prefs.getBoolean("always_use_gemini_4_live", true)
+        set(value) = prefs.edit().putBoolean("always_use_gemini_4_live", value).apply()
+
+    /** Phong cách giọng nói của Gemini 4 Live (NATURAL_WARM, CHEERFUL_LIVELY, CALM_GENTLE, NORTHERN_CLEAR, SOUTHERN_SWEET, NEWS_PRO). */
+    var gemini4LiveStyle: String
+        get() = prefs.getString("gemini_4_live_style", "NATURAL_WARM").orEmpty().trim().ifBlank { "NATURAL_WARM" }
+        set(value) = prefs.edit().putString("gemini_4_live_style", value.trim().ifBlank { "NATURAL_WARM" }).apply()
+
     // Groq AI siêu nhanh: lưu danh sách nhiều API Key (gsk_..., mỗi dòng 1 key) để tự xoay vòng
     var groqApiKeysRaw: String
         get() {

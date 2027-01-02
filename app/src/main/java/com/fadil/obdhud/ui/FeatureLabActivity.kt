@@ -1,5 +1,7 @@
 package com.fadil.obdhud.ui
 
+import com.fadil.obdhud.R
+
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
