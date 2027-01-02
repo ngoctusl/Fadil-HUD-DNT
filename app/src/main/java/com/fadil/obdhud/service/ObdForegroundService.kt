@@ -1116,7 +1116,12 @@ class ObdForegroundService : Service() {
                 gpsTracker.start()
                 applyAutoNightMoodIfEnabled()
                 if (::geminiLiveEngine.isInitialized) {
-                    if (prefs.geminiLiveEnabled) geminiLiveEngine.startIfEnabled() else geminiLiveEngine.stop()
+                    if (prefs.geminiLiveEnabled || prefs.alwaysUseGemini4Live) {
+                        geminiLiveEngine.reconnectIfConfigChanged()
+                        geminiLiveEngine.startIfEnabled()
+                    } else {
+                        geminiLiveEngine.stop()
+                    }
                 }
                 if (prefs.alwaysOnVoiceEnabled && !prefs.steeringWheelPttOnlyEnabled) {
                     ambientCompanion.stop()
@@ -1157,7 +1162,7 @@ class ObdForegroundService : Service() {
                     geminiLiveEngine.stopSpeaking()
                 }
                 ttsEngine.stopSpeaking()
-                if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
+                if ((prefs.alwaysUseGemini4Live || prefs.geminiLiveEnabled) && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
                     if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
                     geminiLiveEngine.reconnectIfConfigChanged()
                     geminiLiveEngine.startIfEnabled()
@@ -1174,7 +1179,7 @@ class ObdForegroundService : Service() {
                     geminiLiveEngine.stopSpeaking()
                 }
                 ttsEngine.stopSpeaking()
-                if (prefs.alwaysUseGemini4Live && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
+                if ((prefs.alwaysUseGemini4Live || prefs.geminiLiveEnabled) && prefs.ttsPreferOnlineVoice && ::geminiLiveEngine.isInitialized) {
                     if (!prefs.geminiLiveEnabled) prefs.geminiLiveEnabled = true
                     geminiLiveEngine.reconnectIfConfigChanged()
                     geminiLiveEngine.startIfEnabled()

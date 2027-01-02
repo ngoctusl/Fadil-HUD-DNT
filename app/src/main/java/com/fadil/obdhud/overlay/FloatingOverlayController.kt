@@ -109,9 +109,9 @@ class FloatingOverlayController(
                 voiceBodyText = words.subList(0, voiceShownWordCount).joinToString(" ")
                 if (rootView != null) renderVoiceBodyOnly()
                 if (voiceShownWordCount < words.size) {
-                    val delayMs = if (words.size > 45) 95L else 125L
-                    // Giữ thẻ luôn mở cho tới khi hiện hết toàn bộ câu + thêm 4 giây đọc xong
-                    val minUntil = System.currentTimeMillis() + (words.size - voiceShownWordCount) * delayMs + 4_000L
+                    val delayMs = if (words.size > 50) 185L else 225L
+                    // Giữ thẻ luôn mở cho tới khi hiện hết toàn bộ câu + thêm 4.5 giây đọc xong
+                    val minUntil = System.currentTimeMillis() + (words.size - voiceShownWordCount) * delayMs + 4_500L
                     if (minUntil > voiceUntilMs) {
                         voiceUntilMs = minUntil
                         mainHandler.removeCallbacks(voiceCardExpireRunnable)
@@ -486,15 +486,39 @@ class FloatingOverlayController(
     }
 
     fun showVoiceCard(header: String, body: String, isListening: Boolean, durationMs: Long = 7000L) {
-        val wordEst = cleanHudVoiceBody(body, isListening).split(' ').count { it.isNotEmpty() }
-        val minTypewriterDur = if (!isListening && wordEst > 0) wordEst * 130L + 4_000L else 1_500L
-        val safeDur = maxOf(durationMs, minTypewriterDur).coerceIn(1_500L, 60_000L)
         val cleanHeader = resolveHudVoiceHeader(header, isListening)
         val cleanBody = cleanHudVoiceBody(body, isListening)
+        val wordsPreview = cleanBody.split(' ').filter { it.isNotEmpty() }
+        val wordStepMs = if (wordsPreview.size > 50) 185L else 225L
+        val minTypewriterDur = if (!isListening && wordsPreview.isNotEmpty()) wordsPreview.size * wordStepMs + 4_500L else 1_500L
+        val safeDur = maxOf(durationMs, minTypewriterDur).coerceIn(1_500L, 65_000L)
         val wasAlreadyShowingVoice = voiceBodyText != null &&
             voiceIsListening == isListening &&
             System.currentTimeMillis() < voiceUntilMs &&
             lastVoiceStyleApplied
+
+        // Kiểm tra trùng / echo TRƯỚC khi hủy voiceTypewriterRunnable để không bao giờ làm đơ chữ hoặc nuốt từ cuối!
+        if (!isListening && wasAlreadyShowingVoice) {
+            val curNorm = normalizeHudCompare(voiceTargetBodyText)
+            val newNorm = normalizeHudCompare(cleanBody)
+            val isShorterOrEqualEcho = curNorm.isNotEmpty() && newNorm.isNotEmpty() &&
+                newNorm.length <= curNorm.length && (
+                    newNorm == curNorm ||
+                    curNorm.startsWith("$newNorm ") ||
+                    (newNorm.length >= 12 && curNorm.startsWith(newNorm.take(minOf(newNorm.length, 28))))
+                )
+            if (isShorterOrEqualEcho) {
+                voiceHeaderText = cleanHeader
+                tvHeaderStatus?.text = cleanHeader
+                val extendedUntil = System.currentTimeMillis() + safeDur
+                if (extendedUntil > voiceUntilMs) {
+                    voiceUntilMs = extendedUntil
+                    mainHandler.removeCallbacks(voiceCardExpireRunnable)
+                    mainHandler.postDelayed(voiceCardExpireRunnable, safeDur + 60L)
+                }
+                return
+            }
+        }
 
         voiceHeaderText = cleanHeader
         voiceIsListening = isListening
@@ -504,55 +528,37 @@ class FloatingOverlayController(
         mainHandler.postDelayed(voiceCardExpireRunnable, safeDur + 60L)
 
         if (isListening) {
-            mainHandler.removeCallbacks(voiceTypewriterRunnable)
             voiceTargetBodyText = cleanBody
             voiceWordsCache = emptyList()
             voiceShownWordCount = 0
             voiceBodyText = cleanBody
         } else {
-            val words = cleanBody.split(' ').filter { it.isNotEmpty() }
+            val words = wordsPreview
             val curNorm = normalizeHudCompare(voiceTargetBodyText)
             val newNorm = normalizeHudCompare(cleanBody)
-            // Nếu Gemini Live đọc nguyên văn lại đúng câu đang hiện trên HUD -> giữ nguyên vị trí chữ đang chạy, KHÔNG chạy lại lần 2
-            val isSameOrVerbatimEcho = !isListening &&
-                wasAlreadyShowingVoice &&
-                curNorm.isNotEmpty() &&
-                newNorm.isNotEmpty() && (
-                    newNorm == curNorm ||
-                    (newNorm.length >= 12 && curNorm.startsWith(newNorm.take(minOf(newNorm.length, 28)))) ||
-                    (curNorm.length >= 12 && newNorm.startsWith(curNorm.take(minOf(curNorm.length, 28))))
+            val isStreamingAppend = voiceTargetBodyText.isNotEmpty() &&
+                words.size >= voiceShownWordCount && (
+                    cleanBody.startsWith(voiceTargetBodyText.take(24)) ||
+                    (curNorm.length >= 6 && newNorm.startsWith(curNorm.take(minOf(curNorm.length, 28))))
                 )
-            if (isSameOrVerbatimEcho) {
-                if (newNorm.length <= curNorm.length + 4) {
-                    tvHeaderStatus?.text = voiceHeaderText ?: "Trợ lý Fadil"
-                    return
-                }
-            }
-            val isStreamingAppend = !isListening &&
-                voiceTargetBodyText.isNotEmpty() &&
-                words.size >= voiceShownWordCount &&
-                (cleanBody.startsWith(voiceTargetBodyText.take(24)) || isSameOrVerbatimEcho)
 
             voiceTargetBodyText = cleanBody
             voiceWordsCache = words
             if (words.isEmpty()) {
-                mainHandler.removeCallbacks(voiceTypewriterRunnable)
                 voiceShownWordCount = 0
                 voiceBodyText = cleanBody
             } else if (isStreamingAppend) {
                 if (voiceShownWordCount <= 0) voiceShownWordCount = 1
                 voiceBodyText = words.subList(0, voiceShownWordCount.coerceAtMost(words.size)).joinToString(" ")
-                mainHandler.removeCallbacks(voiceTypewriterRunnable)
                 if (voiceShownWordCount < words.size) {
-                    mainHandler.postDelayed(voiceTypewriterRunnable, if (words.size > 45) 95L else 125L)
+                    mainHandler.postDelayed(voiceTypewriterRunnable, wordStepMs)
                 }
             } else {
-                // Phản hồi mới -> hiện từng chữ mượt mà
+                // Phản hồi mới -> hiện từng chữ bám nhịp giọng nói tiếng Việt
                 voiceShownWordCount = 1
                 voiceBodyText = words[0]
-                mainHandler.removeCallbacks(voiceTypewriterRunnable)
                 if (words.size > 1) {
-                    mainHandler.postDelayed(voiceTypewriterRunnable, 125L)
+                    mainHandler.postDelayed(voiceTypewriterRunnable, wordStepMs)
                 }
             }
         }

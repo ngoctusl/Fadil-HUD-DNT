@@ -80,7 +80,7 @@ class GeminiLiveVoiceEngine(
         private val POISON_PILL = ByteArray(0)
         private const val MAX_PLAYBACK_QUEUE_CHUNKS = 1200
         private const val PREBUFFER_TARGET_BYTES = 9_600 // ~200ms PCM 24kHz 16-bit mono chống giật đầu câu
-        private const val TURN_WATCHDOG_MS = 6_500L
+        private const val TURN_WATCHDOG_MS = 10_500L
         private const val RESUMPTION_HANDLE_MAX_AGE_MS = 50L * 60_000L
         private const val SELF_ECHO_WINDOW_MS = 8_500L
         private val REGEX_ECHO_SPLIT = Regex("""[^\p{L}\p{N}]+""")
@@ -219,6 +219,8 @@ class GeminiLiveVoiceEngine(
     @Volatile private var isServerTurnInFlight = false
     @Volatile private var activeConnectedModel = ""
     @Volatile private var activeConnectedVoice = "Aoede"
+    @Volatile private var activeConnectedStyle = ""
+    @Volatile private var consecutive1011Count = 0
     private val socketSeq = AtomicLong(0L)
     @Volatile private var lastCloseCode = 0
     @Volatile private var lastCloseReason = ""
@@ -365,13 +367,16 @@ class GeminiLiveVoiceEngine(
     fun reconnectIfConfigChanged() {
         val desiredModel = prefs.geminiLiveModelId.trim()
         val desiredVoice = prefs.geminiLiveVoiceName.trim().ifBlank { "Aoede" }
+        val desiredStyle = prefs.gemini4LiveStyle.trim()
         val modelChanged = desiredModel.isNotBlank() && activeConnectedModel.isNotBlank() && activeConnectedModel != desiredModel
         val voiceChanged = activeConnectedVoice.isNotBlank() && !activeConnectedVoice.equals(desiredVoice, ignoreCase = true)
-        if (modelChanged || voiceChanged) {
+        val styleChanged = activeConnectedStyle.isNotBlank() && !activeConnectedStyle.equals(desiredStyle, ignoreCase = true)
+        if (modelChanged || voiceChanged || styleChanged) {
             stopSpeaking()
             synchronized(stateLock) {
                 socketSeq.incrementAndGet()
                 modelIndex = 0
+                consecutive1011Count = 0
                 resumptionHandle = null
                 isSetupComplete = false
                 isConnecting = false
@@ -386,9 +391,12 @@ class GeminiLiveVoiceEngine(
         }
     }
 
-    /** Hủy sạch socket cũ nếu lượt trước vẫn đang stream dở để tránh xung đột khi người dùng hỏi liên tục. */
+    /** Chỉ hủy socket cũ nếu server thực sự đang stream dở; nếu chỉ còn xả đuôi AudioTrack cục bộ thì chỉ stopSpeaking() để giữ nguyên kết nối. */
     private fun resetSocketIfTurnInFlight() {
-        if (!isServerTurnInFlight && !speakingFlag.get()) return
+        if (!isServerTurnInFlight) {
+            if (speakingFlag.get()) stopSpeaking()
+            return
+        }
         stopSpeaking()
         synchronized(stateLock) {
             socketSeq.incrementAndGet()
@@ -476,6 +484,7 @@ class GeminiLiveVoiceEngine(
         if (!isEnabledAndReadyToUse()) return false
         isStarted = true
         ensurePlaybackThread()
+        reconnectIfConfigChanged()
 
         resetSocketIfTurnInFlight()
         if (!ensureConnectedAndReady(totalBudgetMs = 6_500L)) {
@@ -553,15 +562,16 @@ class GeminiLiveVoiceEngine(
     fun speakVerbatimViaGemini4Live(text: String, onFallback: () -> Unit): Boolean {
         val cleanText = text.trim()
         if (cleanText.isBlank()) return false
-        if (!prefs.alwaysUseGemini4Live || !prefs.ttsPreferOnlineVoice || !isEnabledAndReadyToUse()) {
+        if ((!prefs.alwaysUseGemini4Live && !prefs.geminiLiveEnabled) || !prefs.ttsPreferOnlineVoice || !isEnabledAndReadyToUse()) {
             return false
         }
         isStarted = true
         ensurePlaybackThread()
         scheduler.execute {
             try {
+                reconnectIfConfigChanged()
                 resetSocketIfTurnInFlight()
-                if (!ensureConnectedAndReady(totalBudgetMs = 8_500L)) {
+                if (!ensureConnectedAndReady(totalBudgetMs = 9_500L)) {
                     val reason = if (lastCloseCode != 0) "mã $lastCloseCode ${lastCloseReason.take(48)}" else "hết thời gian chờ kết nối"
                     lastDiagnosticStatus = "⚠️ Rớt về Google TTS ($reason)"
                     onFallback()
@@ -581,7 +591,7 @@ class GeminiLiveVoiceEngine(
                 toolExecutedInCurrentTurn = false
 
                 val styleDesc = resolveStyleInstruction(prefs.gemini4LiveStyle)
-                val prompt = "Hãy đọc nguyên văn câu sau bằng $styleDesc, tuyệt đối không thêm bớt hay bình luận thêm:\n\"$cleanText\""
+                val prompt = "Hãy đọc nguyên văn câu sau bằng đúng 1 giọng nữ tiếng Việt cố định ($styleDesc), giữ đều chất giọng từ đầu đến cuối, tuyệt đối không đổi giọng nam hay thêm bớt lời bình:\n\"$cleanText\""
                 val msg = JSONObject().apply {
                     put("clientContent", JSONObject().apply {
                         put("turns", JSONArray().put(JSONObject().apply {
@@ -678,6 +688,7 @@ class GeminiLiveVoiceEngine(
         val chosenVoice = prefs.geminiLiveVoiceName.trim().ifBlank { "Aoede" }
         activeConnectedModel = chosenModel
         activeConnectedVoice = chosenVoice
+        activeConnectedStyle = prefs.gemini4LiveStyle.trim()
         lastDiagnosticStatus = "🔄 Đang nối ${chosenModel.removePrefix("models/")} ($chosenVoice • Key #${apiKeyIndex + 1})..."
         val nowMs = System.currentTimeMillis()
         if (resumptionHandle != null && nowMs - resumptionHandleSavedMs > RESUMPTION_HANDLE_MAX_AGE_MS) {
@@ -745,8 +756,18 @@ class GeminiLiveVoiceEngine(
             if (code != 1000) {
                 lastDiagnosticStatus = "⚠️ Ngắt ${activeConnectedModel.removePrefix("models/")} (mã $code: ${reason.take(40)})"
             }
-            // Xoay modelIndex/apiKeyIndex TRƯỚC khi mở setupLatch để ensureConnectedAndReady gọi đúng ứng viên kế tiếp!
-            if (code == 1007 || code == 1008 || code == 1011 || code == -1) {
+            // Chống nhảy giọng: lỗi rớt mạng 4G tạm thời (code == -1) giữ nguyên đúng model đang dùng,
+            // chỉ xoay sang model khác khi bị từ chối rõ ràng (1007/1008) hoặc lỗi 1011 lặp 2 lần liên tiếp!
+            val shouldRotateModel = if (code == 1007 || code == 1008) {
+                true
+            } else if (code == 1011) {
+                consecutive1011Count++
+                consecutive1011Count >= 2
+            } else {
+                false
+            }
+            if (shouldRotateModel) {
+                consecutive1011Count = 0
                 if (modelIndex < models.lastIndex) {
                     modelIndex++
                     resumptionHandle = null
@@ -822,6 +843,7 @@ class GeminiLiveVoiceEngine(
                 isConnecting = false
                 isSetupComplete = true
                 reconnectAttempt = 0
+                consecutive1011Count = 0
                 lastCloseCode = 0
                 lastCloseReason = ""
                 lastContextPushMs = System.currentTimeMillis()
@@ -873,8 +895,9 @@ class GeminiLiveVoiceEngine(
                     transcriptBuilder.append(delta)
                     transcriptBuilder.toString().trim()
                 }
-                if (fullNow.isNotBlank()) {
-                    val dur = (fullNow.length * 85L + 4_500L).coerceIn(9_000L, 45_000L)
+                // Khi đọc nguyên văn từ Não riêng (isVerbatimTurn == true), HUD đã hiển thị sẵn câu đó -> không gửi lại để tránh lặp hoặc đơ chữ
+                if (fullNow.isNotBlank() && !isVerbatimTurn) {
+                    val dur = (fullNow.length * 95L + 5_000L).coerceIn(9_000L, 55_000L)
                     onTranscriptUpdate("Trợ lý Fadil", fullNow, dur)
                 }
             }
@@ -1024,9 +1047,9 @@ class GeminiLiveVoiceEngine(
                             }
                         }
                         val genBeforeDrain = audioTurnGen.get()
-                        // Chờ AudioTrack xả mượt nốt đuôi âm thanh (~400ms), thoát ngay nếu có câu mới hoặc barge-in
+                        // Chờ AudioTrack xả mượt hết bộ đệm 512ms (~560ms), thoát ngay trong ≤40ms nếu có câu mới hoặc barge-in
                         var slept = 0L
-                        while (slept < 400L && audioQueue.isEmpty() && audioTurnGen.get() == genBeforeDrain) {
+                        while (slept < 560L && audioQueue.isEmpty() && audioTurnGen.get() == genBeforeDrain) {
                             runCatching { Thread.sleep(40L) }
                             slept += 40L
                         }
@@ -1385,7 +1408,7 @@ class GeminiLiveVoiceEngine(
             append("Bạn là Fadil — người bạn đồng hành bằng giọng nói tiếng Việt trên chiếc VinFast Fadil 2019 bản Nâng cao (Plus, màu đỏ, động cơ 1.4L LV7/B14XE, hộp số vô cấp Jatco CVT7 JF015E, màn hình Android OXPRO X360). ")
             append("Bạn xưng '$selfPronoun', gọi chủ xe là '$owner' (hoặc đúng tên trong ngoặc [Tên]: của người đang hỏi). ")
             val styleDesc = resolveStyleInstruction(prefs.gemini4LiveStyle)
-            append("Hãy nói bằng $styleDesc; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
+            append("Hãy nói bằng $styleDesc; LUÔN giữ cố định 1 giọng nữ tiếng Việt duy nhất xuyên suốt toàn bộ cuộc trò chuyện, tuyệt đối không đổi giọng nam hay đổi tông giữa chừng; KHÔNG dùng văn phong tổng đài cứng nhắc, KHÔNG dùng 'quý khách'. ")
             append("Khi lái xe hãy trả lời ngắn gọn, súc tích 1 đến 3 câu đi thẳng vào ý chính, dễ nghe trên loa ô tô. ")
             if (prefs.simpleBeginnerModeEnabled) append("Chủ xe không rành kỹ thuật ô tô: hãy giải thích bằng tiếng Việt đời thường cực dễ hiểu, tránh thuật ngữ như ECT, OBD2, STFT, LTFT, MAP hay Mode 03 trừ khi được hỏi kỹ; khi có cảnh báo/sự cố luôn nói theo 3 bước: có đi tiếp được không, 1 việc cần làm ngay, và gợi ý tìm gara hoặc cây xăng. ")
             append("Bạn sẽ liên tục nhận được bản tin [DỮ LIỆU XE CẬP NHẬT] ngay trước mỗi câu hỏi — hãy ghi nhớ ngầm toàn bộ thông số đó để trả lời cực kỳ chính xác khi chủ xe hỏi về tình trạng xe, xăng, nước mát, ắc quy, hành trình, chi phí hay thời tiết; KHÔNG đọc lại bản tin dữ liệu nếu chủ xe không hỏi. ")

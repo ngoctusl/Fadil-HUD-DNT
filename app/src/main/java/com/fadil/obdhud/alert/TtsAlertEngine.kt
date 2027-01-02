@@ -2399,7 +2399,7 @@ class TtsAlertEngine(
             if (spoken.isBlank()) return speakNextSegment(firstMode)
             // Nếu bật "Luôn sử dụng Gemini 4 Live" và không khóa Offline -> chuyển thẳng câu đọc sang gemini-4-live (Aoede)
             val nowBypass = System.currentTimeMillis()
-            if (prefs.alwaysUseGemini4Live &&
+            if ((prefs.alwaysUseGemini4Live || prefs.geminiLiveEnabled) &&
                 prefs.ttsPreferOnlineVoice &&
                 nowBypass >= bypassGeminiLiveUntilMs
             ) {
