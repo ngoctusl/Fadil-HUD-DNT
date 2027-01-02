@@ -397,6 +397,10 @@ object OxproSystemController {
         }
         val (pkg, label) = fg
         if (isLauncherPackage(context, pkg)) {
+            val floatingWidget = OxproAccessibilityService.instance?.findActiveFloatingWidgetPackage(PROTECTED_PACKAGES)
+            if (floatingWidget != null) {
+                return closePackageInternal(context, floatingWidget.first, floatingWidget.second)
+            }
             return ActionOutcome(true, "Hiện màn hình đang ở trang chủ rồi, không có ứng dụng nào đang mở ạ.")
         }
         return closePackageInternal(context, pkg, label)
@@ -427,11 +431,17 @@ object OxproSystemController {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             am?.killBackgroundProcesses(pkg)
         }
-        for (action in listOf("com.syu.ms.kill_app", "com.fyt.kill_app", "com.xyauto.kill_app")) {
+        for (action in listOf(
+            "com.syu.ms.kill_app", "com.fyt.kill_app", "com.xyauto.kill_app",
+            "com.syu.ms.pip.close", "com.fyt.pip.close", "com.android.launcher.action.CLOSE_PIP"
+        )) {
             runCatching {
                 context.sendBroadcast(Intent(action).putExtra("package", pkg).putExtra("pkg", pkg))
             }
         }
+
+        // 2B. Đóng ngay widget nổi / PiP của ứng dụng này nếu đang hiển thị trên màn hình
+        OxproAccessibilityService.instance?.dismissAppWidgetOnHomeScreen(pkg, label)
 
         // 3. Thực thi ĐÓNG HẲN ngay lập tức qua Force-Stop Trợ năng TRƯỚC khi bấm Home
         //    (tránh kích hoạt khóa STOP_APP_SWITCHES 5 giây của Android 10+ sau khi bấm Home làm kẹt mở Cài đặt!)
@@ -454,11 +464,13 @@ object OxproSystemController {
                     } else if (fgFinal == "com.android.settings" || fgFinal == pkg) {
                         CarAppLauncher.goHome(appCtx)
                     }
+                    // Quét lại màn hình chính để đảm bảo widget / PiP của app cũng đã đóng sạch
+                    curAcc?.dismissAppWidgetOnHomeScreen(pkg, label)
                     runCatching {
                         (appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.killBackgroundProcesses(pkg)
                     }
                 }, 2_600L)
-                return ActionOutcome(true, "Dạ em đang buộc dừng hẳn $label ngay ạ!", shouldAutoMinimize = true)
+                return ActionOutcome(true, "Dạ em đang đóng hẳn $label và widget trên màn hình chính ngay ạ!", shouldAutoMinimize = true)
             }
         }
 
@@ -578,6 +590,12 @@ object OxproSystemController {
         if (!accCleared) {
             CarAppLauncher.goHome(context)
         }
+        mainHandler.postDelayed({
+            OxproAccessibilityService.instance?.dismissAllFloatingWidgetsOnHome(PROTECTED_PACKAGES)
+        }, 900L)
+        mainHandler.postDelayed({
+            OxproAccessibilityService.instance?.dismissAllFloatingWidgetsOnHome(PROTECTED_PACKAGES)
+        }, 1_800L)
         val ramRes = cleanHeadUnitRam(context)
         val msg = when {
             accCleared -> "Dạ em đang xóa toàn bộ ứng dụng đang chạy và dọn RAM trên đầu xe rồi ạ!"

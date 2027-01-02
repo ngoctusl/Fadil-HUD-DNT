@@ -122,6 +122,8 @@ class SettingsActivity : AppCompatActivity() {
         val ttsSpeechRate: Float,
         val ttsPitch: Float,
         val ttsSoftPausesEnabled: Boolean,
+        val ttsPreferOnlineVoice: Boolean,
+        val ttsUseOfflineAiVoice: Boolean,
         val replyWhileMusicPlayingEnabled: Boolean,
         val ttsDuckMusicEnabled: Boolean,
         val ttsDuckMusicPercent: Int
@@ -376,6 +378,39 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
+        binding.sectionVoice.swTtsPreferOnlineVoice.isChecked = prefs.ttsPreferOnlineVoice
+        binding.sectionVoice.swTtsOfflineAiVoice.isChecked = prefs.ttsUseOfflineAiVoice
+        val piperReadyNow = com.fadil.obdhud.assistant.VoiceModelDownloader.isViTtsReady(this)
+        binding.sectionVoice.tvOfflineAiVoiceStatus.text = if (piperReadyNow) {
+            "✅ Đã cài đặt giọng AI Offline Piper VITS (~61 MB) — sẵn sàng chạy 100% không cần 4G."
+        } else {
+            "Chưa tải gói Piper VITS (~61 MB). Bấm nút Tải 1 lần để đọc giọng AI 100% không cần mạng."
+        }
+        binding.sectionVoice.btnDownloadOfflineAiVoice.text = if (piperReadyNow) "✅ Đã tải" else "📥 Tải (61 MB)"
+        binding.sectionVoice.btnDownloadOfflineAiVoice.setOnClickListener {
+            binding.sectionVoice.btnDownloadOfflineAiVoice.isEnabled = false
+            binding.sectionVoice.tvOfflineAiVoiceStatus.text = "⏳ Đang kết nối tải giọng AI Offline Piper VITS (~61 MB)..."
+            com.fadil.obdhud.assistant.VoiceModelDownloader.downloadViTtsAsync(
+                this,
+                onProgress = { statusTxt ->
+                    runOnUiThread { binding.sectionVoice.tvOfflineAiVoiceStatus.text = "⏳ $statusTxt" }
+                },
+                onDone = { ok, msg ->
+                    runOnUiThread {
+                        binding.sectionVoice.btnDownloadOfflineAiVoice.isEnabled = true
+                        binding.sectionVoice.tvOfflineAiVoiceStatus.text = msg
+                        if (ok) {
+                            binding.sectionVoice.btnDownloadOfflineAiVoice.text = "✅ Đã tải"
+                            binding.sectionVoice.swTtsOfflineAiVoice.isChecked = true
+                            prefs.ttsUseOfflineAiVoice = true
+                            Toast.makeText(this, "Đã tải xong & bật giọng AI Offline Piper VITS!", Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            )
+        }
         binding.sectionVoice.swReplyWhileMusicPlaying.isChecked = prefs.replyWhileMusicPlayingEnabled
         binding.sectionVoice.swTtsDuckMusic.isChecked = prefs.ttsDuckMusicEnabled
         val duckStep = (prefs.ttsDuckMusicPercent / 5).coerceIn(0, 20)
@@ -2311,6 +2346,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSpeechRate = (70 + binding.sectionVoice.sbTtsRate.progress) / 100f
         prefs.ttsPitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.sectionVoice.swTtsSoftPauses.isChecked
+        prefs.ttsPreferOnlineVoice = binding.sectionVoice.swTtsPreferOnlineVoice.isChecked
+        prefs.ttsUseOfflineAiVoice = binding.sectionVoice.swTtsOfflineAiVoice.isChecked
         prefs.replyWhileMusicPlayingEnabled = binding.sectionVoice.swReplyWhileMusicPlaying.isChecked
         prefs.ttsDuckMusicEnabled = binding.sectionVoice.swTtsDuckMusic.isChecked
         prefs.ttsDuckMusicPercent = (binding.sectionVoice.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
@@ -2693,6 +2730,8 @@ class SettingsActivity : AppCompatActivity() {
         ttsSpeechRate = prefs.ttsSpeechRate,
         ttsPitch = prefs.ttsPitch,
         ttsSoftPausesEnabled = prefs.ttsSoftPausesEnabled,
+        ttsPreferOnlineVoice = prefs.ttsPreferOnlineVoice,
+        ttsUseOfflineAiVoice = prefs.ttsUseOfflineAiVoice,
         replyWhileMusicPlayingEnabled = prefs.replyWhileMusicPlayingEnabled,
         ttsDuckMusicEnabled = prefs.ttsDuckMusicEnabled,
         ttsDuckMusicPercent = prefs.ttsDuckMusicPercent
@@ -2832,6 +2871,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSpeechRate = snap.ttsSpeechRate
         prefs.ttsPitch = snap.ttsPitch
         prefs.ttsSoftPausesEnabled = snap.ttsSoftPausesEnabled
+        prefs.ttsPreferOnlineVoice = snap.ttsPreferOnlineVoice
+        prefs.ttsUseOfflineAiVoice = snap.ttsUseOfflineAiVoice
         prefs.replyWhileMusicPlayingEnabled = snap.replyWhileMusicPlayingEnabled
         prefs.ttsDuckMusicEnabled = snap.ttsDuckMusicEnabled
         prefs.ttsDuckMusicPercent = snap.ttsDuckMusicPercent

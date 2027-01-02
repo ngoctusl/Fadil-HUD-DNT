@@ -770,6 +770,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean("tts_soft_pauses", true)
         set(value) = prefs.edit().putBoolean("tts_soft_pauses", value).apply()
 
+    /** Ưu tiên giọng Google AI Online (-network, tự nhiên, mượt mà hơn khi có 4G). Tắt = khóa cứng giọng Offline (-local). */
+    var ttsPreferOnlineVoice: Boolean
+        get() = prefs.getBoolean("tts_prefer_online_voice", true)
+        set(value) = prefs.edit().putBoolean("tts_prefer_online_voice", value).apply()
+
+    /** Dùng giọng AI Neural tiếng Việt 100% Offline (Piper VITS ONNX) đã tải trên máy, không cần 4G. */
+    var ttsUseOfflineAiVoice: Boolean
+        get() = prefs.getBoolean("tts_use_offline_ai_voice", false)
+        set(value) = prefs.edit().putBoolean("tts_use_offline_ai_voice", value).apply()
+
     var ttsDuckMusicEnabled: Boolean
         get() = prefs.getBoolean("tts_duck_music_enabled", true)
         set(value) = prefs.edit().putBoolean("tts_duck_music_enabled", value).apply()

@@ -2081,31 +2081,31 @@ class TtsAlertEngine(
 
     private fun applyDynamicProsody(rawMessage: String, isPoetry: Boolean = false) {
         val engine = tts ?: return
+        // Khóa cứng đúng 1 giọng đọc offline trước mỗi lượt nói -> chống Google TTS nhảy giữa giọng online (-network) và offline (-local)
+        ensureLockedVoice(engine)
         val baseRate = prefs.ttsSpeechRate.coerceIn(0.65f, 1.45f)
         val basePitch = prefs.ttsPitch.coerceIn(0.70f, 1.35f)
         if (isPoetry) {
-            // Giọng ngâm thơ khoan thai, trầm ấm, rõ vần nhịp
+            // Giọng ngâm thơ khoan thai nhưng giữ nguyên cao độ giọng gốc để không nghe như đổi sang người khác
             runCatching {
-                engine.setSpeechRate((baseRate * 0.84f).coerceIn(0.65f, 1.25f))
-                engine.setPitch((basePitch * 0.95f).coerceIn(0.70f, 1.25f))
+                engine.setSpeechRate((baseRate * 0.90f).coerceIn(0.65f, 1.25f))
+                engine.setPitch(basePitch)
             }
             return
         }
         val low = rawMessage.lowercase(Locale("vi", "VN"))
-
         val isUrgent = listOf("khẩn cấp", "tấp lề", "quá nóng", "mất phanh", "bó máy", "nguy hiểm", "tắt máy ngay").any { low.contains(it) }
-        val isGentle = listOf("hít sâu", "đừng bực", "nghỉ ngơi", "buồn ngủ", "mệt rồi", "vất vả", "khuya rồi", "chia sẻ với", "bình tĩnh nha").any { low.contains(it) }
-        val isPlayful = listOf("hihi", "phổng mũi", "chuẩn luôn", "chính xác luôn", "đố vui", "chơi nối từ", "xuất sắc", "chém gió", "oan cho em").any { low.contains(it) }
+        val isGentle = listOf("hít sâu", "đừng bực", "nghỉ ngơi", "buồn ngủ", "mệt rồi", "vất vả", "khuya rồi").any { low.contains(it) }
 
-        val (rateMul, pitchMul) = when {
-            isUrgent -> 1.05f to 1.02f
-            isGentle -> 0.94f to 0.97f
-            isPlayful -> 1.03f to 1.05f
-            else -> 1.0f to 1.0f
+        // Giữ nguyên cao độ (basePitch) 100% và chỉ chỉnh tốc độ siêu nhẹ để chất giọng nhất quán tuyệt đối
+        val rateMul = when {
+            isUrgent -> 1.02f
+            isGentle -> 0.97f
+            else -> 1.0f
         }
         runCatching {
             engine.setSpeechRate((baseRate * rateMul).coerceIn(0.65f, 1.45f))
-            engine.setPitch((basePitch * pitchMul).coerceIn(0.70f, 1.35f))
+            engine.setPitch(basePitch)
         }
     }
 
@@ -2404,6 +2404,60 @@ class TtsAlertEngine(
             val chunks = splitLongProseChunks(spoken, maxLen = 260)
             val session = speechSessionSeq.get()
             val cacheDir = runCatching { File(appContext.cacheDir, "tts_pcm").apply { mkdirs() } }.getOrNull()
+            // Ưu tiên động cơ giọng AI Neural 100% Offline (Piper VITS ONNX) nếu người dùng bật & đã tải model
+            if (prefs.ttsUseOfflineAiVoice && cacheDir != null && cacheDir.exists() && PiperViTtsOnnx.isReady(appContext)) {
+                val baseRate = prefs.ttsSpeechRate.coerceIn(0.72f, 1.38f)
+                val lastIdx = chunks.lastIndex
+                finalUtteranceId = "PIPER_${session}_$lastIdx"
+                scheduleTtsStuckWatchdog(spoken.length * 185L + 9_000L)
+                runCatching {
+                    pcmSpeechExecutor.execute {
+                        var anyPlayed = false
+                        var anyFallbackQueued = false
+                        for (idx in chunks.indices) {
+                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) return@execute
+                            val wavFile = File(cacheDir, "PIPER_${session}_${idx}_${UUID.randomUUID().toString().take(6)}.wav")
+                            val ok = PiperViTtsOnnx.synthesizeToWav(appContext, chunks[idx], wavFile, baseRate)
+                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) {
+                                runCatching { wavFile.delete() }
+                                return@execute
+                            }
+                            if (ok) {
+                                anyPlayed = true
+                                utteranceStartedConfirmed = true
+                                mainHandler.removeCallbacks(ttsStartVerifyRunnable)
+                                playSynthesizedWavDirect(
+                                    SynthTask(
+                                        file = wavFile,
+                                        session = session,
+                                        isFirst = (idx == 0),
+                                        isLast = (idx == lastIdx),
+                                        fallbackText = chunks[idx]
+                                    )
+                                )
+                            } else {
+                                runCatching { wavFile.delete() }
+                                // Dự phòng mượt sang Google TTS nếu đoạn này Piper không tổng hợp được
+                                anyFallbackQueued = true
+                                val fallbackUid = "PROSE_FB_${session}_$idx"
+                                if (idx == lastIdx) finalUtteranceId = fallbackUid
+                                mainHandler.post {
+                                    if (!wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
+                                        val fbRes = runCatching { tts?.speak(chunks[idx], TextToSpeech.QUEUE_ADD, params, fallbackUid) }.getOrNull()
+                                        if (fbRes != TextToSpeech.SUCCESS && idx == lastIdx) {
+                                            finishCurrentSpeechSegment()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!anyPlayed && !anyFallbackQueued && !wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
+                            mainHandler.post { finishCurrentSpeechSegment() }
+                        }
+                    }
+                }
+                return TextToSpeech.SUCCESS
+            }
             var synthOk = cacheDir != null && cacheDir.exists()
             val queuedSynthIds = mutableListOf<String>()
             if (synthOk && cacheDir != null) {
@@ -2614,58 +2668,117 @@ class TtsAlertEngine(
         engine.setPitch(prefs.ttsPitch)
     }
 
+    @Volatile private var lockedVoice: Voice? = null
+    @Volatile private var lockedVoicePreset: TtsVoicePreset? = null
+    @Volatile private var lockedVoicePreferOnline: Boolean? = null
+
     /**
-     * Tự động dò và chọn giọng tiếng Việt khớp với phong cách người dùng chọn (Google TTS / Android TTS),
-     * ưu tiên bản offline cục bộ để phản hồi tức thì không trễ mạng.
+     * Đảm bảo Google TTS luôn giữ nguyên đúng 1 giọng đọc đã khóa (Online AI hoặc Offline tùy người dùng chọn),
+     * không nhảy loạn giữa các giọng khác nhau khi chạy xe.
      */
-    private fun selectVietnameseVoiceForPreset(engine: TextToSpeech, preset: TtsVoicePreset) {
-        if (preset == TtsVoicePreset.ORIGINAL_DEFAULT) {
-            runCatching { engine.setLanguage(Locale("vi", "VN")) }
-            runCatching { engine.defaultVoice?.let { engine.voice = it } }
+    private fun ensureLockedVoice(engine: TextToSpeech) {
+        val desiredPreset = prefs.ttsVoicePreset
+        val desiredOnline = prefs.ttsPreferOnlineVoice
+        val cached = lockedVoice
+        if (cached != null && lockedVoicePreset == desiredPreset && lockedVoicePreferOnline == desiredOnline) {
+            val currentName = runCatching { engine.voice?.name }.getOrNull()
+            if (currentName != cached.name) {
+                runCatching { engine.voice = cached }
+            }
             return
         }
-        val voices = runCatching { engine.voices }.getOrNull() ?: return
-        val viVoices = voices.filter { v ->
+        selectVietnameseVoiceForPreset(engine, desiredPreset)
+    }
+
+    /**
+     * Tự động dò và KHÓA CỨNG duy nhất 1 giọng tiếng Việt (Online AI -network nếu bật ưu tiên Online,
+     * hoặc Offline -local nếu tắt) khớp với phong cách người dùng chọn, sắp xếp cố định theo (điểm, tên giọng).
+     */
+    private fun selectVietnameseVoiceForPreset(engine: TextToSpeech, preset: TtsVoicePreset) {
+        val voices = runCatching { engine.voices }.getOrNull()
+        val viVoices = voices.orEmpty().filter { v ->
             val lang = v.locale?.language?.lowercase(Locale.ROOT) ?: ""
             lang == "vi" || v.name.lowercase(Locale.ROOT).startsWith("vi-")
         }
-        if (viVoices.isEmpty()) return
+        if (viVoices.isEmpty()) {
+            runCatching { engine.setLanguage(Locale("vi", "VN")) }
+            return
+        }
+
+        val preferOnline = prefs.ttsPreferOnlineVoice
+        val onlineViVoices = viVoices.filter { v ->
+            v.isNetworkConnectionRequired || v.name.lowercase(Locale.ROOT).contains("-network")
+        }
+        val offlineViVoices = viVoices.filter { v ->
+            !v.isNetworkConnectionRequired && !v.name.lowercase(Locale.ROOT).contains("-network")
+        }
+        val pool = when {
+            preferOnline && onlineViVoices.isNotEmpty() -> onlineViVoices
+            !preferOnline && offlineViVoices.isNotEmpty() -> offlineViVoices
+            else -> viVoices
+        }
+        val defaultVoiceName = runCatching { engine.defaultVoice?.name?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        val defaultTargetName = if (preferOnline) {
+            defaultVoiceName.replace("-local", "-network")
+        } else {
+            defaultVoiceName.replace("-network", "-local")
+        }
 
         fun scoreVoice(v: Voice): Int {
             val n = v.name.lowercase(Locale.ROOT)
             val isMale = n.contains("-vid") || n.contains("-vif") || n.contains("male") || n.contains("_m_")
+            val isOnline = v.isNetworkConnectionRequired || n.contains("-network")
             var score = 0
-            if (preset == TtsVoicePreset.MALE_WARM) {
-                if (isMale) score += 350 else score -= 200
-                if (n.contains("-vid")) score += 80
-                else if (n.contains("-vif")) score += 60
-            } else {
-                if (isMale) score -= 1000
-                when (preset) {
-                    TtsVoicePreset.SWEET_YOUNG -> when {
+            when (preset) {
+                TtsVoicePreset.ORIGINAL_DEFAULT -> {
+                    if (defaultTargetName.isNotBlank() && n == defaultTargetName) score += 500
+                    if (isMale) score -= 200
+                    when {
+                        n.contains("-gft") -> score += 300
+                        n.contains("-vic") -> score += 260
+                        n.contains("-vie") -> score += 240
+                        n.contains("female") || n.contains("-nu") -> score += 160
+                    }
+                }
+                TtsVoicePreset.MALE_WARM -> {
+                    if (isMale) score += 350 else score -= 200
+                    if (n.contains("-vid")) score += 80
+                    else if (n.contains("-vif")) score += 60
+                }
+                TtsVoicePreset.SWEET_YOUNG -> {
+                    if (isMale) score -= 1000
+                    when {
                         n.contains("-vic") -> score += 320
                         n.contains("-gft") -> score += 280
                         n.contains("-vie") -> score += 210
                         n.contains("female") || n.contains("-nu") -> score += 160
                     }
-                    TtsVoicePreset.WARM_CALM, TtsVoicePreset.NEWS_CLEAR -> when {
+                }
+                TtsVoicePreset.WARM_CALM, TtsVoicePreset.NEWS_CLEAR -> {
+                    if (isMale) score -= 1000
+                    when {
                         n.contains("-vie") -> score += 320
                         n.contains("-gft") -> score += 270
                         n.contains("-vic") -> score += 210
                         n.contains("female") || n.contains("-nu") -> score += 160
                     }
-                    else -> {}
                 }
             }
-            if (!v.isNetworkConnectionRequired) score += 130
+            if (preferOnline && isOnline) score += 250
+            else if (!preferOnline && !isOnline) score += 250
             if (v.quality >= Voice.QUALITY_HIGH) score += 60
             else if (v.quality >= Voice.QUALITY_NORMAL) score += 30
             if (v.latency <= Voice.LATENCY_NORMAL) score += 25
             return score
         }
 
-        val best = viVoices.maxByOrNull { scoreVoice(it) } ?: return
+        val best = pool.sortedWith(
+            compareByDescending<Voice> { scoreVoice(it) }.thenBy { it.name }
+        ).firstOrNull() ?: return
         if (scoreVoice(best) > -500) {
+            lockedVoice = best
+            lockedVoicePreset = preset
+            lockedVoicePreferOnline = preferOnline
             runCatching { engine.voice = best }
         }
     }
@@ -2689,6 +2802,9 @@ class TtsAlertEngine(
     private fun reinitTtsEngine() {
         isTtsReady = false
         lastAppliedAudioAttrs = null
+        lockedVoice = null
+        lockedVoicePreset = null
+        lockedVoicePreferOnline = null
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = createTtsEngine()
     }
@@ -3061,6 +3177,7 @@ class TtsAlertEngine(
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }
         runCatching { dspPrimerExecutor.shutdownNow() }
         runCatching { pcmSpeechExecutor.shutdownNow() }
+        runCatching { PiperViTtsOnnx.release() }
         abandonFocus()
         runCatching {
             tts?.stop()

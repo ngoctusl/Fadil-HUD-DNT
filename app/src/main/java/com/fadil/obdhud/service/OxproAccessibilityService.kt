@@ -464,7 +464,13 @@ class OxproAccessibilityService : AccessibilityService() {
                     val goHome = pendingForceStopReturnHome
                     clearForceStopState()
                     if (goHome) {
-                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 150L)
+                        mainHandler.postDelayed({
+                            performGlobalAction(GLOBAL_ACTION_HOME)
+                            mainHandler.postDelayed({ dismissAppWidgetOnHomeScreen(target) }, 500L)
+                            mainHandler.postDelayed({ dismissAppWidgetOnHomeScreen(target) }, 1_300L)
+                        }, 150L)
+                    } else {
+                        mainHandler.postDelayed({ dismissAppWidgetOnHomeScreen(target) }, 300L)
                     }
                     return
                 }
@@ -526,7 +532,13 @@ class OxproAccessibilityService : AccessibilityService() {
                         currentForegroundLabel = ""
                     }
                     if (goHome) {
-                        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 220L)
+                        mainHandler.postDelayed({
+                            performGlobalAction(GLOBAL_ACTION_HOME)
+                            mainHandler.postDelayed({ dismissAppWidgetOnHomeScreen(target) }, 550L)
+                            mainHandler.postDelayed({ dismissAppWidgetOnHomeScreen(target) }, 1_400L)
+                        }, 220L)
+                    } else {
+                        mainHandler.postDelayed({ dismissAppWidgetOnHomeScreen(target) }, 350L)
                     }
                 }
             }
@@ -555,6 +567,258 @@ class OxproAccessibilityService : AccessibilityService() {
      * Khởi chạy Activity trực tiếp từ ngữ cảnh AccessibilityService:
      * Được Android 10–14 miễn chặn Background Activity Launch (BAL) và vượt qua khóa STOP_APP_SWITCHES sau khi đóng app/về Home.
      */
+
+    /**
+     * Tìm cửa sổ nổi / PiP / widget ứng dụng đang hiện trên màn hình chính (tránh Fadil-HUD & Launcher).
+     */
+    fun findActiveFloatingWidgetPackage(protectedPackages: Set<String> = emptySet()): Pair<String, String>? {
+        val dm = resources.displayMetrics
+        val sw = dm.widthPixels.coerceAtLeast(800)
+        val sh = dm.heightPixels.coerceAtLeast(480)
+        return runCatching {
+            val winList = windows?.sortedByDescending { it.layer }.orEmpty()
+            for (w in winList) {
+                val root = w.root ?: continue
+                val pkg = root.packageName?.toString()?.trim().orEmpty()
+                if (pkg.isBlank() || pkg == packageName || isIgnoredOverlayOrSystemPackage(pkg)) continue
+                if (protectedPackages.contains(pkg)) continue
+                val low = pkg.lowercase(Locale.ROOT)
+                if (low.contains("launcher") || low.contains("home") || low == "com.android.settings") continue
+                val rect = Rect()
+                w.getBoundsInScreen(rect)
+                val isPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && w.isInPictureInPictureMode
+                val isFloatingBounds = rect.width() in 40..(sw * 90 / 100) || rect.height() in 40..(sh * 90 / 100)
+                if (isPip || isFloatingBounds) {
+                    return@runCatching pkg to CarAppLauncher.getAppLabel(this, pkg)
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    /**
+     * Đóng luôn widget nổi / PiP / khung nhúng trên màn hình chính của một ứng dụng cụ thể.
+     * Bảo vệ tuyệt đối Fadil-HUD (com.fadil.obdhud).
+     */
+    fun dismissAppWidgetOnHomeScreen(targetPkg: String, appLabel: String = ""): Boolean {
+        if (targetPkg.isBlank() || targetPkg == packageName) return false
+
+        // 1. Gửi broadcast đóng khung PIP/Widget trên launcher đầu OXPRO/FYT/SYU
+        for (action in listOf(
+            "com.syu.ms.pip.close",
+            "com.fyt.pip.close",
+            "com.android.launcher.action.CLOSE_PIP",
+            "com.syu.launcher.close_pip",
+            "com.oxpro.launcher.close_pip",
+            "com.xyauto.pip.close"
+        )) {
+            runCatching {
+                sendBroadcast(Intent(action).putExtra("package", targetPkg).putExtra("pkg", targetPkg))
+            }
+        }
+
+        val dm = resources.displayMetrics
+        val sw = dm.widthPixels.coerceAtLeast(800)
+        val sh = dm.heightPixels.coerceAtLeast(480)
+        var dismissed = false
+
+        val closeKeywords = listOf(
+            "đóng", "dong", "tắt", "tat", "thoát", "thoat",
+            "close", "dismiss", "exit", "cancel", "remove",
+            "✕", "×", "✖", "x", "关闭", "退出"
+        )
+        val closeIdHints = listOf("close", "dismiss", "exit", "cancel", "pip_close", "delete", "remove")
+
+        fun findCloseButtonInNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 160) {
+                val n = queue.removeFirst()
+                visited++
+                val viewId = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val text = CarAppLauncher.foldVietnamese(n.text?.toString().orEmpty()).trim()
+                val desc = CarAppLauncher.foldVietnamese(n.contentDescription?.toString().orEmpty()).trim()
+                val idMatch = closeIdHints.any { viewId.contains(it) } && !viewId.contains("disclose")
+                val txtMatch = closeKeywords.any { kw ->
+                    text == kw || desc == kw || (kw.length >= 3 && (desc.contains(kw) || text.contains(kw)))
+                }
+                if ((idMatch || txtMatch) && n.isVisibleToUser) {
+                    val r = Rect()
+                    n.getBoundsInScreen(r)
+                    // Nút đóng widget thường nhỏ gọn (không bấm nhầm vào cả khung chứa lớn)
+                    if (r.width() in 8..(sw / 3) && r.height() in 8..(sh / 3)) {
+                        return n
+                    }
+                }
+                for (i in 0 until n.childCount) {
+                    n.getChild(i)?.let { queue.add(it) }
+                }
+            }
+            return null
+        }
+
+        val winList = runCatching { windows?.sortedByDescending { it.layer }.orEmpty() }.getOrDefault(emptyList())
+
+        // 2. Quét mọi cửa sổ thuộc đúng targetPkg (PiP, cửa sổ nổi overlay, hoặc ActivityView nhúng trên Home)
+        for (w in winList) {
+            val root = w.root ?: continue
+            val pkg = root.packageName?.toString()?.trim().orEmpty()
+            if (pkg != targetPkg) continue
+            val rect = Rect()
+            w.getBoundsInScreen(rect)
+            val isPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && w.isInPictureInPictureMode
+            val isFloatingOrEmbedded = isPip || rect.width() < (sw * 92 / 100) || rect.height() < (sh * 92 / 100)
+            if (!isFloatingOrEmbedded) continue
+
+            val closeBtn = findCloseButtonInNode(root)
+            if (closeBtn != null && tapNodeBoundsFirst(closeBtn)) {
+                dismissed = true
+                continue
+            }
+
+            // Nếu là PiP / cửa sổ nổi chưa lộ nút X: chạm nhẹ để hiện thanh điều khiển PiP, rồi bấm X hoặc kéo xuống đáy để đóng
+            if (rect.width() > 30 && rect.height() > 30) {
+                val cx = rect.centerX().toFloat().coerceIn(20f, sw - 20f)
+                val cy = rect.centerY().toFloat().coerceIn(20f, sh - 20f)
+                dispatchTapAt(cx, cy)
+                dismissed = true
+                mainHandler.postDelayed({
+                    var closedAfterTap = false
+                    val freshWins = runCatching { windows?.sortedByDescending { it.layer }.orEmpty() }.getOrDefault(emptyList())
+                    for (fw in freshWins) {
+                        val fRoot = fw.root ?: continue
+                        val fPkg = fRoot.packageName?.toString()?.trim().orEmpty()
+                        if (fPkg == targetPkg || fPkg == "com.android.systemui") {
+                            val sysDismiss = fRoot.findAccessibilityNodeInfosByViewId("com.android.systemui:id/dismiss")?.firstOrNull()
+                            val btn = sysDismiss ?: findCloseButtonInNode(fRoot)
+                            if (btn != null && tapNodeBoundsFirst(btn)) {
+                                closedAfterTap = true
+                                break
+                            }
+                        }
+                    }
+                    if (!closedAfterTap) {
+                        // Kiểm tra xem cửa sổ PiP/widget còn tồn tại không -> kéo xuống vùng đáy giữa màn hình để tắt
+                        val stillThere = freshWins.firstOrNull { fw ->
+                            fw.root?.packageName?.toString()?.trim() == targetPkg
+                        }
+                        if (stillThere != null) {
+                            val sr = Rect()
+                            stillThere.getBoundsInScreen(sr)
+                            if (sr.width() in 30..(sw * 90 / 100) || sr.height() in 30..(sh * 90 / 100)) {
+                                dispatchDrag(
+                                    sr.centerX().toFloat().coerceIn(20f, sw - 20f),
+                                    sr.centerY().toFloat().coerceIn(20f, sh - 20f),
+                                    sw * 0.5f,
+                                    sh * 0.94f,
+                                    260L
+                                )
+                            }
+                        }
+                    }
+                }, 260L)
+            }
+        }
+
+        // 3. Quét trực tiếp trên màn hình chính (Launcher OXPRO) xem có thẻ widget của ứng dụng này kèm nút đóng không
+        if (!dismissed) {
+            val resolvedLabel = appLabel.ifBlank { CarAppLauncher.getAppLabel(this, targetPkg) }
+            val aliasTokens = buildSet {
+                val foldedLbl = CarAppLauncher.foldVietnamese(resolvedLabel).trim()
+                if (foldedLbl.length >= 3) add(foldedLbl)
+                val pkgLow = targetPkg.lowercase(Locale.ROOT)
+                when {
+                    pkgLow.contains("vietmap") -> { add("vietmap"); add("vietmap live"); add("ban do") }
+                    pkgLow.contains("maps") -> { add("google maps"); add("maps"); add("ban do") }
+                    pkgLow.contains("youtube") || pkgLow.contains("smarttube") || pkgLow.contains("revanced") -> { add("youtube"); add("smarttube") }
+                    pkgLow.contains("zing") -> { add("zing"); add("zing mp3") }
+                    pkgLow.contains("spotify") -> add("spotify")
+                    pkgLow.contains("zalo") -> add("zalo")
+                }
+            }
+            if (aliasTokens.isNotEmpty()) {
+                for (w in winList) {
+                    val root = w.root ?: continue
+                    val pkg = root.packageName?.toString()?.trim().orEmpty().lowercase(Locale.ROOT)
+                    val isLauncher = pkg.contains("launcher") || pkg.contains("oxpro") || pkg.contains("fyt") || pkg.contains("syu") || pkg.contains("xyauto")
+                    if (!isLauncher) continue
+
+                    val queue = ArrayDeque<AccessibilityNodeInfo>()
+                    queue.add(root)
+                    var visited = 0
+                    while (queue.isNotEmpty() && visited < 220 && !dismissed) {
+                        val n = queue.removeFirst()
+                        visited++
+                        val t = CarAppLauncher.foldVietnamese(n.text?.toString().orEmpty())
+                        val d = CarAppLauncher.foldVietnamese(n.contentDescription?.toString().orEmpty())
+                        val matched = aliasTokens.any { tok -> t.contains(tok) || d.contains(tok) }
+                        if (matched) {
+                            // Tìm nút đóng trong cùng container widget (tối đa 2 cấp cha)
+                            var container: AccessibilityNodeInfo? = n.parent
+                            var depth = 0
+                            while (container != null && depth < 3) {
+                                val cRect = Rect()
+                                container.getBoundsInScreen(cRect)
+                                // Không tìm lên tới toàn màn hình launcher (tránh bấm nhầm nút hệ thống khác)
+                                if (cRect.width() < (sw * 88 / 100) || cRect.height() < (sh * 88 / 100)) {
+                                    val cBtn = findCloseButtonInNode(container)
+                                    if (cBtn != null && tapNodeBoundsFirst(cBtn)) {
+                                        dismissed = true
+                                        break
+                                    }
+                                }
+                                container = container.parent
+                                depth++
+                            }
+                        }
+                        for (i in 0 until n.childCount) {
+                            n.getChild(i)?.let { queue.add(it) }
+                        }
+                    }
+                }
+            }
+        }
+        return dismissed
+    }
+
+    /**
+     * Đóng toàn bộ widget nổi / PiP của các ứng dụng khác trên màn hình chính (bảo vệ tuyệt đối Fadil-HUD).
+     */
+    fun dismissAllFloatingWidgetsOnHome(protectedPackages: Set<String> = emptySet()): Int {
+        var count = 0
+        for (action in listOf(
+            "com.syu.ms.pip.close",
+            "com.fyt.pip.close",
+            "com.android.launcher.action.CLOSE_PIP",
+            "com.syu.launcher.close_pip"
+        )) {
+            runCatching { sendBroadcast(Intent(action)) }
+        }
+        val dm = resources.displayMetrics
+        val sw = dm.widthPixels.coerceAtLeast(800)
+        val sh = dm.heightPixels.coerceAtLeast(480)
+        val winList = runCatching { windows?.sortedByDescending { it.layer }.orEmpty() }.getOrDefault(emptyList())
+        val seenPkgs = mutableSetOf<String>()
+        for (w in winList) {
+            val root = w.root ?: continue
+            val pkg = root.packageName?.toString()?.trim().orEmpty()
+            if (pkg.isBlank() || pkg == packageName || seenPkgs.contains(pkg)) continue
+            if (isIgnoredOverlayOrSystemPackage(pkg) || protectedPackages.contains(pkg)) continue
+            val low = pkg.lowercase(Locale.ROOT)
+            if (low.contains("launcher") || low.contains("home") || low == "com.android.settings") continue
+            val rect = Rect()
+            w.getBoundsInScreen(rect)
+            val isPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && w.isInPictureInPictureMode
+            val isFloating = isPip || rect.width() < (sw * 92 / 100) || rect.height() < (sh * 92 / 100)
+            if (isFloating) {
+                seenPkgs.add(pkg)
+                if (dismissAppWidgetOnHomeScreen(pkg)) count++
+            }
+        }
+        return count
+    }
+
     fun startActivityFromAccessibility(intent: Intent): Boolean {
         cancelPendingForceStop()
         return runCatching {
