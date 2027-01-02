@@ -281,6 +281,16 @@ class FloatingOverlayController(
         }
         bubbleMicBadge?.background = bubbleMicBadgeBg
 
+        // Reset toàn bộ cache style trước khi render view mới (tránh lỗi HUD thu gọn bị dính cỡ mặc định XML khi reattach)
+        lastAppliedAlpha = -1f
+        lastAppliedFontSp = -1f
+        lastAppliedWidgetScale = -1f
+        lastAppliedMiniFontSp = -1f
+        lastAppliedMiniScale = -1f
+        lastAppliedMiniMultiMode = null
+        lastBubbleTextStr = null
+        lastAlertBannerStr = null
+
         applyStyleAndRender()
         startHudFxLoop()
         return true
@@ -289,6 +299,10 @@ class FloatingOverlayController(
     fun hide() {
         lastAppliedAlpha = -1f
         lastAppliedFontSp = -1f
+        lastAppliedWidgetScale = -1f
+        lastAppliedMiniFontSp = -1f
+        lastAppliedMiniScale = -1f
+        lastAppliedMiniMultiMode = null
         lastBubbleTextStr = null
         lastAlertBannerStr = null
         stopHudFxLoop()

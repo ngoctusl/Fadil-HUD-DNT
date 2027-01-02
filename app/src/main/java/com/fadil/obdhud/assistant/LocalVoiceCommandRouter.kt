@@ -779,7 +779,12 @@ object LocalVoiceCommandRouter {
                             shouldAutoMinimize = opened
                         )
                     } else {
-                        val openedApp = openNavigationSmart(context, chosen.name, chosen.lat, chosen.lon, preferGoogleMaps = wantsGmaps)
+                        val chosenDest = if (chosen.shortAddress.isNotBlank() && !chosen.name.contains(chosen.shortAddress, ignoreCase = true)) {
+                            "${chosen.name}, ${chosen.shortAddress}"
+                        } else {
+                            chosen.name
+                        }
+                        val openedApp = openNavigationSmart(context, chosenDest, chosen.lat, chosen.lon, preferGoogleMaps = wantsGmaps)
                         CommandResult(
                             handled = true,
                             spokenReply = if (openedApp != null) "Dạ em mở $openedApp dẫn đường đến ${chosen.name} ngay ạ!"
@@ -4865,10 +4870,9 @@ object LocalVoiceCommandRouter {
                 }
             }
 
-            val vietmapSearchText = if (hasExactDestCoords) {
-                String.format(Locale.US, "%.6f, %.6f", lat, lon)
-            } else {
-                destination
+            // Vietmap Live KHÔNG nhận tọa độ số thuần (lat, lon) qua Intent hay ô tìm kiếm -> luôn ưu tiên tên địa điểm + địa chỉ!
+            val vietmapSearchText = destination.trim().ifBlank {
+                if (hasExactDestCoords) String.format(Locale.US, "%.6f, %.6f", lat, lon) else ""
             }
             val isVietmapPkg = pkg.contains("vietmap", ignoreCase = true)
 
@@ -4881,37 +4885,24 @@ object LocalVoiceCommandRouter {
                 OxproAccessibilityService.instance?.autoSearchInVietmapLive(vietmapSearchText, alreadyHasRoutePreview = alreadyHasPreview)
             }
 
-            // Vietmap Live (Flutter): KHÔNG dùng FLAG_ACTIVITY_SINGLE_TOP để hệ thống luôn giao intent mới ngay cả khi app đang mở sẵn trên màn hình!
+            // Vietmap Live (Flutter): mở thẳng app sạch (không đẩy URL/geo tọa độ vì Vietmap Live không nhận tọa độ)
+            // rồi để Trợ năng tự gõ/dán TÊN ĐỊA ĐIỂM + ĐỊA CHỈ vào ô tìm kiếm -> chọn gợi ý đầu tiên -> bấm Lộ trình / Bắt đầu đi!
+            if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
+                val launch = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (launch != null && tryStartActivity(context, launch)) {
+                    armVietmapAutoStart(alreadyHasPreview = false)
+                    return true
+                }
+            }
+
             val navFlags = if (isVietmapPkg) {
                 Intent.FLAG_ACTIVITY_NEW_TASK
             } else {
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             if (hasExactDestCoords) {
-                if (isVietmapPkg) {
-                    // Ưu tiên 1 cho Vietmap Live v3: ACTION_SEND với URL Google Maps THUẦN SẠCH (không ghép tên/xuống dòng, không SINGLE_TOP)
-                    val cleanShareUrl = "https://maps.google.com/?q=$latStr,$lonStr"
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        setPackage(pkg)
-                        putExtra(Intent.EXTRA_TEXT, cleanShareUrl)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
-                        armVietmapAutoStart(alreadyHasPreview = true)
-                        return true
-                    }
-
-                    // Ưu tiên 2 cho Vietmap Live v3: ACTION_VIEW URL Google Maps trực tiếp
-                    val gmapViewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanShareUrl)).apply {
-                        setPackage(pkg)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    if (canResolveIntent(gmapViewIntent) && tryStartActivity(context, gmapViewIntent)) {
-                        armVietmapAutoStart(alreadyHasPreview = true)
-                        return true
-                    }
-                }
 
                 // Lớp A: google.navigation URI
                 val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$latStr,$lonStr&mode=d")).apply {
