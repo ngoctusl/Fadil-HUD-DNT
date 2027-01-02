@@ -45,18 +45,6 @@ object VoiceModelDownloader {
     private const val VI_ASR_68M_ARCHIVE_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2"
 
-    // Giọng AI Neural tiếng Việt 100% Offline đời mới (Supertonic 3 INT8 ~79 MB, 44.1 kHz, 4 chất giọng F1/F2/F3/M1)
-    private const val VI_TTS_SUPERTONIC_ARCHIVE_URL =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
-    private const val VI_TTS_SUPERTONIC_INDEXER_URL =
-        "https://huggingface.co/Supertone/supertonic-3/resolve/main/onnx/unicode_indexer.json"
-    private const val VI_TTS_SUPERTONIC_STYLE_BASE_URL =
-        "https://huggingface.co/Supertone/supertonic-3/resolve/main/voice_styles/"
-    private val VI_TTS_STYLE_NAMES = listOf("F1", "F2", "F3", "M1")
-    private const val MIN_TTS_SUPERTONIC_ARCHIVE_BYTES = 50_000_000L
-    private const val MIN_TTS_ONNX_SMALL_BYTES = 300_000L
-    private const val MIN_TTS_ONNX_LARGE_BYTES = 5_000_000L
-    private const val MIN_TTS_JSON_BYTES = 1_000L
 
     private const val MIN_SILERO_BYTES = 400_000L
     private const val MIN_GTCRN_BYTES = 350_000L
@@ -99,164 +87,21 @@ object VoiceModelDownloader {
     fun dpdfNet4File(context: Context): File = File(modelDir(context), "dpdfnet4.onnx")
     fun camPlusFile(context: Context): File = File(modelDir(context), "campplus_sv.onnx")
     fun viAsr68mDir(context: Context): File = File(modelDir(context), "vi_asr_68m").apply { mkdirs() }
-    fun viTtsDir(context: Context): File = File(modelDir(context), "vi_tts_supertonic3").apply { mkdirs() }
-    private val isDownloadingTts = AtomicBoolean(false)
-
     /**
-     * Dọn sạch gói giọng Piper VAIS-1000 cũ (~61 MB) để giải phóng bộ nhớ khi nâng cấp lên Supertonic 3.
+     * Tự động dọn sạch các gói giọng AI Offline cũ (Supertonic 3 ~79 MB & Piper ~61 MB) để giải phóng bộ nhớ đầu Android.
      */
-    fun cleanupLegacyPiperTts(context: Context) {
+    fun cleanupLegacyOfflineTts(context: Context) {
         runCatching {
-            val legacyDir = File(modelDir(context), "vi_tts_piper")
-            if (legacyDir.exists()) legacyDir.deleteRecursively()
-            val legacyArchive = File(modelDir(context), "vits_piper_vi_medium.tar.bz2")
-            if (legacyArchive.exists()) legacyArchive.delete()
-        }
-    }
-
-    fun isViTtsReady(context: Context): Boolean {
-        val dir = viTtsDir(context)
-        return isValidFile(File(dir, "duration_predictor.int8.onnx"), MIN_TTS_ONNX_SMALL_BYTES) &&
-            isValidFile(File(dir, "text_encoder.int8.onnx"), MIN_TTS_ONNX_LARGE_BYTES) &&
-            isValidFile(File(dir, "vector_estimator.int8.onnx"), MIN_TTS_ONNX_LARGE_BYTES) &&
-            isValidFile(File(dir, "vocoder.int8.onnx"), MIN_TTS_ONNX_LARGE_BYTES) &&
-            isValidFile(File(dir, "tts.json"), MIN_TTS_JSON_BYTES) &&
-            isValidFile(File(dir, "unicode_indexer.json"), MIN_TTS_JSON_BYTES) &&
-            isValidFile(File(dir, "F1.json"), MIN_TTS_JSON_BYTES)
-    }
-
-    fun isViTtsDownloading(): Boolean = isDownloadingTts.get()
-
-    /**
-     * Tải riêng gói giọng AI Neural tiếng Việt 100% Offline (Supertonic 3 INT8 ~79 MB, 44.1 kHz, 4 chất giọng).
-     */
-    fun downloadViTtsAsync(
-        context: Context,
-        onProgress: (String) -> Unit,
-        onDone: (Boolean, String) -> Unit
-    ) {
-        val appCtx = context.applicationContext
-        cleanupLegacyPiperTts(appCtx)
-        if (isViTtsReady(appCtx)) {
-            onDone(true, "Giọng AI Offline Supertonic 3 (44.1 kHz) đã sẵn sàng!")
-            return
-        }
-        if (!isOnline(appCtx)) {
-            onDone(false, "Chưa có kết nối Wi-Fi/4G để tải giọng AI Offline.")
-            return
-        }
-        if (!isDownloadingTts.compareAndSet(false, true)) {
-            onProgress("Đang tải giọng AI Offline Supertonic 3, vui lòng chờ...")
-            return
-        }
-        downloaderScope.launch {
-            var ok = false
-            var msg = ""
-            try {
-                val dir = viTtsDir(appCtx)
-                // 1. Tải bảng Unicode indexer (~120 KB) + 4 chất giọng F1/F2/F3/M1 (~50 KB/giọng)
-                val idxFile = File(dir, "unicode_indexer.json")
-                if (!isValidFile(idxFile, MIN_TTS_JSON_BYTES)) {
-                    onProgress("Đang tải bảng ký tự tiếng Việt (unicode_indexer)...")
-                    val idxOk = downloadAtomic(VI_TTS_SUPERTONIC_INDEXER_URL, idxFile, MIN_TTS_JSON_BYTES) { pct ->
-                        onProgress("Đang tải bảng ký tự tiếng Việt: $pct%")
-                    }
-                    if (!idxOk) {
-                        msg = "Không tải được unicode_indexer.json (kiểm tra mạng)"
-                    }
-                }
-                if (msg.isBlank()) {
-                    for (styleName in VI_TTS_STYLE_NAMES) {
-                        val sf = File(dir, "$styleName.json")
-                        if (!isValidFile(sf, MIN_TTS_JSON_BYTES)) {
-                            onProgress("Đang tải chất giọng $styleName...")
-                            val sOk = downloadAtomic("$VI_TTS_SUPERTONIC_STYLE_BASE_URL$styleName.json", sf, MIN_TTS_JSON_BYTES) {}
-                            if (!sOk && styleName == "F1") {
-                                msg = "Không tải được chất giọng F1.json (kiểm tra mạng)"
-                                break
-                            }
-                        }
-                    }
-                }
-                // 2. Tải & giải nén 4 model ONNX INT8 + tts.json (~79 MB)
-                val modelsReady = isValidFile(File(dir, "duration_predictor.int8.onnx"), MIN_TTS_ONNX_SMALL_BYTES) &&
-                    isValidFile(File(dir, "text_encoder.int8.onnx"), MIN_TTS_ONNX_LARGE_BYTES) &&
-                    isValidFile(File(dir, "vector_estimator.int8.onnx"), MIN_TTS_ONNX_LARGE_BYTES) &&
-                    isValidFile(File(dir, "vocoder.int8.onnx"), MIN_TTS_ONNX_LARGE_BYTES) &&
-                    isValidFile(File(dir, "tts.json"), MIN_TTS_JSON_BYTES)
-
-                if (msg.isBlank() && !modelsReady) {
-                    val archiveFile = File(modelDir(appCtx), "supertonic3_vi_int8.tar.bz2")
-                    onProgress("Đang tải giọng AI Supertonic 3 (~79 MB)...")
-                    val dlOk = downloadAtomic(VI_TTS_SUPERTONIC_ARCHIVE_URL, archiveFile, MIN_TTS_SUPERTONIC_ARCHIVE_BYTES) { pct ->
-                        onProgress("Đang tải giọng AI Supertonic 3: $pct%")
-                    }
-                    if (dlOk) {
-                        onProgress("Đang giải nén giọng AI Supertonic 3...")
-                        val extOk = extractSupertonicViTtsArchive(archiveFile, dir)
-                        runCatching { archiveFile.delete() }
-                        if (!extOk) {
-                            msg = "Giải nén gói Supertonic 3 thất bại (kiểm tra dung lượng trống >200 MB)"
-                        }
-                    } else {
-                        runCatching { archiveFile.delete() }
-                        msg = "Tải giọng AI Supertonic 3 bị gián đoạn — thử lại khi mạng ổn định"
-                    }
-                }
-                ok = isViTtsReady(appCtx)
-                if (ok) {
-                    msg = "✅ Đã tải xong giọng AI Supertonic 3 (44.1 kHz, 100% không cần 4G)!"
-                } else if (msg.isBlank()) {
-                    msg = "Gói giọng AI Supertonic 3 chưa đầy đủ, vui lòng thử tải lại."
-                }
-            } catch (t: Throwable) {
-                msg = "Lỗi tải giọng AI Supertonic 3: ${t.message ?: t.javaClass.simpleName}"
-            } finally {
-                isDownloadingTts.set(false)
-                onDone(ok, msg)
+            val base = modelDir(context)
+            listOf("vi_tts_supertonic3", "vi_tts_piper").forEach { name ->
+                val d = File(base, name)
+                if (d.exists()) d.deleteRecursively()
+            }
+            listOf("supertonic3_vi_int8.tar.bz2", "vits_piper_vi_medium.tar.bz2").forEach { name ->
+                val f = File(base, name)
+                if (f.exists()) f.delete()
             }
         }
-    }
-
-    private fun extractSupertonicViTtsArchive(archiveFile: File, targetDir: File): Boolean {
-        if (!archiveFile.exists()) return false
-        targetDir.mkdirs()
-        val wantedFiles = setOf(
-            "duration_predictor.int8.onnx",
-            "text_encoder.int8.onnx",
-            "vector_estimator.int8.onnx",
-            "vocoder.int8.onnx",
-            "tts.json"
-        )
-        return runCatching {
-            val buf = ByteArray(32 * 1024)
-            TarArchiveInputStream(
-                BZip2CompressorInputStream(
-                    BufferedInputStream(FileInputStream(archiveFile), 64 * 1024),
-                    true
-                )
-            ).use { tar ->
-                while (true) {
-                    val entry = tar.nextTarEntry ?: break
-                    if (entry.isDirectory) continue
-                    val baseName = entry.name.substringAfterLast('/')
-                    if (baseName !in wantedFiles) continue
-                    val target = File(targetDir, baseName)
-                    val part = File(targetDir, "$baseName.part")
-                    FileOutputStream(part).use { out ->
-                        while (true) {
-                            val n = tar.read(buf)
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
-                        }
-                        out.flush()
-                    }
-                    if (target.exists()) target.delete()
-                    part.renameTo(target)
-                }
-            }
-            true
-        }.getOrDefault(false)
     }
     fun viAsrLegacy30mDir(context: Context): File = File(modelDir(context), "vi_asr")
 

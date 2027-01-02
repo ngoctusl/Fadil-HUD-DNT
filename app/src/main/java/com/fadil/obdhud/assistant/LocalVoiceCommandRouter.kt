@@ -323,6 +323,24 @@ object LocalVoiceCommandRouter {
             }
         }
 
+        // 0C. Mở trực tiếp màn hình Cài đặt của Fadil HUD (đặc biệt khi muốn chỉnh giọng đọc, HUD, LED, API...)
+        val wantsOpenFadilSettings = listOf(
+            "mở cài đặt fadil", "cài đặt fadil", "mở cài đặt hud", "cài đặt hud",
+            "tùy chọn cài đặt fadil", "tùy chọn fadil", "vào cài đặt fadil", "vào cài đặt hud",
+            "mở cài đặt ứng dụng này", "mở cài đặt trợ lý", "cài đặt trợ lý",
+            "mở cài đặt giọng đọc", "mở cài đặt giọng nói", "chỉnh giọng đọc", "chỉnh giọng nói",
+            "đổi giọng đọc", "đổi giọng nói", "tùy chỉnh giọng online", "chọn giọng online"
+        ).any { lower.contains(it) }
+        if (wantsOpenFadilSettings) {
+            runCatching {
+                val intent = Intent(context, com.fadil.obdhud.ui.SettingsActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                context.startActivity(intent)
+            }
+            return CommandResult(true, "Dạ em đang mở màn hình Cài đặt của Fadil HUD cho anh ạ.", shouldAutoMinimize = true)
+        }
+
         // 1. Hỏi & điều khiển âm lượng thông minh (hiểu số nói tiếng Việt, nấc, mức cụ thể, %, báo đúng mức hiện tại)
         val mentionsVolume = lower.contains("âm lượng") || lower.contains("volume") || lower.contains("tiếng loa")
         if (mentionsVolume && listOf("bao nhiêu", "mức mấy", "mấy phần trăm", "đang ở mức", "hiện tại", "đang mấy").any { lower.contains(it) } &&

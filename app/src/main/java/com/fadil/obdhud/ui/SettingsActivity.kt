@@ -123,13 +123,17 @@ class SettingsActivity : AppCompatActivity() {
         val ttsPitch: Float,
         val ttsSoftPausesEnabled: Boolean,
         val ttsPreferOnlineVoice: Boolean,
-        val ttsUseOfflineAiVoice: Boolean,
+        val ttsExactVoiceName: String,
         val replyWhileMusicPlayingEnabled: Boolean,
         val ttsDuckMusicEnabled: Boolean,
         val ttsDuckMusicPercent: Int
     )
 
     private var ttsSpinnerInitialized = false
+    private var exactVoiceSpinnerInitialized = false
+    private val exactVoiceIds = mutableListOf<String>()
+    private var previewTtsEngine: android.speech.tts.TextToSpeech? = null
+    private var previewTtsReady = false
     private var hudSpinnerInitialized = false
     private var edgeLedSpinnerInitialized = false
     private var isBindingInitialValues = false
@@ -378,40 +382,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.sectionVoice.tvTtsRateLabel.text = formatTtsRateLabel(prefs.ttsSpeechRate)
         binding.sectionVoice.tvTtsPitchLabel.text = formatTtsPitchLabel(prefs.ttsPitch)
         binding.sectionVoice.swTtsSoftPauses.isChecked = prefs.ttsSoftPausesEnabled
-        binding.sectionVoice.swTtsPreferOnlineVoice.isChecked = prefs.ttsPreferOnlineVoice
-        binding.sectionVoice.swTtsOfflineAiVoice.isChecked = prefs.ttsUseOfflineAiVoice
-        com.fadil.obdhud.assistant.VoiceModelDownloader.cleanupLegacyPiperTts(this)
-        val st3ReadyNow = com.fadil.obdhud.assistant.VoiceModelDownloader.isViTtsReady(this)
-        binding.sectionVoice.tvOfflineAiVoiceStatus.text = if (st3ReadyNow) {
-            "✅ Đã cài giọng AI Supertonic 3 (44.1 kHz, 4 chất giọng) — sẵn sàng chạy 100% không cần 4G."
-        } else {
-            "Chưa tải gói Supertonic 3 (~79 MB). Bấm nút Tải 1 lần để đọc giọng AI tự nhiên 44.1 kHz không cần mạng."
+        binding.sectionVoice.cbTtsForceOfflineVoice.isChecked = !prefs.ttsPreferOnlineVoice
+        binding.sectionVoice.cbTtsForceOfflineVoice.setOnCheckedChangeListener { _, isChecked ->
+            prefs.ttsPreferOnlineVoice = !isChecked
+            scheduleLivePreview(immediate = true)
         }
-        binding.sectionVoice.btnDownloadOfflineAiVoice.text = if (st3ReadyNow) "✅ Đã tải" else "📥 Tải (79 MB)"
-        binding.sectionVoice.btnDownloadOfflineAiVoice.setOnClickListener {
-            binding.sectionVoice.btnDownloadOfflineAiVoice.isEnabled = false
-            binding.sectionVoice.tvOfflineAiVoiceStatus.text = "⏳ Đang kết nối tải giọng AI Supertonic 3 (~79 MB)..."
-            com.fadil.obdhud.assistant.VoiceModelDownloader.downloadViTtsAsync(
-                this,
-                onProgress = { statusTxt ->
-                    runOnUiThread { binding.sectionVoice.tvOfflineAiVoiceStatus.text = "⏳ $statusTxt" }
-                },
-                onDone = { ok, msg ->
-                    runOnUiThread {
-                        binding.sectionVoice.btnDownloadOfflineAiVoice.isEnabled = true
-                        binding.sectionVoice.tvOfflineAiVoiceStatus.text = msg
-                        if (ok) {
-                            binding.sectionVoice.btnDownloadOfflineAiVoice.text = "✅ Đã tải"
-                            binding.sectionVoice.swTtsOfflineAiVoice.isChecked = true
-                            prefs.ttsUseOfflineAiVoice = true
-                            Toast.makeText(this, "Đã tải xong & bật giọng AI Offline Supertonic 3!", Toast.LENGTH_LONG).show()
-                        } else {
-                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-            )
-        }
+        setupExactGoogleVoicePicker()
+        com.fadil.obdhud.assistant.VoiceModelDownloader.cleanupLegacyOfflineTts(this)
         binding.sectionVoice.swReplyWhileMusicPlaying.isChecked = prefs.replyWhileMusicPlayingEnabled
         binding.sectionVoice.swTtsDuckMusic.isChecked = prefs.ttsDuckMusicEnabled
         val duckStep = (prefs.ttsDuckMusicPercent / 5).coerceIn(0, 20)
@@ -2347,8 +2324,11 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsSpeechRate = (70 + binding.sectionVoice.sbTtsRate.progress) / 100f
         prefs.ttsPitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
         prefs.ttsSoftPausesEnabled = binding.sectionVoice.swTtsSoftPauses.isChecked
-        prefs.ttsPreferOnlineVoice = binding.sectionVoice.swTtsPreferOnlineVoice.isChecked
-        prefs.ttsUseOfflineAiVoice = binding.sectionVoice.swTtsOfflineAiVoice.isChecked
+        prefs.ttsPreferOnlineVoice = !binding.sectionVoice.cbTtsForceOfflineVoice.isChecked
+        val exactIdx = binding.sectionVoice.spTtsExactVoice.selectedItemPosition
+        if (exactIdx in exactVoiceIds.indices) {
+            prefs.ttsExactVoiceName = exactVoiceIds[exactIdx]
+        }
         prefs.replyWhileMusicPlayingEnabled = binding.sectionVoice.swReplyWhileMusicPlaying.isChecked
         prefs.ttsDuckMusicEnabled = binding.sectionVoice.swTtsDuckMusic.isChecked
         prefs.ttsDuckMusicPercent = (binding.sectionVoice.sbTtsDuckMusic.progress * 5).coerceIn(0, 100)
@@ -2732,7 +2712,7 @@ class SettingsActivity : AppCompatActivity() {
         ttsPitch = prefs.ttsPitch,
         ttsSoftPausesEnabled = prefs.ttsSoftPausesEnabled,
         ttsPreferOnlineVoice = prefs.ttsPreferOnlineVoice,
-        ttsUseOfflineAiVoice = prefs.ttsUseOfflineAiVoice,
+        ttsExactVoiceName = prefs.ttsExactVoiceName,
         replyWhileMusicPlayingEnabled = prefs.replyWhileMusicPlayingEnabled,
         ttsDuckMusicEnabled = prefs.ttsDuckMusicEnabled,
         ttsDuckMusicPercent = prefs.ttsDuckMusicPercent
@@ -2873,7 +2853,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ttsPitch = snap.ttsPitch
         prefs.ttsSoftPausesEnabled = snap.ttsSoftPausesEnabled
         prefs.ttsPreferOnlineVoice = snap.ttsPreferOnlineVoice
-        prefs.ttsUseOfflineAiVoice = snap.ttsUseOfflineAiVoice
+        prefs.ttsExactVoiceName = snap.ttsExactVoiceName
         prefs.replyWhileMusicPlayingEnabled = snap.replyWhileMusicPlayingEnabled
         prefs.ttsDuckMusicEnabled = snap.ttsDuckMusicEnabled
         prefs.ttsDuckMusicPercent = snap.ttsDuckMusicPercent
@@ -2889,8 +2869,165 @@ class SettingsActivity : AppCompatActivity() {
         super.finish()
     }
 
+    private fun formatGoogleViVoiceLabel(voice: android.speech.tts.Voice): String {
+        val raw = voice.name
+        val low = raw.lowercase(java.util.Locale.ROOT)
+        val isOnline = voice.isNetworkConnectionRequired || low.contains("-network")
+        val modeTag = if (isOnline) "🌐 Online" else "📱 Offline"
+        val roleTag = when {
+            low.contains("-gft") -> "Nữ chuẩn 1 (GFT)"
+            low.contains("-vic") -> "Nữ nhẹ nhàng (VIC)"
+            low.contains("-vie") -> "Nữ trầm ấm (VIE)"
+            low.contains("-vid") -> "Nam trầm (VID)"
+            low.contains("-vif") -> "Nam trẻ (VIF)"
+            low.contains("female") || low.contains("-nu") -> "Nữ"
+            low.contains("male") -> "Nam"
+            else -> "Tiếng Việt"
+        }
+        return "$modeTag • $roleTag [$raw]"
+    }
+
+    private fun setupExactGoogleVoicePicker() {
+        val sp = binding.sectionVoice.spTtsExactVoice
+        val btn = binding.sectionVoice.btnPreviewExactVoice
+        val tvHint = binding.sectionVoice.tvExactVoiceHint
+
+        fun bindVoiceItems(voices: List<android.speech.tts.Voice>) {
+            val labels = mutableListOf("🎯 Tự động theo Phong cách (mặc định)")
+            exactVoiceIds.clear()
+            exactVoiceIds.add("")
+
+            val sorted = voices.sortedWith(
+                compareByDescending<android.speech.tts.Voice> {
+                    it.isNetworkConnectionRequired || it.name.lowercase(java.util.Locale.ROOT).contains("-network")
+                }.thenBy { it.name.lowercase(java.util.Locale.ROOT) }
+            )
+            for (v in sorted) {
+                exactVoiceIds.add(v.name)
+                labels.add(formatGoogleViVoiceLabel(v))
+            }
+
+            val savedExact = prefs.ttsExactVoiceName
+            if (savedExact.isNotBlank() && exactVoiceIds.none { it.equals(savedExact, ignoreCase = true) }) {
+                exactVoiceIds.add(savedExact)
+                labels.add("🔒 Đang khóa [$savedExact]")
+            }
+
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            exactVoiceSpinnerInitialized = false
+            sp.adapter = adapter
+
+            val targetIdx = if (savedExact.isBlank()) {
+                0
+            } else {
+                exactVoiceIds.indexOfFirst { it.equals(savedExact, ignoreCase = true) }.coerceAtLeast(0)
+            }
+            sp.setSelection(targetIdx, false)
+
+            val onlineCount = sorted.count { it.isNetworkConnectionRequired || it.name.lowercase(java.util.Locale.ROOT).contains("-network") }
+            val offlineCount = sorted.size - onlineCount
+            tvHint.text = if (sorted.isEmpty()) {
+                "Không dò thấy giọng Google tiếng Việt trên máy. Hãy kiểm tra cài đặt Google Speech Services."
+            } else {
+                "Đã dò thấy ${sorted.size} giọng Google tiếng Việt ($onlineCount Online, $offlineCount Offline). Chọn từng giọng rồi bấm 🔊 Nghe thử để khóa đúng giọng bạn thích."
+            }
+        }
+
+        // Khởi tạo trước khi TTS sẵn sàng
+        bindVoiceItems(emptyList())
+        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (!exactVoiceSpinnerInitialized) {
+                    exactVoiceSpinnerInitialized = true
+                    return
+                }
+                if (position in exactVoiceIds.indices) {
+                    val chosen = exactVoiceIds[position]
+                    prefs.ttsExactVoiceName = chosen
+                    if (chosen.isNotBlank()) {
+                        val isOnline = chosen.lowercase(java.util.Locale.ROOT).contains("-network")
+                        binding.sectionVoice.cbTtsForceOfflineVoice.isChecked = !isOnline
+                        prefs.ttsPreferOnlineVoice = isOnline
+                    }
+                    scheduleLivePreview(immediate = true)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        btn.setOnClickListener {
+            val engine = previewTtsEngine
+            if (engine == null || !previewTtsReady) {
+                Toast.makeText(this, "Đang khởi tạo Google TTS, thử lại sau 1 giây...", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val pos = sp.selectedItemPosition
+            val chosenId = exactVoiceIds.getOrNull(pos).orEmpty()
+            val allVoices = runCatching { engine.voices }.getOrNull().orEmpty()
+            val viVoices = allVoices.filter { v ->
+                val lang = v.locale?.language?.lowercase(java.util.Locale.ROOT) ?: ""
+                lang == "vi" || v.name.lowercase(java.util.Locale.ROOT).startsWith("vi-")
+            }
+            val targetVoice = if (chosenId.isNotBlank()) {
+                viVoices.firstOrNull { it.name.equals(chosenId, ignoreCase = true) }
+            } else {
+                val wantOnline = !binding.sectionVoice.cbTtsForceOfflineVoice.isChecked
+                viVoices.firstOrNull { v ->
+                    val isOn = v.isNetworkConnectionRequired || v.name.lowercase(java.util.Locale.ROOT).contains("-network")
+                    isOn == wantOnline
+                } ?: viVoices.firstOrNull()
+            }
+            val rate = (70 + binding.sectionVoice.sbTtsRate.progress) / 100f
+            val pitch = (75 + binding.sectionVoice.sbTtsPitch.progress) / 100f
+            runCatching {
+                engine.stop()
+                if (targetVoice != null) {
+                    engine.voice = targetVoice
+                } else {
+                    engine.setLanguage(java.util.Locale("vi", "VN"))
+                }
+                engine.setSpeechRate(rate)
+                engine.setPitch(pitch)
+                val driverName = binding.sectionVoice.etDriverName.text?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "anh"
+                val sample = "Chào $driverName, đây là giọng đọc trợ lý Fadil đang phát thử. Chúc $driverName lái xe an toàn trên mọi nẻo đường."
+                engine.speak(sample, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "preview_exact_voice_${System.currentTimeMillis()}")
+            }
+        }
+
+        if (previewTtsEngine == null) {
+            previewTtsEngine = android.speech.tts.TextToSpeech(applicationContext) { status ->
+                previewTtsReady = (status == android.speech.tts.TextToSpeech.SUCCESS)
+                if (previewTtsReady) {
+                    val eng = previewTtsEngine ?: return@TextToSpeech
+                    runCatching { eng.setLanguage(java.util.Locale("vi", "VN")) }
+                    val viVoices = runCatching { eng.voices }.getOrNull().orEmpty().filter { v ->
+                        val lang = v.locale?.language?.lowercase(java.util.Locale.ROOT) ?: ""
+                        lang == "vi" || v.name.lowercase(java.util.Locale.ROOT).startsWith("vi-")
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            bindVoiceItems(viVoices)
+                        }
+                    }
+                }
+            }
+        } else if (previewTtsReady) {
+            val viVoices = runCatching { previewTtsEngine?.voices }.getOrNull().orEmpty().filter { v ->
+                val lang = v.locale?.language?.lowercase(java.util.Locale.ROOT) ?: ""
+                lang == "vi" || v.name.lowercase(java.util.Locale.ROOT).startsWith("vi-")
+            }
+            bindVoiceItems(viVoices)
+        }
+    }
+
     override fun onDestroy() {
         revertPreviewIfUnsaved(showToast = false)
+        runCatching {
+            previewTtsEngine?.stop()
+            previewTtsEngine?.shutdown()
+            previewTtsEngine = null
+        }
         runCatching { keyTestExecutor.shutdownNow() }
         super.onDestroy()
     }

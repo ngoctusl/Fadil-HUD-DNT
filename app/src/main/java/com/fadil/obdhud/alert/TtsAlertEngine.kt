@@ -2404,62 +2404,6 @@ class TtsAlertEngine(
             val chunks = splitLongProseChunks(spoken, maxLen = 260)
             val session = speechSessionSeq.get()
             val cacheDir = runCatching { File(appContext.cacheDir, "tts_pcm").apply { mkdirs() } }.getOrNull()
-            // Ưu tiên động cơ giọng AI Neural 100% Offline (Supertonic 3 INT8 44.1 kHz) nếu người dùng bật & đã tải model
-            if (prefs.ttsUseOfflineAiVoice && cacheDir != null && cacheDir.exists() && SupertonicViTtsOnnx.isReady(appContext)) {
-                val stChunks = splitLongProseChunks(spoken, maxLen = 190)
-                val baseRate = prefs.ttsSpeechRate.coerceIn(0.75f, 1.35f)
-                val voicePreset = prefs.ttsVoicePreset
-                val lastIdx = stChunks.lastIndex
-                finalUtteranceId = "SUPERTONIC_${session}_$lastIdx"
-                scheduleTtsStuckWatchdog(spoken.length * 210L + 12_000L)
-                runCatching {
-                    pcmSpeechExecutor.execute {
-                        var anyPlayed = false
-                        var anyFallbackQueued = false
-                        for (idx in stChunks.indices) {
-                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) return@execute
-                            val wavFile = File(cacheDir, "ST3_${session}_${idx}_${UUID.randomUUID().toString().take(6)}.wav")
-                            val ok = SupertonicViTtsOnnx.synthesizeToWav(appContext, stChunks[idx], wavFile, baseRate, voicePreset)
-                            if (wasInterruptedByBargeIn || session != speechSessionSeq.get()) {
-                                runCatching { wavFile.delete() }
-                                return@execute
-                            }
-                            if (ok) {
-                                anyPlayed = true
-                                utteranceStartedConfirmed = true
-                                mainHandler.removeCallbacks(ttsStartVerifyRunnable)
-                                playSynthesizedWavDirect(
-                                    SynthTask(
-                                        file = wavFile,
-                                        session = session,
-                                        isFirst = (idx == 0),
-                                        isLast = (idx == lastIdx),
-                                        fallbackText = stChunks[idx]
-                                    )
-                                )
-                            } else {
-                                runCatching { wavFile.delete() }
-                                // Dự phòng mượt sang Google TTS nếu đoạn này Supertonic 3 không tổng hợp được
-                                anyFallbackQueued = true
-                                val fallbackUid = "PROSE_FB_${session}_$idx"
-                                if (idx == lastIdx) finalUtteranceId = fallbackUid
-                                mainHandler.post {
-                                    if (!wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
-                                        val fbRes = runCatching { tts?.speak(stChunks[idx], TextToSpeech.QUEUE_ADD, params, fallbackUid) }.getOrNull()
-                                        if (fbRes != TextToSpeech.SUCCESS && idx == lastIdx) {
-                                            finishCurrentSpeechSegment()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (!anyPlayed && !anyFallbackQueued && !wasInterruptedByBargeIn && session == speechSessionSeq.get()) {
-                            mainHandler.post { finishCurrentSpeechSegment() }
-                        }
-                    }
-                }
-                return TextToSpeech.SUCCESS
-            }
             var synthOk = cacheDir != null && cacheDir.exists()
             val queuedSynthIds = mutableListOf<String>()
             if (synthOk && cacheDir != null) {
@@ -2673,16 +2617,22 @@ class TtsAlertEngine(
     @Volatile private var lockedVoice: Voice? = null
     @Volatile private var lockedVoicePreset: TtsVoicePreset? = null
     @Volatile private var lockedVoicePreferOnline: Boolean? = null
+    @Volatile private var lockedExactVoiceName: String? = null
 
     /**
-     * Đảm bảo Google TTS luôn giữ nguyên đúng 1 giọng đọc đã khóa (Online AI hoặc Offline tùy người dùng chọn),
+     * Đảm bảo Google TTS luôn giữ nguyên đúng 1 giọng đọc đã khóa (đúng giọng chỉ định hoặc Online/Offline theo Phong cách),
      * không nhảy loạn giữa các giọng khác nhau khi chạy xe.
      */
     private fun ensureLockedVoice(engine: TextToSpeech) {
         val desiredPreset = prefs.ttsVoicePreset
         val desiredOnline = prefs.ttsPreferOnlineVoice
+        val desiredExact = prefs.ttsExactVoiceName
         val cached = lockedVoice
-        if (cached != null && lockedVoicePreset == desiredPreset && lockedVoicePreferOnline == desiredOnline) {
+        if (cached != null &&
+            lockedVoicePreset == desiredPreset &&
+            lockedVoicePreferOnline == desiredOnline &&
+            lockedExactVoiceName == desiredExact
+        ) {
             val currentName = runCatching { engine.voice?.name }.getOrNull()
             if (currentName != cached.name) {
                 runCatching { engine.voice = cached }
@@ -2708,6 +2658,23 @@ class TtsAlertEngine(
         }
 
         val preferOnline = prefs.ttsPreferOnlineVoice
+        val exactVoiceName = prefs.ttsExactVoiceName
+        if (exactVoiceName.isNotBlank()) {
+            val targetName = if (!preferOnline && exactVoiceName.lowercase(Locale.ROOT).contains("-network")) {
+                exactVoiceName.replace("-network", "-local", ignoreCase = true)
+            } else {
+                exactVoiceName
+            }
+            val exactMatch = viVoices.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+            if (exactMatch != null) {
+                lockedVoice = exactMatch
+                lockedVoicePreset = preset
+                lockedVoicePreferOnline = preferOnline
+                lockedExactVoiceName = exactVoiceName
+                runCatching { engine.voice = exactMatch }
+                return
+            }
+        }
         val onlineViVoices = viVoices.filter { v ->
             v.isNetworkConnectionRequired || v.name.lowercase(Locale.ROOT).contains("-network")
         }
@@ -2781,6 +2748,7 @@ class TtsAlertEngine(
             lockedVoice = best
             lockedVoicePreset = preset
             lockedVoicePreferOnline = preferOnline
+            lockedExactVoiceName = exactVoiceName
             runCatching { engine.voice = best }
         }
     }
@@ -3179,7 +3147,6 @@ class TtsAlertEngine(
         runCatching { audioManager.unregisterAudioPlaybackCallback(navPlaybackCallback) }
         runCatching { dspPrimerExecutor.shutdownNow() }
         runCatching { pcmSpeechExecutor.shutdownNow() }
-        runCatching { SupertonicViTtsOnnx.release() }
         abandonFocus()
         runCatching {
             tts?.stop()
