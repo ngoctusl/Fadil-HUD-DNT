@@ -1279,7 +1279,7 @@ object OnlineQuickLookupEngine {
         }
 
         addCandidates(findPlacesViaGeminiGoogleSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM))
-        if (picked.size < targetLimit) {
+        if (merged.size < targetLimit) {
             addCandidates(findPlacesViaGroqWebSearch(context, cleaned, coords, preferNearby = true, maxRadiusKm = MAX_NEARBY_RADIUS_KM))
         }
         if (merged.size >= targetLimit) {
