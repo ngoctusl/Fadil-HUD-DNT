@@ -98,10 +98,15 @@ class GeminiLiveVoiceEngine(
 
         val LIVE_VOICE_OPTIONS: List<LiveVoiceOption> = listOf(
             LiveVoiceOption("Aoede", "✨ Aoede — Nữ ấm áp, chuẩn v3.55.220 (mặc định)"),
+            LiveVoiceOption("Despina", "💋 Despina — Nữ mượt mà, quyến rũ nhẹ, cuốn hút"),
+            LiveVoiceOption("Callirrhoe", "🌹 Callirrhoe — Nữ ngọt ngào, mềm mượt, duyên dáng"),
             LiveVoiceOption("Leda", "🎀 Leda — Nữ trẻ trung, nhí nhảnh, tươi tắn"),
             LiveVoiceOption("Zephyr", "🌸 Zephyr — Nữ trẻ sáng giọng, lanh lợi, dễ thương"),
             LiveVoiceOption("Laomedeia", "🎶 Laomedeia — Nữ trẻ vui tươi, hoạt bát, giàu năng lượng"),
+            LiveVoiceOption("Sulafat", "💃 Sulafat — Nữ ấm áp, biểu cảm, tươi vui cuốn hút"),
             LiveVoiceOption("Autonoe", "💫 Autonoe — Nữ trẻ trong trẻo, ngọt ngào"),
+            LiveVoiceOption("Achernar", "🦋 Achernar — Nữ mềm mại, dịu ngọt, thanh thoát"),
+            LiveVoiceOption("Erinome", "🌟 Erinome — Nữ trẻ sáng rõ, thanh lịch, tươi tắn"),
             LiveVoiceOption("Vindemiatrix", "🌷 Vindemiatrix — Nữ dịu dàng, mềm mại"),
             LiveVoiceOption("Kore", "🎙️ Kore — Nữ rõ ràng, tự tin")
         )
@@ -111,6 +116,26 @@ class GeminiLiveVoiceEngine(
                 "NATURAL_WARM",
                 "✨ Tự nhiên, ấm áp (mặc định)",
                 "giọng tiếng Việt tự nhiên, ấm áp, nhanh gọn, dí dỏm vừa phải như người thật ngồi ghế phụ"
+            ),
+            LiveStyleOption(
+                "SEXY_PLAYFUL",
+                "💋 Quyến rũ, nhí nhảnh, vui tươi",
+                "giọng nữ trẻ quyến rũ nhẹ nhàng, ngọt ngào pha chút nhí nhảnh vui tươi, nhấn nhá duyên dáng, lanh lợi và tạo cảm giác hào hứng dễ chịu khi ngồi ghế phụ"
+            ),
+            LiveStyleOption(
+                "SEXY_PLAYFUL_POLITE",
+                "🌹 Quyến rũ, nhí nhảnh nhưng vẫn lịch sự",
+                "giọng nữ trẻ quyến rũ nhẹ nhàng, ngọt ngào, nhí nhảnh và vui tươi, nhưng lời lẽ luôn giữ chừng mực, lịch sự, lễ phép (xưng em, gọi anh/chủ xe chuẩn mực, không suồng sã)"
+            ),
+            LiveStyleOption(
+                "CHARMING_SWEET_POLITE",
+                "✨ Duyên dáng, tươi vui, lịch sự tinh tế",
+                "giọng nữ trẻ duyên dáng, ấm áp, tươi vui và cuốn hút, cách nói chuyện khéo léo, lịch sự, tôn trọng và tinh tế như trợ lý riêng cao cấp"
+            ),
+            LiveStyleOption(
+                "FLIRTY_CHEERFUL",
+                "💃 Nũng nịu dễ thương, tươi tắn, hoạt bát",
+                "giọng nữ trẻ ngọt ngào, hơi nũng nịu tinh nghịch, tươi tắn và hoạt bát, hay pha trò duyên dáng giúp chuyến đi luôn vui vẻ"
             ),
             LiveStyleOption(
                 "YOUNG_PLAYFUL",
