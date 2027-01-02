@@ -85,16 +85,48 @@ class FloatingOverlayController(
     private var goodbyeUntilMs: Long = 0L
     private var voiceHeaderText: String? = null
     private var voiceBodyText: String? = null
+    private var voiceTargetBodyText: String = ""
+    private var voiceWordsCache: List<String> = emptyList()
+    private var voiceShownWordCount: Int = 0
     private var voiceIsListening: Boolean = false
     private var voiceUntilMs: Long = 0L
+    private var lastVoiceStyleApplied: Boolean = false
+    private var savedPreVoiceX: Int? = null
+    private var savedPreVoiceY: Int? = null
 
     var onStopSpeakingRequested: (() -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val voiceTypewriterRunnable = object : Runnable {
+        override fun run() {
+            if (voiceBodyText == null || voiceIsListening || System.currentTimeMillis() >= voiceUntilMs) {
+                return
+            }
+            val words = voiceWordsCache
+            if (voiceShownWordCount < words.size) {
+                val remaining = words.size - voiceShownWordCount
+                val step = when {
+                    remaining > 28 -> 3
+                    remaining > 14 -> 2
+                    else -> 1
+                }
+                voiceShownWordCount = (voiceShownWordCount + step).coerceAtMost(words.size)
+                voiceBodyText = words.subList(0, voiceShownWordCount).joinToString(" ")
+                if (rootView != null) renderVoiceBodyOnly()
+                if (voiceShownWordCount < words.size) {
+                    mainHandler.postDelayed(this, 62L)
+                }
+            }
+        }
+    }
     private val voiceCardExpireRunnable = Runnable {
         if (voiceBodyText != null && System.currentTimeMillis() >= voiceUntilMs) {
+            mainHandler.removeCallbacks(voiceTypewriterRunnable)
             voiceHeaderText = null
             voiceBodyText = null
+            voiceTargetBodyText = ""
+            voiceWordsCache = emptyList()
+            voiceShownWordCount = 0
             voiceIsListening = false
             voiceUntilMs = 0L
             if (rootView != null) applyStyleAndRender()
@@ -306,6 +338,10 @@ class FloatingOverlayController(
         lastBubbleTextStr = null
         lastAlertBannerStr = null
         stopHudFxLoop()
+        lastVoiceStyleApplied = false
+        savedPreVoiceX = null
+        savedPreVoiceY = null
+        mainHandler.removeCallbacks(voiceTypewriterRunnable)
         mainHandler.removeCallbacks(voiceCardExpireRunnable)
         mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
         rootView?.let { v -> runCatching { activeWindowManager.removeView(v) } }
@@ -414,15 +450,93 @@ class FloatingOverlayController(
         if (rootView != null) applyStyleAndRender()
     }
 
+    private fun resolveHudVoiceHeader(rawHeader: String?, isListening: Boolean): String {
+        val trimmed = rawHeader?.trim().orEmpty()
+        if (isListening) {
+            return if (trimmed.contains("nhận diện", ignoreCase = true)) {
+                "🎙️ Đang nhận diện..."
+            } else {
+                "🎤 Đang nghe..."
+            }
+        }
+        if (trimmed.startsWith("⚠️")) return trimmed
+        return "Trợ lý Fadil"
+    }
+
+    private fun cleanHudVoiceBody(rawBody: String, isListening: Boolean): String {
+        var s = rawBody.trim()
+        if (!isListening) {
+            val arrowIdx = s.indexOf("\n→ ")
+            if (arrowIdx >= 0) {
+                s = s.substring(arrowIdx + 3).trim()
+            } else if (s.startsWith("→ ")) {
+                s = s.removePrefix("→ ").trim()
+            }
+        }
+        return s.replace(Regex("\s+"), " ").trim()
+    }
+
     fun showVoiceCard(header: String, body: String, isListening: Boolean, durationMs: Long = 7000L) {
         val safeDur = durationMs.coerceAtLeast(1_500L)
-        voiceHeaderText = header
-        voiceBodyText = body
+        val cleanHeader = resolveHudVoiceHeader(header, isListening)
+        val cleanBody = cleanHudVoiceBody(body, isListening)
+        val wasAlreadyShowingVoice = voiceBodyText != null &&
+            voiceIsListening == isListening &&
+            System.currentTimeMillis() < voiceUntilMs &&
+            lastVoiceStyleApplied
+
+        voiceHeaderText = cleanHeader
         voiceIsListening = isListening
         voiceUntilMs = System.currentTimeMillis() + safeDur
+        mainHandler.removeCallbacks(voiceTypewriterRunnable)
         mainHandler.removeCallbacks(voiceCardExpireRunnable)
         mainHandler.postDelayed(voiceCardExpireRunnable, safeDur + 60L)
-        if (rootView == null) show() else applyStyleAndRender()
+
+        if (isListening) {
+            mainHandler.removeCallbacks(voiceTypewriterRunnable)
+            voiceTargetBodyText = cleanBody
+            voiceWordsCache = emptyList()
+            voiceShownWordCount = 0
+            voiceBodyText = cleanBody
+        } else {
+            val words = cleanBody.split(' ').filter { it.isNotEmpty() }
+            val isStreamingAppend = !isListening &&
+                voiceTargetBodyText.isNotEmpty() &&
+                words.size >= voiceShownWordCount &&
+                cleanBody.startsWith(voiceTargetBodyText.take(24))
+
+            voiceTargetBodyText = cleanBody
+            voiceWordsCache = words
+            if (words.isEmpty()) {
+                mainHandler.removeCallbacks(voiceTypewriterRunnable)
+                voiceShownWordCount = 0
+                voiceBodyText = cleanBody
+            } else if (isStreamingAppend) {
+                if (voiceShownWordCount <= 0) voiceShownWordCount = 1
+                voiceBodyText = words.subList(0, voiceShownWordCount.coerceAtMost(words.size)).joinToString(" ")
+                mainHandler.removeCallbacks(voiceTypewriterRunnable)
+                if (voiceShownWordCount < words.size) {
+                    mainHandler.postDelayed(voiceTypewriterRunnable, 45L)
+                }
+            } else {
+                // Phản hồi mới -> hiện từng chữ mượt mà
+                voiceShownWordCount = 1
+                voiceBodyText = words[0]
+                mainHandler.removeCallbacks(voiceTypewriterRunnable)
+                if (words.size > 1) {
+                    mainHandler.postDelayed(voiceTypewriterRunnable, 62L)
+                }
+            }
+        }
+
+        if (rootView == null) {
+            show()
+        } else if (wasAlreadyShowingVoice) {
+            tvHeaderStatus?.text = voiceHeaderText ?: "Trợ lý Fadil"
+            renderVoiceBodyOnly()
+        } else {
+            applyStyleAndRender()
+        }
     }
 
     fun hasActiveReplyCard(): Boolean {
@@ -430,12 +544,109 @@ class FloatingOverlayController(
     }
 
     fun clearVoiceCard() {
+        mainHandler.removeCallbacks(voiceTypewriterRunnable)
         mainHandler.removeCallbacks(voiceCardExpireRunnable)
         voiceHeaderText = null
         voiceBodyText = null
+        voiceTargetBodyText = ""
+        voiceWordsCache = emptyList()
+        voiceShownWordCount = 0
         voiceIsListening = false
         voiceUntilMs = 0L
         if (rootView != null) applyStyleAndRender()
+    }
+
+    private fun computeVoiceMaxBodyWidthPx(): Int {
+        val dm = context.resources.displayMetrics
+        return (dm.widthPixels * 0.44f).toInt().coerceIn(dpToPx(200), dpToPx(320))
+    }
+
+    /**
+     * Cắt khung chữ dạng phụ đề cuốn tối đa 3 dòng:
+     * khi chữ chạy từng từ vượt quá 3 dòng, dòng cũ tự cuộn lên trên
+     * để chữ mới nhất luôn hiện rõ và KHÔNG BAO GIỜ tràn HUD.
+     */
+    private fun formatRollingHudLines(rawText: String, tv: TextView?, maxWidthPx: Int, maxLines: Int = 3): String {
+        val clean = rawText.trim()
+        if (clean.isEmpty() || tv == null) return clean
+        val availW = (maxWidthPx - tv.paddingLeft - tv.paddingRight).coerceAtLeast(dpToPx(140)).toFloat()
+        val paint = tv.paint ?: return clean
+        val words = clean.split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return clean
+
+        val lines = ArrayList<String>(6)
+        val cur = StringBuilder()
+        for (w in words) {
+            val candidate = if (cur.isEmpty()) w else "$cur $w"
+            if (paint.measureText(candidate) <= availW || cur.isEmpty()) {
+                if (cur.isNotEmpty()) cur.append(' ')
+                cur.append(w)
+            } else {
+                lines.add(cur.toString())
+                cur.setLength(0)
+                cur.append(w)
+            }
+        }
+        if (cur.isNotEmpty()) lines.add(cur.toString())
+
+        if (lines.size <= maxLines) {
+            return lines.joinToString("\n")
+        }
+        val tail = lines.subList(lines.size - maxLines, lines.size).toMutableList()
+        if (!tail[0].startsWith("…")) {
+            val prefixed = "… ${tail[0]}"
+            tail[0] = if (paint.measureText(prefixed) <= availW) prefixed else tail[0]
+        }
+        return tail.joinToString("\n")
+    }
+
+    private fun renderVoiceBodyOnly() {
+        val tv = tvMetricsBody ?: return
+        val maxBodyPx = computeVoiceMaxBodyWidthPx()
+        val formatted = formatRollingHudLines(voiceBodyText ?: "", tv, maxBodyPx, maxLines = 3)
+        if (tv.text?.toString() != formatted) {
+            tv.text = formatted
+        }
+    }
+
+    private fun clampVoiceWindowInsideScreen() {
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        view.post {
+            if (voiceBodyText == null || rootView !== view) return@post
+            val dm = context.resources.displayMetrics
+            val margin = dpToPx(8)
+            val w = view.width.takeIf { it > 0 } ?: dpToPx(280)
+            val h = view.height.takeIf { it > 0 } ?: dpToPx(96)
+            val maxX = (dm.widthPixels - w - margin).coerceAtLeast(margin)
+            val maxY = (dm.heightPixels - h - margin).coerceAtLeast(margin)
+            val clampedX = params.x.coerceIn(margin, maxX)
+            val clampedY = params.y.coerceIn(margin, maxY)
+            if (clampedX != params.x || clampedY != params.y) {
+                if (savedPreVoiceX == null) savedPreVoiceX = params.x
+                if (savedPreVoiceY == null) savedPreVoiceY = params.y
+                params.x = clampedX
+                params.y = clampedY
+                runCatching { activeWindowManager.updateViewLayout(view, params) }
+            }
+        }
+    }
+
+    private fun restoreWindowAfterVoiceIfClamped() {
+        val origX = savedPreVoiceX
+        val origY = savedPreVoiceY
+        savedPreVoiceX = null
+        savedPreVoiceY = null
+        if (origX == null && origY == null) return
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        val targetX = origX ?: params.x
+        val targetY = origY ?: params.y
+        if (params.x != targetX || params.y != targetY) {
+            params.x = targetX
+            params.y = targetY
+            runCatching { activeWindowManager.updateViewLayout(view, params) }
+        }
     }
 
     fun isUsingAccessibilityLayer(): Boolean =
@@ -468,6 +679,10 @@ class FloatingOverlayController(
         if (voiceBodyText != null && savedVoiceRemain > 0L) {
             mainHandler.removeCallbacks(voiceCardExpireRunnable)
             mainHandler.postDelayed(voiceCardExpireRunnable, savedVoiceRemain)
+            if (!voiceIsListening && voiceShownWordCount < voiceWordsCache.size) {
+                mainHandler.removeCallbacks(voiceTypewriterRunnable)
+                mainHandler.postDelayed(voiceTypewriterRunnable, 62L)
+            }
         }
         if (goodbyeCardText != null && savedGoodbyeRemain > 0L) {
             mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
@@ -811,11 +1026,17 @@ class FloatingOverlayController(
 
         val voiceActive = voiceBodyText != null && System.currentTimeMillis() < voiceUntilMs
         if (!voiceActive && voiceBodyText != null) {
+            mainHandler.removeCallbacks(voiceTypewriterRunnable)
             voiceHeaderText = null
             voiceBodyText = null
+            voiceTargetBodyText = ""
+            voiceWordsCache = emptyList()
+            voiceShownWordCount = 0
             voiceIsListening = false
         }
         if (voiceActive) {
+            val enteringVoice = !lastVoiceStyleApplied
+            lastVoiceStyleApplied = true
             syncBubbleWindowY(false)
             collapsedContainer?.visibility = View.GONE
             expandedContainer?.visibility = View.VISIBLE
@@ -824,12 +1045,23 @@ class FloatingOverlayController(
                 if (voiceIsListening) HudGlowBorderDrawable.VisualMode.VOICE_LISTENING
                 else HudGlowBorderDrawable.VisualMode.VOICE_REPLY
             )
-            tvHeaderStatus?.visibility = View.VISIBLE
-            tvHeaderStatus?.text = voiceHeaderText ?: "🚘 Fadil"
-            tvMetricsBody?.maxWidth = dpToPx(420)
-            tvMetricsBody?.maxLines = 4
-            tvMetricsBody?.ellipsize = TextUtils.TruncateAt.END
-            tvMetricsBody?.text = voiceBodyText ?: ""
+            val maxBodyPx = computeVoiceMaxBodyWidthPx()
+            val voiceBodySp = fontSp.coerceIn(13f, 16f)
+            tvHeaderStatus?.apply {
+                visibility = View.VISIBLE
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                maxWidth = maxBodyPx
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                text = voiceHeaderText ?: "Trợ lý Fadil"
+            }
+            tvMetricsBody?.apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, voiceBodySp)
+                maxWidth = maxBodyPx
+                maxLines = 3
+                ellipsize = null
+                text = formatRollingHudLines(voiceBodyText ?: "", this, maxBodyPx, maxLines = 3)
+            }
             // Cảnh báo NGUY HIỂM (quá nhiệt, mở cửa, lỗi quạt...) luôn phải nổi bật kể cả khi đang hiện thẻ hội thoại
             if (lastData.alertLevel == AlertLevel.DANGER && lastData.activeAlertText.isNotBlank()) {
                 tvAlertBanner?.visibility = View.VISIBLE
@@ -843,7 +1075,18 @@ class FloatingOverlayController(
             } else {
                 tvAlertBanner?.visibility = View.GONE
             }
+            if (enteringVoice) {
+                clampVoiceWindowInsideScreen()
+            }
             return
+        }
+
+        if (lastVoiceStyleApplied) {
+            lastVoiceStyleApplied = false
+            tvMetricsBody?.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.coerceIn(9f, 72f))
+            tvHeaderStatus?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (fontSp * 0.82f).coerceIn(8f, 58f))
+            tvHeaderStatus?.maxWidth = Int.MAX_VALUE
+            restoreWindowAfterVoiceIfClamped()
         }
 
         val goodbyeActive = goodbyeCardText != null && System.currentTimeMillis() < goodbyeUntilMs

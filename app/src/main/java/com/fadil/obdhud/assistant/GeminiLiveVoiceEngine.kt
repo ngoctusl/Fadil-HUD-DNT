@@ -78,7 +78,8 @@ class GeminiLiveVoiceEngine(
             LiveModelOption("models/gemini-4-live", "⚡ Gemini 4 Live (Free cả ngày — lỗi thì lùi giọng mặc định)")
         )
         private val POISON_PILL = ByteArray(0)
-        private const val MAX_PLAYBACK_QUEUE_CHUNKS = 240
+        private const val MAX_PLAYBACK_QUEUE_CHUNKS = 1200
+        private const val PREBUFFER_TARGET_BYTES = 9_600 // ~200ms PCM 24kHz 16-bit mono chống giật đầu câu
         private const val TURN_WATCHDOG_MS = 6_500L
         private const val RESUMPTION_HANDLE_MAX_AGE_MS = 50L * 60_000L
         private const val SELF_ECHO_WINDOW_MS = 8_500L
@@ -848,14 +849,8 @@ class GeminiLiveVoiceEngine(
                     transcriptBuilder.toString().trim()
                 }
                 if (fullNow.isNotBlank()) {
-                    val spk = activeSpeakerName.ifBlank { prefs.resolveActiveOwnerName(appContext) }
-                    if (isVerbatimTurn || activeUserText.isBlank()) {
-                        val mShort = activeConnectedModel.removePrefix("models/").ifBlank { "gemini-4-live" }
-                        onTranscriptUpdate("⚡ $mShort ($activeConnectedVoice)", fullNow, 9_000L)
-                    } else {
-                        val userPreview = activeUserText.take(65)
-                        onTranscriptUpdate("⚡ Gemini Live • $spk", "“$userPreview”\n→ $fullNow", 12_000L)
-                    }
+                    val dur = if (isVerbatimTurn || activeUserText.isBlank()) 9_000L else 12_000L
+                    onTranscriptUpdate("Trợ lý Fadil", fullNow, dur)
                 }
             }
         }
@@ -926,16 +921,91 @@ class GeminiLiveVoiceEngine(
         val existing = playbackThread
         if (existing != null && existing.isAlive) return
         playbackThread = Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
             var currentTrack: AudioTrack? = null
             var lastDuckMode: Boolean? = null
             val vizShorts = ShortArray(512)
+            val prebufferChunks = ArrayList<ByteArray>(8)
+            var prebufferBytes = 0
+            var prebufferStartMs = 0L
+            var prebufferTurnGen = -1L
+
+            fun feedVisualizer(pcm: ByteArray) {
+                val sampleCount = (pcm.size / 2).coerceAtMost(vizShorts.size)
+                if (sampleCount <= 0) return
+                var sumSq = 0.0
+                for (i in 0 until sampleCount) {
+                    val lo = pcm[i * 2].toInt() and 0xFF
+                    val hi = pcm[i * 2 + 1].toInt() shl 8
+                    val s = (hi or lo).toShort()
+                    vizShorts[i] = s
+                    val d = s.toDouble()
+                    sumSq += d * d
+                }
+                val rms = sqrt(sumSq / sampleCount).toFloat()
+                onVisualizerPcm(vizShorts, sampleCount, rms)
+            }
+
+            fun flushPrebufferAndPlay(track: AudioTrack, expectedGen: Long) {
+                if (prebufferChunks.isEmpty()) return
+                if (expectedGen != audioTurnGen.get()) {
+                    prebufferChunks.clear()
+                    prebufferBytes = 0
+                    return
+                }
+                if (speakingFlag.compareAndSet(false, true)) {
+                    requestAudioFocusForLive()
+                    onSpeakingChanged(true)
+                }
+                // Ghi dữ liệu đệm vào AudioTrack TRƯỚC rồi mới play() để triệt tiêu giật tiếng đầu câu
+                for (buf in prebufferChunks) {
+                    if (expectedGen != audioTurnGen.get()) break
+                    track.write(buf, 0, buf.size, AudioTrack.WRITE_BLOCKING)
+                    feedVisualizer(buf)
+                }
+                prebufferChunks.clear()
+                prebufferBytes = 0
+                if (expectedGen == audioTurnGen.get() && track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    runCatching { track.play() }
+                }
+            }
+
             try {
                 while (!Thread.currentThread().isInterrupted) {
-                    val chunk = audioQueue.take()
+                    val waitMs = if (prebufferChunks.isNotEmpty()) 40L else 60_000L
+                    val chunk = if (prebufferChunks.isNotEmpty()) {
+                        audioQueue.poll(waitMs, TimeUnit.MILLISECONDS)
+                    } else {
+                        audioQueue.take()
+                    }
+
+                    // Nếu đang gom đệm quá 220ms mà chưa đủ 200ms audio -> phát luôn để không bị trễ
+                    if (chunk == null) {
+                        if (prebufferChunks.isNotEmpty() &&
+                            System.currentTimeMillis() - prebufferStartMs >= 220L
+                        ) {
+                            currentTrack?.takeIf { it.state == AudioTrack.STATE_INITIALIZED }?.let { trk ->
+                                flushPrebufferAndPlay(trk, prebufferTurnGen)
+                            }
+                        }
+                        continue
+                    }
+
                     if (chunk === POISON_PILL) {
-                        // Hết dữ liệu lượt này -> chờ AudioTrack xả nốt đuôi rồi trả AudioFocus & báo đã đọc xong
-                        runCatching { Thread.sleep(240L) }
-                        if (audioQueue.isEmpty() && speakingFlag.compareAndSet(true, false)) {
+                        // Câu cực ngắn chưa đủ ngưỡng đệm -> xả nốt trước khi kết thúc
+                        if (prebufferChunks.isNotEmpty()) {
+                            currentTrack?.takeIf { it.state == AudioTrack.STATE_INITIALIZED }?.let { trk ->
+                                flushPrebufferAndPlay(trk, prebufferTurnGen)
+                            }
+                        }
+                        val genBeforeDrain = audioTurnGen.get()
+                        // Chờ AudioTrack xả mượt nốt đuôi âm thanh (~400ms), thoát ngay nếu có câu mới hoặc barge-in
+                        var slept = 0L
+                        while (slept < 400L && audioQueue.isEmpty() && audioTurnGen.get() == genBeforeDrain) {
+                            runCatching { Thread.sleep(40L) }
+                            slept += 40L
+                        }
+                        if (audioQueue.isEmpty() && audioTurnGen.get() == genBeforeDrain && speakingFlag.compareAndSet(true, false)) {
                             runCatching { currentTrack?.pause() }
                             abandonAudioFocusSafely()
                             onSpeakingChanged(false)
@@ -944,6 +1014,11 @@ class GeminiLiveVoiceEngine(
                     }
 
                     val turnGenAtStart = audioTurnGen.get()
+                    if (prebufferChunks.isNotEmpty() && prebufferTurnGen != turnGenAtStart) {
+                        prebufferChunks.clear()
+                        prebufferBytes = 0
+                    }
+
                     val wantDuck = prefs.ttsDuckMusicEnabled && prefs.ttsDuckMusicPercent < 100
                     if (currentTrack == null || lastDuckMode != wantDuck) {
                         runCatching { currentTrack?.stop() }
@@ -954,33 +1029,29 @@ class GeminiLiveVoiceEngine(
                     }
                     val track = currentTrack ?: continue
                     if (track.state != AudioTrack.STATE_INITIALIZED) continue
+                    if (turnGenAtStart != audioTurnGen.get()) continue
+
+                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        if (prebufferChunks.isEmpty()) {
+                            prebufferStartMs = System.currentTimeMillis()
+                            prebufferTurnGen = turnGenAtStart
+                        }
+                        prebufferChunks.add(chunk)
+                        prebufferBytes += chunk.size
+                        if (prebufferBytes >= PREBUFFER_TARGET_BYTES ||
+                            System.currentTimeMillis() - prebufferStartMs >= 220L
+                        ) {
+                            flushPrebufferAndPlay(track, turnGenAtStart)
+                        }
+                        continue
+                    }
 
                     if (speakingFlag.compareAndSet(false, true)) {
                         requestAudioFocusForLive()
                         onSpeakingChanged(true)
                     }
-                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                        runCatching { track.play() }
-                    }
-                    if (turnGenAtStart != audioTurnGen.get()) continue
-
-                    track.write(chunk, 0, chunk.size)
-
-                    // Đẩy PCM sang Visualizer 96 cột nốt nhạc
-                    val sampleCount = (chunk.size / 2).coerceAtMost(vizShorts.size)
-                    if (sampleCount > 0) {
-                        var sumSq = 0.0
-                        for (i in 0 until sampleCount) {
-                            val lo = chunk[i * 2].toInt() and 0xFF
-                            val hi = chunk[i * 2 + 1].toInt() shl 8
-                            val s = (hi or lo).toShort()
-                            vizShorts[i] = s
-                            val d = s.toDouble()
-                            sumSq += d * d
-                        }
-                        val rms = sqrt(sumSq / sampleCount).toFloat()
-                        onVisualizerPcm(vizShorts, sampleCount, rms)
-                    }
+                    track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
+                    feedVisualizer(chunk)
                 }
             } catch (_: InterruptedException) {
             } catch (_: Throwable) {
@@ -1021,11 +1092,13 @@ class GeminiLiveVoiceEngine(
                 .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
-            val minBuf = AudioTrack.getMinBufferSize(
+            val sysMinBuf = AudioTrack.getMinBufferSize(
                 OUTPUT_SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(OUTPUT_SAMPLE_RATE / 5) // >= 200ms buffer chống giật tiếng khi 4G chập chờn
+            ).coerceAtLeast(4_096)
+            // 24kHz * 2 byte/sample = 48.000 byte/giây -> >= 24.576 byte (~512ms) chống giật tiếng khi 4G chập chờn
+            val minBuf = maxOf(sysMinBuf * 4, 24_576).let { if (it % 2 == 0) it else it + 1 }
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(
@@ -1116,7 +1189,7 @@ class GeminiLiveVoiceEngine(
 
             if (summaryLines.isNotEmpty()) {
                 onTranscriptUpdate(
-                    "⚡ Gemini Live • Điều khiển xe",
+                    "Trợ lý Fadil",
                     summaryLines.joinToString(" • "),
                     6_000L
                 )
