@@ -4908,7 +4908,7 @@ object LocalVoiceCommandRouter {
             // - Nếu Vietmap Live không hiện thẻ sau 1.6s (hoặc chưa có tọa độ) -> Trợ năng tự dự phòng bấm Kính lúp & gõ TÊN + ĐỊA CHỈ!
             if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
                 if (hasExactDestCoords) {
-                    val placeSlug = URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
+                    val placeSlug = java.net.URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
                     val gmapShareUrl = "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d$latStr!4d$lonStr!16s%2Fg%2F11"
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
