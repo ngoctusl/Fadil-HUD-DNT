@@ -594,6 +594,7 @@ class SettingsActivity : AppCompatActivity() {
 
 
         binding.swAutoDownloadUpdate.isChecked = prefs.autoDownloadUpdate
+        binding.cbAutoCheckAccessibility.isChecked = prefs.autoCheckAccessibilityEnabled
     }
 
     @SuppressLint("BatteryLife")
@@ -1460,6 +1461,7 @@ class SettingsActivity : AppCompatActivity() {
             }.start()
         }
         binding.btnSaveSettings.setOnClickListener { saveAllAndNotifyService() }
+        binding.cbAutoCheckAccessibility.setOnCheckedChangeListener { _, isChecked -> prefs.autoCheckAccessibilityEnabled = isChecked }
         binding.btnBack.setOnClickListener { finish() }
     }
 
@@ -1667,6 +1669,7 @@ class SettingsActivity : AppCompatActivity() {
 
 
         prefs.autoDownloadUpdate = binding.swAutoDownloadUpdate.isChecked
+        prefs.autoCheckAccessibilityEnabled = binding.cbAutoCheckAccessibility.isChecked
 
         startService(
             Intent(this, ObdForegroundService::class.java)
@@ -1676,8 +1679,7 @@ class SettingsActivity : AppCompatActivity() {
             Intent(this, ObdForegroundService::class.java)
                 .setAction(ObdForegroundService.ACTION_RECONNECT)
         )
-        Toast.makeText(this, "Đã lưu cài đặt và áp dụng ngay", Toast.LENGTH_SHORT).show()
-        finish()
+        Toast.makeText(this, "✅ Đã lưu cài đặt và áp dụng ngay", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateConnectionModeHint() {

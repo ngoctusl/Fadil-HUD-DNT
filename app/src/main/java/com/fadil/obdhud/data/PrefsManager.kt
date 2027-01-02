@@ -239,6 +239,14 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_OVERLAY_Y, 96)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
 
+    var miniOverlayX: Int
+        get() = if (prefs.contains(KEY_MINI_OVERLAY_X)) prefs.getInt(KEY_MINI_OVERLAY_X, overlayX) else overlayX
+        set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_X, value).apply()
+
+    var miniOverlayY: Int
+        get() = if (prefs.contains(KEY_MINI_OVERLAY_Y)) prefs.getInt(KEY_MINI_OVERLAY_Y, overlayY) else overlayY
+        set(value) = prefs.edit().putInt(KEY_MINI_OVERLAY_Y, value).apply()
+
     var overlayAlphaPercent: Int
         get() = prefs.getInt(KEY_OVERLAY_ALPHA, 86).coerceIn(30, 100)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_ALPHA, value.coerceIn(30, 100)).apply()
@@ -981,6 +989,10 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_TRIP_GOODBYE_ENABLED, value).apply()
 
     // --- Tự cập nhật ứng dụng ---
+    var autoCheckAccessibilityEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_CHECK_ACCESSIBILITY, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_CHECK_ACCESSIBILITY, value).apply()
+
     var autoDownloadUpdate: Boolean
         get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_UPDATE, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_UPDATE, value).apply()
@@ -1141,6 +1153,9 @@ class PrefsManager(context: Context) {
         private const val KEY_SHOW_CVT_OIL = "show_cvt_oil"
         private const val KEY_SHOW_FUEL_LEVEL = "show_fuel_level"
         private const val KEY_SHOW_COOLING_FAN = "show_cooling_fan"
+        private const val KEY_AUTO_CHECK_ACCESSIBILITY = "auto_check_accessibility"
+        private const val KEY_MINI_OVERLAY_X = "mini_overlay_x"
+        private const val KEY_MINI_OVERLAY_Y = "mini_overlay_y"
         private const val KEY_MINI_OVERLAY_ALPHA = "mini_overlay_alpha"
         private const val KEY_MINI_WIDGET_SCALE = "mini_widget_scale"
         private const val KEY_MINI_OVERLAY_FONT_SP = "mini_overlay_font_sp"

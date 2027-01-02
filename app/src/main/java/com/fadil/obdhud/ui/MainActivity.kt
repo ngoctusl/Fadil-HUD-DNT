@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTelemetry: TelemetryData? = null
     private var forceExpertModeInSession = false
     private var showingVehicleScanTab = false
+    private var lastAutoAccPromptMs = 0L
     private var canbusSectionExpanded = true
     private var obdSectionExpanded = true
     private var lastCanbusScanExtra = ""
@@ -197,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) return
         applyDashboardMode()
         renderSimpleDashboard(lastTelemetry)
+        checkAndPromptAccessibilityIfNeeded()
         val wakeMs = ObdForegroundService.lastAccWakeMs
         if (prefs.autoStartOnBoot && prefs.silentAutoStartHideUi &&
             wakeMs > 0L && wakeMs != lastHandledAccWakeMs &&
@@ -206,6 +208,23 @@ class MainActivity : AppCompatActivity() {
             finish()
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
+        }
+    }
+
+
+    private fun checkAndPromptAccessibilityIfNeeded() {
+        if (!prefs.autoCheckAccessibilityEnabled) return
+        if (com.fadil.obdhud.assistant.OxproSystemController.isAccessibilityEnabled(this)) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoAccPromptMs < 20_000L) return
+        lastAutoAccPromptMs = now
+        Toast.makeText(
+            this,
+            "⚠️ Quyền Trợ năng đang tắt — mở thẳng Cài đặt để bật lại Fadil HUD - DNT",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
     }
 
@@ -902,14 +921,14 @@ class MainActivity : AppCompatActivity() {
                     val tvLabel = android.widget.TextView(this).apply {
                         text = label
                         setTextColor(0xFF94A3B8.toInt())
-                        textSize = 11f
+                        textSize = 12.5f
                         maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                     }
                     val tvVal = android.widget.TextView(this).apply {
                         text = value
                         setTextColor(colorInt)
-                        textSize = 13.5f
+                        textSize = 15.5f
                         setTypeface(null, android.graphics.Typeface.BOLD)
                         maxLines = 2
                         ellipsize = android.text.TextUtils.TruncateAt.END

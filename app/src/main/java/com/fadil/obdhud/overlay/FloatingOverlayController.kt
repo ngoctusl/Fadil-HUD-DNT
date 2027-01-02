@@ -210,16 +210,19 @@ class FloatingOverlayController(
         val dm = context.resources.displayMetrics
         val maxSafeX = (dm.widthPixels - dpToPx(56)).coerceAtLeast(0)
         val maxSafeY = (dm.heightPixels - dpToPx(56)).coerceAtLeast(0)
-        val clampedX = prefs.overlayX.coerceIn(0, maxSafeX)
-        val clampedY = prefs.overlayY.coerceIn(0, maxSafeY)
-        if (clampedX != prefs.overlayX) prefs.overlayX = clampedX
-        if (clampedY != prefs.overlayY) prefs.overlayY = clampedY
-
-        val initialWindowY = if (isCollapsed) {
-            maxOf(clampedY, computeMinBubbleTopY()).coerceIn(0, maxSafeY)
+        val rawX = if (isCollapsed) prefs.miniOverlayX else prefs.overlayX
+        val rawY = if (isCollapsed) prefs.miniOverlayY else prefs.overlayY
+        val clampedX = rawX.coerceIn(0, maxSafeX)
+        val clampedY = rawY.coerceIn(0, maxSafeY)
+        if (isCollapsed) {
+            if (clampedX != prefs.miniOverlayX) prefs.miniOverlayX = clampedX
+            if (clampedY != prefs.miniOverlayY) prefs.miniOverlayY = clampedY
         } else {
-            clampedY
+            if (clampedX != prefs.overlayX) prefs.overlayX = clampedX
+            if (clampedY != prefs.overlayY) prefs.overlayY = clampedY
         }
+
+        val initialWindowY = clampedY
         lastShowingBubble = isCollapsed
 
         val params = WindowManager.LayoutParams(
@@ -510,8 +513,14 @@ class FloatingOverlayController(
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (isDragging) {
-                            prefs.overlayX = params.x
-                            prefs.overlayY = params.y
+                            val showingMini = lastShowingBubble || (collapsedBubble?.visibility == View.VISIBLE)
+                            if (showingMini) {
+                                prefs.miniOverlayX = params.x
+                                prefs.miniOverlayY = params.y
+                            } else {
+                                prefs.overlayX = params.x
+                                prefs.overlayY = params.y
+                            }
                         } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                             if (isMicButton) {
                                 val pressDuration = System.currentTimeMillis() - downTime
@@ -592,13 +601,12 @@ class FloatingOverlayController(
         val view = rootView ?: return
         val params = layoutParams ?: return
         val dm = context.resources.displayMetrics
+        val maxX = (dm.widthPixels - dpToPx(48)).coerceAtLeast(0)
         val maxY = (dm.heightPixels - dpToPx(48)).coerceAtLeast(0)
-        val targetY = if (showingBubble) {
-            maxOf(prefs.overlayY, computeMinBubbleTopY()).coerceIn(0, maxY)
-        } else {
-            prefs.overlayY.coerceIn(0, maxY)
-        }
-        if (params.y != targetY) {
+        val targetX = (if (showingBubble) prefs.miniOverlayX else prefs.overlayX).coerceIn(0, maxX)
+        val targetY = (if (showingBubble) prefs.miniOverlayY else prefs.overlayY).coerceIn(0, maxY)
+        if (params.x != targetX || params.y != targetY) {
+            params.x = targetX
             params.y = targetY
             runCatching { activeWindowManager.updateViewLayout(view, params) }
         }

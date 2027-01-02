@@ -308,6 +308,25 @@ class ObdForegroundService : Service() {
         com.fadil.obdhud.data.SharedHttpClient.initCache(this)
         isRunning = true
         activeInstance = this
+        mainHandler.postDelayed({
+            if (prefs.autoCheckAccessibilityEnabled && !com.fadil.obdhud.assistant.OxproSystemController.isAccessibilityEnabled(this)) {
+                val now = System.currentTimeMillis()
+                if (now - lastAutoAccCheckPromptMs >= 300_000L) {
+                    lastAutoAccCheckPromptMs = now
+                    runCatching {
+                        android.widget.Toast.makeText(
+                            this,
+                            "⚠️ Quyền Trợ năng đang tắt — mở thẳng Cài đặt để bật lại Fadil HUD - DNT",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                        val i = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(i)
+                    }
+                }
+            }
+        }, 2_500L)
         serviceScope.launch(Dispatchers.IO) {
             runCatching { OxproSystemController.tryAutoRestoreAccessibility(applicationContext) }
         }
@@ -1675,6 +1694,7 @@ class ObdForegroundService : Service() {
         @Volatile var activeInstance: ObdForegroundService? = null
         const val ACTION_TOGGLE_DEMO = "com.fadil.obdhud.ACTION_TOGGLE_DEMO"
         @Volatile var lastAccWakeMs: Long = 0L
+        @Volatile var lastAutoAccCheckPromptMs: Long = 0L
         @Volatile var onAccWakeAutoHideUi: (() -> Unit)? = null
         const val ACTION_STOP = "com.fadil.obdhud.ACTION_STOP"
         const val ACTION_TOGGLE_OVERLAY = "com.fadil.obdhud.ACTION_TOGGLE_OVERLAY"
