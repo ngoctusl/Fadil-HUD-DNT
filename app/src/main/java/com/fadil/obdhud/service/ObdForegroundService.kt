@@ -336,7 +336,15 @@ class ObdForegroundService : Service() {
             }
         }, 12_000L)
         prefs = PrefsManager(this).apply { ensureCleanVoiceDefaultsV35522() }
-        ttsEngine = TtsAlertEngine(this, prefs)
+        tripTracker.attachPersistence(this)
+        _tripStats.value = _tripStats.value.copy(alertLog = tripTracker.getAlertHistory())
+        ttsEngine = TtsAlertEngine(this, prefs).apply {
+            onAlertSpoken = { msg, urgent ->
+                val tag = if (urgent) "🚨 [Khẩn]" else "🔊 [Báo thoại]"
+                tripTracker.recordAlertEvent("$tag $msg")
+                _tripStats.value = _tripStats.value.copy(alertLog = tripTracker.getAlertHistory())
+            }
+        }
         smoothMusicDuckController = SmoothMusicDuckController(this, prefs)
         overlayController = FloatingOverlayController(this, prefs).apply {
             onStopSpeakingRequested = {
@@ -860,11 +868,12 @@ class ObdForegroundService : Service() {
         )
         val (alertLevel, alertText) = ttsEngine.evaluateAndAlert(withTrend)
         if (alertLevel != AlertLevel.NORMAL && alertText.isNotBlank()) {
-            tripTracker.recordAlertEvent(alertText)
+            val lvlTag = if (alertLevel == AlertLevel.DANGER) "🚨 [Nguy hiểm]" else "⚠️ [Cảnh báo]"
+            tripTracker.recordAlertEvent("$lvlTag $alertText")
         }
         val enriched = withTrend.copy(alertLevel = alertLevel, activeAlertText = alertText)
         _telemetry.value = enriched
-        _tripStats.value = trip
+        _tripStats.value = trip.copy(alertLog = tripTracker.getAlertHistory())
         sensorHub.updateVehicleSpeed(enriched.speedKmh)
         if (::alwaysOnVoiceWatcher.isInitialized) {
             alwaysOnVoiceWatcher.updateVehicleSpeed(enriched.speedKmh)
@@ -1427,6 +1436,13 @@ class ObdForegroundService : Service() {
 
     fun clearTripHistory() {
         tripHistoryRepo.clearAll()
+    }
+
+    fun getAlertHistory(): List<String> = tripTracker.getAlertHistory()
+
+    fun clearAlertHistory() {
+        tripTracker.clearAlertHistory()
+        _tripStats.value = _tripStats.value.copy(alertLog = emptyList())
     }
 
     fun resetTrip() {

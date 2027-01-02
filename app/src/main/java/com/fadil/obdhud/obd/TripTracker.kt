@@ -48,7 +48,40 @@ class TripTracker {
     private var best0To60Sec: Double? = null
     private var best0To100Sec: Double? = null
 
-    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val timeFmt = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
+    private var alertPrefs: android.content.SharedPreferences? = null
+    private val lastAlertTimeByMsg = LinkedHashMap<String, Long>()
+
+    @Synchronized
+    fun attachPersistence(context: android.content.Context) {
+        if (alertPrefs != null) return
+        val sp = context.applicationContext.getSharedPreferences("fadil_alert_history_store", android.content.Context.MODE_PRIVATE)
+        alertPrefs = sp
+        val raw = sp.getString("entries_v1", null).orEmpty()
+        if (raw.isNotBlank() && alertLogs.isEmpty()) {
+            raw.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .take(150)
+                .forEach { alertLogs.addLast(it) }
+        }
+    }
+
+    private fun saveAlertLogsLocked() {
+        val sp = alertPrefs ?: return
+        val serialized = alertLogs.joinToString("\n")
+        sp.edit().putString("entries_v1", serialized).apply()
+    }
+
+    @Synchronized
+    fun getAlertHistory(): List<String> = alertLogs.toList()
+
+    @Synchronized
+    fun clearAlertHistory() {
+        alertLogs.clear()
+        lastAlertTimeByMsg.clear()
+        alertPrefs?.edit()?.remove("entries_v1")?.apply()
+    }
 
     @Synchronized
     fun reset() {
@@ -68,7 +101,7 @@ class TripTracker {
         lastHotEngineMs = 0L
         ectWindow.clear()
         ectSparkline.clear()
-        alertLogs.clear()
+        // Giữ nguyên alertLogs lâu dài qua các chuyến đi / nghỉ 30 phút (chỉ xóa khi người dùng bấm Xóa nhật ký)
         heavyClimbStartMs = 0L
         downhillStartMs = 0L
         lastSparklineMs = 0L
@@ -81,11 +114,20 @@ class TripTracker {
 
     @Synchronized
     fun recordAlertEvent(message: String) {
-        if (message.isBlank()) return
-        val entry = "[${timeFmt.format(Date())}] $message"
-        if (alertLogs.firstOrNull()?.endsWith(message) == true) return
+        val clean = message.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+        if (clean.isBlank()) return
+        val now = System.currentTimeMillis()
+        val prevMs = lastAlertTimeByMsg[clean]
+        if (prevMs != null && now - prevMs < 90_000L) return
+        lastAlertTimeByMsg[clean] = now
+        if (lastAlertTimeByMsg.size > 80) {
+            val firstKey = lastAlertTimeByMsg.keys.firstOrNull()
+            if (firstKey != null) lastAlertTimeByMsg.remove(firstKey)
+        }
+        val entry = "[${timeFmt.format(Date(now))}] $clean"
         alertLogs.addFirst(entry)
-        while (alertLogs.size > 30) alertLogs.removeLast()
+        while (alertLogs.size > 150) alertLogs.removeLast()
+        saveAlertLogsLocked()
     }
 
     /**

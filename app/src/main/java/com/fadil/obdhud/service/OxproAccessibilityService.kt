@@ -413,6 +413,20 @@ class OxproAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /**
+     * Dành riêng cho ứng dụng Flutter (như Vietmap Live): ưu tiên chạm tọa độ thật (dispatchTapAt)
+     * vì ACTION_CLICK trên Flutter Semantics đôi khi trả true nhưng không kích hoạt GestureDetector.
+     */
+    private fun tapNodeBoundsFirst(node: AccessibilityNodeInfo): Boolean {
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (rect.width() > 6 && rect.height() > 6 && rect.centerX() > 0 && rect.centerY() > 0) {
+            dispatchTapAt(rect.centerX().toFloat(), rect.centerY().toFloat())
+            return true
+        }
+        return clickNodeOrParent(node)
+    }
+
     private fun handlePendingForceStopWindow(fromTimer: Boolean = false) {
         val target = pendingForceStopPkg ?: return
         val now = System.currentTimeMillis()
@@ -881,15 +895,17 @@ class OxproAccessibilityService : AccessibilityService() {
         if (target.isBlank()) return
         val mySeq = vietmapAutoNavSeq.incrementAndGet()
         val startMs = System.currentTimeMillis()
-        val maxDurationMs = 19_000L
+        val maxDurationMs = 24_000L
         var typedText = false
         var typedAtMs = 0L
         var pickedResult = false
         var pickedAtMs = 0L
         var clickedDirectionsAtMs = 0L
+        var clickedStartAtMs = 0L
+        var clickedStartCount = 0
         var cancelledOldRoute = false
         var lastSearchTapMs = 0L
-        var fallbackBottomSearchTapped = false
+        var fallbackSearchStage = 0
         var editBottomPx = 0
 
         fun collectAll(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
@@ -904,6 +920,15 @@ class OxproAccessibilityService : AccessibilityService() {
             return (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty())
                 .trim()
                 .lowercase(java.util.Locale("vi", "VN"))
+        }
+
+        // Flutter Semantics thường gộp tiêu đề + phụ đề nhiều dòng vào contentDescription (VD: "Lộ trình\n12 phút")
+        fun labelLines(n: AccessibilityNodeInfo): List<String> {
+            val raw = n.text?.toString().orEmpty() + "\n" + n.contentDescription?.toString().orEmpty()
+            return raw.lineSequence()
+                .map { it.trim().lowercase(java.util.Locale("vi", "VN")) }
+                .filter { it.isNotEmpty() }
+                .toList()
         }
 
         fun deepNodeLabel(n: AccessibilityNodeInfo, depth: Int = 0): String {
@@ -923,7 +948,8 @@ class OxproAccessibilityService : AccessibilityService() {
 
         fun runStep() {
             if (mySeq != vietmapAutoNavSeq.get()) return
-            val elapsed = System.currentTimeMillis() - startMs
+            val now = System.currentTimeMillis()
+            val elapsed = now - startMs
             if (elapsed > maxDurationMs) return
             var finished = false
 
@@ -939,55 +965,73 @@ class OxproAccessibilityService : AccessibilityService() {
 
                 // Bước 0: Xử lý hộp thoại "Thay thế lộ trình hiện tại / Đồng ý / Xác nhận"
                 val replaceBtn = visibleNodes.firstOrNull { n ->
-                    val lbl = nodeLabel(n)
-                    lbl == "thay thế" || lbl == "thay thế lộ trình" || lbl == "lộ trình mới" ||
-                        lbl == "dẫn đường mới" || lbl == "đồng ý" || lbl == "xác nhận" || lbl == "replace"
+                    val lines = labelLines(n)
+                    lines.any {
+                        it == "thay thế" || it == "thay thế lộ trình" || it == "lộ trình mới" ||
+                            it == "dẫn đường mới" || it == "đồng ý" || it == "xác nhận" || it == "replace"
+                    }
                 }
-                if (replaceBtn != null && clickNodeOrTapBounds(replaceBtn)) {
+                if (replaceBtn != null && tapNodeBoundsFirst(replaceBtn)) {
                     return@runCatching
                 }
 
-                // Bước ưu tiên cao nhất: Bấm nút "Bắt đầu / Bắt đầu đi / Đi ngay / Bắt đầu dẫn đường" để thực sự chạy dẫn đường!
+                // Bước ưu tiên cao nhất: Bấm nút "Bắt đầu đi / Bắt đầu / Đi ngay / Bắt đầu dẫn đường" để chạy dẫn đường!
                 val startBtn = visibleNodes.firstOrNull { n ->
                     val lbl = nodeLabel(n)
+                    val lines = labelLines(n)
                     val id = n.viewIdResourceName?.lowercase().orEmpty()
-                    val isStartText = lbl == "bắt đầu" || lbl == "bắt đầu đi" || lbl == "đi ngay" ||
-                        lbl == "bắt đầu dẫn đường" || lbl.startsWith("bắt đầu ") || lbl == "start" || lbl == "go" ||
-                        id.contains("btn_start") || id.contains("start_nav") || id.contains("btn_go")
-                    isStartText && !lbl.contains("hủy") && !lbl.contains("tìm")
+                    val isStartText = lines.any { line ->
+                        line == "bắt đầu" || line == "bắt đầu đi" || line == "đi ngay" ||
+                            line == "bắt đầu dẫn đường" || line.startsWith("bắt đầu đi") ||
+                            line.startsWith("bắt đầu dẫn") || line == "start" || line == "go"
+                    } || id.contains("btn_start") || id.contains("start_nav") || id.contains("btn_go")
+                    isStartText && !lbl.contains("hủy") && !lbl.contains("tìm kiếm") && !lbl.contains("lịch sử")
                 }
                 if (startBtn != null) {
-                    if (clickNodeOrTapBounds(startBtn)) {
-                        finished = true
+                    if (clickedStartCount == 0 || now - clickedStartAtMs >= 1_800L) {
+                        if (tapNodeBoundsFirst(startBtn)) {
+                            clickedStartAtMs = now
+                            clickedStartCount++
+                            if (clickedStartCount >= 2) finished = true
+                            return@runCatching
+                        }
+                    } else {
                         return@runCatching
                     }
+                } else if (clickedStartCount > 0 && now - clickedStartAtMs >= 900L) {
+                    // Đã bấm "Bắt đầu đi" và nút đó biến mất -> đã vào chế độ dẫn đường thành công!
+                    finished = true
+                    return@runCatching
                 }
 
-                // Bước trung gian: Bấm nút "Dẫn đường / Chỉ đường / Đi đến đây" trên thẻ chi tiết địa điểm
-                // (chỉ bấm khi đã có route preview hoặc vừa chọn kết quả tìm kiếm, tránh bấm nhầm nút ở màn hình chính!)
-                val now = System.currentTimeMillis()
-                val canClickDir = (alreadyHasRoutePreview || pickedResult) && (now - clickedDirectionsAtMs >= 2_400L)
+                // Bước trung gian (chuẩn luồng Vietmap Live v3): Bấm "Lộ trình / Xem lộ trình / Dẫn đường / Chỉ đường"
+                val canClickDir = (alreadyHasRoutePreview || pickedResult || typedText) && (now - clickedDirectionsAtMs >= 2_200L)
                 if (canClickDir) {
                     val dirBtn = visibleNodes.firstOrNull { n ->
                         val lbl = nodeLabel(n)
+                        val lines = labelLines(n)
                         val id = n.viewIdResourceName?.lowercase().orEmpty()
-                        val isDirText = lbl == "dẫn đường" || lbl == "chỉ đường" || lbl == "đi đến đây" ||
-                            lbl == "đi tới đây" || lbl == "đến đây" || lbl == "tìm đường" || lbl == "navigate" || lbl == "directions" ||
-                            id.contains("btn_nav") || id.contains("btn_direction") || id.contains("btn_route")
-                        isDirText && !lbl.contains("tìm kiếm") && !lbl.contains("cài đặt") && !lbl.contains("lịch sử")
+                        val isDirText = lines.any { line ->
+                            line == "lộ trình" || line == "xem lộ trình" || line == "dẫn đường" ||
+                                line == "chỉ đường" || line == "đi đến đây" || line == "đi tới đây" ||
+                                line == "đến đây" || line == "tìm đường" || line == "navigate" ||
+                                line == "directions" || line.startsWith("lộ trình ") || line.startsWith("dẫn đường ")
+                        } || id.contains("btn_nav") || id.contains("btn_direction") || id.contains("btn_route")
+                        isDirText && !lbl.contains("tìm kiếm") && !lbl.contains("cài đặt") &&
+                            !lbl.contains("lịch sử") && !lbl.contains("xem lại lộ trình") && !lbl.contains("hủy lộ trình")
                     }
-                    if (dirBtn != null && clickNodeOrTapBounds(dirBtn)) {
+                    if (dirBtn != null && tapNodeBoundsFirst(dirBtn)) {
                         clickedDirectionsAtMs = now
                         return@runCatching
                     }
                 }
 
-                // Nếu vừa mở bằng deep link, chờ 1.4s xem Vietmap Live có tự hiện thẻ lộ trình không trước khi tự gõ tay
-                if (alreadyHasRoutePreview && elapsed < 1_400L) {
+                // Nếu vừa mở bằng Share/Deep Link, chờ 1.6s xem Vietmap Live có tự hiện thẻ "Lộ trình / Bắt đầu đi" không
+                if (alreadyHasRoutePreview && elapsed < 1_600L) {
                     return@runCatching
                 }
 
-                // Bước 2: Nếu ô EditText tìm kiếm đang mở -> điền tọa độ/địa chỉ & chọn kết quả đầu tiên
+                // Bước 2: Nếu ô EditText tìm kiếm đang mở -> điền tọa độ/địa chỉ (kèm fallback Paste clipboard cho Flutter Android 10)
                 val editBox = visibleNodes.firstOrNull { n ->
                     n.isEditable || n.className?.toString()?.contains("EditText", ignoreCase = true) == true
                 }
@@ -998,13 +1042,21 @@ class OxproAccessibilityService : AccessibilityService() {
 
                     if (!typedText) {
                         editBox.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                        clickNodeOrTapBounds(editBox)
+                        tapNodeBoundsFirst(editBox)
                         val args = android.os.Bundle().apply {
                             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, target)
                         }
-                        if (editBox.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        var setOk = editBox.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                        runCatching { editBox.refresh() }
+                        val currentTxt = editBox.text?.toString()?.trim().orEmpty()
+                        if (!setOk || currentTxt.isEmpty()) {
+                            // Fallback Android 10 Flutter: dán từ clipboard FadilNav vừa nạp sẵn
+                            val pasteOk = editBox.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                            if (pasteOk) setOk = true
+                        }
+                        if (setOk) {
                             typedText = true
-                            typedAtMs = System.currentTimeMillis()
+                            typedAtMs = now
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 runCatching {
                                     editBox.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
@@ -1012,7 +1064,7 @@ class OxproAccessibilityService : AccessibilityService() {
                             }
                             return@runCatching
                         }
-                    } else if (!pickedResult && System.currentTimeMillis() - typedAtMs >= 950L) {
+                    } else if (!pickedResult && now - typedAtMs >= 900L) {
                         // Bước 3: Chọn kết quả gợi ý đầu tiên nằm dưới ô tìm kiếm (đọc cả text của các View con bên trong row!)
                         val ignoreLabels = listOf(
                             "xóa", "hủy", "quay lại", "gần đây", "nhà riêng", "cơ quan",
@@ -1029,7 +1081,7 @@ class OxproAccessibilityService : AccessibilityService() {
                                 if (txt.length < 3) return@filter false
                                 if (ignoreLabels.any { txt == it }) return@filter false
                                 if (txt == target.lowercase(java.util.Locale("vi", "VN"))) return@filter false
-                                n.isClickable || (n.parent?.isClickable == true)
+                                n.isClickable || (n.parent?.isClickable == true) || txt.contains("km") || txt.contains(" m")
                             }
                             .minByOrNull { n ->
                                 val rect = android.graphics.Rect()
@@ -1038,21 +1090,21 @@ class OxproAccessibilityService : AccessibilityService() {
                             }
                         if (candidateRow != null) {
                             val targetClick = if (candidateRow.isClickable) candidateRow else (candidateRow.parent ?: candidateRow)
-                            if (clickNodeOrTapBounds(targetClick)) {
+                            if (tapNodeBoundsFirst(targetClick)) {
                                 pickedResult = true
-                                pickedAtMs = System.currentTimeMillis()
+                                pickedAtMs = now
                                 clickedDirectionsAtMs = 0L
                                 return@runCatching
                             }
-                        } else if (System.currentTimeMillis() - typedAtMs >= 2_400L && editBottomPx > 40) {
-                            // Fallback Android 10 cho danh sách gợi ý custom/Flutter không gắn isClickable chuẩn:
+                        } else if (now - typedAtMs >= 2_300L && editBottomPx > 40) {
+                            // Fallback Android 10 cho danh sách gợi ý Flutter không gắn isClickable chuẩn:
                             // chạm đúng hàng gợi ý đầu tiên ngay dưới ô tìm kiếm!
                             val dm = resources.displayMetrics
                             val tapX = (dm.widthPixels * 0.42f).coerceAtLeast(180f)
                             val tapY = (editBottomPx + 72f * dm.density).coerceAtMost(dm.heightPixels * 0.72f)
                             dispatchTapAt(tapX, tapY)
                             pickedResult = true
-                            pickedAtMs = System.currentTimeMillis()
+                            pickedAtMs = now
                             clickedDirectionsAtMs = 0L
                             return@runCatching
                         }
@@ -1061,7 +1113,7 @@ class OxproAccessibilityService : AccessibilityService() {
                 }
 
                 // Bước 1: Đang ở màn bản đồ chính -> bấm thanh tìm kiếm / nút kính lúp
-                if (!typedText && System.currentTimeMillis() - lastSearchTapMs >= 1_800L) {
+                if (!typedText && now - lastSearchTapMs >= 1_800L) {
                     val searchTrigger = visibleNodes.firstOrNull { n ->
                         val lbl = deepNodeLabel(n)
                         val id = n.viewIdResourceName?.lowercase().orEmpty()
@@ -1070,33 +1122,40 @@ class OxproAccessibilityService : AccessibilityService() {
                             id.contains("search") || id.contains("find")
                     }
                     if (searchTrigger != null) {
-                        clickNodeOrTapBounds(searchTrigger)
-                        lastSearchTapMs = System.currentTimeMillis()
+                        tapNodeBoundsFirst(searchTrigger)
+                        lastSearchTapMs = now
                     } else if (!cancelledOldRoute && elapsed >= 1_800L) {
                         // Đang chạy dẫn đường cũ nên thanh tìm kiếm bị ẩn -> bấm nút Dừng/Hủy/Thoát lộ trình cũ trước!
                         val stopRouteBtn = visibleNodes.firstOrNull { n ->
-                            val lbl = nodeLabel(n)
+                            val lines = labelLines(n)
                             val id = n.viewIdResourceName?.lowercase().orEmpty()
-                            lbl == "dừng" || lbl == "dừng dẫn đường" || lbl == "kết thúc" ||
-                                lbl == "thoát" || lbl == "hủy lộ trình" || lbl == "stop" ||
-                                id.contains("stop_nav") || id.contains("cancel_nav") || id.contains("exit_nav") || id.contains("btn_close_nav")
+                            lines.any {
+                                it == "dừng" || it == "dừng dẫn đường" || it == "kết thúc" ||
+                                    it == "thoát" || it == "hủy lộ trình" || it == "stop"
+                            } || id.contains("stop_nav") || id.contains("cancel_nav") || id.contains("exit_nav") || id.contains("btn_close_nav")
                         }
-                        if (stopRouteBtn != null && clickNodeOrTapBounds(stopRouteBtn)) {
+                        if (stopRouteBtn != null && tapNodeBoundsFirst(stopRouteBtn)) {
                             cancelledOldRoute = true
-                            lastSearchTapMs = System.currentTimeMillis() - 1_000L
-                        } else if (!fallbackBottomSearchTapped && elapsed >= 2_400L) {
-                            // Fallback cho giao diện bản đồ Vietmap Live trên OXPRO X360 (thanh tìm kiếm / dẫn đường nằm chính giữa mép dưới)
+                            lastSearchTapMs = now - 1_000L
+                        } else if (fallbackSearchStage == 0 && elapsed >= 2_200L) {
+                            // Fallback 1 cho Vietmap Live trên OXPRO X360: thanh tìm kiếm / dẫn đường giữa mép dưới
                             val dm = resources.displayMetrics
                             dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.93f)
-                            fallbackBottomSearchTapped = true
-                            lastSearchTapMs = System.currentTimeMillis()
+                            fallbackSearchStage = 1
+                            lastSearchTapMs = now
+                        } else if (fallbackSearchStage == 1 && elapsed >= 4_200L) {
+                            // Fallback 2 cho Vietmap Live v3: biểu tượng kính lúp góc dưới trái
+                            val dm = resources.displayMetrics
+                            dispatchTapAt(dm.widthPixels * 0.08f, dm.heightPixels * 0.88f)
+                            fallbackSearchStage = 2
+                            lastSearchTapMs = now
                         }
                     }
                 }
             }
 
             if (!finished) {
-                val nextDelay = if (pickedResult && System.currentTimeMillis() - pickedAtMs < 3_000L) 550L else 650L
+                val nextDelay = if (pickedResult && System.currentTimeMillis() - pickedAtMs < 3_500L) 550L else 650L
                 mainHandler.postDelayed({ runStep() }, nextDelay)
             }
         }

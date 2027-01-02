@@ -683,7 +683,32 @@ class TtsAlertEngine(
         return true
     }
 
+    var onAlertSpoken: ((message: String, urgent: Boolean) -> Unit)? = null
+    @Volatile
+    private var inEvaluateAlert: Boolean = false
+
+    private fun isBenignNonAlertSpeech(message: String): Boolean {
+        val low = message.lowercase(Locale("vi", "VN"))
+        return low.contains("lăn bánh thôi") ||
+            low.contains("máy em ấm ngon rồi") ||
+            low.contains("máy và dầu đã ấm đều") ||
+            low.contains("thông số khởi động") ||
+            low.startsWith("chào buổi") ||
+            low.startsWith("chào mừng") ||
+            low.contains("chúc ông chủ") ||
+            low.contains("chúc anh")
+    }
+
     fun evaluateAndAlert(data: TelemetryData): Pair<AlertLevel, String> {
+        inEvaluateAlert = true
+        return try {
+            evaluateAndAlertInternal(data)
+        } finally {
+            inEvaluateAlert = false
+        }
+    }
+
+    private fun evaluateAndAlertInternal(data: TelemetryData): Pair<AlertLevel, String> {
         val now = System.currentTimeMillis()
         val cooldownMs = prefs.alertCooldownSec * 1000L
 
@@ -2102,6 +2127,9 @@ class TtsAlertEngine(
     }
 
     fun speak(message: String, force: Boolean = false, queueAdd: Boolean = false, urgent: Boolean = false) {
+        if ((inEvaluateAlert || urgent) && message.isNotBlank() && !isBenignNonAlertSpeech(message)) {
+            runCatching { onAlertSpoken?.invoke(message.trim(), urgent) }
+        }
         if (!force && !prefs.ttsEnabled) return
         // Chế độ Yên tĩnh tạm thời (bé đang ngủ / im lặng 60 phút): chặn nhắc vặt nhưng VẪN giữ cảnh báo khẩn cấp (urgent = true)
         if (!force && !urgent && prefs.isQuietModeActive()) return

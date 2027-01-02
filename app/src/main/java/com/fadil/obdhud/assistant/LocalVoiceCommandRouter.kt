@@ -4851,13 +4851,14 @@ object LocalVoiceCommandRouter {
             }
 
             val vietmapSearchText = if (hasExactDestCoords) {
-                String.format(Locale.US, "%.5f, %.5f", lat, lon)
+                String.format(Locale.US, "%.6f, %.6f", lat, lon)
             } else {
                 destination
             }
+            val isVietmapPkg = pkg.contains("vietmap", ignoreCase = true)
 
             fun armVietmapAutoStart(alreadyHasPreview: Boolean) {
-                if (!pkg.contains("vietmap", ignoreCase = true) || vietmapSearchText.isBlank()) return
+                if (!isVietmapPkg || vietmapSearchText.isBlank()) return
                 runCatching {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("FadilNav", vietmapSearchText))
@@ -4865,19 +4866,39 @@ object LocalVoiceCommandRouter {
                 OxproAccessibilityService.instance?.autoSearchInVietmapLive(vietmapSearchText, alreadyHasRoutePreview = alreadyHasPreview)
             }
 
-            // Lớp A: geo: URI có tọa độ & tên điểm đến (ưu tiên số 1 cho Vietmap Live v3 -> mở thẳng thẻ địa điểm / lộ trình thay vì chỉ mở màn hình chính!)
-            val navFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            // Vietmap Live (Flutter): KHÔNG dùng FLAG_ACTIVITY_SINGLE_TOP để hệ thống luôn giao intent mới ngay cả khi app đang mở sẵn trên màn hình!
+            val navFlags = if (isVietmapPkg) {
+                Intent.FLAG_ACTIVITY_NEW_TASK
+            } else {
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
             if (hasExactDestCoords) {
-                val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
-                    setPackage(pkg)
-                    addFlags(navFlags)
-                }
-                if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) {
-                    armVietmapAutoStart(alreadyHasPreview = true)
-                    return true
+                if (isVietmapPkg) {
+                    // Ưu tiên 1 cho Vietmap Live v3: ACTION_SEND với URL Google Maps THUẦN SẠCH (không ghép tên/xuống dòng, không SINGLE_TOP)
+                    val cleanShareUrl = "https://maps.google.com/?q=$latStr,$lonStr"
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage(pkg)
+                        putExtra(Intent.EXTRA_TEXT, cleanShareUrl)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
+                        armVietmapAutoStart(alreadyHasPreview = true)
+                        return true
+                    }
+
+                    // Ưu tiên 2 cho Vietmap Live v3: ACTION_VIEW URL Google Maps trực tiếp
+                    val gmapViewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanShareUrl)).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (canResolveIntent(gmapViewIntent) && tryStartActivity(context, gmapViewIntent)) {
+                        armVietmapAutoStart(alreadyHasPreview = true)
+                        return true
+                    }
                 }
 
-                // Lớp B: google.navigation URI
+                // Lớp A: google.navigation URI
                 val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$latStr,$lonStr&mode=d")).apply {
                     setPackage(pkg)
                     addFlags(navFlags)
@@ -4887,20 +4908,14 @@ object LocalVoiceCommandRouter {
                     return true
                 }
 
-                // Lớp C: Chia sẻ URL Google Maps SẠCH (không ghép tiền tố nhiều dòng làm lỗi parser của Vietmap Live)
-                if (pkg.contains("vietmap", ignoreCase = true)) {
-                    val cleanShareUrl = "https://maps.google.com/?q=$latStr,$lonStr"
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        setPackage(pkg)
-                        putExtra(Intent.EXTRA_SUBJECT, destination)
-                        putExtra(Intent.EXTRA_TEXT, cleanShareUrl)
-                        addFlags(navFlags)
-                    }
-                    if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
-                        armVietmapAutoStart(alreadyHasPreview = true)
-                        return true
-                    }
+                // Lớp B: geo: URI có tọa độ & tên điểm đến
+                val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                    setPackage(pkg)
+                    addFlags(navFlags)
+                }
+                if (canResolveIntent(geoIntent) && tryStartActivity(context, geoIntent)) {
+                    armVietmapAutoStart(alreadyHasPreview = true)
+                    return true
                 }
             } else {
                 val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {

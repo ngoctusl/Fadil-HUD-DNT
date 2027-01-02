@@ -291,6 +291,10 @@ class MainActivity : AppCompatActivity() {
             renderAlertLog(obdService?.tripStats?.value ?: TripStats())
         }
 
+        binding.cardAlertStatus.setOnClickListener {
+            showAlertHistoryDialog()
+        }
+
         binding.btnScanDtc.setOnClickListener { runDtcScan() }
         binding.btnLookupDtc.setOnClickListener { showOfflineDtcLookupDialog() }
         binding.btnClearDtc.setOnClickListener { showClearDtcConfirmDialog() }
@@ -324,10 +328,17 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Khóa thủ công: ${next.labelVi}", Toast.LENGTH_SHORT).show()
             }
         }
-        binding.btnTabVehicleScan.setOnClickListener {
-            showingVehicleScanTab = !showingVehicleScanTab
-            applyDashboardMode()
+        binding.btnTabBasic.setOnClickListener {
             if (showingVehicleScanTab) {
+                showingVehicleScanTab = false
+                applyDashboardMode()
+            }
+        }
+        binding.btnTabVehicleScan.setOnClickListener {
+            if (!showingVehicleScanTab) {
+                showingVehicleScanTab = true
+                applyDashboardMode()
+            } else {
                 renderVehicleScanPanel()
             }
         }
@@ -639,9 +650,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderAlertLog(stats: TripStats) {
-        val logsPart = if (stats.alertLog.isEmpty()) "Chưa có cảnh báo nào trong chuyến đi này." else stats.alertLog.joinToString("\n")
+        val persisted = obdService?.getAlertHistory() ?: stats.alertLog
+        val logsPart = if (persisted.isEmpty()) {
+            "Chưa có cảnh báo / lỗi nào được ghi nhận."
+        } else {
+            "=== NHẬT KÝ BÁO LỖI LÂU DÀI (${persisted.size} mục mới nhất) ===\n" + persisted.joinToString("\n")
+        }
         val csvPart = obdService?.getCsvLogsInfo() ?: ""
         binding.tvDtcOutput.text = "$logsPart\n\n=== NHẬT KÝ CSV ===\n$csvPart"
+    }
+
+    private fun showAlertHistoryDialog() {
+        val persisted = obdService?.getAlertHistory()
+            ?: obdService?.tripStats?.value?.alertLog
+            ?: emptyList()
+        val body = if (persisted.isEmpty()) {
+            "Chưa có cảnh báo hay báo lỗi giọng nói nào được ghi nhận.\n\nMọi cảnh báo giọng nói & lỗi OBD2 sẽ tự động lưu lâu dài tại đây (tối đa 150 mục, giữ nguyên qua các lần tắt/mở máy)."
+        } else {
+            persisted.joinToString("\n\n")
+        }
+        val tv = android.widget.TextView(this).apply {
+            text = body
+            textSize = 15f
+            setTextColor(0xFFE2E8F0.toInt())
+            setPadding(28, 20, 28, 20)
+            setTextIsSelectable(true)
+        }
+        val sv = android.widget.ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this)
+            .setTitle("📋 Nhật ký báo lỗi & cảnh báo (${persisted.size})")
+            .setView(sv)
+            .setPositiveButton("Đóng", null)
+            .setNeutralButton("Xóa nhật ký") { _, _ ->
+                obdService?.clearAlertHistory()
+                if (showingAlertLogTab) renderAlertLog(obdService?.tripStats?.value ?: TripStats())
+                Toast.makeText(this, "Đã xóa nhật ký báo lỗi", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun runDtcScan() {
@@ -850,14 +895,20 @@ class MainActivity : AppCompatActivity() {
             binding.svSimpleDashboard.visibility = View.GONE
             binding.llExpertCockpitContainer.visibility = View.GONE
             binding.btnSwitchToSimple.visibility = View.GONE
-            binding.btnTabVehicleScan.text = "📊 Thông số ✕"
+            binding.btnTabBasic.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF1E293B.toInt())
+            binding.btnTabBasic.setTextColor(0xFFCBD5E1.toInt())
+            binding.btnTabVehicleScan.text = "📊 Thông số"
             binding.btnTabVehicleScan.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF0284C7.toInt())
+            binding.btnTabVehicleScan.setTextColor(0xFFFFFFFF.toInt())
             renderVehicleScanPanel()
             return
         }
         binding.svVehicleScanPanel.visibility = View.GONE
+        binding.btnTabBasic.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF0284C7.toInt())
+        binding.btnTabBasic.setTextColor(0xFFFFFFFF.toInt())
         binding.btnTabVehicleScan.text = "📊 Thông số"
-        binding.btnTabVehicleScan.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF0F766E.toInt())
+        binding.btnTabVehicleScan.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF1E293B.toInt())
+        binding.btnTabVehicleScan.setTextColor(0xFFCBD5E1.toInt())
         val showSimple = prefs.simpleBeginnerModeEnabled && !forceExpertModeInSession
         binding.svSimpleDashboard.visibility = if (showSimple) View.VISIBLE else View.GONE
         binding.llExpertCockpitContainer.visibility = if (showSimple) View.GONE else View.VISIBLE
