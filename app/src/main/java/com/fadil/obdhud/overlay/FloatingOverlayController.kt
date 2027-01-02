@@ -513,7 +513,7 @@ class FloatingOverlayController(
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (isDragging) {
-                            val showingMini = lastShowingBubble || (collapsedBubble?.visibility == View.VISIBLE)
+                            val showingMini = (lastShowingBubble == true) || (collapsedBubble?.visibility == View.VISIBLE)
                             if (showingMini) {
                                 prefs.miniOverlayX = params.x
                                 prefs.miniOverlayY = params.y
@@ -967,8 +967,8 @@ class FloatingOverlayController(
             }
             val spd = lastData.speedKmh
             if (spd != null && spd > 0 && lastData.alertLevel == AlertLevel.NORMAL) {
-                sb.appendStyled("$spd", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.10f)
-                sb.appendStyled("\n$badge KM/H", col, bold = true, relSize = 0.54f)
+                sb.appendStyled("$spd", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.32f)
+                sb.appendStyled("\n$badge km/h", col, bold = false, relSize = 0.44f)
             } else {
                 sb.appendStyled(badge, col, bold = true, relSize = 1.05f)
                 sb.appendStyled("\n$label", col, bold = true, relSize = 0.54f)
@@ -981,7 +981,7 @@ class FloatingOverlayController(
 
         if (prefs.miniShowSpeed) {
             val spd = lastData.speedKmh
-            items.add(Triple(spd?.toString() ?: "--", "KM/H", 0xFFE0F2FE.toInt()))
+            items.add(Triple(spd?.toString() ?: "--", "km/h", 0xFFE0F2FE.toInt()))
         }
         if (prefs.miniShowEct) {
             val ect = lastData.coolantTempC
@@ -1064,47 +1064,51 @@ class FloatingOverlayController(
 
         if (items.size == 1) {
             val (valStr, lbl, col) = items[0]
-            sb.appendStyled(valStr, col, bold = true, relSize = 1.06f)
-            sb.appendStyled("\n$lbl", subColor, bold = false, relSize = 0.54f)
+            val unitLbl = if (lbl == "km/h") "km/h" else lbl.lowercase(Locale("vi", "VN"))
+            sb.appendStyled(valStr, col, bold = true, relSize = 1.30f)
+            sb.appendStyled("\n$unitLbl", subColor, bold = false, relSize = 0.44f)
             return sb
         }
 
-        // Từ 2 thông số trở lên: hiển thị dạng thanh mini gọn nằm ngang
+        // Từ 2 thông số trở lên: thông số chính (tốc độ / chỉ số đầu tiên) hiển thị LỚN, các thông số phụ & đơn vị hiển thị NHỎ gọn
         items.forEachIndexed { idx, (valStr, lbl, col) ->
-            if (idx > 0) sb.appendStyled(" · ", colSep, bold = true, relSize = 0.90f)
+            if (idx > 0) sb.appendStyled(" · ", colSep, bold = false, relSize = 0.66f)
+            val isPrimary = (lbl == "km/h") || (idx == 0)
+            val valScale = if (isPrimary) 1.26f else 0.74f
+            val unitScale = if (isPrimary) 0.46f else 0.50f
             when (lbl) {
-                "KM/H" -> {
-                    sb.appendStyled(valStr, col, bold = true)
-                    sb.appendStyled(" km/h", subColor, relSize = 0.72f)
+                "km/h" -> {
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
+                    sb.appendStyled(" km/h", subColor, bold = false, relSize = unitScale)
                 }
                 "NƯỚC" -> {
-                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
                 }
                 "BÌNH" -> {
-                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
                 }
                 "CVT", "DẦU" -> {
-                    sb.appendStyled("$lbl ", subColor, relSize = 0.74f)
-                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled("${lbl.lowercase(Locale("vi", "VN"))} ", subColor, relSize = unitScale)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
                 }
                 "XĂNG" -> {
-                    sb.appendStyled("⛽", subColor, relSize = 0.76f)
-                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled("⛽", subColor, relSize = unitScale)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
                 }
                 "RPM" -> {
-                    sb.appendStyled(valStr, col, bold = true)
-                    sb.appendStyled("r", subColor, relSize = 0.72f)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
+                    sb.appendStyled(" rpm", subColor, relSize = unitScale)
                 }
                 "QUẠT" -> {
-                    sb.appendStyled("Q ", subColor, relSize = 0.74f)
-                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled("quạt ", subColor, relSize = unitScale)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
                 }
                 "TẢI" -> {
-                    sb.appendStyled("Tải ", subColor, relSize = 0.74f)
-                    sb.appendStyled(valStr, col, bold = true)
+                    sb.appendStyled("tải ", subColor, relSize = unitScale)
+                    sb.appendStyled(valStr, col, bold = true, relSize = valScale)
                 }
                 else -> {
-                    sb.appendStyled("▲$valStr", col, bold = true, relSize = 0.92f)
+                    sb.appendStyled("▲$valStr", col, bold = true, relSize = 0.70f)
                 }
             }
         }
@@ -1121,9 +1125,9 @@ class FloatingOverlayController(
         val colSep = 0xFF475569.toInt()
 
         val spdStr = lastData.speedKmh?.toString() ?: "--"
-        if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.80f)
-        sb.appendStyled(spdStr, 0xFFE0F2FE.toInt(), bold = true, relSize = 1.08f)
-        sb.appendStyled(" km/h", colMuted, relSize = 0.76f)
+        if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.56f)
+        sb.appendStyled(spdStr, 0xFFE0F2FE.toInt(), bold = true, relSize = 1.34f)
+        sb.appendStyled(" km/h", colMuted, bold = false, relSize = 0.46f)
 
         val fuelPct = lastData.fuelLevelPct
         if (fuelPct != null && fuelPct in 0..100) {
@@ -1133,8 +1137,8 @@ class FloatingOverlayController(
                 estKm <= 65 -> 0xFFFBBF24.toInt()
                 else -> 0xFF86EFAC.toInt()
             }
-            sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = true)
-            sb.appendStyled("⛽ ~${estKm} km", fuelCol, bold = true, relSize = 0.92f)
+            sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = false, relSize = 0.68f)
+            sb.appendStyled("⛽ ~${estKm} km", fuelCol, bold = true, relSize = 0.72f)
         }
 
         val (statusText, statusCol) = when (lastData.alertLevel) {
@@ -1142,8 +1146,8 @@ class FloatingOverlayController(
             AlertLevel.WARNING -> "🟡 Cần để ý" to 0xFFFBBF24.toInt()
             else -> "🟢 Xe khỏe" to 0xFF4ADE80.toInt()
         }
-        sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = true)
-        sb.appendStyled(statusText, statusCol, bold = true, relSize = 0.94f)
+        sb.appendStyled(if (isHorizontal) "  ·  " else "\n", colSep, bold = false, relSize = 0.68f)
+        sb.appendStyled(statusText, statusCol, bold = true, relSize = 0.74f)
         if (prefs.isQuietModeActive()) {
             sb.appendStyled("  🤫", 0xFFC4B5FD.toInt(), bold = true, relSize = 0.92f)
         }
@@ -1179,39 +1183,39 @@ class FloatingOverlayController(
         if (lastData.isOxproStandalone) {
             addSep()
             val spdStr = lastData.speedKmh?.toString() ?: "--"
-            if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.80f)
-            sb.appendStyled(spdStr, 0xFFE0F2FE.toInt(), bold = true)
-            sb.appendStyled(" km/h", colMuted, relSize = 0.76f)
+            if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.54f)
+            sb.appendStyled(spdStr, 0xFFE0F2FE.toInt(), bold = true, relSize = 1.32f)
+            sb.appendStyled(" km/h", colMuted, bold = false, relSize = 0.46f)
             if (lastData.headingVi.isNotBlank()) {
-                sb.appendStyled(" ${lastData.headingVi}", colCyan, bold = true, relSize = 0.80f)
+                sb.appendStyled(" ${lastData.headingVi}", colCyan, bold = true, relSize = 0.62f)
             }
 
             if (lastData.altitudeM != null) {
                 addSep()
-                if (!isHorizontal) sb.appendStyled("Độ cao  ", colMuted, relSize = 0.80f)
-                sb.appendStyled("▲", colCyan, relSize = 0.76f)
-                sb.appendStyled("${lastData.altitudeM}", colValue, bold = true)
-                sb.appendStyled("m", colMuted, relSize = 0.76f)
+                if (!isHorizontal) sb.appendStyled("Độ cao  ", colMuted, relSize = 0.54f)
+                sb.appendStyled("▲", colCyan, relSize = 0.52f)
+                sb.appendStyled("${lastData.altitudeM}", colValue, bold = true, relSize = 0.76f)
+                sb.appendStyled("m", colMuted, relSize = 0.50f)
                 lastData.slopePct?.let {
                     val slpColor = if (abs(it) >= 7.0) 0xFFFBBF24.toInt() else colMuted
-                    sb.appendStyled(String.format(Locale.US, " %+.0f%%", it), slpColor, bold = abs(it) >= 7.0, relSize = 0.78f)
+                    sb.appendStyled(String.format(Locale.US, " %+.0f%%", it), slpColor, bold = abs(it) >= 7.0, relSize = 0.56f)
                 }
             }
 
             addSep()
-            sb.appendStyled(if (isHorizontal) "Eco " else "Lái êm  ", colMuted, relSize = 0.78f)
-            sb.appendStyled("${lastData.ecoScore}", ecoColor(lastData.ecoScore), bold = true)
+            sb.appendStyled(if (isHorizontal) "eco " else "Lái êm  ", colMuted, relSize = 0.52f)
+            sb.appendStyled("${lastData.ecoScore}", ecoColor(lastData.ecoScore), bold = true, relSize = 0.76f)
             if (!isHorizontal) {
-                sb.appendStyled("  ·  G ", colMuted, relSize = 0.78f)
-                sb.appendStyled(String.format(Locale.US, "%.2f", lastData.gForce), colValue, bold = true, relSize = 0.88f)
+                sb.appendStyled("  ·  g ", colMuted, relSize = 0.52f)
+                sb.appendStyled(String.format(Locale.US, "%.2f", lastData.gForce), colValue, bold = true, relSize = 0.72f)
             }
 
             lastData.headUnitTempC?.let { cpuT ->
                 addSep()
-                sb.appendStyled(if (isHorizontal) "CPU " else "Màn OXPRO  ", colMuted, relSize = 0.78f)
+                sb.appendStyled(if (isHorizontal) "cpu " else "Màn OXPRO  ", colMuted, relSize = 0.52f)
                 val cpuCol = if (cpuT >= 75) 0xFFFBBF24.toInt() else colValue
-                sb.appendStyled("$cpuT", cpuCol, bold = true)
-                sb.appendStyled("°C", colMuted, relSize = 0.76f)
+                sb.appendStyled("$cpuT", cpuCol, bold = true, relSize = 0.76f)
+                sb.appendStyled("°c", colMuted, relSize = 0.50f)
             }
             return sb
         }
@@ -1230,16 +1234,16 @@ class FloatingOverlayController(
             addSep()
             if (!isHorizontal) sb.appendStyled("Nước  ", colMuted, relSize = 0.80f)
             val ect = lastData.coolantTempC
-            sb.appendStyled(ect?.toString() ?: "--", ectColor(ect), bold = true)
-            sb.appendStyled("°C", colMuted, relSize = 0.76f)
+            sb.appendStyled(ect?.toString() ?: "--", ectColor(ect), bold = true, relSize = 1.12f)
+            sb.appendStyled("°c", colMuted, relSize = 0.52f)
         }
         if (prefs.showVoltage) {
             addSep()
             if (!isHorizontal) sb.appendStyled("Ắc quy  ", colMuted, relSize = 0.80f)
             val v = lastData.voltageV ?: com.fadil.obdhud.obd.FytSyuCanbusBridge.getFreshBatteryVolt()
             val vStr = v?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
-            sb.appendStyled(vStr, voltageColor(v), bold = true)
-            sb.appendStyled("V", colMuted, relSize = 0.76f)
+            sb.appendStyled(vStr, voltageColor(v), bold = true, relSize = 1.12f)
+            sb.appendStyled("v", colMuted, relSize = 0.52f)
         }
         // Đưa Dầu hộp số CVT / Dầu máy lên ngay hàng đầu (sau Nước & Điện áp)
         if (prefs.showCvtOil && (prefs.customPidConfig.enabled || lastData.oilTempC != null)) {
@@ -1253,16 +1257,16 @@ class FloatingOverlayController(
             if (rawC != null) {
                 addSep()
                 val labelShort = if (isCvt) "CVT" else lastData.customPidLabel.take(8)
-                sb.appendStyled(if (isHorizontal) "$labelShort " else "$labelShort  ", colMuted, relSize = 0.78f)
+                sb.appendStyled(if (isHorizontal) "${labelShort.lowercase(Locale("vi", "VN"))} " else "$labelShort  ", colMuted, relSize = 0.52f)
                 val cCol = when {
                     isCvt && rawC >= 115.0 -> 0xFFFB7185.toInt()
                     isCvt && rawC >= 105.0 -> 0xFFFBBF24.toInt()
                     isCvt && rawC < 50.0 -> 0xFF7DD3FC.toInt()
                     else -> colCyan
                 }
-                sb.appendStyled(String.format(Locale.US, "%.0f", rawC), cCol, bold = true)
+                sb.appendStyled(String.format(Locale.US, "%.0f", rawC), cCol, bold = true, relSize = 0.78f)
                 if (lastData.customPidUnit.isNotBlank()) {
-                    sb.appendStyled(lastData.customPidUnit, colMuted, relSize = 0.74f)
+                    sb.appendStyled(lastData.customPidUnit.lowercase(Locale("vi", "VN")), colMuted, relSize = 0.50f)
                 }
             }
             if (oilC != null && (rawC == null || !isHorizontal || oilC >= 105.0)) {
@@ -1273,9 +1277,9 @@ class FloatingOverlayController(
                     oilC < 50.0 -> 0xFF7DD3FC.toInt()
                     else -> 0xFF86EFAC.toInt()
                 }
-                sb.appendStyled(if (isHorizontal) "Dầu " else "Dầu máy  ", colMuted, relSize = 0.78f)
-                sb.appendStyled(String.format(Locale.US, "%.0f", oilC), oilCol, bold = true)
-                sb.appendStyled("°C", colMuted, relSize = 0.74f)
+                sb.appendStyled(if (isHorizontal) "dầu " else "Dầu máy  ", colMuted, relSize = 0.52f)
+                sb.appendStyled(String.format(Locale.US, "%.0f", oilC), oilCol, bold = true, relSize = 0.78f)
+                sb.appendStyled("°c", colMuted, relSize = 0.50f)
             }
         }
         // Đưa Mức xăng % + Tầm chạy (~km) lên HUD nổi
@@ -1287,10 +1291,10 @@ class FloatingOverlayController(
                 else -> 0xFF38BDF8.toInt()
             }
             val estKm = ((fPct / 100.0) * 32.0 / 6.8 * 100.0).toInt().coerceAtLeast(0)
-            sb.appendStyled(if (isHorizontal) "⛽" else "Xăng  ", colMuted, relSize = 0.78f)
-            sb.appendStyled("${fPct}%", fCol, bold = true)
+            sb.appendStyled(if (isHorizontal) "⛽" else "Xăng  ", colMuted, relSize = 0.54f)
+            sb.appendStyled("${fPct}%", fCol, bold = true, relSize = 0.78f)
             if (estKm > 0) {
-                sb.appendStyled(" ~${estKm}km", colMuted, relSize = 0.74f)
+                sb.appendStyled(" ~${estKm}km", colMuted, relSize = 0.50f)
             }
         }
         // Hiện Quạt két nước khi quạt đang chạy hoặc máy nóng >= 95°C
@@ -1298,8 +1302,8 @@ class FloatingOverlayController(
             if (fan >= 1.0 || (lastData.coolantTempC ?: 0) >= 95) {
                 addSep()
                 val fanCol = if ((lastData.coolantTempC ?: 0) >= 100 && fan < 5.0) 0xFFFB7185.toInt() else colCyan
-                sb.appendStyled(if (isHorizontal) "Quạt " else "Quạt két  ", colMuted, relSize = 0.76f)
-                sb.appendStyled(String.format(Locale.US, "%.0f%%", fan), fanCol, bold = true)
+                sb.appendStyled(if (isHorizontal) "quạt " else "Quạt két  ", colMuted, relSize = 0.52f)
+                sb.appendStyled(String.format(Locale.US, "%.0f%%", fan), fanCol, bold = true, relSize = 0.76f)
             }
         }
         if (prefs.showRpm) {
@@ -1307,37 +1311,37 @@ class FloatingOverlayController(
             if (!isHorizontal) sb.appendStyled("Vòng tua  ", colMuted, relSize = 0.80f)
             val rpm = lastData.rpm
             val rpmCol = if (rpm != null && rpm >= 3600) 0xFFFBBF24.toInt() else colValue
-            sb.appendStyled(rpm?.toString() ?: "--", rpmCol, bold = true)
-            sb.appendStyled(" rpm", colMuted, relSize = 0.72f)
+            sb.appendStyled(rpm?.toString() ?: "--", rpmCol, bold = true, relSize = 0.78f)
+            sb.appendStyled(" rpm", colMuted, relSize = 0.48f)
         }
         if (prefs.showSpeed) {
             addSep()
             if (!isHorizontal) sb.appendStyled("Tốc độ  ", colMuted, relSize = 0.80f)
             val spd = lastData.speedKmh
-            sb.appendStyled(spd?.toString() ?: "--", 0xFFE0F2FE.toInt(), bold = true)
-            sb.appendStyled(" km/h", colMuted, relSize = 0.74f)
+            sb.appendStyled(spd?.toString() ?: "--", 0xFFE0F2FE.toInt(), bold = true, relSize = 1.30f)
+            sb.appendStyled(" km/h", colMuted, bold = false, relSize = 0.46f)
         }
         if (prefs.showLoad) {
             addSep()
-            sb.appendStyled(if (isHorizontal) "Tải " else "Tải máy  ", colMuted, relSize = 0.78f)
+            sb.appendStyled(if (isHorizontal) "tải " else "Tải máy  ", colMuted, relSize = 0.52f)
             val loadStr = lastData.engineLoadPct?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
-            sb.appendStyled(loadStr, colValue, bold = true)
-            sb.appendStyled("%", colMuted, relSize = 0.76f)
+            sb.appendStyled(loadStr, colValue, bold = true, relSize = 0.76f)
+            sb.appendStyled("%", colMuted, relSize = 0.50f)
         }
         if (prefs.showThrottle) {
             addSep()
-            sb.appendStyled(if (isHorizontal) "Ga " else "Bướm ga  ", colMuted, relSize = 0.78f)
+            sb.appendStyled(if (isHorizontal) "ga " else "Bướm ga  ", colMuted, relSize = 0.52f)
             val thrStr = lastData.throttlePct?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
-            sb.appendStyled(thrStr, colValue, bold = true)
-            sb.appendStyled("%", colMuted, relSize = 0.76f)
+            sb.appendStyled(thrStr, colValue, bold = true, relSize = 0.76f)
+            sb.appendStyled("%", colMuted, relSize = 0.50f)
         }
         if (prefs.showFuelTrim) {
             addSep()
-            sb.appendStyled("FT ", colMuted, relSize = 0.78f)
+            sb.appendStyled("ft ", colMuted, relSize = 0.52f)
             val stft = lastData.stftPct?.let { String.format(Locale.US, "%+.0f", it) } ?: "--"
             val ltft = lastData.ltftPct?.let { String.format(Locale.US, "%+.0f", it) } ?: "--"
-            sb.appendStyled("$stft/$ltft", colValue, bold = true, relSize = 0.90f)
-            sb.appendStyled("%", colMuted, relSize = 0.74f)
+            sb.appendStyled("$stft/$ltft", colValue, bold = true, relSize = 0.74f)
+            sb.appendStyled("%", colMuted, relSize = 0.50f)
         }
         if (prefs.fuelEcoEnabled && prefs.showFuelEco) {
             addSep()
