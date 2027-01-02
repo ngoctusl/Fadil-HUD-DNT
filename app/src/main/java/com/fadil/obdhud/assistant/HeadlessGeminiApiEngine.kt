@@ -87,7 +87,7 @@ object HeadlessGeminiApiEngine {
         for (model in modelChain) {
             val remainingMs = deadlineMs - (System.currentTimeMillis() - startWallMs)
             if (remainingMs < 1_400L) break
-            val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 340)
+            val payload = buildPayloadJson(model, systemPrompt, contents, maxOutputTokens = 1024)
             var invalidAuthAllKeys = true
             for (apiKey in apiKeys) {
                 val remKey = deadlineMs - (System.currentTimeMillis() - startWallMs)
@@ -122,7 +122,7 @@ object HeadlessGeminiApiEngine {
         var lastCode = -1
         for (model in MODELS) {
             val t0 = System.currentTimeMillis()
-            val payload = buildPayloadJson(model, "Bạn là trợ lý trên xe VinFast Fadil.", contents, maxOutputTokens = 32)
+            val payload = buildPayloadJson(model, "Bạn là trợ lý trên xe VinFast Fadil.", contents, maxOutputTokens = 128)
             val (reply, code) = callGeminiEndpoint(model, apiKey, payload)
             lastCode = code
             val elapsed = System.currentTimeMillis() - t0

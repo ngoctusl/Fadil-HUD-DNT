@@ -874,7 +874,7 @@ class GeminiLiveVoiceEngine(
                     transcriptBuilder.toString().trim()
                 }
                 if (fullNow.isNotBlank()) {
-                    val dur = if (isVerbatimTurn || activeUserText.isBlank()) 9_000L else 12_000L
+                    val dur = (fullNow.length * 85L + 4_500L).coerceIn(9_000L, 45_000L)
                     onTranscriptUpdate("Trợ lý Fadil", fullNow, dur)
                 }
             }

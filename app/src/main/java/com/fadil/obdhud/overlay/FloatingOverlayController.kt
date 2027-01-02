@@ -99,22 +99,25 @@ class FloatingOverlayController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val voiceTypewriterRunnable = object : Runnable {
         override fun run() {
-            if (voiceBodyText == null || voiceIsListening || System.currentTimeMillis() >= voiceUntilMs) {
+            if (voiceBodyText == null || voiceIsListening) {
                 return
             }
             val words = voiceWordsCache
             if (voiceShownWordCount < words.size) {
-                val remaining = words.size - voiceShownWordCount
-                val step = when {
-                    remaining > 28 -> 3
-                    remaining > 14 -> 2
-                    else -> 1
-                }
-                voiceShownWordCount = (voiceShownWordCount + step).coerceAtMost(words.size)
+                // Hiện từng chữ đều đặn theo nhịp đọc tự nhiên (không nhảy 2-3 từ làm chữ lướt quá nhanh)
+                voiceShownWordCount = (voiceShownWordCount + 1).coerceAtMost(words.size)
                 voiceBodyText = words.subList(0, voiceShownWordCount).joinToString(" ")
                 if (rootView != null) renderVoiceBodyOnly()
                 if (voiceShownWordCount < words.size) {
-                    mainHandler.postDelayed(this, 62L)
+                    val delayMs = if (words.size > 45) 95L else 125L
+                    // Giữ thẻ luôn mở cho tới khi hiện hết toàn bộ câu + thêm 4 giây đọc xong
+                    val minUntil = System.currentTimeMillis() + (words.size - voiceShownWordCount) * delayMs + 4_000L
+                    if (minUntil > voiceUntilMs) {
+                        voiceUntilMs = minUntil
+                        mainHandler.removeCallbacks(voiceCardExpireRunnable)
+                        mainHandler.postDelayed(voiceCardExpireRunnable, (voiceUntilMs - System.currentTimeMillis()).coerceAtLeast(1_500L) + 60L)
+                    }
+                    mainHandler.postDelayed(this, delayMs)
                 }
             }
         }
@@ -442,7 +445,9 @@ class FloatingOverlayController(
     }
 
     fun showTripGoodbyeCard(summaryText: String, durationMs: Long = 8000L) {
-        val safeDur = durationMs.coerceAtLeast(1_500L)
+        val wordEst = cleanHudVoiceBody(body, isListening).split(' ').count { it.isNotEmpty() }
+        val minTypewriterDur = if (!isListening && wordEst > 0) wordEst * 130L + 4_000L else 1_500L
+        val safeDur = maxOf(durationMs, minTypewriterDur).coerceIn(1_500L, 60_000L)
         goodbyeCardText = summaryText
         goodbyeUntilMs = System.currentTimeMillis() + safeDur
         mainHandler.removeCallbacks(goodbyeCardExpireRunnable)
@@ -461,6 +466,12 @@ class FloatingOverlayController(
         }
         if (trimmed.startsWith("⚠️")) return trimmed
         return "Trợ lý Fadil"
+    }
+
+    private fun normalizeHudCompare(text: String): String {
+        return text.lowercase(Locale("vi", "VN"))
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
     }
 
     private fun cleanHudVoiceBody(rawBody: String, isListening: Boolean): String {
@@ -500,10 +511,27 @@ class FloatingOverlayController(
             voiceBodyText = cleanBody
         } else {
             val words = cleanBody.split(' ').filter { it.isNotEmpty() }
+            val curNorm = normalizeHudCompare(voiceTargetBodyText)
+            val newNorm = normalizeHudCompare(cleanBody)
+            // Nếu Gemini Live đọc nguyên văn lại đúng câu đang hiện trên HUD -> giữ nguyên vị trí chữ đang chạy, KHÔNG chạy lại lần 2
+            val isSameOrVerbatimEcho = !isListening &&
+                wasAlreadyShowingVoice &&
+                curNorm.isNotEmpty() &&
+                newNorm.isNotEmpty() && (
+                    newNorm == curNorm ||
+                    (newNorm.length >= 12 && curNorm.startsWith(newNorm.take(minOf(newNorm.length, 28)))) ||
+                    (curNorm.length >= 12 && newNorm.startsWith(curNorm.take(minOf(curNorm.length, 28))))
+                )
+            if (isSameOrVerbatimEcho) {
+                if (newNorm.length <= curNorm.length + 4) {
+                    tvHeaderStatus?.text = voiceHeaderText ?: "Trợ lý Fadil"
+                    return
+                }
+            }
             val isStreamingAppend = !isListening &&
                 voiceTargetBodyText.isNotEmpty() &&
                 words.size >= voiceShownWordCount &&
-                cleanBody.startsWith(voiceTargetBodyText.take(24))
+                (cleanBody.startsWith(voiceTargetBodyText.take(24)) || isSameOrVerbatimEcho)
 
             voiceTargetBodyText = cleanBody
             voiceWordsCache = words
@@ -516,7 +544,7 @@ class FloatingOverlayController(
                 voiceBodyText = words.subList(0, voiceShownWordCount.coerceAtMost(words.size)).joinToString(" ")
                 mainHandler.removeCallbacks(voiceTypewriterRunnable)
                 if (voiceShownWordCount < words.size) {
-                    mainHandler.postDelayed(voiceTypewriterRunnable, 45L)
+                    mainHandler.postDelayed(voiceTypewriterRunnable, if (words.size > 45) 95L else 125L)
                 }
             } else {
                 // Phản hồi mới -> hiện từng chữ mượt mà
@@ -524,7 +552,7 @@ class FloatingOverlayController(
                 voiceBodyText = words[0]
                 mainHandler.removeCallbacks(voiceTypewriterRunnable)
                 if (words.size > 1) {
-                    mainHandler.postDelayed(voiceTypewriterRunnable, 62L)
+                    mainHandler.postDelayed(voiceTypewriterRunnable, 125L)
                 }
             }
         }
@@ -681,7 +709,7 @@ class FloatingOverlayController(
             mainHandler.postDelayed(voiceCardExpireRunnable, savedVoiceRemain)
             if (!voiceIsListening && voiceShownWordCount < voiceWordsCache.size) {
                 mainHandler.removeCallbacks(voiceTypewriterRunnable)
-                mainHandler.postDelayed(voiceTypewriterRunnable, 62L)
+                mainHandler.postDelayed(voiceTypewriterRunnable, 125L)
             }
         }
         if (goodbyeCardText != null && savedGoodbyeRemain > 0L) {

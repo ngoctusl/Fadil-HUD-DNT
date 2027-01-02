@@ -602,13 +602,13 @@ class HeadlessVoiceAssistant(
                     val (cleanReply, _) = LocalVoiceCommandRouter.processGeminiResponseAndExecute(appCtxAi, aiReply, resolvedSpeaker)
                     val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
                     OfflineVietnameseBrain.recordExternalTurn(cleanSpoken, spokenReply, resolvedSpeaker, appCtxAi)
-                    val dur = (spokenReply.length * 72L).coerceIn(5_500L, 22_000L)
+                    val dur = (spokenReply.length * 72L).coerceIn(6_000L, 45_000L)
                     onVoiceUiUpdate("✨ Fadil AI • $resolvedSpeaker", "“$cleanSpoken”\n→ $spokenReply", false, dur)
                     onSpeak(spokenReply, false)
                     scheduleBusyReleaseAndDrain(spokenReply.length)
                 } else if (!quickFallback.isNullOrBlank()) {
                     OfflineVietnameseBrain.recordExternalTurn(cleanSpoken, quickFallback, resolvedSpeaker, appCtxAi)
-                    val dur = (quickFallback.length * 72L).coerceIn(6_000L, 22_000L)
+                    val dur = (quickFallback.length * 72L).coerceIn(6_500L, 45_000L)
                     onVoiceUiUpdate(if (quickFallback.startsWith("Theo Google", ignoreCase = true)) "🔎 Tra Google • $resolvedSpeaker" else "🌐 Tra cứu ẩn • $resolvedSpeaker", "“$cleanSpoken”\n→ $quickFallback", false, dur)
                     onSpeak(quickFallback, false)
                     scheduleBusyReleaseAndDrain(quickFallback.length)
@@ -649,7 +649,7 @@ class HeadlessVoiceAssistant(
 
     private fun scheduleBusyReleaseAndDrain(spokenReplyLen: Int) {
         busyReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
-        val holdMs = (spokenReplyLen * 62L + 900L).coerceIn(1_800L, 11_000L)
+        val holdMs = (spokenReplyLen * 78L + 1_800L).coerceIn(2_000L, 28_000L)
         val r = Runnable {
             isBusyHandlingTurn = false
             activeTurnSpeaker = null
@@ -864,7 +864,7 @@ class HeadlessVoiceAssistant(
                             awaitingAsyncNetworkReply = false
                             val finalGoogle = "$queuePrefix$googleAns"
                             OfflineVietnameseBrain.recordExternalTurn(spoken, googleAns, resolvedSpeaker, appCtxAi)
-                            val dur = (finalGoogle.length * 72L).coerceIn(6_000L, 22_000L)
+                            val dur = (finalGoogle.length * 72L).coerceIn(6_500L, 45_000L)
                             onVoiceUiUpdate("🔎 Tra Google • $resolvedSpeaker", "“$spoken”\n→ $finalGoogle", false, dur)
                             onSpeak(finalGoogle, isQueuedFollowUp)
                             scheduleBusyReleaseAndDrain(finalGoogle.length)
@@ -935,7 +935,7 @@ class HeadlessVoiceAssistant(
                         val spokenReply = cleanReply.ifBlank { "Dạ em thực hiện ngay đây ạ!" }
                         val finalReply = "$queuePrefix$spokenReply"
                         OfflineVietnameseBrain.recordExternalTurn(spoken, spokenReply, resolvedSpeaker, appCtxAi)
-                        val dur = (finalReply.length * 72L).coerceIn(5_500L, 22_000L)
+                        val dur = (finalReply.length * 72L).coerceIn(6_000L, 45_000L)
                         val spkBadge = spkSnap?.let { " • $it" } ?: ""
                         onVoiceUiUpdate("✨ Fadil AI$spkBadge", "“$spoken”\n→ $finalReply", false, dur)
                         onSpeak(finalReply, isQueuedFollowUp)
@@ -943,7 +943,7 @@ class HeadlessVoiceAssistant(
                     } else if (!quickFallback.isNullOrBlank()) {
                         val finalQuick = "$queuePrefix$quickFallback"
                         OfflineVietnameseBrain.recordExternalTurn(spoken, quickFallback, resolvedSpeaker, appCtxAi)
-                        val dur = (finalQuick.length * 72L).coerceIn(6_000L, 22_000L)
+                        val dur = (finalQuick.length * 72L).coerceIn(6_500L, 45_000L)
                         onVoiceUiUpdate(if (quickFallback.startsWith("Theo Google", ignoreCase = true)) "🔎 Tra Google • $resolvedSpeaker" else "🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalQuick", false, dur)
                         onSpeak(finalQuick, isQueuedFollowUp)
                         scheduleBusyReleaseAndDrain(finalQuick.length)
@@ -987,7 +987,7 @@ class HeadlessVoiceAssistant(
         }
         if (!offlineReply.isNullOrBlank()) {
             val finalReply = "$queuePrefix$offlineReply"
-            val showDuration = (finalReply.length * 72L).coerceIn(5_500L, 22_000L)
+            val showDuration = (finalReply.length * 72L).coerceIn(6_000L, 45_000L)
             val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
             onVoiceUiUpdate("🚘 Fadil$spkBadge", "“$spoken”\n→ $finalReply", false, showDuration)
             onSpeak(finalReply, isQueuedFollowUp)
@@ -1018,7 +1018,7 @@ class HeadlessVoiceAssistant(
             )
             if (!naturalReply.isNullOrBlank()) {
                 val finalReply = "$queuePrefix$naturalReply"
-                val showDuration = (finalReply.length * 72L).coerceIn(5_500L, 22_000L)
+                val showDuration = (finalReply.length * 72L).coerceIn(6_000L, 45_000L)
                 val spkBadge = currentSpeakerName?.let { " • $it" } ?: ""
                 onVoiceUiUpdate("🚘 Fadil$spkBadge", finalReply, false, showDuration)
                 onSpeak(finalReply, isQueuedFollowUp)
@@ -1070,7 +1070,7 @@ class HeadlessVoiceAssistant(
                 if (!quickAns.isNullOrBlank()) {
                     val finalAns = "$queuePrefix$quickAns"
                     OfflineVietnameseBrain.recordExternalTurn(spoken, quickAns, resolvedSpeaker, appCtx)
-                    val dur = (finalAns.length * 72L).coerceIn(6_500L, 22_000L)
+                    val dur = (finalAns.length * 72L).coerceIn(7_000L, 45_000L)
                     onVoiceUiUpdate(if (quickAns.startsWith("Theo Google", ignoreCase = true)) "🔎 Tra Google • $resolvedSpeaker" else "🌐 Tra cứu ẩn • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
                     onSpeak(finalAns, isQueuedFollowUp)
                     scheduleBusyReleaseAndDrain(finalAns.length)
@@ -1079,7 +1079,7 @@ class HeadlessVoiceAssistant(
                     val spokenAi = cleanAi.ifBlank { silentAiAns }
                     val finalAns = "$queuePrefix$spokenAi"
                     OfflineVietnameseBrain.recordExternalTurn(spoken, spokenAi, resolvedSpeaker, appCtx)
-                    val dur = (finalAns.length * 72L).coerceIn(6_500L, 22_000L)
+                    val dur = (finalAns.length * 72L).coerceIn(7_000L, 45_000L)
                     onVoiceUiUpdate("✨ Fadil AI • $resolvedSpeaker", "“$spoken”\n→ $finalAns", false, dur)
                     onSpeak(finalAns, isQueuedFollowUp)
                     scheduleBusyReleaseAndDrain(finalAns.length)
