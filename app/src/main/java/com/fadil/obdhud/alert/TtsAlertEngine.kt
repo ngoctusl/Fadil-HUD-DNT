@@ -2746,7 +2746,7 @@ class TtsAlertEngine(
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
                 .coerceAtLeast(4096)
             val attrs = selectAudioAttributesForDuckMode()
-            track = AudioTrack.Builder()
+            val builtTrack = AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -2759,23 +2759,23 @@ class TtsAlertEngine(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            if (track.state != AudioTrack.STATE_INITIALIZED) {
-                runCatching { track.release() }
-                track = null
+            if (builtTrack.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { builtTrack.release() }
                 handleSynthFallbackError("DIRECT_INIT_FAIL")
                 return
             }
 
-            activeSpeechTrack = track
+            track = builtTrack
+            activeSpeechTrack = builtTrack
             isPcmSpeechPlaying = true
-            runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
-            track.play()
+            runCatching { builtTrack.setVolume(AudioTrack.getMaxVolume()) }
+            builtTrack.play()
 
             // 1. Mồi mở cổng DSP Navi Mix trên đầu OXPRO X360 (140ms dither siêu nhỏ ±4, tai không nghe thấy nhưng mở van loa 100% trước âm tiết đầu tiên)
             if (task.isFirst && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
                 val leadSamples = (sampleRate * channels * 140) / 1000
                 val leadBuf = ShortArray(leadSamples) { i -> if ((i and 1) == 0) 4.toShort() else (-4).toShort() }
-                track.write(leadBuf, 0, leadBuf.size)
+                builtTrack.write(leadBuf, 0, leadBuf.size)
             }
 
             // 2. Phát giọng nói với tăng lực 1.30x + nén mềm chống rè (trong, nổi bật hẳn trên nền nhạc giống VietMap Live)
@@ -2793,7 +2793,7 @@ class TtsAlertEngine(
                     pcmBuf[i] = boosted.toShort()
                     bytePos += 2
                 }
-                val written = track.write(pcmBuf, 0, samplesToRead)
+                val written = builtTrack.write(pcmBuf, 0, samplesToRead)
                 if (written < 0) break
             }
 
@@ -2801,7 +2801,7 @@ class TtsAlertEngine(
             if (task.isLast && !wasInterruptedByBargeIn && task.session == speechSessionSeq.get()) {
                 val tailSamples = (sampleRate * channels * 120) / 1000
                 val tailBuf = ShortArray(tailSamples)
-                track.write(tailBuf, 0, tailBuf.size)
+                builtTrack.write(tailBuf, 0, tailBuf.size)
             }
         } catch (_: Throwable) {
             // Bỏ qua lỗi ngắt giữa chừng khi bị stop/barge-in

@@ -646,8 +646,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnTabAlerts to binding.sectionAlerts,
             binding.btnTabVoice to binding.sectionVoice.root,
             binding.btnTabConn to binding.sectionConn,
-            binding.btnTabSystem to binding.sectionSystem,
-            binding.btnTabSensors to binding.sectionSensors
+            binding.btnTabSystem to binding.sectionSystem
         )
         fun selectTab(activeIdx: Int) {
             tabs.forEachIndexed { idx, (btn, sec) ->
@@ -656,10 +655,26 @@ class SettingsActivity : AppCompatActivity() {
                 btn.setTextColor(if (idx == activeIdx) 0xFFFFFFFF.toInt() else 0xFFCBD5E1.toInt())
             }
             binding.svSettingsScroll.post { binding.svSettingsScroll.scrollTo(0, 0) }
-            if (activeIdx == 5) renderSensorsEncyclopediaTab()
         }
         tabs.forEachIndexed { idx, (btn, _) -> btn.setOnClickListener { selectTab(idx) } }
         selectTab(0)
+
+        // Các ngăn thu gọn kỹ thuật giúp giao diện người dùng luôn tinh gọn
+        fun wireCollapsible(btn: android.widget.Button, box: View, closedLabel: String, openLabel: String, onOpen: (() -> Unit)? = null) {
+            btn.setOnClickListener {
+                val show = box.visibility != View.VISIBLE
+                box.visibility = if (show) View.VISIBLE else View.GONE
+                btn.text = if (show) openLabel else closedLabel
+                if (show) onOpen?.invoke()
+            }
+        }
+        wireCollapsible(binding.btnToggleLedPerEffect, binding.llLedPerEffectBox, "✨ Chỉnh độ sáng riêng từng kiểu LED ▸", "✨ Ẩn độ sáng riêng từng kiểu LED ▴")
+        wireCollapsible(binding.btnToggleAlertEngineBox, binding.llAlertEngineBox, "⚙️ Ngưỡng cảnh báo & Kỹ thuật động cơ (Nâng cao) ▸", "⚙️ Ẩn ngưỡng & cảnh báo kỹ thuật ▴")
+        wireCollapsible(binding.sectionVoice.btnToggleVoiceAiBox, binding.sectionVoice.llVoiceAiAdvancedBox, "🧠 AI (Gemini / Groq) & Lọc ồn nâng cao ▸", "🧠 Ẩn AI & Lọc ồn nâng cao ▴")
+        wireCollapsible(binding.btnToggleConnTechBox, binding.llConnTechBox, "🧰 Công cụ kỹ thuật Canbus & OBD2 ▸", "🧰 Ẩn công cụ kỹ thuật Canbus & OBD2 ▴")
+        wireCollapsible(binding.btnToggleSystemSensorsBox, binding.sectionSensors, "🔬 Giám sát trực tiếp 27 Cảm biến OBD2 ▸", "🔬 Ẩn bảng 27 Cảm biến OBD2 ▴") {
+            renderSensorsEncyclopediaTab()
+        }
 
         binding.btnSensorsScanHidden.setOnClickListener { showCustomPidDialog() }
         binding.btnSensorsRefresh.setOnClickListener {
