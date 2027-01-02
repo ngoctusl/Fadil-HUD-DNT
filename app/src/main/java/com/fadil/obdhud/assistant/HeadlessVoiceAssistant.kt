@@ -390,6 +390,11 @@ class HeadlessVoiceAssistant(
                 clearPartialCommitTimer()
                 clearListenWatchdog()
                 isListening = false
+                // Giải phóng NGAY LẬP TỨC SpeechRecognizer để Google Voice nhả mic phần cứng & AudioFocus trước khi trả lời
+                // (tránh tình trạng trên OXPRO khi đang bật nhạc: Google Voice nhả focus muộn làm nhạc nhảy lên nuốt mất câu trả lời!)
+                runCatching { speechRecognizer?.cancel() }
+                runCatching { speechRecognizer?.destroy() }
+                speechRecognizer = null
                 onMicLevelChanged(0f)
                 onManualMicStateChanged(null)
                 releaseActiveListeningDelayed(1_500L)
@@ -489,7 +494,10 @@ class HeadlessVoiceAssistant(
                 clearListenWatchdog()
                 hasCommittedTurn = true
                 isListening = false
-                runCatching { speechRecognizer?.stopListening() }
+                // Hủy hẳn SpeechRecognizer ngay lập tức (không chỉ stopListening) để nhả AudioFocus & mic phần cứng OXPRO trước khi phát tiếng trả lời
+                runCatching { speechRecognizer?.cancel() }
+                runCatching { speechRecognizer?.destroy() }
+                speechRecognizer = null
                 onMicLevelChanged(0f)
                 com.fadil.obdhud.alert.TtsAlertEngine.notifyMicReleased()
                 onManualMicStateChanged(null)

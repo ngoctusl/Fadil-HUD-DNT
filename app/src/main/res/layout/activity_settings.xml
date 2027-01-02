@@ -272,7 +272,7 @@
                     </LinearLayout>
                     <Spinner android:id="@+id/spProtocol" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@color/card_dark" android:padding="8dp" />
                 </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="#111C30" android:padding="12dp" android:layout_marginBottom="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="#111C30" android:padding="12dp" android:layout_marginBottom="12dp" android:visibility="gone">
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="🔍 Quét chung Xe &amp; Phân loại nguồn dữ liệu" android:textColor="#22C55E" android:textSize="14sp" android:textStyle="bold" android:layout_marginBottom="4dp" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tự động nhận diện rõ thông số nào đang lấy từ Canbus màn hình và thông số nào lấy từ cục OBD2 đang kết nối." android:textColor="#94A3B8" android:textSize="12sp" android:layout_marginBottom="8dp" />
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="#1E293B" android:orientation="vertical" android:padding="10dp">

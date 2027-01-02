@@ -2120,10 +2120,11 @@ class TtsAlertEngine(
         val spoken = normalizeForVietnameseTts(message)
         if (spoken.isBlank()) return
 
-        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic vừa đóng (< 520ms) trên đầu FYT/OXPRO
+        // Tự kiểm tra 1: Chống nuốt tiếng ngay sau khi Mic / nút nghe vô lăng vừa đóng (< 680ms) trên đầu FYT/OXPRO
+        // Đợi SpeechRecognizer hủy hẳn phiên thu âm & nhạc ổn định trước khi app chiếm lại kênh Navi Mix
         val sinceMicClosed = now - lastMicReleasedMs
-        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..519L) {
-            val waitMs = (520L - sinceMicClosed).coerceIn(120L, 520L)
+        if (lastMicReleasedMs > 0L && sinceMicClosed in 0L..679L) {
+            val waitMs = (680L - sinceMicClosed).coerceIn(150L, 680L)
             delayedAfterMicRunnable?.let { mainHandler.removeCallbacks(it) }
             val r = Runnable {
                 delayedAfterMicRunnable = null
@@ -2739,8 +2740,17 @@ class TtsAlertEngine(
                 return
             }
 
-            // Xin AudioFocus ĐỒNG BỘ kênh Navi Mix TRƯỚC khi mở AudioTrack (giống hệt VietMap Live)
-            acquireFocusAndDuckMusic()
+            // Nếu đầu OXPRO bị kẹt MODE_IN_COMMUNICATION sau khi SpeechRecognizer đóng (không có cuộc gọi BT) -> trả về MODE_NORMAL để loa phát bình thường
+            runCatching {
+                val curMode = audioManager.mode
+                @Suppress("DEPRECATION")
+                val scoOn = audioManager.isBluetoothScoOn
+                if (curMode == AudioManager.MODE_IN_COMMUNICATION && !scoOn) {
+                    audioManager.mode = AudioManager.MODE_NORMAL
+                }
+            }
+            // Luôn xin lại AudioFocus ĐỒNG BỘ kênh Navi Mix ngay sát lúc mở AudioTrack (không bao giờ bỏ qua dù nhạc vừa bật lại sau PTT!)
+            acquireFocusAndDuckMusic(forceReacquire = true)
 
             val channelMask = if (channels >= 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
@@ -2899,7 +2909,7 @@ class TtsAlertEngine(
         return audioAttrsNavGuide
     }
 
-    private fun acquireFocusAndDuckMusic() {
+    private fun acquireFocusAndDuckMusic(forceReacquire: Boolean = false) {
         mainHandler.removeCallbacks(delayedAbandonFocusRunnable)
         applyAudioAttributesIfNeeded(tts, selectAudioAttributesForDuckMode())
         val duckOn = prefs.ttsDuckMusicEnabled
@@ -2915,14 +2925,15 @@ class TtsAlertEngine(
         }
 
         // 2. Luôn xin AudioFocus kênh dẫn đường (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK giống VietMap Live)
-        // để MCU OXPRO mở luồng DSP Navi Mix sạch rõ và trộn mượt mọi nguồn nhạc (kể cả Radio/BT/YouTube).
+        // Khi forceReacquire = true (ngay trước AudioTrack.play()), LUÔN gọi lại requestAudioFocus
+        // để giành lại quyền loa chắc chắn sau khi SpeechRecognizer/nhạc vừa giằng AudioFocus trên OXPRO!
         val desiredReq = if (duckOn && pct == 0) focusRequestTransientPause else focusRequestTransientDuck
         val prevReq: AudioFocusRequest?
         val needRequest: Boolean
         synchronized(duckLock) {
-            needRequest = activeFocusRequest !== desiredReq
-            prevReq = if (needRequest) activeFocusRequest else null
-            if (needRequest) activeFocusRequest = desiredReq
+            needRequest = forceReacquire || activeFocusRequest !== desiredReq
+            prevReq = if (activeFocusRequest !== desiredReq) activeFocusRequest else null
+            activeFocusRequest = desiredReq
             isMusicDuckedNow = duckOn && pct < 100
         }
         if (needRequest) {

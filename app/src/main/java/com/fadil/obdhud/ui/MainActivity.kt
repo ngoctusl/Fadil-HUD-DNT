@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var obdService: ObdForegroundService? = null
     private var lastTelemetry: TelemetryData? = null
     private var forceExpertModeInSession = false
+    private var showingVehicleScanTab = false
     private var isBound = false
     private var collectJobs = mutableListOf<Job>()
     private var lastScannedDtcItems: List<DtcItem> = emptyList()
@@ -300,6 +301,20 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Khóa thủ công: ${next.labelVi}", Toast.LENGTH_SHORT).show()
             }
         }
+        binding.btnTabVehicleScan.setOnClickListener {
+            showingVehicleScanTab = !showingVehicleScanTab
+            applyDashboardMode()
+            if (showingVehicleScanTab) {
+                renderVehicleScanPanel()
+            }
+        }
+        binding.btnScanBackToCockpit.setOnClickListener {
+            showingVehicleScanTab = false
+            applyDashboardMode()
+        }
+        binding.btnMainUnifiedScan.setOnClickListener {
+            runMainUnifiedVehicleScan()
+        }
         binding.btnOpenCopilot.setOnClickListener {
             startActivity(Intent(this, GeminiWebViewActivity::class.java))
         }
@@ -384,6 +399,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderTelemetry(data: TelemetryData) {
         lastTelemetry = data
+                    if (showingVehicleScanTab) renderVehicleScanPanel()
         renderSimpleDashboard(data)
         val ect = data.coolantTempC
         val ectColor = when {
@@ -800,12 +816,146 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyDashboardMode() {
+        if (showingVehicleScanTab) {
+            binding.svVehicleScanPanel.visibility = View.VISIBLE
+            binding.svSimpleDashboard.visibility = View.GONE
+            binding.llExpertCockpitContainer.visibility = View.GONE
+            binding.btnSwitchToSimple.visibility = View.GONE
+            binding.btnTabVehicleScan.text = "📊 Đồng hồ"
+            binding.btnTabVehicleScan.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF0284C7.toInt())
+            renderVehicleScanPanel()
+            return
+        }
+        binding.svVehicleScanPanel.visibility = View.GONE
+        binding.btnTabVehicleScan.text = "🔍 Quét xe"
+        binding.btnTabVehicleScan.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF0F766E.toInt())
         val showSimple = prefs.simpleBeginnerModeEnabled && !forceExpertModeInSession
         binding.svSimpleDashboard.visibility = if (showSimple) View.VISIBLE else View.GONE
         binding.llExpertCockpitContainer.visibility = if (showSimple) View.GONE else View.VISIBLE
         binding.btnSwitchToSimple.visibility = if (!showSimple && prefs.simpleBeginnerModeEnabled) View.VISIBLE else View.GONE
         if (showSimple) {
             renderSimpleDashboard(lastTelemetry)
+        }
+    }
+
+    private fun resolveObdDongleName(): String {
+        return when (prefs.connectionMode) {
+            com.fadil.obdhud.data.ConnectionMode.BLUETOOTH_SPP -> {
+                val nm = prefs.btDeviceName.trim()
+                if (nm.isNotEmpty()) "$nm (BT SPP)" else "Chưa chọn cục Bluetooth"
+            }
+            com.fadil.obdhud.data.ConnectionMode.BLUETOOTH_BLE -> {
+                val nm = prefs.btDeviceName.trim()
+                if (nm.isNotEmpty()) "$nm (BLE 4.0)" else "Chưa chọn cục BLE"
+            }
+            com.fadil.obdhud.data.ConnectionMode.WIFI_TCP -> "Wi-Fi (${prefs.wifiHost}:${prefs.wifiPort})"
+            com.fadil.obdhud.data.ConnectionMode.USB_SERIAL -> "USB OTG (ELM327)"
+        }
+    }
+
+    private fun renderVehicleScanPanel() {
+        // 1. CANBUS TỪ MÀN HÌNH (OXPRO / FYT)
+        val canOk = com.fadil.obdhud.obd.FytSyuCanbusBridge.isConnected
+        val boxRaw = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanBoxId
+        val boxTag = if (boxRaw != null) " • CanBox #${boxRaw and 0xFFFF} / Car #${(boxRaw ushr 16) and 0xFFFF}" else ""
+        binding.tvScanCanbusHeader.text = "📺 CANBUS TỪ MÀN HÌNH$boxTag"
+        binding.tvScanCanbusStatus.text = if (canOk) {
+            "✅ Đang nhận tín hiệu trực tiếp từ màn hình"
+        } else {
+            "○ Chưa nhận tín hiệu Canbus màn hình"
+        }
+        binding.tvScanCanbusStatus.setTextColor(if (canOk) 0xFF4ADE80.toInt() else 0xFF94A3B8.toInt())
+
+        val hl = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveHeadlightsOn
+        val rev = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveReverseState
+        val doors = if (com.fadil.obdhud.obd.FytSyuCanbusBridge.hasDoorUpdate) {
+            val open = com.fadil.obdhud.obd.FytSyuCanbusBridge.buildOpenDoorsSummary()
+            if (open.isBlank()) "Đóng kín" else "Đang mở ($open)"
+        } else "Đóng kín / Chờ tín hiệu"
+        val canVolt = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusBatteryVolt
+        val canEct = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusCoolantC
+        val canPct201 = com.fadil.obdhud.obd.FytSyuCanbusBridge.liveCanbusAmbientTempC
+
+        val canSb = StringBuilder()
+        canSb.appendLine("▸ Thân xe & An toàn")
+        canSb.appendLine("  • Đèn pha / ILL: ${when (hl) { true -> "Đang BẬT"; false -> "Đang TẮT"; else -> "--" }}")
+        canSb.appendLine("  • Số lùi: ${when (rev) { true -> "Đang vào lùi"; false -> "Bình thường"; else -> "--" }}")
+        canSb.appendLine("  • 6 Cửa xe: $doors")
+        canSb.appendLine()
+        canSb.appendLine("▸ Điện & Nhiệt (Canbus)")
+        canSb.appendLine("  • Ắc quy: ${canVolt?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "--"}")
+        canSb.appendLine("  • Nước làm mát: ${canEct?.let { "$it °C" } ?: "--"}")
+        if (canPct201 != null) {
+            canSb.appendLine("  • Thông số % (CAN[201]): $canPct201%")
+        }
+        binding.tvScanCanbusBody.text = canSb.toString().trim()
+
+        // 2. OBD2 — CỤC KẾT NỐI (HIỂN THỊ ĐÚNG TÊN CỤC)
+        val dongle = resolveObdDongleName()
+        val connState = obdService?.connectionState?.value ?: ConnectionState.DISCONNECTED
+        val d = lastTelemetry
+        val obdOk = connState == ConnectionState.CONNECTED && !d.isOxproStandalone
+
+        binding.tvScanObdHeader.text = "🔌 OBD2 — $dongle"
+        binding.tvScanObdStatus.text = when {
+            obdOk -> "✅ Đang kết nối trực tiếp ($dongle)"
+            connState == ConnectionState.CONNECTING || connState == ConnectionState.INITIALIZING || connState == ConnectionState.RECONNECTING ->
+                "⏳ ${connState.labelVi} ($dongle)"
+            else -> "○ Chưa kết nối cục OBD2"
+        }
+        binding.tvScanObdStatus.setTextColor(if (obdOk) 0xFF4ADE80.toInt() else 0xFFF59E0B.toInt())
+
+        val obdSb = StringBuilder()
+        obdSb.appendLine("▸ Vận hành")
+        obdSb.appendLine("  • Tốc độ: ${d.speedKmh?.let { "$it km/h" } ?: "--"}   |   Vòng tua: ${d.rpm?.let { "$it RPM" } ?: "--"}")
+        obdSb.appendLine("  • Tải máy: ${d.engineLoadPct?.let { "${it.toInt()}%" } ?: "--"}   |   Bướm ga: ${d.throttlePct?.let { "${it.toInt()}%" } ?: "--"}")
+        obdSb.appendLine()
+        obdSb.appendLine("▸ Nhiệt độ & Giải nhiệt")
+        obdSb.appendLine("  • Nước làm mát: ${d.coolantTempC?.let { "$it °C" } ?: "--"}   |   Dầu CVT: ${d.oilTempC?.let { "${it.toInt()} °C" } ?: "--"}")
+        obdSb.appendLine("  • Quạt két nước: ${d.coolingFanPct?.let { "${it.toInt()}%" } ?: "--"}   |   Khí nạp: ${d.intakeTempC?.let { "$it °C" } ?: "--"}")
+        obdSb.appendLine()
+        obdSb.appendLine("▸ Điện & Nhiên liệu")
+        obdSb.appendLine("  • Ắc quy OBD2: ${d.voltageV?.let { String.format(java.util.Locale.US, "%.1f V", it) } ?: "--"}   |   Mức xăng: ${d.fuelLevelPct?.let { "$it%" } ?: "--"}")
+        val stftStr = d.stftPct?.let { String.format(java.util.Locale.US, "%+.1f%%", it) } ?: "--"
+        val ltftStr = d.ltftPct?.let { String.format(java.util.Locale.US, "%+.1f%%", it) } ?: "--"
+        obdSb.appendLine("  • Cổ hút MAP: ${d.mapKpa?.let { "$it kPa" } ?: "--"}   |   Fuel Trim: $stftStr / $ltftStr")
+
+        val savedMatrix = prefs.obdCapabilityMatrix.trim()
+        if (savedMatrix.isNotEmpty()) {
+            obdSb.appendLine()
+            obdSb.appendLine("▸ Danh mục PID đã nhận ($dongle)")
+            obdSb.append(savedMatrix)
+        }
+        binding.tvScanObdBody.text = obdSb.toString().trim()
+    }
+
+    private fun runMainUnifiedVehicleScan() {
+        binding.btnMainUnifiedScan.isEnabled = false
+        binding.btnMainUnifiedScan.text = "⏳ Đang quét chung..."
+        binding.tvMainScanNotice.text = "⏳ Đang quét đồng thời Canbus màn hình và cục OBD2 (${resolveObdDongleName()})..."
+        binding.tvMainScanNotice.setTextColor(0xFFFBBF24.toInt())
+
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.fadil.obdhud.obd.FytSyuCanbusBridge.connect(applicationContext) }
+            val svc = obdService ?: ObdForegroundService.activeInstance
+            if (svc != null && svc.connectionState.value == ConnectionState.DISCONNECTED && prefs.btDeviceAddress.isNotBlank()) {
+                runCatching { svc.startConnection() }
+            }
+            kotlinx.coroutines.delay(1_100L)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                renderVehicleScanPanel()
+                val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                val canState = if (com.fadil.obdhud.obd.FytSyuCanbusBridge.isConnected) "Canbus màn hình: OK" else "Canbus màn hình: Chưa có"
+                val obdState = if ((obdService?.connectionState?.value == ConnectionState.CONNECTED) && !lastTelemetry.isOxproStandalone) {
+                    "OBD2 (${resolveObdDongleName()}): OK"
+                } else {
+                    "OBD2 (${resolveObdDongleName()}): Chưa kết nối"
+                }
+                binding.tvMainScanNotice.text = "✅ Quét xong lúc $timeStr • $canState  |  $obdState"
+                binding.tvMainScanNotice.setTextColor(0xFF4ADE80.toInt())
+                binding.btnMainUnifiedScan.isEnabled = true
+                binding.btnMainUnifiedScan.text = "🔍 Quét chung (Canbus màn hình + OBD2)"
+            }
         }
     }
 
