@@ -896,6 +896,8 @@ class OxproAccessibilityService : AccessibilityService() {
         val mySeq = vietmapAutoNavSeq.incrementAndGet()
         val startMs = System.currentTimeMillis()
         val maxDurationMs = 24_000L
+        var editFocusedAtMs = 0L
+        var typeAttemptCount = 0
         var typedText = false
         var typedAtMs = 0L
         var pickedResult = false
@@ -1041,20 +1043,31 @@ class OxproAccessibilityService : AccessibilityService() {
                     if (r.bottom > 0) editBottomPx = r.bottom
 
                     if (!typedText) {
-                        editBox.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                        tapNodeBoundsFirst(editBox)
+                        // Bước 2A (Flutter Android 10): Chạm focus ô nhập trước, đợi 1 nhịp (~450ms) để Flutter mở TextInputConnection rồi mới SET_TEXT/PASTE!
+                        if (editFocusedAtMs == 0L) {
+                            editBox.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                            tapNodeBoundsFirst(editBox)
+                            editFocusedAtMs = now
+                            return@runCatching
+                        }
+                        if (now - editFocusedAtMs < 400L) {
+                            return@runCatching
+                        }
+                        typeAttemptCount++
                         val args = android.os.Bundle().apply {
                             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, target)
                         }
                         var setOk = editBox.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                         runCatching { editBox.refresh() }
-                        val currentTxt = editBox.text?.toString()?.trim().orEmpty()
-                        if (!setOk || currentTxt.isEmpty()) {
+                        var currentTxt = editBox.text?.toString()?.trim().orEmpty()
+                        if (!setOk || currentTxt.length < 2) {
                             // Fallback Android 10 Flutter: dán từ clipboard FadilNav vừa nạp sẵn
                             val pasteOk = editBox.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                            if (pasteOk) setOk = true
+                            runCatching { editBox.refresh() }
+                            currentTxt = editBox.text?.toString()?.trim().orEmpty()
+                            if (pasteOk && currentTxt.length >= 2) setOk = true
                         }
-                        if (setOk) {
+                        if (currentTxt.length >= 2 || (setOk && typeAttemptCount >= 2) || typeAttemptCount >= 3) {
                             typedText = true
                             typedAtMs = now
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1064,7 +1077,11 @@ class OxproAccessibilityService : AccessibilityService() {
                             }
                             return@runCatching
                         }
-                    } else if (!pickedResult && now - typedAtMs >= 900L) {
+                        // Nếu nhịp 1 vẫn trống -> chạm lại focus và thử lại ở nhịp sau
+                        tapNodeBoundsFirst(editBox)
+                        editFocusedAtMs = now
+                        return@runCatching
+                    } else if (!pickedResult && now - typedAtMs >= 1_650L) {
                         // Bước 3: Chọn kết quả gợi ý đầu tiên nằm dưới ô tìm kiếm (đọc cả text của các View con bên trong row!)
                         val ignoreLabels = listOf(
                             "xóa", "hủy", "quay lại", "gần đây", "nhà riêng", "cơ quan",
@@ -1096,7 +1113,7 @@ class OxproAccessibilityService : AccessibilityService() {
                                 clickedDirectionsAtMs = 0L
                                 return@runCatching
                             }
-                        } else if (now - typedAtMs >= 2_300L && editBottomPx > 40) {
+                        } else if (now - typedAtMs >= 3_100L && editBottomPx > 40) {
                             // Fallback Android 10 cho danh sách gợi ý Flutter không gắn isClickable chuẩn:
                             // chạm đúng hàng gợi ý đầu tiên ngay dưới ô tìm kiếm!
                             val dm = resources.displayMetrics
@@ -1112,8 +1129,9 @@ class OxproAccessibilityService : AccessibilityService() {
                     return@runCatching
                 }
 
-                // Bước 1: Đang ở màn bản đồ chính -> bấm thanh tìm kiếm / nút kính lúp
-                if (!typedText && now - lastSearchTapMs >= 1_800L) {
+                // Bước 1: Đang ở màn bản đồ chính -> mở menu nhanh (đáy giữa) rồi bấm biểu tượng Kính lúp lớn (0.18, 0.36)
+                val tapCooldownMs = if (fallbackSearchStage == 1 || fallbackSearchStage == 4) 900L else 1_400L
+                if (!typedText && now - lastSearchTapMs >= tapCooldownMs) {
                     val searchTrigger = visibleNodes.firstOrNull { n ->
                         val lbl = deepNodeLabel(n)
                         val id = n.viewIdResourceName?.lowercase().orEmpty()
@@ -1124,7 +1142,7 @@ class OxproAccessibilityService : AccessibilityService() {
                     if (searchTrigger != null) {
                         tapNodeBoundsFirst(searchTrigger)
                         lastSearchTapMs = now
-                    } else if (!cancelledOldRoute && elapsed >= 1_800L) {
+                    } else if (!cancelledOldRoute && elapsed >= 1_200L) {
                         // Đang chạy dẫn đường cũ nên thanh tìm kiếm bị ẩn -> bấm nút Dừng/Hủy/Thoát lộ trình cũ trước!
                         val stopRouteBtn = visibleNodes.firstOrNull { n ->
                             val lines = labelLines(n)
@@ -1136,24 +1154,42 @@ class OxproAccessibilityService : AccessibilityService() {
                         }
                         if (stopRouteBtn != null && tapNodeBoundsFirst(stopRouteBtn)) {
                             cancelledOldRoute = true
-                            lastSearchTapMs = now - 1_000L
-                        } else if (fallbackSearchStage == 0 && elapsed >= 2_000L) {
-                            // Fallback 1 cho Vietmap Live trên OXPRO X360: thanh tìm kiếm / MiMi giữa mép dưới (y ≈ 96.5%)
+                            lastSearchTapMs = now - 600L
+                        } else if (fallbackSearchStage == 0 && elapsed >= 1_200L) {
+                            // Bước 1A (OXPRO X360): Chạm thanh giữa mép dưới (0.50, 0.965) để bật menu 5 biểu tượng của Vietmap Live
                             val dm = resources.displayMetrics
                             dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.965f)
                             fallbackSearchStage = 1
                             lastSearchTapMs = now
-                        } else if (fallbackSearchStage == 1 && elapsed >= 3_800L) {
-                            // Fallback 2 cho Vietmap Live v3: biểu tượng kính lúp góc dưới trái
+                        } else if (fallbackSearchStage == 1 && elapsed >= 2_200L) {
+                            // Bước 1B (OXPRO X360): Chạm thẳng biểu tượng KÍNH LÚP lớn đầu tiên bên trái trong menu 5 biểu tượng (0.18, 0.36)
                             val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.08f, dm.heightPixels * 0.88f)
+                            dispatchTapAt(dm.widthPixels * 0.18f, dm.heightPixels * 0.36f)
                             fallbackSearchStage = 2
                             lastSearchTapMs = now
-                        } else if (fallbackSearchStage == 2 && elapsed >= 5_600L) {
-                            // Fallback 3 cho Vietmap Live v3: thanh tìm kiếm góc trên trái
+                        } else if (fallbackSearchStage == 2 && elapsed >= 3_800L) {
+                            // Bước 1C: Thử lại kính lúp dịch nhẹ đề phòng lệch tỉ lệ màn hình (0.19, 0.39)
                             val dm = resources.displayMetrics
-                            dispatchTapAt(dm.widthPixels * 0.22f, dm.heightPixels * 0.12f)
+                            dispatchTapAt(dm.widthPixels * 0.19f, dm.heightPixels * 0.39f)
                             fallbackSearchStage = 3
+                            lastSearchTapMs = now
+                        } else if (fallbackSearchStage == 3 && elapsed >= 5_800L) {
+                            // Đợt 2 (chống trượt khi Vietmap Live khởi động nguội 3-5s trên UIS7862): mở lại thanh đáy giữa (0.50, 0.965)
+                            val dm = resources.displayMetrics
+                            dispatchTapAt(dm.widthPixels * 0.50f, dm.heightPixels * 0.965f)
+                            fallbackSearchStage = 4
+                            lastSearchTapMs = now
+                        } else if (fallbackSearchStage == 4 && elapsed >= 6_800L) {
+                            // Đợt 2: Chạm lại kính lúp lớn (0.18, 0.36)
+                            val dm = resources.displayMetrics
+                            dispatchTapAt(dm.widthPixels * 0.18f, dm.heightPixels * 0.36f)
+                            fallbackSearchStage = 5
+                            lastSearchTapMs = now
+                        } else if (fallbackSearchStage == 5 && elapsed >= 8_400L) {
+                            // Fallback cuối: góc dưới trái
+                            val dm = resources.displayMetrics
+                            dispatchTapAt(dm.widthPixels * 0.08f, dm.heightPixels * 0.88f)
+                            fallbackSearchStage = 6
                             lastSearchTapMs = now
                         }
                     }

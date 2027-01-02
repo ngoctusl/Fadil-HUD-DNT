@@ -871,7 +871,8 @@ object OnlineQuickLookupEngine {
                 put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
                 put("generationConfig", JSONObject().apply {
                     put("temperature", 0.1)
-                    put("maxOutputTokens", 450)
+                    put("maxOutputTokens", 1024)
+                    put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
                 })
             }
             val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -880,7 +881,7 @@ object OnlineQuickLookupEngine {
                 .url(url)
                 .post(bodyJson.toString().toRequestBody(mediaType))
                 .build()
-            val client = SharedHttpClient.withTimeouts(5_500L, 6_500L)
+            val client = SharedHttpClient.withTimeouts(6_000L, 11_000L)
             val respText = client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList()
                 resp.body?.string().orEmpty()
@@ -896,10 +897,7 @@ object OnlineQuickLookupEngine {
                 sb.append(parts.optJSONObject(i)?.optString("text").orEmpty())
             }
             val rawOut = sb.toString().trim()
-            val startIdx = rawOut.indexOf('[')
-            val endIdx = rawOut.lastIndexOf(']')
-            if (startIdx < 0 || endIdx <= startIdx) return@runCatching emptyList()
-            val arr = JSONArray(rawOut.substring(startIdx, endIdx + 1))
+            val arr = extractFirstJsonObjectArray(rawOut) ?: return@runCatching emptyList()
             val out = mutableListOf<PlaceResult>()
             val seen = HashSet<String>()
             for (i in 0 until arr.length()) {
@@ -917,15 +915,66 @@ object OnlineQuickLookupEngine {
                         lo = geoHit.lon
                     }
                 }
-                if (la.isNaN() || lo.isNaN() || la !in 8.0..23.6 || lo !in 102.0..110.0) continue
-                val distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
-                if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
+                val hasValidCoords = !la.isNaN() && !lo.isNaN() && la in 8.0..23.6 && lo in 102.0..110.0
+                val finalLat: Double
+                val finalLon: Double
+                val distKm: Double?
+                if (hasValidCoords) {
+                    finalLat = la
+                    finalLon = lo
+                    distKm = coords?.let { haversineKm(it.first, it.second, la, lo) }
+                    if (maxRadiusKm != null && distKm != null && distKm > maxRadiusKm) continue
+                } else if (coords != null) {
+                    // Vẫn giữ lại địa điểm THẬT từ Google Search dù snippet không ghi tọa độ GPS (Vietmap Live tìm bằng tên + địa chỉ!)
+                    finalLat = coords.first
+                    finalLon = coords.second
+                    distKm = null
+                } else {
+                    continue
+                }
                 val key = name.lowercase(Locale.ROOT)
                 if (!seen.add(key)) continue
-                out.add(PlaceResult(name = name, shortAddress = addr, lat = la, lon = lo, distanceKm = distKm, source = "Google Search"))
+                out.add(PlaceResult(name = name, shortAddress = addr, lat = finalLat, lon = finalLon, distanceKm = distKm, source = "Google Search"))
             }
             if (coords != null) out.sortedBy { it.distanceKm ?: Double.MAX_VALUE } else out
         }.getOrDefault(emptyList())
+    }
+
+    private fun extractFirstJsonObjectArray(raw: String): JSONArray? {
+        var searchFrom = 0
+        while (searchFrom < raw.length) {
+            val s = raw.indexOf('[', searchFrom)
+            if (s < 0) return null
+            var depth = 0
+            var inStr = false
+            var esc = false
+            for (i in s until raw.length) {
+                val c = raw[i]
+                if (inStr) {
+                    if (esc) esc = false
+                    else if (c == '\\') esc = true
+                    else if (c == '"') inStr = false
+                } else {
+                    when (c) {
+                        '"' -> inStr = true
+                        '[' -> depth++
+                        ']' -> {
+                            depth--
+                            if (depth == 0) {
+                                val cand = raw.substring(s, i + 1)
+                                val parsed = runCatching { JSONArray(cand) }.getOrNull()
+                                if (parsed != null && parsed.length() > 0 && parsed.optJSONObject(0) != null) {
+                                    return parsed
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            searchFrom = s + 1
+        }
+        return null
     }
 
     private fun findPlacesViaAndroidGoogleGeocoder(

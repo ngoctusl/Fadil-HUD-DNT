@@ -954,19 +954,30 @@ object LocalVoiceCommandRouter {
                 .find(lower)?.groupValues?.getOrNull(1)?.trim()
                 ?.takeIf { it.length in 2..36 && !it.contains("gì ") && !it.contains("tin ") && !it.contains("mưa") }
         } else null
-        val isNearbySearch = hasNearbyCue && (
+        val knownPoiKeywords = listOf(
+            "quán ăn", "nhà hàng", "quán phở", "quán bún", "quán cơm", "quán lẩu", "quán nướng", "quán nhậu", "bánh mì", "ăn sáng", "cà phê", "cafe", "trà sữa", "trà đá",
+            "cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil",
+            "trạm sạc", "sạc điện", "gara", "sửa xe", "rửa xe", "vá lốp", "vá vỏ", "lốp",
+            "bệnh viện", "phòng khám", "trạm y tế", "hiệu thuốc", "nhà thuốc", "tiệm thuốc", "quán thuốc", "quầy thuốc", "thuốc tây",
+            "trường học", "trường tiểu học", "trường thcs", "trường thpt", "ủy ban", "bưu điện", "công an", "chùa", "sân bóng",
+            "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "trạm dừng", "nhà vệ sinh", "chợ", "siêu thị", "tạp hóa", "cửa hàng tiện lợi"
+        )
+        val hasKnownPoiKeyword = knownPoiKeywords.any { lower.contains(it) }
+        val hasExplicitNamedNavPrefix = listOf(
+            "dẫn đường", "chỉ đường", "đưa anh đến", "đưa em đến", "đưa mình đến",
+            "đưa anh tới", "đưa em tới", "đưa mình tới", "đi đến ", "đi tới "
+        ).any { lower.contains(it) }
+        val isShortFindPoiCommand = hasKnownPoiKeyword &&
+            !hasExplicitNamedNavPrefix &&
+            listOf("tìm ", "kiếm ", "cho anh ", "cho em ").any { lower.contains(it) } &&
+            lower.split(Regex("\\s+")).size <= 6 &&
+            !isFuelMetaQuestion && !lower.contains("thời tiết") && !lower.contains("youtube") && !lower.contains("nhạc")
+        val isNearbySearch = isShortFindPoiCommand || (hasNearbyCue && (
             genericNearbyQuestionMatch != null ||
-            listOf(
-                "quán ăn", "nhà hàng", "quán phở", "quán bún", "quán cơm", "quán lẩu", "quán nướng", "quán nhậu", "bánh mì", "ăn sáng", "cà phê", "cafe", "trà sữa", "trà đá",
-                "cây xăng", "cái xăng", "chỗ xăng", "trạm xăng", "đổ xăng", "bơm xăng", "bán xăng", "xăng dầu", "petrolimex", "pvoil",
-                "trạm sạc", "sạc điện", "gara", "sửa xe", "rửa xe", "vá lốp", "vá vỏ", "lốp",
-                "bệnh viện", "phòng khám", "trạm y tế", "hiệu thuốc", "nhà thuốc", "tiệm thuốc", "quán thuốc", "quầy thuốc", "thuốc tây",
-                "trường học", "trường tiểu học", "trường thcs", "trường thpt", "ủy ban", "bưu điện", "công an", "chùa", "sân bóng",
-                "nhà nghỉ", "khách sạn", "atm", "ngân hàng", "bãi đỗ", "trạm dừng", "nhà vệ sinh", "chợ", "siêu thị", "tạp hóa", "cửa hàng tiện lợi"
-            ).any { lower.contains(it) } ||
+            hasKnownPoiKeyword ||
             (lower.contains("xăng") && !isFuelMetaQuestion) ||
             (listOf("tìm ", "dẫn đường", "chỉ đường", "đi tới", "đi đến").any { lower.contains(it) } && !isFuelMetaQuestion && !lower.contains("thời tiết"))
-        )
+        ))
         val isSavedHomeOrWorkShortcut = listOf(
             "về nhà thôi", "dẫn đường về nhà", "chỉ đường về nhà",
             "đi làm thôi", "dẫn đường đến cơ quan", "chỉ đường đến cơ quan", "dẫn đường đến trường"
@@ -1050,11 +1061,12 @@ object LocalVoiceCommandRouter {
                             val carCoords = if (found == null) {
                                 OnlineQuickLookupEngine.getBestAvailableCoords(appCtx)
                             } else null
+                            val hasRealFoundCoords = found != null && (found.distanceKm != null || found.source != "Google Search")
                             val openedApp = openNavigationSmart(
                                 context = appCtx,
                                 destination = navDestLabel,
-                                lat = found?.lat,
-                                lon = found?.lon,
+                                lat = if (hasRealFoundCoords) found?.lat else null,
+                                lon = if (hasRealFoundCoords) found?.lon else null,
                                 preferGoogleMaps = wantsGoogleMapsExplicit,
                                 explicitNavMode = explicitNavMode,
                                 anchorLat = carCoords?.first,
@@ -1080,7 +1092,12 @@ object LocalVoiceCommandRouter {
                                     } else ""
                                     "$srcLabel tìm thấy ${found.name}$addrTxt$distTxt! Em mở $openedApp dẫn đường ngay đây ạ!$a11yHint"
                                 }
-                                isNearbySearch -> "Trong bán kính 35 cây chưa thấy $dest khớp sẵn, em mở $openedApp quanh vị trí xe để anh chọn nhé!"
+                                isNearbySearch -> {
+                                    val keyHint = if (com.fadil.obdhud.data.PrefsManager(appCtx).geminiApiKey.trim().length < 20) {
+                                        " (Chưa nhập Gemini API Key trong Cài đặt nên chưa tìm được qua Google Search)"
+                                    } else ""
+                                    "Trong bán kính 30 cây chưa thấy $dest khớp sẵn, em mở $openedApp tự tìm giúp anh nhé!$keyHint"
+                                }
                                 else -> "Dạ em mở $openedApp dẫn đường đến $dest ngay ạ!"
                             }
                             onAsyncStatus?.invoke("🗺️ Google → ${openedApp ?: "Dẫn đường"}", msg, true)
@@ -4885,9 +4902,26 @@ object LocalVoiceCommandRouter {
                 OxproAccessibilityService.instance?.autoSearchInVietmapLive(vietmapSearchText, alreadyHasRoutePreview = alreadyHasPreview)
             }
 
-            // Vietmap Live (Flutter): mở thẳng app sạch (không đẩy URL/geo tọa độ vì Vietmap Live không nhận tọa độ)
-            // rồi để Trợ năng tự gõ/dán TÊN ĐỊA ĐIỂM + ĐỊA CHỈ vào ô tìm kiếm -> chọn gợi ý đầu tiên -> bấm Lộ trình / Bắt đầu đi!
+            // Vietmap Live (Flutter):
+            // - Nếu có tọa độ điểm đến chuẩn -> gửi ACTION_SEND đúng chuẩn link chia sẻ Google Maps (/maps/place/<Tên>/@lat,lon,17z/data=...!3dlat!4dlon)
+            //   để Vietmap Live mở thẳng thẻ điểm đến có nút "Lộ trình / Bắt đầu đi" -> Trợ năng bấm 1 phát đi luôn!
+            // - Nếu Vietmap Live không hiện thẻ sau 1.6s (hoặc chưa có tọa độ) -> Trợ năng tự dự phòng bấm Kính lúp & gõ TÊN + ĐỊA CHỈ!
             if (pkg.equals("vn.vietmap.live", ignoreCase = true)) {
+                if (hasExactDestCoords) {
+                    val placeSlug = URLEncoder.encode(destination.ifBlank { "Điểm đến" }, "UTF-8").replace("+", "%20")
+                    val gmapShareUrl = "https://www.google.com/maps/place/$placeSlug/@$latStr,$lonStr,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d$latStr!4d$lonStr!16s%2Fg%2F11"
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage(pkg)
+                        putExtra(Intent.EXTRA_SUBJECT, destination.ifBlank { "Điểm đến" })
+                        putExtra(Intent.EXTRA_TEXT, gmapShareUrl)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (canResolveIntent(shareIntent) && tryStartActivity(context, shareIntent)) {
+                        armVietmapAutoStart(alreadyHasPreview = true)
+                        return true
+                    }
+                }
                 val launch = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
